@@ -239,7 +239,12 @@ class GpuMap extends MapRenderer {
                   sheet.extrusions.any(
                     (e) => styleZoom >= e.minZoom && styleZoom < e.maxZoom,
                   )));
-    if (!_warm) _warmUp(device);
+    // Making a pipeline compiles its shaders on this thread, which on iOS
+    // is the app's main thread. The first frame makes only the pipelines it
+    // draws with, the second the text's, its labels on the canvas until
+    // then, and the third warms up the rest.
+    if (_frame >= 2) sdf.build();
+    if (_frame >= 3 && !_warm) _warmUp(device);
     if (_frames.showAgain(view, _frame)) {
       f.stats.gpuFramesReused++;
       return true;
@@ -327,7 +332,7 @@ class GpuMap extends MapRenderer {
         snapshot: f.planes == null,
       ),
     );
-    return sprites.loading || drape.sending;
+    return sprites.loading || drape.sending || sdf.unbuilt || !_warm;
   }
 
   /// Draws the style's runs into [layers] in order, as [layout] lays them,
@@ -417,7 +422,7 @@ class GpuMap extends MapRenderer {
 
   /// Draws nothing in every state a frame uses, once: a GPU makes a
   /// pipeline variant the first time a state is drawn in, which stalls that
-  /// frame for several milliseconds. Tile memory is set aside here too.
+  /// frame for several milliseconds.
   void _warmUp(GpuDevice device) {
     _warm = true;
     final GpuDevice(pipelines: p, :host, :blocks, :sprites, :paints) = device;
