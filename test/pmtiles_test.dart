@@ -116,6 +116,28 @@ void main() {
     expect(agents, {'com.example.app'});
   }, testOn: 'vm');
 
+  test('a header that could not be read is read again', () async {
+    var asked = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      if (asked++ == 0) {
+        request.response.statusCode = 503;
+      } else {
+        request.response.add(_archive());
+      }
+      request.response.close();
+    });
+    final archive = PmTiles(
+      'pmtiles://http://127.0.0.1:${server.port}/tiny.pmtiles',
+    );
+    addTearDown(archive.close);
+
+    await expectLater(archive.tile(0, 0, 0), throwsA(isA<Exception>()));
+    expect(await archive.tile(0, 0, 0), [1, 2, 3]);
+    expect(await archive.maxZoom, 1);
+  }, testOn: 'vm');
+
   test('only archives are taken for archives', () {
     expect(PmTiles.handles('pmtiles://https://example.org/a.pmtiles'), isTrue);
     expect(PmTiles.handles('https://example.org/planet'), isFalse);
