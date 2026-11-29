@@ -44,7 +44,9 @@ class TilePool {
     this.fonts,
     this.families,
     this.gpu = false,
-  }) : maxZoom =
+    Duration Function(int failures) rest = restAfter,
+  }) : _retry = RetryTimer(rest: rest),
+       maxZoom =
            sheet.sources[source].maxZoom ??
            sheet.sources[source].defaultMaxZoom {
     _starting = _start();
@@ -125,7 +127,9 @@ class TilePool {
   bool _closed = false;
   Future<void>? _starting;
   Object? startError;
-  int _startFailures = 0;
+
+  /// Starts the source again after one that failed.
+  final RetryTimer _retry;
 
   /// How many workers are running.
   int get workerCount => _workers.length;
@@ -210,9 +214,8 @@ class TilePool {
       ? null
       : '${config.cacheDirectory}/source-${cacheKey(tileJsonUrl)}.txt';
 
-  /// Starts on the address remembered from the last run, so tiles on disk
-  /// show without waiting for the network, and asks the server for the
-  /// current one meanwhile.
+  /// Starts the source. One that fails closes the workers it spawned and
+  /// starts again after a rest.
   Future<void> _start() async {
     startError = null;
     try {
@@ -224,79 +227,87 @@ class TilePool {
         TiledSource() when PmTiles.handles(tileJsonUrl) => tileJsonUrl,
         TiledSource() => null,
       };
-      if (direct != null || tileJsonUrl == null) {
-        if (direct == null) {
-          throw StateError('The source ${_def.name} has no tiles');
-        }
-        if (PmTiles.handles(direct) && def.maxZoom == null) {
-          final archive = PmTiles(
-            direct,
-            userAgent: config.userAgent,
-            headers: config.headers,
-          );
-          try {
-            maxZoom = await archive.maxZoom;
-          } finally {
-            archive.close();
-          }
-        }
-        _use(direct);
-        _confirmed = true;
-        await _spawnWorkers(direct);
-        _dispatch();
-        return;
+      if (direct != null) {
+        await _startOn(direct);
+      } else if (tileJsonUrl != null) {
+        await _startFromTileJson(tileJsonUrl);
+      } else {
+        throw StateError('The source ${def.name} has no tiles');
       }
-      final file = _templateFile(tileJsonUrl);
-      String? remembered;
-      if (file != null && fileExists(file)) {
-        final saved = utf8.decode(await readFile(file)).split('\n');
-        remembered = saved.first;
-        if (saved.length > 1) maxZoom = int.tryParse(saved[1]) ?? maxZoom;
-        if (saved.length > 2 && saved[2].isNotEmpty) attribution = saved[2];
-      }
-      // The workers start while the TileJSON is asked for, and are told
-      // the address once it is known.
-      final spawned = _spawnWorkers(remembered ?? '');
-      final fetched = _fetchTemplate(tileJsonUrl);
-      // Still awaited below; this keeps an early failure from going uncaught.
-      fetched.ignore();
-      await spawned;
-      if (_closed) return;
-      if (remembered != null) {
-        _use(remembered);
-        _dispatch();
-      }
-
-      String? current;
-      try {
-        current = await fetched;
-      } catch (_) {
-        if (remembered == null) rethrow;
-      }
-      if (_closed) return;
-      if (current != null && current != remembered) {
-        _stale.addAll(_inflight.keys);
-        for (final w in _workers) {
-          w.link.send(UseTemplate(current).toWire());
-        }
-        _use(current);
-        final directory = config.cacheDirectory;
-        if (remembered != null && directory != null) {
-          final stale = TileStore.vectorFolder(remembered);
-          unawaited(deleteCached(directory, (name) => name == stale));
-        }
-      }
-      _confirmed = true;
-      _notOnDisk.clear();
-      _dispatch();
     } catch (e) {
       startError = e;
       _closeWorkers();
-      _startFailures++;
-      Timer(restAfter(_startFailures), () {
-        if (!_closed) _starting = _start();
-      });
+      _retry.later(() => _starting = _start());
     }
+  }
+
+  /// Starts on the tile address [direct] the style gives.
+  Future<void> _startOn(String direct) async {
+    if (PmTiles.handles(direct) && _def.maxZoom == null) {
+      final archive = PmTiles(
+        direct,
+        userAgent: config.userAgent,
+        headers: config.headers,
+      );
+      try {
+        maxZoom = await archive.maxZoom;
+      } finally {
+        archive.close();
+      }
+    }
+    _use(direct);
+    _confirmed = true;
+    await _spawnWorkers(direct);
+    _dispatch();
+  }
+
+  /// Starts on the address the TileJSON at [tileJsonUrl] gave last run, so
+  /// tiles on disk show without waiting for the network, and asks the
+  /// server for the current one meanwhile.
+  Future<void> _startFromTileJson(String tileJsonUrl) async {
+    final file = _templateFile(tileJsonUrl);
+    String? remembered;
+    if (file != null && fileExists(file)) {
+      final saved = utf8.decode(await readFile(file)).split('\n');
+      remembered = saved.first;
+      if (saved.length > 1) maxZoom = int.tryParse(saved[1]) ?? maxZoom;
+      if (saved.length > 2 && saved[2].isNotEmpty) attribution = saved[2];
+    }
+    // The workers start while the TileJSON is asked for, and are told
+    // the address once it is known.
+    final spawned = _spawnWorkers(remembered ?? '');
+    final fetched = _fetchTemplate(tileJsonUrl);
+    // Still awaited below; this keeps an early failure from going uncaught.
+    fetched.ignore();
+    await spawned;
+    if (_closed) return;
+    if (remembered != null) {
+      _use(remembered);
+      _dispatch();
+    }
+
+    String? current;
+    try {
+      current = await fetched;
+    } catch (_) {
+      if (remembered == null) rethrow;
+    }
+    if (_closed) return;
+    if (current != null && current != remembered) {
+      _stale.addAll(_inflight.keys);
+      for (final w in _workers) {
+        w.link.send(UseTemplate(current).toWire());
+      }
+      _use(current);
+      final directory = config.cacheDirectory;
+      if (remembered != null && directory != null) {
+        final stale = TileStore.vectorFolder(remembered);
+        unawaited(deleteCached(directory, (name) => name == stale));
+      }
+    }
+    _confirmed = true;
+    _notOnDisk.clear();
+    _dispatch();
   }
 
   void _use(String template) {
@@ -567,6 +578,7 @@ class TilePool {
 
   void close() {
     _closed = true;
+    _retry.stop();
     _store?.close();
     for (final q in _queries.values) {
       q.complete(null);

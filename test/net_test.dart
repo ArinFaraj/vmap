@@ -80,6 +80,29 @@ void main() {
     await expectLater(read('/empty'), throwsFormatException);
   });
 
+  test('a retry rests by its failures in a row until it is stopped', () async {
+    final rests = <int>[];
+    final retry = RetryTimer(
+      rest: (failures) {
+        rests.add(failures);
+        return Duration.zero;
+      },
+    );
+    var ran = 0;
+    retry.later(() => ran++);
+    await Future<void>.delayed(Duration.zero);
+    retry.later(() => ran++);
+    await Future<void>.delayed(Duration.zero);
+    retry
+      ..later(() => ran++)
+      ..stop()
+      ..later(() => ran++);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+
+    expect(rests, [1, 2, 3]);
+    expect(ran, 2);
+  });
+
   test('what failed rests longer after each failure, up to a limit', () {
     expect(
       [for (var i = 1; i <= restLongestAfter + 2; i++) restAfter(i).inSeconds],

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -62,6 +63,31 @@ const restLongestAfter = 8;
 /// about six minutes, so what is missing is not asked for over and over.
 Duration restAfter(int failures) =>
     Duration(milliseconds: 3000 << (math.min(failures, restLongestAfter) - 1));
+
+/// Runs something again after a rest that grows with each failure in a
+/// row, until it is stopped.
+class RetryTimer {
+  RetryTimer({this.rest = restAfter});
+
+  /// How long to rest after so many failures in a row.
+  final Duration Function(int failures) rest;
+  int _failures = 0;
+  Timer? _timer;
+  bool _stopped = false;
+
+  /// Runs [again] once the rest for one more failure has passed.
+  void later(void Function() again) {
+    if (_stopped) return;
+    _timer?.cancel();
+    _timer = Timer(rest(++_failures), again);
+  }
+
+  /// Runs nothing more, now or later.
+  void stop() {
+    _stopped = true;
+    _timer?.cancel();
+  }
+}
 
 /// Where a tile is at each address of [template], the one to ask first
 /// leading. Tiles are spread over the addresses so no one host serves all.

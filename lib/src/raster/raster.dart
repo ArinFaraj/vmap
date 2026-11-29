@@ -112,6 +112,7 @@ sealed class RasterDrawing<L extends RasterLayer> {
     required VmapNetworkOptions config,
     required void Function() onLoaded,
     void Function(Object error)? onError,
+    Duration Function(int failures) rest = restAfter,
   }) => switch (layer) {
     ImageLayer() => PictureDrawing(
       layer,
@@ -124,24 +125,28 @@ sealed class RasterDrawing<L extends RasterLayer> {
       config: config,
       onLoaded: onLoaded,
       onError: onError,
+      rest: rest,
     ),
     HillshadeLayer() => ShadedTiles(
       layer,
       config: config,
       onLoaded: onLoaded,
       onError: onError,
+      rest: rest,
     ),
     ColorReliefLayer() => ReliefTiles(
       layer,
       config: config,
       onLoaded: onLoaded,
       onError: onError,
+      rest: rest,
     ),
     TerrainLayer() => TerrainTiles(
       layer,
       config: config,
       onLoaded: onLoaded,
       onError: onError,
+      rest: rest,
     ),
   };
 
@@ -361,7 +366,9 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     required super.config,
     required super.onLoaded,
     required super.onError,
-  }) : deepestZoom = layer.sourceMaxZoom ?? 22 {
+    required Duration Function(int failures) rest,
+  }) : _retry = RetryTimer(rest: rest),
+       deepestZoom = layer.sourceMaxZoom ?? 22 {
     final TiledRasterLayer(:tiles, :tileJsonUrl, :cover) = layer;
     if (tiles != null) {
       _use(tiles, cover);
@@ -432,10 +439,11 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     int y,
   );
 
-  int _failures = 0;
+  /// Reads again what the layer needs before it can draw.
+  final RetryTimer _retry;
 
   /// Runs [read], what the layer needs before it can draw, until it
-  /// succeeds, resting by [restAfter] after each failure.
+  /// succeeds.
   Future<void> _keepTrying(Future<void> Function() read) async {
     try {
       await read();
@@ -443,9 +451,7 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     } catch (e) {
       if (closed) return;
       onError?.call(e);
-      Timer(restAfter(++_failures), () {
-        if (!closed) _keepTrying(read);
-      });
+      _retry.later(() => _keepTrying(read));
     }
   }
 
@@ -862,6 +868,7 @@ abstract class TileDrawing<L extends TiledRasterLayer>
   @override
   void close() {
     super.close();
+    _retry.stop();
     tileStore?.close();
     for (final t in heldTiles.values) {
       t.image?.dispose();
@@ -877,6 +884,7 @@ final class PictureTiles extends TileDrawing<PictureTileLayer> {
     required super.config,
     required super.onLoaded,
     required super.onError,
+    required super.rest,
   });
 
   /// Tiles meet edge to edge, unsmoothed, so neither a gap nor a stretched

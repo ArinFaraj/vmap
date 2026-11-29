@@ -143,7 +143,7 @@ void main() {
     expect(await _paintUntilLoaded(drawing, loaded), 1);
   });
 
-  test('a layer whose TileJSON failed reads it again after a rest', () async {
+  test('a layer whose TileJSON failed reads it again', () async {
     var asked = 0;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
@@ -172,10 +172,11 @@ void main() {
         if (!loaded.isCompleted) loaded.complete();
       },
       onError: errors.add,
+      rest: (_) => const Duration(milliseconds: 50),
     );
     addTearDown(drawing.close);
 
-    await loaded.future.timeout(const Duration(seconds: 6));
+    await loaded.future.timeout(const Duration(seconds: 5));
     expect(asked, 2);
     expect(errors, [isA<HttpFailure>()]);
   });

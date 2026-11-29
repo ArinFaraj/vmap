@@ -31,6 +31,7 @@ TilePool _poolOf(
   HttpServer server, {
   void Function(TileId id)? loaded,
   void Function(TileId id)? failed,
+  Duration Function(int failures) rest = restAfter,
 }) {
   final style = <String, Object?>{
     'version': 8,
@@ -53,6 +54,7 @@ TilePool _poolOf(
     onLoaded: (id, _) => loaded?.call(id),
     shared: SharedFetches().fetch,
     onFailed: (id, _) => failed?.call(id),
+    rest: rest,
   );
   addTearDown(pool.close);
   return pool;
@@ -189,6 +191,7 @@ void main() {
         onLoaded: (_, _) {},
         shared: SharedFetches().fetch,
         onFailed: (_, _) {},
+        rest: (_) => const Duration(milliseconds: 100),
       );
       addTearDown(pool.close);
       await _until(() => pool.startError != null);
@@ -208,16 +211,31 @@ void main() {
         ..statusCode = 500
         ..close();
     });
-    final pool = _poolOf(server);
+    final pool = _poolOf(server, rest: (_) => const Duration(hours: 1));
     await _until(() => pool.startError != null);
 
-    final watch = Stopwatch()..start();
-    while (watch.elapsed < const Duration(seconds: 1)) {
+    for (var frame = 0; frame < 20; frame++) {
       pool.want(const [TileId(1, 0, 0)]);
       await Future<void>.delayed(const Duration(milliseconds: 16));
     }
     expect(asked, 1);
     expect(pool.workerCount, 0);
+  });
+
+  test('a source closed while it rests does not start again', () async {
+    var asked = 0;
+    final server = await _serve((request) {
+      asked++;
+      request.response
+        ..statusCode = 500
+        ..close();
+    });
+    final pool = _poolOf(server, rest: (_) => const Duration(milliseconds: 50));
+    await _until(() => pool.startError != null);
+    pool.close();
+
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(asked, 1);
   });
 
   test('a tile set the server replaced is deleted from the cache', () async {
