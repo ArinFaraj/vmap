@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../platform.dart';
@@ -18,6 +20,48 @@ String? tileTemplate(Object? tiles) {
   ];
   return all.isEmpty ? null : all.join(' ');
 }
+
+/// What the TileJSON document at [url] says: the addresses of its tiles as
+/// one template, the deepest zoom it has tiles for, and the credit it asks
+/// for on one line.
+Future<({String template, int? maxZoom, String? attribution})> readTileJson(
+  Net client,
+  String url,
+  Map<String, String> headers,
+) async {
+  final reply = await client.get(
+    url,
+    headers,
+    timeout: const Duration(seconds: 10),
+  );
+  final json = jsonDecode(utf8.decode(reply.okBody(url)));
+  if (json is! Map<String, Object?>) {
+    throw FormatException('The TileJSON at $url is not an object');
+  }
+  final template =
+      tileTemplate(json['tiles']) ??
+      (throw FormatException('The TileJSON at $url lists no tiles'));
+  return (
+    template: template,
+    maxZoom: switch (json['maxzoom']) {
+      final num deepest => deepest.toInt(),
+      _ => null,
+    },
+    attribution: switch (json['attribution']) {
+      final String credit => credit.replaceAll('\n', ' '),
+      _ => null,
+    },
+  );
+}
+
+/// The most failures in a row [restAfter] waits longer for.
+const restLongestAfter = 8;
+
+/// How long to wait before asking again for what failed [failures] times
+/// in a row: three seconds, twice as long after each failure more, up to
+/// about six minutes, so what is missing is not asked for over and over.
+Duration restAfter(int failures) =>
+    Duration(milliseconds: 3000 << (math.min(failures, restLongestAfter) - 1));
 
 /// Where a tile is at each address of [template], the one to ask first
 /// leading. Tiles are spread over the addresses so no one host serves all.

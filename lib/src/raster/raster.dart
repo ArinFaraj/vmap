@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -514,23 +513,24 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     int y,
   );
 
+  int _resolveFailures = 0;
+
+  /// Reads the layer's TileJSON, and on failure tries again after a rest.
   Future<void> _resolve(String tileJsonUrl, TileCover cover) async {
     try {
-      final reply = await _client.get(
-        tileJsonUrl,
-        config.headers,
-        timeout: const Duration(seconds: 10),
-      );
-      final json = jsonDecode(utf8.decode(reply.bytes)) as Map<String, dynamic>;
-      final deepest = json['maxzoom'];
-      if (deepest is num) deepestZoom = deepest.toInt();
-      if (json['attribution'] case final String credit) attribution = credit;
-      if (tileTemplate(json['tiles']) case final template?) {
-        _use(template, cover);
-      }
-      if (!closed) onLoaded();
+      final (:template, maxZoom: deepest, attribution: credit) =
+          await readTileJson(_client, tileJsonUrl, config.headers);
+      if (closed) return;
+      if (deepest != null) deepestZoom = deepest;
+      if (credit != null) attribution = credit;
+      _use(template, cover);
+      onLoaded();
     } catch (e) {
-      if (!closed) onError?.call(e);
+      if (closed) return;
+      onError?.call(e);
+      Timer(restAfter(++_resolveFailures), () {
+        if (!closed) _resolve(tileJsonUrl, cover);
+      });
     }
   }
 

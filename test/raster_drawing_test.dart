@@ -143,6 +143,43 @@ void main() {
     expect(await _paintUntilLoaded(drawing, loaded), 1);
   });
 
+  test('a layer whose TileJSON failed reads it again after a rest', () async {
+    var asked = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      if (asked++ == 0) {
+        request.response.statusCode = 503;
+      } else {
+        request.response.write('{"tiles":["http://127.0.0.1:1/{z}/{x}/{y}"]}');
+      }
+      request.response.close();
+    });
+    final errors = <Object>[];
+    final loaded = Completer<void>();
+    final drawing = RasterDrawing.of(
+      PictureTileLayer(
+        minZoom: 0,
+        maxZoom: 24,
+        opacity: (_) => 1,
+        tileJsonUrl: 'http://127.0.0.1:${server.port}/tiles.json',
+        tiles: null,
+        tileSize: 256,
+        sourceMaxZoom: 0,
+      ),
+      config: const VmapNetworkOptions(userAgent: 'test'),
+      onLoaded: () {
+        if (!loaded.isCompleted) loaded.complete();
+      },
+      onError: errors.add,
+    );
+    addTearDown(drawing.close);
+
+    await loaded.future.timeout(const Duration(seconds: 6));
+    expect(asked, 2);
+    expect(errors, [isA<HttpFailure>()]);
+  });
+
   test('a picture tile that cannot be read on disk is fetched again', () async {
     final png = await _png(256, const ui.Color(0xFF3366CC));
     final server = await _serve(png);

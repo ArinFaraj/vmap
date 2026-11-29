@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import '../camera/camera.dart';
+import '../net/net.dart';
 import '../trace.dart';
 import 'extrusion.dart';
 import 'far_buildings.dart';
@@ -295,23 +296,19 @@ class TileRetries {
   /// Notes that tile [id] could not be had at [nowMs]. Data it could not
   /// read will not read better soon, so it waits the longest at once.
   void fail(TileId id, int nowMs, {required bool corrupt}) {
-    final times = corrupt ? _doublings + 1 : (_failed[id]?.times ?? 0) + 1;
+    final times = corrupt ? restLongestAfter : (_failed[id]?.times ?? 0) + 1;
     _failed[id] = (atMs: nowMs, times: times);
   }
 
   /// Forgets that tile [id] failed, now that it loaded.
   void loaded(TileId id) => _failed.remove(id);
 
-  static const _doublings = 7;
-
-  /// Whether tile [id] failed too lately to ask for it again: three seconds
-  /// after the first failure, twice as long after each one more, up to
-  /// about six minutes, so a missing tile is not asked for over and over.
+  /// Whether tile [id] failed too lately to ask for it again, by
+  /// [restAfter].
   bool resting(TileId id, int nowMs) {
     final f = _failed[id];
     if (f == null) return false;
-    final wait = 3000 << (math.min(f.times, _doublings + 1) - 1);
-    return nowMs - f.atMs < wait;
+    return nowMs - f.atMs < restAfter(f.times).inMilliseconds;
   }
 }
 

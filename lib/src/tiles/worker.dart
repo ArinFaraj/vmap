@@ -293,17 +293,11 @@ class TilePool {
       startError = e;
       _closeWorkers();
       _startFailures++;
-      Timer(_restAfter(_startFailures), () {
+      Timer(restAfter(_startFailures), () {
         if (!_closed) _starting = _start();
       });
     }
   }
-
-  /// How long a source that could not start waits before it tries again:
-  /// three seconds after the first failure, twice as long after each one
-  /// more, up to about six minutes, as a tile that failed does.
-  static Duration _restAfter(int failures) =>
-      Duration(milliseconds: 3000 << (math.min(failures, 8) - 1));
 
   void _use(String template) {
     _store?.close();
@@ -377,20 +371,10 @@ class TilePool {
   Future<String> _fetchTemplate(String tileJsonUrl) async {
     final client = Net(userAgent: config.userAgent);
     try {
-      final reply = await client.get(
-        tileJsonUrl,
-        config.headers,
-        timeout: const Duration(seconds: 10),
-      );
-      final json = jsonDecode(
-        utf8.decode(reply.okBody(tileJsonUrl)),
-      ) as Map<String, dynamic>;
-      final template = tileTemplate(json['tiles'])!;
-      final deepest = json['maxzoom'];
-      if (deepest is num) maxZoom = deepest.toInt();
-      if (json['attribution'] case final String credit) {
-        attribution = credit.replaceAll('\n', ' ');
-      }
+      final (:template, maxZoom: deepest, attribution: credit) =
+          await readTileJson(client, tileJsonUrl, config.headers);
+      if (deepest != null) maxZoom = deepest;
+      if (credit != null) attribution = credit;
       final file = _templateFile(tileJsonUrl);
       if (file != null) {
         await writeFile(
