@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -242,12 +241,12 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
         config.headers,
         timeout: const Duration(seconds: 30),
       );
-      if (reply.status != 200) throw HttpFailure(reply.status, url);
-      final codec = await ui.instantiateImageCodec(reply.bytes);
+      final bytes = reply.okBody(url);
+      final codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();
       codec.dispose();
       if (closed) return frame.image.dispose();
-      decodedFrom(frame.image, reply.bytes);
+      decodedFrom(frame.image, bytes);
       _picture = frame.image;
       _shader = ui.ImageShader(
         forShader(frame.image),
@@ -449,13 +448,12 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     } else if (PmTiles.handles(tileJsonUrl)) {
       _use(tileJsonUrl!, cover);
       if (layer.sourceMaxZoom == null) {
-        tileStore!.archive!.maxZoom.then((deepest) {
-          deepestZoom = deepest;
-          if (!closed) onLoaded();
-        }, onError: (_) {});
+        _keepTrying(
+          () async => deepestZoom = await tileStore!.archive!.maxZoom,
+        );
       }
     } else if (tileJsonUrl != null) {
-      _resolve(tileJsonUrl, cover);
+      _keepTrying(() => _resolve(tileJsonUrl, cover));
     }
   }
 
@@ -514,24 +512,30 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     int y,
   );
 
-  Future<void> _resolve(String tileJsonUrl, TileCover cover) async {
+  int _failures = 0;
+
+  /// Runs [read], what the layer needs before it can draw, until it
+  /// succeeds, resting by [restAfter] after each failure.
+  Future<void> _keepTrying(Future<void> Function() read) async {
     try {
-      final reply = await _client.get(
-        tileJsonUrl,
-        config.headers,
-        timeout: const Duration(seconds: 10),
-      );
-      final json = jsonDecode(utf8.decode(reply.bytes)) as Map<String, dynamic>;
-      final deepest = json['maxzoom'];
-      if (deepest is num) deepestZoom = deepest.toInt();
-      if (json['attribution'] case final String credit) attribution = credit;
-      if (tileTemplate(json['tiles']) case final template?) {
-        _use(template, cover);
-      }
+      await read();
       if (!closed) onLoaded();
     } catch (e) {
-      if (!closed) onError?.call(e);
+      if (closed) return;
+      onError?.call(e);
+      Timer(restAfter(++_failures), () {
+        if (!closed) _keepTrying(read);
+      });
     }
+  }
+
+  Future<void> _resolve(String tileJsonUrl, TileCover cover) async {
+    final (:template, maxZoom: deepest, attribution: credit) =
+        await readTileJson(_client, tileJsonUrl, config.headers);
+    if (closed) return;
+    if (deepest != null) deepestZoom = deepest;
+    if (credit != null) attribution = credit;
+    _use(template, cover);
   }
 
   /// The zoom of the tiles drawn at map zoom [zoom].

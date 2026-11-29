@@ -37,6 +37,56 @@ void main() {
     ]);
   });
 
+  test('a TileJSON is read from a 200 answer that lists tiles', () async {
+    final answers = <String, (int, String)>{
+      '/ok': (
+        200,
+        '{"tiles":["https://t/{z}/{x}/{y}"],"maxzoom":11.0,'
+            '"attribution":"one\\ntwo"}',
+      ),
+      '/bare': (200, '{"tiles":["https://t/{z}/{x}/{y}"]}'),
+      '/down': (503, '{"tiles":["https://t/{z}/{x}/{y}"]}'),
+      '/list': (200, '[]'),
+      '/empty': (200, '{"tiles":[]}'),
+    };
+    final server = await serve((request) {
+      final (status, body) = answers[request.uri.path]!;
+      request.response
+        ..statusCode = status
+        ..write(body)
+        ..close();
+    });
+    final client = Net(userAgent: 'test');
+    addTearDown(client.close);
+    Future<({String template, int? maxZoom, String? attribution})> read(
+      String path,
+    ) => readTileJson(client, 'http://127.0.0.1:${server.port}$path', {});
+
+    expect(await read('/ok'), (
+      template: 'https://t/{z}/{x}/{y}',
+      maxZoom: 11,
+      attribution: 'one two',
+    ));
+    expect(await read('/bare'), (
+      template: 'https://t/{z}/{x}/{y}',
+      maxZoom: null,
+      attribution: null,
+    ));
+    await expectLater(
+      read('/down'),
+      throwsA(isA<HttpFailure>().having((e) => e.status, 'status', 503)),
+    );
+    await expectLater(read('/list'), throwsFormatException);
+    await expectLater(read('/empty'), throwsFormatException);
+  });
+
+  test('what failed rests longer after each failure, up to a limit', () {
+    expect(
+      [for (var i = 1; i <= restLongestAfter + 2; i++) restAfter(i).inSeconds],
+      [3, 6, 12, 24, 48, 96, 192, 384, 384, 384],
+    );
+  });
+
   test('tiles are spread over the addresses, each with the rest behind it', () {
     const template = 'https://a/{z}/{x}/{y} https://b/{z}/{x}/{y}';
     expect(tileUrls(template, 5, 2, 2), ['https://a/5/2/2', 'https://b/5/2/2']);

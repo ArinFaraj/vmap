@@ -65,6 +65,26 @@ void _answerTileJson(HttpRequest request, int port) => request.response
 void main() {
   setUp(() => HttpOverrides.global = null);
 
+  test('a non-success TileJSON response cannot initialize a source', () async {
+    late final HttpServer server;
+    server = await _serve((request) {
+      request.response.statusCode = HttpStatus.serviceUnavailable;
+      _answerTileJson(request, server.port);
+    });
+    final pool = _poolOf(server);
+
+    await expectLater(
+      pool.keep(const TileId(0, 0, 0)),
+      throwsA(
+        isA<HttpFailure>().having(
+          (error) => error.status,
+          'status',
+          HttpStatus.serviceUnavailable,
+        ),
+      ),
+    );
+  });
+
   test('the pieces cut from one deepest tile share its download', () async {
     final asked = <String>[];
     late final HttpServer server;
@@ -179,6 +199,26 @@ void main() {
       expect(pool.startError, isNull);
     },
   );
+
+  test('a source that cannot start rests before it asks again', () async {
+    var asked = 0;
+    final server = await _serve((request) {
+      asked++;
+      request.response
+        ..statusCode = 500
+        ..close();
+    });
+    final pool = _poolOf(server);
+    await _until(() => pool.startError != null);
+
+    final watch = Stopwatch()..start();
+    while (watch.elapsed < const Duration(seconds: 1)) {
+      pool.want(const [TileId(1, 0, 0)]);
+      await Future<void>.delayed(const Duration(milliseconds: 16));
+    }
+    expect(asked, 1);
+    expect(pool.workerCount, 0);
+  });
 
   test('a tile set the server replaced is deleted from the cache', () async {
     const before = 'http://127.0.0.1:1/old/{z}/{x}/{y}';

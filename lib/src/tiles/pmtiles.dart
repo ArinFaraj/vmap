@@ -41,12 +41,12 @@ class PmTiles {
   bool get local => !_remote;
 
   /// The deepest zoom the archive has tiles for.
-  Future<int> get maxZoom async => (await (_header ??= _open())).maxZoom;
+  Future<int> get maxZoom async => (await _opened).maxZoom;
 
   /// The bytes of tile [z]/[x]/[y] as the archive's tile format has them,
   /// uncompressed, or an empty list when the archive has no such tile.
   Future<Uint8List> tile(int z, int x, int y) async {
-    final header = await (_header ??= _open());
+    final header = await _opened;
     if (z < header.minZoom || z > header.maxZoom) return Uint8List(0);
     final id = tileId(z, x, y);
     var entries = header.root;
@@ -114,6 +114,14 @@ class PmTiles {
     }
     return hi < 0 ? null : entries[hi];
   }
+
+  /// The header, read once. A read that failed is not kept, so the next
+  /// one asks again.
+  Future<_Header> get _opened =>
+      _header ??= _open().onError<Object>((error, stack) {
+        _header = null;
+        Error.throwWithStackTrace(error, stack);
+      });
 
   Future<_Header> _open() async {
     final head = await _read(0, 16384);

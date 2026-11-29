@@ -185,8 +185,7 @@ class TileStore {
     );
     if (reply.status == 204) return Uint8List(0);
     if (reply.status == 404) return null;
-    if (reply.status != 200) throw HttpFailure(reply.status, url);
-    return reply.bytes;
+    return reply.okBody(url);
   }
 
   void close() {

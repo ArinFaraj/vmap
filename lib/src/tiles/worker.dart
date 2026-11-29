@@ -125,6 +125,10 @@ class TilePool {
   bool _closed = false;
   Future<void>? _starting;
   Object? startError;
+  int _startFailures = 0;
+
+  /// How many workers are running.
+  int get workerCount => _workers.length;
 
   /// The credit the source's TileJSON asks for, once it has been read.
   String? attribution;
@@ -254,6 +258,8 @@ class TilePool {
       // the address once it is known.
       final spawned = _spawnWorkers(remembered ?? '');
       final fetched = _fetchTemplate(tileJsonUrl);
+      // Still awaited below; this keeps an early failure from going uncaught.
+      fetched.ignore();
       await spawned;
       if (_closed) return;
       if (remembered != null) {
@@ -285,7 +291,11 @@ class TilePool {
       _dispatch();
     } catch (e) {
       startError = e;
-      _starting = null;
+      _closeWorkers();
+      _startFailures++;
+      Timer(restAfter(_startFailures), () {
+        if (!_closed) _starting = _start();
+      });
     }
   }
 
@@ -361,18 +371,10 @@ class TilePool {
   Future<String> _fetchTemplate(String tileJsonUrl) async {
     final client = Net(userAgent: config.userAgent);
     try {
-      final reply = await client.get(
-        tileJsonUrl,
-        config.headers,
-        timeout: const Duration(seconds: 10),
-      );
-      final json = jsonDecode(utf8.decode(reply.bytes)) as Map<String, dynamic>;
-      final template = tileTemplate(json['tiles'])!;
-      final deepest = json['maxzoom'];
-      if (deepest is num) maxZoom = deepest.toInt();
-      if (json['attribution'] case final String credit) {
-        attribution = credit.replaceAll('\n', ' ');
-      }
+      final (:template, maxZoom: deepest, attribution: credit) =
+          await readTileJson(client, tileJsonUrl, config.headers);
+      if (deepest != null) maxZoom = deepest;
+      if (credit != null) attribution = credit;
       final file = _templateFile(tileJsonUrl);
       if (file != null) {
         await writeFile(
@@ -570,6 +572,10 @@ class TilePool {
       q.complete(null);
     }
     _queries.clear();
+    _closeWorkers();
+  }
+
+  void _closeWorkers() {
     for (final w in _workers) {
       w.close();
     }
@@ -656,7 +662,7 @@ Future<void> tileWorkerMain(
       if (data is! String) return tiles(data);
       try {
         final reply = await client.get(data, setup.config.headers);
-        return tiles(jsonDecode(utf8.decode(reply.bytes)));
+        return tiles(jsonDecode(utf8.decode(reply.okBody(data))));
       } catch (_) {
         return GeoJsonTiles(null);
       }
