@@ -10,10 +10,12 @@ on:
     paths:
       - tool/gen_shader_bundle.sh
       - lib/src/gpu/gpu_shim/web/shader_bundle_generated.dart
+      - .github/workflows/generated.yml
   pull_request:
     paths:
       - tool/gen_shader_bundle.sh
       - lib/src/gpu/gpu_shim/web/shader_bundle_generated.dart
+      - .github/workflows/generated.yml
   workflow_dispatch:
 
 jobs:
