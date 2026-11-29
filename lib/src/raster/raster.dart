@@ -448,13 +448,12 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     } else if (PmTiles.handles(tileJsonUrl)) {
       _use(tileJsonUrl!, cover);
       if (layer.sourceMaxZoom == null) {
-        tileStore!.archive!.maxZoom.then((deepest) {
-          deepestZoom = deepest;
-          if (!closed) onLoaded();
-        }, onError: (_) {});
+        _keepTrying(
+          () async => deepestZoom = await tileStore!.archive!.maxZoom,
+        );
       }
     } else if (tileJsonUrl != null) {
-      _resolve(tileJsonUrl, cover);
+      _keepTrying(() => _resolve(tileJsonUrl, cover));
     }
   }
 
@@ -513,25 +512,30 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     int y,
   );
 
-  int _resolveFailures = 0;
+  int _failures = 0;
 
-  /// Reads the layer's TileJSON, and on failure tries again after a rest.
-  Future<void> _resolve(String tileJsonUrl, TileCover cover) async {
+  /// Runs [read], what the layer needs before it can draw, until it
+  /// succeeds, resting by [restAfter] after each failure.
+  Future<void> _keepTrying(Future<void> Function() read) async {
     try {
-      final (:template, maxZoom: deepest, attribution: credit) =
-          await readTileJson(_client, tileJsonUrl, config.headers);
-      if (closed) return;
-      if (deepest != null) deepestZoom = deepest;
-      if (credit != null) attribution = credit;
-      _use(template, cover);
-      onLoaded();
+      await read();
+      if (!closed) onLoaded();
     } catch (e) {
       if (closed) return;
       onError?.call(e);
-      Timer(restAfter(++_resolveFailures), () {
-        if (!closed) _resolve(tileJsonUrl, cover);
+      Timer(restAfter(++_failures), () {
+        if (!closed) _keepTrying(read);
       });
     }
+  }
+
+  Future<void> _resolve(String tileJsonUrl, TileCover cover) async {
+    final (:template, maxZoom: deepest, attribution: credit) =
+        await readTileJson(_client, tileJsonUrl, config.headers);
+    if (closed) return;
+    if (deepest != null) deepestZoom = deepest;
+    if (credit != null) attribution = credit;
+    _use(template, cover);
   }
 
   /// The zoom of the tiles drawn at map zoom [zoom].
