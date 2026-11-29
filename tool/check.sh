@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.."
 for dir in . vmap_flutter_map example bench demo; do
   flutter pub get --directory "$dir" >/dev/null
 done
+dart run tool/build_web_worker.dart
 dart format --output=none --set-exit-if-changed \
   lib test tool bench/lib example/lib example/test demo/lib vmap_flutter_map
 flutter analyze

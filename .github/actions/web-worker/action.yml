@@ -1,0 +1,9 @@
+name: Build the web worker
+description: Compiles assets/vmap_worker.js, which is built rather than kept in git.
+runs:
+  using: composite
+  steps:
+    - run: flutter pub get
+      shell: bash
+    - run: dart run tool/build_web_worker.dart
+      shell: bash

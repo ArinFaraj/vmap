@@ -528,7 +528,7 @@ The [roadmap](ROADMAP.md) has each step and the decisions behind them.
 | run what CI checks: formatting, the analyzer and every package's tests | `tool/check.sh`, with `--gpu` on a Mac for the Flutter GPU tests too |
 | run the unit and golden tests | `flutter test` |
 | run the tests that draw with Flutter GPU, on a Mac | `flutter test --enable-impeller --enable-flutter-gpu --tags gpu` |
-| rebuild the web worker, when `test/web_worker_test.dart` fails | `dart run tool/build_web_worker.dart` |
+| build the web worker, which is not kept in git: once after cloning, and again when `test/web_worker_test.dart` fails | `dart run tool/build_web_worker.dart` |
 | run the example app | `flutter run`, in `example/` |
 | run the demo | `flutter run -d chrome --wasm`, in `demo/` |
 | run MapLibre's render tests against a checkout of maplibre-gl-js | `tool/render_suite.sh` |
