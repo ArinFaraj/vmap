@@ -54,7 +54,7 @@ code. `tool/check.sh` builds it too.
 | `assets/vmap_worker.js` (not in git) | `dart run tool/build_web_worker.dart` |
 | `lib/src/text/unicode_data.g.dart` | `dart run tool/gen_unicode.dart <ucd dir>` |
 | `test/fixtures/shaping.json` | `dart run tool/gen_shaping_fixtures.dart` |
-| `lib/src/gpu/gpu_shim/web/shader_bundle_generated.dart` | `tool/gen_shader_bundle.sh`, with flatc 24.3.25. CI checks the file is what it writes from the current Flutter's schema. |
+| `lib/src/gpu/gpu_shim/web/shader_bundle_generated.dart` | `tool/gen_shader_bundle.sh`, with flatc 24.3.25. The Generated code workflow checks every week that the file is what it writes from the current stable Flutter's schema. |
 
 ## Design
 
