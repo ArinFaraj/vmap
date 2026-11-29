@@ -523,20 +523,10 @@ The [roadmap](ROADMAP.md) has each step and the decisions behind them.
 
 ## Working on vmap
 
-| To | Run |
-| --- | --- |
-| run what CI checks: formatting, the analyzer and every package's tests | `tool/check.sh`, with `--gpu` on a Mac for the Flutter GPU tests too |
-| run the unit and golden tests | `flutter test` |
-| run the tests that draw with Flutter GPU, on a Mac | `flutter test --enable-impeller --enable-flutter-gpu --tags gpu` |
-| build the web worker, which is not kept in git: once after cloning, and again when `test/web_worker_test.dart` fails | `dart run tool/build_web_worker.dart` |
-| run the example app | `flutter run`, in `example/` |
-| run the demo | `flutter run -d chrome --wasm`, in `demo/` |
-| run MapLibre's render tests against a checkout of maplibre-gl-js | `tool/render_suite.sh` |
-| draw real styles next to MapLibre GL JS | `tool/compare_style.sh` |
-| draw the pictures on this page | `tool/readme_shots.sh` |
-
-Bugs and questions go to the
-[issue tracker](https://github.com/ArinFaraj/vmap/issues).
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build vmap, run its tests and
+send a change. Bugs and questions go to the
+[issue tracker](https://github.com/ArinFaraj/vmap/issues), and security
+issues to the private report [SECURITY.md](SECURITY.md) describes.
 
 ## License
 

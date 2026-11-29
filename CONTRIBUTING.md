@@ -1,0 +1,66 @@
+# Contributing to vmap
+
+Bug reports, fixes and new features are welcome. For a large change, open an
+issue first so the approach can be agreed before the work starts.
+
+## Setting up
+
+vmap needs Flutter 3.47.1 or newer. CI tests it on that version and on the
+latest stable release.
+
+```sh
+git clone https://github.com/ArinFaraj/vmap.git
+cd vmap
+dart run tool/build_web_worker.dart
+tool/check.sh
+```
+
+The web worker, `assets/vmap_worker.js`, is compiled from `lib` and is not
+kept in git. The tests and every web build need it, so build it once after
+cloning, and again when `test/web_worker_test.dart` says it is older than the
+code. `tool/check.sh` builds it too.
+
+## Commands
+
+| To | Run |
+| --- | --- |
+| run what CI checks: formatting, the analyzer, every package's tests and the publish dry run | `tool/check.sh`, with `--gpu` on a Mac for the Flutter GPU tests too |
+| run the unit and golden tests | `flutter test` |
+| run the tests that draw with Flutter GPU, on a Mac | `flutter test --enable-impeller --enable-flutter-gpu --tags gpu` |
+| build the web worker | `dart run tool/build_web_worker.dart` |
+| run the example app | `flutter run`, in `example/` |
+| run the demo | `flutter run -d chrome --wasm`, in `demo/` |
+| run MapLibre's render tests against a checkout of maplibre-gl-js | `tool/render_suite.sh` |
+| draw real styles next to MapLibre GL JS | `tool/compare_style.sh` |
+| draw the pictures in the README | `tool/readme_shots.sh` |
+
+## Pull requests
+
+- Open them against `main`, one change each.
+- A bug fix comes with a test that fails without it.
+- `tool/check.sh` passes. A change to the GPU renderer also passes
+  `tool/check.sh --gpu` on a Mac.
+- The first line of a commit message says what changed in 72 characters or
+  fewer. The body, when there is one, says why.
+- Code comments explain what the code cannot say for itself, such as a
+  platform quirk or a spec requirement. Most code needs none.
+- User facing changes get a line in `CHANGELOG.md` under the next version.
+
+## Generated files
+
+| File | Made by |
+| --- | --- |
+| `assets/vmap_worker.js` (not in git) | `dart run tool/build_web_worker.dart` |
+| `lib/src/text/unicode_data.g.dart` | `dart run tool/gen_unicode.dart <ucd dir>` |
+| `test/fixtures/shaping.json` | `dart run tool/gen_shaping_fixtures.dart` |
+| `lib/src/gpu/gpu_shim/web/shader_bundle_generated.dart` | `tool/gen_shader_bundle.sh`, with flatc 24.3.25 |
+
+## Design
+
+How the engine is built, and why, is in [doc/design](doc/design). The
+[roadmap](ROADMAP.md) says what comes next.
+
+## Security
+
+Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes,
+not in a public issue.
