@@ -118,7 +118,7 @@ coming from the network for the first time.
 
 ## The comparison picture
 
-![vmap and vector_map_tiles drawing the same style](images/compare.png)
+![vmap and vector_map_tiles drawing the same style](images/compare.webp)
 
 The same style, camera and tiles. vector_map_tiles reads a style one zoom
 level deeper than MapLibre does for the same view, so for this picture vmap
