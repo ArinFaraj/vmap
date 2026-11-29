@@ -1,0 +1,35 @@
+name: Generated code
+
+# The shader bundle reader follows Impeller's schema in the current stable
+# Flutter, so it is checked on a schedule rather than in every pull request.
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  push:
+    branches: [main]
+    paths:
+      - tool/gen_shader_bundle.sh
+      - lib/src/gpu/gpu_shim/web/shader_bundle_generated.dart
+  pull_request:
+    paths:
+      - tool/gen_shader_bundle.sh
+      - lib/src/gpu/gpu_shim/web/shader_bundle_generated.dart
+  workflow_dispatch:
+
+jobs:
+  shader-bundle-reader:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: flatc 24.3.25
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/flatc.zip" \
+            https://github.com/google/flatbuffers/releases/download/v24.3.25/Linux.flatc.binary.g++-13.zip
+          unzip -q "$RUNNER_TEMP/flatc.zip" -d "$RUNNER_TEMP/flatc"
+          echo "FLATC=$RUNNER_TEMP/flatc/flatc" >> "$GITHUB_ENV"
+      - run: tool/gen_shader_bundle.sh
+      - name: The committed reader is what the script writes
+        run: git diff --exit-code lib/src/gpu/gpu_shim/web/shader_bundle_generated.dart

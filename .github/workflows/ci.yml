@@ -27,8 +27,9 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - run: flutter pub get
       - uses: ./.github/actions/web-worker
-      - run: dart pub publish --to-archive="$RUNNER_TEMP/package.tar.gz" --skip-validation
+      - run: dart pub publish --to-archive="$RUNNER_TEMP/package.tar.gz"
       - name: The archive carries the web worker
         run: tar -ztf "$RUNNER_TEMP/package.tar.gz" | grep -qx assets/vmap_worker.js
       - uses: actions/upload-artifact@v7
@@ -37,23 +38,6 @@ jobs:
           path: ${{ runner.temp }}/package.tar.gz
           if-no-files-found: error
 
-  shader-bundle-reader:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - name: flatc 24.3.25
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/flatc.zip" \
-            https://github.com/google/flatbuffers/releases/download/v24.3.25/Linux.flatc.binary.g++-13.zip
-          unzip -q "$RUNNER_TEMP/flatc.zip" -d "$RUNNER_TEMP/flatc"
-          echo "FLATC=$RUNNER_TEMP/flatc/flatc" >> "$GITHUB_ENV"
-      - run: tool/gen_shader_bundle.sh
-      - name: The committed reader is what the script writes
-        run: git diff --exit-code lib/src/gpu/gpu_shim/web/shader_bundle_generated.dart
-
   minimum:
     runs-on: ubuntu-latest
     steps:
@@ -61,6 +45,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.47.1
+      - run: flutter pub get
       - uses: ./.github/actions/web-worker
       - run: flutter analyze lib test tool
       - run: flutter test
@@ -72,6 +57,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - run: flutter pub get
       - uses: ./.github/actions/web-worker
       - run: flutter test --enable-impeller --enable-flutter-gpu --tags gpu
 
@@ -82,6 +68,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - run: flutter pub get
       - uses: ./.github/actions/web-worker
       - run: flutter build web
         working-directory: example
