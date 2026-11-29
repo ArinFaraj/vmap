@@ -23,6 +23,7 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     required super.config,
     required super.onLoaded,
     required super.onError,
+    required super.rest,
   });
 
   /// See-through shading would be twice as dark where tiles lap, so the
@@ -331,6 +332,7 @@ final class ReliefTiles extends TileDrawing<ColorReliefLayer> {
     required super.config,
     required super.onLoaded,
     required super.onError,
+    required super.rest,
   });
 
   @override
@@ -670,6 +672,7 @@ final class TerrainTiles extends TileDrawing<TerrainLayer> {
     required super.config,
     required super.onLoaded,
     required super.onError,
+    required super.rest,
   });
 
   final DemTiles heights = DemTiles();
