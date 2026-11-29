@@ -32,12 +32,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Release the tag with its changelog entry
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          awk -v v="## $version" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
-          test -s notes.md
-          printf '\nOn pub.dev: https://pub.dev/packages/vmap/versions/%s\n' "$version" >> notes.md
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$version" --notes-file notes.md
+        run: tool/release.sh "$GITHUB_REF_NAME"

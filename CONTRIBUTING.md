@@ -33,6 +33,7 @@ code. `tool/check.sh` builds it too.
 | run MapLibre's render tests against a checkout of maplibre-gl-js | `tool/render_suite.sh` |
 | draw real styles next to MapLibre GL JS | `tool/compare_style.sh` |
 | draw the pictures in the README | `tool/readme_shots.sh` |
+| see the notes a release of version X.Y.Z will get | `tool/release_notes.sh X.Y.Z` |
 
 ## Pull requests
 
