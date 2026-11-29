@@ -1,3 +1,28 @@
+## 0.31.2
+
+- Fixed: a source whose TileJSON could not be loaded, with no address kept
+  from an earlier run, started a new set of tile workers every frame and
+  never closed the old ones, until the app ran out of memory. It now closes
+  them and tries again after 3 seconds, twice as long after each failure,
+  up to about six minutes.
+- Fixed: a TileJSON answered with an HTTP error, but a body that looked
+  right, was taken as the source's tiles.
+- Fixed: tiles read at the same time from a PMTiles file on the device
+  could fail.
+- Fixed: a raster layer whose TileJSON, or whose PMTiles archive's deepest
+  zoom, could not be read stayed blank until the map was reloaded. It now
+  tries again like a vector source.
+- Fixed: one failed read of a remote PMTiles archive's header failed every
+  tile of that archive until the map was reloaded.
+- Fixed: a GeoJSON address answered with an HTTP error was read as data.
+- A TileJSON that lists no tiles is now reported as an error instead of
+  drawing nothing.
+
+Thanks to [Mark Schmale](https://github.com/m-schmale) for the TileJSON and
+PMTiles fixes ([#18](https://github.com/ArinFaraj/vmap/pull/18),
+[#19](https://github.com/ArinFaraj/vmap/pull/19)), the first code in vmap from
+outside the project. Reviewing them is how the worker leak above was found.
+
 ## 0.31.1
 
 - Fixed: a GPU that refused the label text's texture or command buffer made
