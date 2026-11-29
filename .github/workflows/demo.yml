@@ -23,7 +23,7 @@ jobs:
         with:
           channel: stable
       - run: flutter pub get
-      - uses: ./.github/actions/web-worker
+      - run: dart run tool/build_web_worker.dart
       - run: flutter pub get
         working-directory: demo
       - run: >-
