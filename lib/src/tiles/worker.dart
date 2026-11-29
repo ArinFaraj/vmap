@@ -382,8 +382,9 @@ class TilePool {
         config.headers,
         timeout: const Duration(seconds: 10),
       );
-      if (reply.status != 200) throw HttpFailure(reply.status, tileJsonUrl);
-      final json = jsonDecode(utf8.decode(reply.bytes)) as Map<String, dynamic>;
+      final json = jsonDecode(
+        utf8.decode(reply.okBody(tileJsonUrl)),
+      ) as Map<String, dynamic>;
       final template = tileTemplate(json['tiles'])!;
       final deepest = json['maxzoom'];
       if (deepest is num) maxZoom = deepest.toInt();
@@ -677,7 +678,7 @@ Future<void> tileWorkerMain(
       if (data is! String) return tiles(data);
       try {
         final reply = await client.get(data, setup.config.headers);
-        return tiles(jsonDecode(utf8.decode(reply.bytes)));
+        return tiles(jsonDecode(utf8.decode(reply.okBody(data))));
       } catch (_) {
         return GeoJsonTiles(null);
       }

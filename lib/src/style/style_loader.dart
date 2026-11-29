@@ -49,8 +49,7 @@ Future<VmapError?> loadStyle(
       network.headers,
       timeout: const Duration(seconds: 10),
     );
-    if (reply.status != 200) throw HttpFailure(reply.status, url);
-    final body = utf8.decode(reply.bytes);
+    final body = utf8.decode(reply.okBody(url));
     await ready;
     if (!current() || body == remembered) return null;
     use(jsonDecode(body) as Map<String, Object?>);

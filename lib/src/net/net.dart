@@ -126,12 +126,10 @@ class SharedFetches {
       final reply = await (_net ??= Net(
         userAgent: userAgent,
       )).get(url, headers);
-      if (reply.status == 200) {
-        if (round == _round) kept?.keep(url, reply.bytes);
-        return reply.bytes;
-      }
       if (reply.status == 404) return null;
-      throw HttpFailure(reply.status, url);
+      final bytes = reply.okBody(url);
+      if (round == _round) kept?.keep(url, bytes);
+      return bytes;
     } catch (_) {
       if (round == _round) _fetched.remove(url);
       rethrow;

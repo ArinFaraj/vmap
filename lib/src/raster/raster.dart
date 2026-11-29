@@ -242,12 +242,12 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
         config.headers,
         timeout: const Duration(seconds: 30),
       );
-      if (reply.status != 200) throw HttpFailure(reply.status, url);
-      final codec = await ui.instantiateImageCodec(reply.bytes);
+      final bytes = reply.okBody(url);
+      final codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();
       codec.dispose();
       if (closed) return frame.image.dispose();
-      decodedFrom(frame.image, reply.bytes);
+      decodedFrom(frame.image, bytes);
       _picture = frame.image;
       _shader = ui.ImageShader(
         forShader(frame.image),

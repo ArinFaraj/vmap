@@ -7,6 +7,11 @@ class Reply {
 
   final int status;
   final Uint8List bytes;
+
+  /// The body of a 200 answer to [url]. Any other answer throws
+  /// [HttpFailure].
+  Uint8List okBody(String url) =>
+      status == 200 ? bytes : throw HttpFailure(status, url);
 }
 
 /// A server answered with something other than what was asked for.

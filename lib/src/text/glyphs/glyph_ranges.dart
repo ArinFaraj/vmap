@@ -102,9 +102,7 @@ class GlyphRanges implements PbfGlyphs {
 
   Future<Uint8List?> _fetchDirectly(String url) async {
     final reply = await (_net ??= Net(userAgent: userAgent)).get(url, headers);
-    if (reply.status == 200) return reply.bytes;
-    if (reply.status == 404) return null;
-    throw HttpFailure(reply.status, url);
+    return reply.status == 404 ? null : reply.okBody(url);
   }
 
   void close() {
