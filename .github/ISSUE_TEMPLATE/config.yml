@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: API reference
+    url: https://pub.dev/documentation/vmap/latest/
+    about: Every class and option, with examples.
+  - name: Live demo
+    url: https://arinfaraj.github.io/vmap/
+    about: See what vmap draws, in the browser.

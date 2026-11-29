@@ -1,0 +1,16 @@
+name: Feature request
+description: Something vmap should do that it does not.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: What you are trying to build, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+      description: The API or behaviour you have in mind, and how MapLibre or another map does it, if it does.

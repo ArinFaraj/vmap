@@ -1,0 +1,50 @@
+name: Bug report
+description: Something vmap draws or does wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead. A screenshot next to MapLibre GL JS helps for drawing bugs.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      description: The smallest code, style URL or camera position that shows it.
+      render: dart
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: vmap version
+      placeholder: "0.31.1"
+    validations:
+      required: true
+  - type: textarea
+    id: flutter
+    attributes:
+      label: Flutter version
+      description: The output of `flutter --version`.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: Platforms it happens on
+      options:
+        - label: Android
+        - label: iOS
+        - label: macOS
+        - label: Windows
+        - label: Linux
+        - label: Web
+  - type: input
+    id: device
+    attributes:
+      label: Device and GPU
+      description: For a drawing or speed bug, the device, and the GPU or browser if you know it.

@@ -3,9 +3,7 @@
 vmap is a map engine for Flutter: its own widget and camera, MapLibre
 styles, and a renderer on Flutter GPU, with a small adapter for apps that
 use flutter_map. It began as a flutter_map layer drawn with the canvas; the
-[changelog](CHANGELOG.md) has that history, and
-[doc/design/history](doc/design/history) the reviews and the naming that
-shaped the engine.
+[changelog](CHANGELOG.md) has that history.
 
 ## Status
 
@@ -30,8 +28,7 @@ shaped the engine.
 ## Decided
 
 - **vmap is the engine**, under the name it had as a flutter_map layer
-  (decided 2026-10-21,
-  [doc/design/history/naming.md](doc/design/history/naming.md)): the map
+  (decided 2026-10-21, [naming notes](https://github.com/ArinFaraj/vmap/blob/889dbe874aaa2778b3770a3a667df505357a4e35/doc/design/history/naming.md)): the map
   widget, the camera, styles, tiles, labels and the GPU renderer, built in
   rather than in a second package.
 - **GPU first.** All new work is on the GPU renderer. The canvas renderer is
