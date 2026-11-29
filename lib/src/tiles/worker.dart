@@ -125,6 +125,10 @@ class TilePool {
   bool _closed = false;
   Future<void>? _starting;
   Object? startError;
+  int _startFailures = 0;
+
+  /// How many workers are running.
+  int get workerCount => _workers.length;
 
   /// The credit the source's TileJSON asks for, once it has been read.
   String? attribution;
@@ -254,11 +258,8 @@ class TilePool {
       // the address once it is known.
       final spawned = _spawnWorkers(remembered ?? '');
       final fetched = _fetchTemplate(tileJsonUrl);
-      // The TileJSON response can fail before the workers are ready. Observe
-      // that failure now so the await below can handle it after startup.
-      unawaited(
-        fetched.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
-      );
+      // Still awaited below; this keeps an early failure from going uncaught.
+      fetched.ignore();
       await spawned;
       if (_closed) return;
       if (remembered != null) {
@@ -290,9 +291,19 @@ class TilePool {
       _dispatch();
     } catch (e) {
       startError = e;
-      _starting = null;
+      _closeWorkers();
+      _startFailures++;
+      Timer(_restAfter(_startFailures), () {
+        if (!_closed) _starting = _start();
+      });
     }
   }
+
+  /// How long a source that could not start waits before it tries again:
+  /// three seconds after the first failure, twice as long after each one
+  /// more, up to about six minutes, as a tile that failed does.
+  static Duration _restAfter(int failures) =>
+      Duration(milliseconds: 3000 << (math.min(failures, 8) - 1));
 
   void _use(String template) {
     _store?.close();
@@ -576,6 +587,10 @@ class TilePool {
       q.complete(null);
     }
     _queries.clear();
+    _closeWorkers();
+  }
+
+  void _closeWorkers() {
     for (final w in _workers) {
       w.close();
     }

@@ -15,6 +15,7 @@ void main() {
     await archive.writeAsBytes(contents);
     final slices = FileSlices(archive.path);
     addTearDown(slices.close);
+    // Opens the one shared handle first: cold reads each open their own.
     await slices.read(0, 1);
 
     const ranges = [(71, 19), (492, 104), (3041, 35), (192, 80)];

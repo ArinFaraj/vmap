@@ -200,6 +200,26 @@ void main() {
     },
   );
 
+  test('a source that cannot start rests before it asks again', () async {
+    var asked = 0;
+    final server = await _serve((request) {
+      asked++;
+      request.response
+        ..statusCode = 500
+        ..close();
+    });
+    final pool = _poolOf(server);
+    await _until(() => pool.startError != null);
+
+    final watch = Stopwatch()..start();
+    while (watch.elapsed < const Duration(seconds: 1)) {
+      pool.want(const [TileId(1, 0, 0)]);
+      await Future<void>.delayed(const Duration(milliseconds: 16));
+    }
+    expect(asked, 1);
+    expect(pool.workerCount, 0);
+  });
+
   test('a tile set the server replaced is deleted from the cache', () async {
     const before = 'http://127.0.0.1:1/old/{z}/{x}/{y}';
     final server = await _serve((request) {
