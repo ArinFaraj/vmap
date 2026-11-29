@@ -28,10 +28,14 @@ Future<void> main(List<String> arguments) async {
   }
   final sdk = '$root/bin/cache/flutter_web_sdk';
   if (!File('$sdk/libraries.json').existsSync()) {
-    stderr.writeln(
-      'No web SDK in $sdk. Run "flutter precache --web" and try again.',
-    );
-    exit(2);
+    final flutter = Platform.isWindows
+        ? '$root/bin/flutter.bat'
+        : '$root/bin/flutter';
+    final precache = await Process.run(flutter, ['precache', '--web']);
+    if (precache.exitCode != 0) {
+      stderr.write(precache.stderr);
+      exit(precache.exitCode);
+    }
   }
   final entry = File('.dart_tool/vmap/worker_entry.dart')
     ..createSync(recursive: true)

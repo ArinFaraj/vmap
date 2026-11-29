@@ -20,6 +20,23 @@ jobs:
           channel: stable
       - run: tool/check.sh
 
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - uses: ./.github/actions/web-worker
+      - run: dart pub publish --to-archive="$RUNNER_TEMP/package.tar.gz" --skip-validation
+      - name: The archive carries the web worker
+        run: tar -ztf "$RUNNER_TEMP/package.tar.gz" | grep -qx assets/vmap_worker.js
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-archive
+          path: ${{ runner.temp }}/package.tar.gz
+          if-no-files-found: error
+
   minimum:
     runs-on: ubuntu-latest
     steps:
@@ -27,7 +44,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.47.1
-      - run: flutter pub get
+      - uses: ./.github/actions/web-worker
       - run: flutter analyze lib test tool
       - run: flutter test
 
@@ -38,7 +55,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - run: flutter pub get
+      - uses: ./.github/actions/web-worker
       - run: flutter test --enable-impeller --enable-flutter-gpu --tags gpu
 
   example-web:
@@ -48,6 +65,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - uses: ./.github/actions/web-worker
       - run: flutter build web
         working-directory: example
 

@@ -13,7 +13,7 @@ void main() {
     expect(
       first,
       workerHeader(workerSourceHash(Directory('lib'))),
-      reason: 'Run dart run tool/build_web_worker.dart and commit the result.',
+      reason: 'Run dart run tool/build_web_worker.dart.',
     );
   });
 }

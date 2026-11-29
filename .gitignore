@@ -37,6 +37,10 @@ migrate_working_dir/
 # Generated code graph
 /docs/
 
+# The web worker, compiled by tool/build_web_worker.dart. It is published
+# (see .pubignore) but not kept in git.
+/assets/vmap_worker.js
+
 # The Android plugin module's build output
 /android/build/
 /android/.gradle/

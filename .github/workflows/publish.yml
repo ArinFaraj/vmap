@@ -9,10 +9,18 @@ jobs:
   check:
     uses: ./.github/workflows/ci.yml
 
+  # Publishes the archive CI's package job made, which holds the web worker
+  # it built: the worker is not kept in git.
   publish:
     needs: check
+    environment: pub.dev
     permissions:
       id-token: write
-    uses: dart-lang/setup-dart/.github/workflows/publish.yml@v1
-    with:
-      environment: pub.dev
+    runs-on: ubuntu-latest
+    steps:
+      - uses: dart-lang/setup-dart@v1
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-archive
+          path: ${{ runner.temp }}/
+      - run: dart pub publish --from-archive="$RUNNER_TEMP/package.tar.gz" --force
