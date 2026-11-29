@@ -2,8 +2,9 @@
 
 ## Supported versions
 
-Fixes are released for the latest version on
-[pub.dev](https://pub.dev/packages/vmap).
+Fixes are released for the latest minor version on
+[pub.dev](https://pub.dev/packages/vmap), and for an older minor version that
+apps still depend on when the fix applies to it, as 0.30.2 was after 0.31.0.
 
 ## Reporting a vulnerability
 
