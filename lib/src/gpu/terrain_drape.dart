@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../camera/globe.dart';
 import '../camera/view.dart';
 import '../platform.dart' show imagePixels;
@@ -33,7 +35,8 @@ class Drape {
 
   PassTarget? _atlas;
 
-  /// A second atlas, for a layer drawn whole at an opacity.
+  /// A second atlas, for a layer drawn whole at an opacity, made when a
+  /// style first shows one.
   PassTarget? _layerAtlas;
   int _height = 0;
 
@@ -188,12 +191,6 @@ class Drape {
   /// slot is drawn again.
   void _grow(int height) {
     _height = height;
-    gpu.Texture texture() => gpu.gpuContext.createTexture(
-      gpu.StorageMode.devicePrivate,
-      _width,
-      height,
-      format: _device.color,
-    );
     final depth = _device.scratch(
       _width,
       height,
@@ -202,12 +199,23 @@ class Drape {
     );
     // The atlas keeps the slots not drawn in a frame, so every pass on it
     // keeps what it holds, its first too.
-    _atlas = PassTarget(texture(), depth: depth, keeps: true);
-    _layerAtlas = PassTarget(texture(), depth: depth);
+    _atlas = PassTarget(_texture(), depth: depth, keeps: true);
+    _layerAtlas = null;
     for (final slot in _kept.values) {
       slot.key = null;
     }
   }
+
+  gpu.Texture _texture() => gpu.gpuContext.createTexture(
+    gpu.StorageMode.devicePrivate,
+    _width,
+    _height,
+    format: _device.color,
+  );
+
+  /// Whether the second atlas is there.
+  @visibleForTesting
+  bool get hasLayerAtlas => _layerAtlas != null;
 
   /// Draws the flat layers of every tile of ground under [view] into its
   /// slot, in a command buffer added to [buffers] ahead of the frame's.
@@ -437,21 +445,16 @@ class Drape {
       }
     }
 
-    void vector(
+    // On the globe without terrain the vector layers are laid on the
+    // sphere directly, as MapLibre draws them.
+    MapPass? vectorsIn(
       gpu.RenderPass pass,
-      List<StyleRun> runs,
-      int i,
       Float64List clip,
       double left,
       double top,
       double span,
     ) {
-      // On the globe without terrain the vector layers are laid on the
-      // sphere directly, as MapLibre draws them.
-      if (runs.isEmpty || (view.globe != null && frame.terrain == null)) {
-        return;
-      }
-      _device.blocks.frame[26] = _slots[i].$3 / span;
+      if (!vectorsInAtlas) return null;
       bool inSlot(TileDraw d) =>
           d.left < left + span &&
           d.left + d.size > left &&
@@ -476,84 +479,104 @@ class Drape {
 
       // Stand-ins too, clipped as the flat map clips them, so a tile still
       // loading leaves no hole in the ground.
-      MapPass(
-          _device,
-          pass,
-          frame,
-          clip,
-          fallback: [
-            for (final (s, tiles) in fallback.indexed)
-              filled(slotIdeal[s])
-                  ? const <TileDraw>[]
-                  : tiles.where(inSlot).toList(),
-          ],
-          ideal: slotIdeal,
-        )
-        ..standing = false
-        ..drawRuns(runs);
-      _device.blocks.frame[26] = dpr;
+      return MapPass(
+        _device,
+        pass,
+        frame,
+        clip,
+        fallback: [
+          for (final (s, tiles) in fallback.indexed)
+            filled(slotIdeal[s])
+                ? const <TileDraw>[]
+                : tiles.where(inSlot).toList(),
+        ],
+        ideal: slotIdeal,
+      )..standing = false;
+    }
+
+    // Draws [runs] into slot [i] in the style's order. The vector layers
+    // share one MapPass, which knows what the pass's stencil holds.
+    void layersIn(
+      gpu.RenderPass pass,
+      List<StyleRun> runs,
+      int i,
+      Float64List clip,
+      double left,
+      double top,
+      double span,
+    ) {
+      final vectors = vectorsIn(pass, clip, left, top, span);
+      final waiting = <StyleRun>[];
+      void flush() {
+        if (waiting.isEmpty) return;
+        if (vectors != null) {
+          _device.blocks.frame[26] = _slots[i].$3 / span;
+          vectors.drawRuns(waiting);
+          _device.blocks.frame[26] = dpr;
+        }
+        waiting.clear();
+      }
+
+      for (final run in runs) {
+        if (run.source >= 0) {
+          waiting.add(run);
+        } else if (run.background >= 0) {
+          flush();
+          _drawBackground(
+            pass,
+            clip,
+            left,
+            top,
+            span,
+            sheet.backgrounds[run.background],
+            context,
+            worldLeft: left + origin.dx,
+            worldTop: top + origin.dy,
+            zoom: view.zoom,
+          );
+        } else if (run.raster >= 0 && run.raster < frame.rasters.length) {
+          flush();
+          _drawPictures(pass, frame.rasters[run.raster], clip, left, top, span);
+        }
+      }
+      flush();
     }
 
     // As on the flat map, a layer drawn whole at an opacity is drawn apart,
     // into a second atlas, and laid over its slot at that opacity before
     // the layers above it are drawn.
-    final groups = <(StyleRun?, List<StyleRun>)>[(null, [])];
+    final groups = <(StyleRun?, double, List<StyleRun>)>[(null, 1, [])];
     for (final run in sheet.runs) {
-      if (sheet.runOpacity(run, context) == null) {
-        groups.last.$2.add(run);
-      } else {
-        groups.add((run, []));
+      final opacity = vectorsInAtlas ? sheet.runOpacity(run, context) : null;
+      if (opacity == null || opacity >= 1) {
+        groups.last.$3.add(run);
+      } else if (opacity > 0) {
+        groups.add((run, opacity, []));
       }
     }
+    if (sheet.layerOpacity.isEmpty) _layerAtlas = null;
     var pass = begin(_atlas!);
-    for (final (index, (apart, runs)) in groups.indexed) {
+    for (final (index, (apart, opacity, runs)) in groups.indexed) {
       if (apart != null) {
-        final opacity = sheet.runOpacity(apart, context)!;
-        if (opacity > 0) {
-          final alone = begin(_layerAtlas!);
-          inSlots(alone, (i, clip, left, top, span) {
-            vector(alone, [apart], i, clip, left, top, span);
-          });
-          pass = begin(_atlas!);
-          final into = pass;
-          inSlots(into, (i, clip, left, top, span) {
-            _lay(into, i, clip, left, top, span, opacity);
-          });
-        } else if (runs.isNotEmpty) {
-          pass = begin(_atlas!);
-        }
+        final above = _layerAtlas ??= PassTarget(
+          _texture(),
+          depth: _atlas!.depth,
+        );
+        final alone = begin(above);
+        inSlots(alone, (i, clip, left, top, span) {
+          layersIn(alone, [apart], i, clip, left, top, span);
+        });
+        pass = begin(_atlas!);
+        final into = pass;
+        inSlots(into, (i, clip, left, top, span) {
+          _lay(into, i, clip, left, top, span, opacity);
+        });
       }
+      if (index > 0 && runs.isEmpty) continue;
       final p = pass;
       inSlots(p, (i, clip, left, top, span) {
-        if (index == 0) {
-          _clearSlot(p, clip, span, left, top);
-          for (final run in sheet.runs) {
-            if (run.background >= 0) {
-              _drawBackground(
-                p,
-                clip,
-                left,
-                top,
-                span,
-                sheet.backgrounds[run.background],
-                context,
-                worldLeft: left + origin.dx,
-                worldTop: top + origin.dy,
-                zoom: view.zoom,
-              );
-            } else if (run.raster >= 0 && run.raster < frame.rasters.length) {
-              _drawPictures(
-                p,
-                frame.rasters[run.raster],
-                clip,
-                left,
-                top,
-                span,
-              );
-            }
-          }
-        }
-        vector(p, runs, i, clip, left, top, span);
+        if (index == 0) _clearSlot(p, clip, span, left, top);
+        layersIn(p, runs, i, clip, left, top, span);
       });
     }
   }
