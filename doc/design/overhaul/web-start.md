@@ -1,33 +1,102 @@
-# Web start: where the time goes, and what the experiment gains
+# Web start: where the time goes, and what was done about it
 
 Step 2B of round 2. [M] was measured, [R] read in the source, [J] judged.
 
 ## Result
 
 First full picture, flat Paris at zoom 14, 1280 by 800, median of 10 loads of
-each, taken in turns [M]:
+each, taken in turns, with the labels and look steps joined [M]:
 
 | Build | Full picture | Against MapLibre |
 | --- | --- | --- |
-| Before | 3,120 ms | 2.15 times |
-| Experiment, with nothing asked of the app | 2,473 ms | 1.70 times |
-| Experiment, with a start script in the page | 2,212 ms | 1.52 times |
-| MapLibre GL JS 6.23.1 | 1,454 ms | 1.00 |
+| Before | 3,050 ms | 2.28 times |
+| Now, with nothing asked of the app | 1,917 ms | 1.44 times |
+| Now, with the start script in the page | 1,708 ms | 1.28 times |
+| MapLibre GL JS 6.23.1 | 1,336 ms | 1.00 |
 
-- The goal of 1.0 times is not met. 29% of the time is gone, about 760 ms are
-  still missing.
-- Flutter's own start is about 310 ms (an empty page, to the end of its first
-  frame) [M]. That is a fifth of MapLibre's whole time, so Flutter alone does
-  not rule the goal out.
+- The target of 1.3 times is met here with the script, and not without it. 1.0
+  is not reached.
+- This machine has four cores, a software GPU and a server with no delay. Draw
+  calls are left out, for both maps. The ratio on a real GPU has to be measured
+  there: the experiment read 1.52 to 1.70 here and 1.9 to 2.1 on one.
+- Handing pictures to the page waits for the software GPU. With that left out
+  too, an earlier build of the same day read 1.25 with the script and 1.41
+  without, against 1.36 and 1.42 with it [M].
 - The last picture is the same in three views (flat Paris, tilted Paris, tilted
-  New York): no pixel differs by more than 1 in 255, which is also how far two
-  loads of the old build differ [M].
+  New York): no channel of a pixel differs by more than 2 of 255 [M].
 
-`tool/web_load.sh` gave 2.25 and 2.21 times before, 1.58 and 1.67 after, five
-loads each [M]. The machine has four cores, a software GPU and a server with
-no delay. Draw calls are left out, as always in that tool.
+## A correction
 
-## The steps
+The report of the experiment said that MapLibre fades its labels in for 300 ms
+at the start, too. It does not: `fadeDuration` is 0 until the map has been idle
+once (`map.ts`, line 4554) [R], and its first placement is whole. vmap now does
+the same: up to the first whole picture nothing fades, and labels are placed at
+once. From then on fades are as before.
+
+## What was done
+
+| Piece | Where |
+| --- | --- |
+| Workers start with the engine, the style does not wait for vmap's fonts, a missing glyph range builds only the labels again, `-O3` | the experiment |
+| `vmap_start.js`, a script a page may use to have the first view's tiles built while Flutter loads | `assets/`, README |
+| Nothing fades before the first whole picture, and a frame may prepare tiles for 12 ms until then | `frame_painter.dart`, `labels/` |
+| Labels wait for vmap's fonts rather than being drawn by Flutter and thrown away | `labels/`, `style_resources.dart` |
+| Roofs triangulated without a copy, no remainders in the inner loops: about 55 ms | `extrusion.dart` |
+| A tile's properties decoded when the style asks for them, not every name in every language. With the row above from 1.42 to 1.34 with the script, 1.54 to 1.42 without | `mvt.dart` |
+
+`onIdle` was told too early. It now also waits for sprites, glyphs and the names
+of tiles that were sent ahead of them, so it comes later than before by what
+those take. Four faults came to light with it, each of which could leave a load
+without its labels, and are fixed: `onIdle` did not wait for sprites and glyphs;
+a tile sent ahead of its names counted as done; a frame drawn before its page
+element existed was not drawn again; and any font Flutter loaded threw every
+label away. Of 64 loads since, 64 ended with their labels [M].
+
+## The start script
+
+It needs the style, the first view and the map's size. The style is an address
+or a style document; the built in styles gain nothing yet, as their palette
+cannot be read in a worker. A map that opens on another place, zoom or style
+ends in the same picture and only loses the head start [M]. The tests are in
+`test/ahead_test.dart`.
+
+## Tried, with no gain beyond the noise [M]
+
+One or three workers instead of two, no fade on bare ground alone, a glyph
+worker started early, a bigger frame budget alone, workers compiled to wasm, and
+glyph ranges asked for as soon as the style is there.
+
+## What is left
+
+- Tiles are the longest part: with the script the last one is built at about
+  1,190 of 1,540 ms in a load looked at closely, and each takes 90 to 210 ms
+  in a worker that has just started [M].
+- After it come 4 to 5 frames in which labels are placed and drawn, about
+  350 ms, half of it waiting for the software GPU [M].
+- Flutter's own start is about 310 ms (an empty page) [M].
+
+## Checks
+
+- MapLibre suite with `--gpu`: 1,418 of 1,778 in scope with the labels step,
+  1,417 with the look step too, floor 1,410 [M].
+- GPU tests: 34 pass. Package tests: all pass but "clearing the cache goes past a
+  folder it cannot delete", which cannot pass as the root user [M].
+- New York (40.7075, -74.0095, zoom 15.7, pitch 68, bearing 20) with the built in
+  styles settles and then asks for no frame in 15 s [M].
+- Native, this step alone against the start of the round: GPU memory of tiles
+  9% less in flat Paris, the same in tilted Paris and New York. A moving frame
+  takes 5.2 and 4.5 ms against 5.1 and 5.0. Tilted Paris is settled after 20.3,
+  21.5 and 19.7 s against 23.1, 22.5 and 23.4, on the software GPU [M].
+- Not checked: Firefox and Safari, a real GPU, a real network.
+
+## Measuring again
+
+- `tool/web_load.sh` for the medians.
+- `bench/lib/empty_web.dart` is the empty Flutter page.
+- `index.html?...&early=0` switches the start script off, `&frames=log` writes
+  what each frame drew and still waited for to the console.
+
+## The steps in the experiment
 
 One traced load of each. Tracing makes a load 10 to 15% slower, so these do not
 add up to the medians above. Times are in ms from opening the page [M].
@@ -41,8 +110,7 @@ add up to the medians above. Times are in ms from opening the page [M].
 | From the last tile built to the full picture | 480 | 810 | 110 |
 | Full picture | 3,560 | 2,529 | 1,667 |
 
-Loading and drawing overlap: tiles join the picture while others are built,
-and MapLibre's 300 ms label fade starts before its worker is done.
+Loading and drawing overlap: tiles join the picture while others are built.
 
 What held the start up before:
 
@@ -60,67 +128,14 @@ What held the start up before:
    still on their way, and `transferToImageBitmap` took 960 ms of the page's
    thread. On a software GPU this is too large.
 5. **The end.** Tile fades (200 ms), buildings rising (350 ms) and label fades
-   (300 ms) after the last tile. MapLibre has a 300 ms label fade too.
+   (300 ms) after the last tile. MapLibre fades nothing at the start.
 
 Processor time of a whole load, all threads: about 8.7 s before, 6.1 s in the
 experiment [M], 2.4 s for MapLibre and 0.3 s for the empty Flutter page (both
 from an earlier run). 2.4 s of the 6.1 are the browser compiling and collecting
 garbage on its own threads. With four cores that takes time from the map.
 
-## What the experiment does
-
-Medians from separate runs of 4 to 8 loads, so single steps are good to about
-100 ms [M].
-
-| Piece | Gain | Needs the app? |
-| --- | --- | --- |
-| Workers start with the engine; the style does not wait for vmap's fonts; a missing glyph range rebuilds only the labels; the worker script is compiled with `-O3` | about 330 ms | no |
-| Workers fetch the style and build the first view's tiles while Flutter loads, then hand them to the map | 260 ms by the 10 loads above, more in earlier runs | yes, a script in `index.html` |
-| The tile builder split into small functions, which the browser compiles sooner, and faster packing of points | about 150 to 300 ms | no |
-
-`-O3` drops implicit type checks and keeps range checks. `-O4` was about 5%
-faster in the workers but drops range checks, so it is not used.
-
-The start script has to know the first view (centre, zoom, size) and the style.
-A wrong place, a wrong zoom and a style address that does not exist were tried:
-the map still ended with the same picture [M], only the head start is lost.
-That case needs a test in the full build.
-
-Tried and dropped, no gain beyond the noise [M]: one or three workers instead
-of two, tiles shown without a fade on empty ground, starting the glyph worker
-early, letting a frame prepare several tiles, and workers compiled to wasm
-(encoding their answers took far longer).
-
-## What is left
-
-About 760 ms to MapLibre. In the traces, some 700 ms of it lie after the last
-tile is built: 810 ms against 110. In that time the page's thread is busy
-without a pause, with frames of 20 to 50 ms, tiles joining one a frame, two
-rounds of label placement and the fades.
-
-| Idea | Where | Expected [J] |
-| --- | --- | --- |
-| Split the paint function of the engine, which the browser spends about 315 ms compiling on a thread of its own, and the label placement (204 ms) | frame loop (2A), labels (2C) | 100 to 170 ms. Leaving that compiling out altogether gave up to 170 ms [M] |
-| Place labels once, when the first view's tiles are there, not after some of them | labels (2C) | about 100 ms |
-| Fewer frames before the first tiles are there | frame loop (2A) | not known, needs a real GPU |
-| Building walls: whole numbers without division in the inner loop | `extrusion.dart` (2A) | 35 ms of worker time |
-| Glyph ranges handed over by the workers and not fetched again; the shader bundle asked for by the page | 2B | 50 to 100 ms |
-
-Together this makes about 1.2 to 1.3 times on this machine [J]. Whether 1.0 can
-be reached depends on the GPU part, which a software driver shows too large.
-
-## Checks
-
-- MapLibre suite with `--gpu`: 1,418 of 1,778 in scope, floor 1,410 [M].
-- GPU tests: 34 pass. Tests of the adapter and the example pass [M].
-- Package tests: 496 pass, one fails: "clearing the cache goes past a folder it
-  cannot delete". It takes away write permission, which does not bind the root
-  user these tests ran as. The experiment does not touch that code [R].
-- Not checked: Firefox and Safari, a real GPU, a real network, native start
-  time and memory. The builder changes also run on phones; tests and the suite cover their output,
-  not their speed.
-
-## Every 100 ms
+## Every 100 ms, in the experiment
 
 Busy ms in each 100 ms, one traced load each [M]. "Tiles" is two workers
 together, so up to 200. "Raster" is Flutter's own drawing worker, "GPU" the
@@ -165,10 +180,3 @@ main thread of the browser's GPU process.
 | 3300 | 100 | 65 | 0 | 59 |  |  |  |  |  |  |  |
 | 3400 | 100 | 63 | 0 | 54 |  |  |  |  |  |  |  |
 | 3500 | 60 | 40 | 0 | 36 |  |  |  |  |  |  |  |
-
-## Measuring again
-
-- `tool/web_load.sh` for the medians.
-- `bench/lib/empty_web.dart` is the empty Flutter page.
-- `index.html?...&early=0` switches the start script off, `&frames=log` writes
-  what each frame drew and still waited for to the console.
