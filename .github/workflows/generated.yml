@@ -19,6 +19,18 @@ on:
   workflow_dispatch:
 
 jobs:
+  style-spec:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: vmap reads or lists every name in the newest style spec
+        run: dart run tool/check_spec.dart latest
+
   shader-bundle-reader:
     runs-on: ubuntu-latest
     steps:

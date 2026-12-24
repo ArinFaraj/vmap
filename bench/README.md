@@ -43,6 +43,11 @@ reads at start: `laps=1` sets the number of laps, `labels=off` hides the
 labels, and `style_file=<path on the device>` draws a style document from a
 file.
 
+`tool/fixed_views.sh` draws a set of views offscreen, on macOS or Linux, and
+prints what a frame of each costs: draws, binds, bytes written, tile bytes,
+Dart heap and paint time. Given an earlier run it prints both and says how
+many pixels of each picture changed.
+
 `tool/readme_shots.sh` draws the README's pictures, on macOS.
 
 In a browser: `flutter run -d chrome -t lib/main_web.dart`.

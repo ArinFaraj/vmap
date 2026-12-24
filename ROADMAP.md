@@ -11,9 +11,11 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
   OpenGL ES, an iPhone, a Mac, and in Chrome, Safari and Firefox. Windows
   and Linux are built by CI but not run yet. Where each platform stands,
   with sources: [doc/platform-support.md](doc/platform-support.md).
-- **Correctness.** The GPU renderer passes 1,394 of the 1,519 MapLibre
-  render tests in scope (92%; 1,401 of all 1,730, including ones out of
-  scope). On 2026-11-10, over the 21 views of the OpenFreeMap liberty,
+- **Correctness.** The GPU renderer passes 1,417 of the 1,778 render
+  tests of MapLibre GL JS 6.23.1 in scope (80%; 1,423 of all 1,873,
+  including ones out of scope). Earlier versions of this page gave 92%,
+  which left the tests listed as exceptions out of the count; the 6.14.0
+  suite counted this way stood at 86%. On 2026-11-10, over the 21 views of the OpenFreeMap liberty,
   bright and positron styles, 19 differed from MapLibre GL JS by 4.1% of
   pixels or less and two of those not at all. The two Tokyo views differed
   by 6.4% and 8.8% because the harness took their pictures before any label
@@ -102,6 +104,10 @@ Render tests that still fail and could matter to some styles:
 - Which line names flip to stay upright, decided as MapLibre does.
 - Line label collisions that tie with MapLibre's to a fraction of a pixel.
 - The globe and terrain tests (about 47).
+- What MapLibre added from 6.14 to 6.23: blend modes (56 tests), fog without
+  terrain, rounded fills, ambient light and occlusion, OKLab colours, and the
+  camera in symbol filters. `tool/style_spec_gaps.tsv` lists every name of
+  the style spec that vmap does not read.
 
 ## Later
 
@@ -134,12 +140,15 @@ Render tests that still fail and could matter to some styles:
 
 - `tool/render_suite.sh ~/projects/maplibre-gl-js <out> "" --gpu`: MapLibre's
   render tests, hidden, with the exceptions and out-of-scope lists in `tool/`.
-  CI runs it on the GPU on macOS against a pinned MapLibre commit and fails
-  below `tool/render_suite_floor.txt`, three under its 1,394: on the
-  runner `regressions/mapbox-gl-js#2762` and
-  `icon-size/property-function-plain` pass or fail with timing. A local
-  checkout with probe tests of our own in it counts a few more; the canvas
-  renderer passes 1,074 in such a checkout.
+  CI runs it on the GPU on macOS and Linux against MapLibre 6.23.1 and fails
+  below `tool/render_suite_floor.txt`, seven under the 1,417 of macOS: that
+  many tests pass or fail with timing, among them
+  `regressions/mapbox-gl-js#2762` and `#2769`,
+  `icon-halo-color/property-function` and
+  `icon-pixelratio-mismatch/default`.
+- `tool/fixed_views.sh`: what a frame of each fixed view costs in draws,
+  binds, bytes and Dart time, and its picture, against an earlier run.
+- `tool/targets.sh`: the overhaul's table of target numbers.
 - `tool/compare_style.sh`: real OpenFreeMap styles over real places against
   MapLibre GL JS with its right-to-left plugin.
 - The bench app's tour on a phone for frame times and memory

@@ -53,7 +53,7 @@ fi
 trap 'kill $server $mvt 2>/dev/null || true' EXIT
 
 mkdir -p "$out"
-printf '%s\n' "$filter" >"$out/filter"
+printf '%s\n' "$filter" >"$out/filter.txt"
 scope="$(cd "$(dirname "$0")" && pwd)/render_suite_out_of_scope.tsv"
 exceptions="$(cd "$(dirname "$0")" && pwd)/render_suite_exceptions.tsv"
 cd "$(dirname "$0")/../bench"
@@ -88,5 +88,5 @@ else
   run=("$app/Contents/MacOS/$(basename "$app" .app)")
 fi
 VMAP_BACKGROUND=1 "${run[@]}" >"$out/run.log" 2>&1 || true
-grep -E '^(flutter: )?(render suite|in scope|must pass):' "$out/run.log" || tail -20 "$out/run.log"
+grep -E '^(flutter: )?(render suite|in scope|must pass|must pass but failed):' "$out/run.log" || tail -20 "$out/run.log"
 echo "report: $out/index.html"

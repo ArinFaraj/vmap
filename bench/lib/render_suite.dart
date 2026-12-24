@@ -194,6 +194,12 @@ Future<void> _runAll() async {
         '${stale.isEmpty ? '' : ', ${stale.length} excepted but passing: '
                   '${stale.map((r) => r.id).join(' ')}'}',
       );
+      final failed = must.where((r) => !r.ok);
+      if (failed.isNotEmpty) {
+        debugPrint(
+          'must pass but failed: ${failed.map((r) => r.id).join(' ')}',
+        );
+      }
     }
   }
 }

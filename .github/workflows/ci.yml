@@ -19,6 +19,7 @@ jobs:
         with:
           channel: stable
       - run: tool/check.sh
+      - run: dart run tool/check_spec.dart
 
   package:
     runs-on: ubuntu-latest
@@ -51,9 +52,18 @@ jobs:
       - run: flutter test
 
   gpu:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - name: A software GPU
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers libegl1 libgl1-mesa-dri
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
