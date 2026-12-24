@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -12,16 +13,25 @@ export 'types.dart';
 const bool hasFiles = true;
 
 class Net {
-  Net({String userAgent = 'vmap', int? perHost})
+  Net({String userAgent = 'vmap', this.perHost})
     : _client = HttpClient()
         ..userAgent = userAgent
-        ..maxConnectionsPerHost = perHost
         ..connectionTimeout = const Duration(seconds: 10);
 
   final HttpClient _client;
 
-  /// Fetches [url]. The request is aborted when [cancel] is cancelled or
-  /// [timeout] passes.
+  /// The most requests to one host at a time. Kept here rather than by
+  /// [HttpClient], where a connection that hangs as it opens never gives
+  /// its place back.
+  final int? perHost;
+  final Map<String, _Host> _hosts = {};
+
+  /// Calls off each request under way.
+  final Set<void Function(Object error)> _open = {};
+  bool _closed = false;
+
+  /// Fetches [url]. The request is aborted when [cancel] is cancelled, or
+  /// when connecting or answering takes longer than [timeout].
   Future<Reply> get(
     String url,
     Map<String, String> headers, {
@@ -29,29 +39,100 @@ class Net {
     Cancel? cancel,
   }) async {
     if (cancel?.cancelled ?? false) throw const Cancelled();
-    final request = await _client.getUrl(Uri.parse(url));
-    headers.forEach(request.headers.set);
-    var timedOut = false;
-    final timer = Timer(timeout, () {
-      timedOut = true;
-      request.abort(TimeoutException('No answer from $url', timeout));
-    });
-    cancel?.onCancel(() => request.abort(const Cancelled()));
-    try {
-      final response = await request.close();
+    if (_closed) throw const HttpException('The client is closed');
+    final uri = Uri.parse(url);
+    final aborted = Completer<Never>()..future.ignore();
+    Object? failure;
+    HttpClientRequest? request;
+    void abort(Object error) {
+      if (failure != null) return;
+      failure = error;
+      request?.abort(error);
+      aborted.completeError(error, StackTrace.current);
+    }
+
+    Timer? timer;
+    void rearm() {
+      timer?.cancel();
+      timer = Timer(
+        timeout,
+        () => abort(TimeoutException('No answer from $url', timeout)),
+      );
+    }
+
+    Future<Reply> fetch() async {
+      final opened = request = await _client.getUrl(uri);
+      if (failure case final error?) {
+        opened
+          ..done.ignore()
+          ..abort(error);
+        throw error;
+      }
+      rearm();
+      headers.forEach(opened.headers.set);
+      final response = await opened.close();
       final builder = BytesBuilder(copy: false);
       await response.forEach(builder.add);
       return Reply(response.statusCode, builder.takeBytes());
+    }
+
+    _open.add(abort);
+    cancel?.onCancel(() => abort(const Cancelled()));
+    final host = perHost == null
+        ? null
+        : _hosts['${uri.scheme}://${uri.authority}'] ??= _Host(perHost!);
+    final place = host?.enter();
+    try {
+      if (place != null) await Future.any([place.future, aborted.future]);
+      rearm();
+      return await Future.any([fetch(), aborted.future]);
     } catch (_) {
-      if (timedOut) throw TimeoutException('No answer from $url', timeout);
-      if (cancel?.cancelled ?? false) throw const Cancelled();
+      if (failure case final error?) throw error;
       rethrow;
     } finally {
-      timer.cancel();
+      timer?.cancel();
+      _open.remove(abort);
+      if (place != null) host!.leave(place);
     }
   }
 
-  void close() => _client.close(force: true);
+  void close() {
+    _closed = true;
+    for (final abort in _open.toList()) {
+      abort(const HttpException('The client was closed'));
+    }
+    _client.close(force: true);
+  }
+}
+
+/// The places for requests to one host, given out in turn.
+class _Host {
+  _Host(this.places);
+
+  final int places;
+  final Set<Completer<void>> _in = {};
+  final Queue<Completer<void>> _waiting = Queue();
+
+  /// Asks for a place, had once the answer completes.
+  Completer<void> enter() {
+    final place = Completer<void>();
+    _waiting.add(place);
+    _admit();
+    return place;
+  }
+
+  void leave(Completer<void> place) {
+    if (!_in.remove(place)) _waiting.remove(place);
+    _admit();
+  }
+
+  void _admit() {
+    while (_in.length < places && _waiting.isNotEmpty) {
+      final next = _waiting.removeFirst();
+      _in.add(next);
+      next.complete();
+    }
+  }
 }
 
 bool fileExists(String path) => File(path).existsSync();

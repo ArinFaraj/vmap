@@ -1,0 +1,372 @@
+@TestOn('vm')
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/vmap.dart';
+
+const _plain = <String, Object?>{
+  'version': 8,
+  'sources': <String, Object?>{},
+  'layers': [
+    {
+      'id': 'land',
+      'type': 'background',
+      'paint': {'background-color': '#eeeeee'},
+    },
+  ],
+};
+
+const _canvas = VmapRenderOptions(renderer: VmapRenderer.canvas);
+
+/// Lets sockets and isolates run, and the map draw, for [ms].
+Future<void> _run(WidgetTester tester, int ms) async {
+  for (var i = 0; i < ms ~/ 50; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+Future<void> _until(WidgetTester tester, bool Function() done) async {
+  for (var i = 0; i < 100 && !done(); i++) {
+    await _run(tester, 50);
+  }
+  expect(done(), isTrue, reason: 'timed out');
+}
+
+double _coverOpacity(WidgetTester tester) => tester
+    .widget<AnimatedOpacity>(
+      find.ancestor(
+        of: find.text('loading'),
+        matching: find.byType(AnimatedOpacity),
+      ),
+    )
+    .opacity;
+
+Widget _ltr(Widget child) =>
+    Directionality(textDirection: TextDirection.ltr, child: child);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final noNetwork = HttpOverrides.current;
+  tearDown(() => HttpOverrides.global = noNetwork);
+
+  late HttpServer server;
+  late bool down;
+  late List<String> asked;
+
+  Future<void> start(WidgetTester tester) async {
+    HttpOverrides.global = null;
+    down = true;
+    asked = [];
+    server = (await tester.runAsync(
+      () => HttpServer.bind(InternetAddress.loopbackIPv4, 0),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      asked.add(request.uri.path);
+      final response = request.response;
+      if (down) {
+        response.statusCode = 503;
+      } else if (request.uri.path == '/tiles.json') {
+        response.write(
+          jsonEncode({
+            'tiles': ['http://127.0.0.1:${server.port}/{z}/{x}/{y}'],
+            'maxzoom': 2,
+          }),
+        );
+      } else if (request.uri.path.startsWith('/style')) {
+        response.write(jsonEncode(_plain));
+      } else {
+        response.statusCode = 204;
+      }
+      response.close();
+    });
+  }
+
+  String at(String path) => 'http://127.0.0.1:${server.port}$path';
+
+  testWidgets('a source that cannot start is told, and the cover goes', (
+    tester,
+  ) async {
+    await start(tester);
+    final errors = <VmapError>[];
+    final controller = VmapController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _ltr(
+        Vmap(
+          controller: controller,
+          rendering: _canvas,
+          style: VmapStyle.builtIn(tileJsonUrl: at('/tiles.json')),
+          onError: errors.add,
+          loadingBuilder: (_) => const Text('loading'),
+        ),
+      ),
+    );
+    expect(_coverOpacity(tester), 1);
+    await _until(tester, () => errors.isNotEmpty);
+    await tester.pump();
+    expect(errors.first.kind, VmapErrorKind.tiles);
+    expect(errors.first.url, at('/tiles.json'));
+    expect(controller.engine!.error, isNotNull);
+    expect(_coverOpacity(tester), 0);
+
+    down = false;
+    await _until(tester, () => controller.engine!.error == null);
+    await _until(tester, () => controller.engine!.stats.tilesDrawn > 0);
+  });
+
+  testWidgets('a style that fails is asked for until it loads', (tester) async {
+    await start(tester);
+    final errors = <VmapError>[];
+    final controller = VmapController();
+    addTearDown(controller.dispose);
+    var loaded = 0;
+    await tester.pumpWidget(
+      _ltr(
+        Vmap(
+          controller: controller,
+          rendering: _canvas,
+          style: VmapStyle.url(at('/style')),
+          onError: errors.add,
+          onStyleLoaded: () => loaded++,
+          loadingBuilder: (_) => const Text('loading'),
+        ),
+      ),
+    );
+    await _until(tester, () => errors.isNotEmpty);
+    await tester.pump();
+    expect(errors.single.kind, VmapErrorKind.style);
+    expect(_coverOpacity(tester), 0);
+    expect(asked, hasLength(1));
+
+    down = false;
+    await _until(tester, () => loaded > 0);
+    expect(asked, hasLength(2));
+    expect(controller.engine!.error, isNull);
+    expect(controller.engine!.backgroundColor, const Color(0xFFEEEEEE));
+
+    await _run(tester, 4000);
+    expect(asked, hasLength(2));
+    expect(loaded, 1);
+  });
+
+  testWidgets('a style no longer wanted is not asked for again', (
+    tester,
+  ) async {
+    await start(tester);
+    final errors = <VmapError>[];
+    Widget map(VmapStyle style) =>
+        _ltr(Vmap(rendering: _canvas, style: style, onError: errors.add));
+    await tester.pumpWidget(map(VmapStyle.url(at('/style'))));
+    await _until(tester, () => errors.isNotEmpty);
+    await tester.pumpWidget(map(const VmapStyle.json(_plain)));
+    await _run(tester, 4000);
+    expect(asked, ['/style']);
+  });
+
+  testWidgets('equal styles built again load once', (tester) async {
+    await start(tester);
+    down = false;
+    var loaded = 0;
+    for (var i = 0; i < 10; i++) {
+      await tester.pumpWidget(
+        _ltr(
+          Vmap(
+            rendering: _canvas,
+            onStyleLoaded: () => loaded++,
+            style: VmapStyle.builtIn(
+              tileJsonUrl: at('/tiles.json'),
+              palette: VmapPalette.light.copyWith(
+                water: const Color(0xFF123456),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _run(tester, 100);
+    }
+    expect(asked.where((path) => path == '/tiles.json'), hasLength(1));
+    expect(loaded, 1);
+  });
+
+  testWidgets('each style that loads is told once', (tester) async {
+    var loaded = 0;
+    Widget map(String name, {VmapOverlay? overlay, VmapEngine? engine}) => _ltr(
+      Vmap(
+        rendering: _canvas,
+        engine: engine,
+        onStyleLoaded: () => loaded++,
+        overlay: overlay,
+        style: VmapStyle.json({..._plain, 'name': name}),
+      ),
+    );
+    await tester.pumpWidget(map('one'));
+    await _run(tester, 200);
+    expect(loaded, 1);
+    await tester.pumpWidget(map('two'));
+    await _run(tester, 200);
+    expect(loaded, 2);
+    await tester.pumpWidget(
+      map(
+        'two',
+        overlay: const VmapOverlay(
+          layers: [
+            {'id': 'top', 'type': 'background'},
+          ],
+        ),
+      ),
+    );
+    await _run(tester, 200);
+    expect(loaded, 2);
+  });
+
+  testWidgets('a map alone in an app draws', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      const Vmap(
+        rendering: _canvas,
+        style: VmapStyle.json({
+          'version': 8,
+          'sources': {
+            'mine': {
+              'type': 'geojson',
+              'attribution': 'Someone',
+              'data': {
+                'type': 'Point',
+                'coordinates': [0, 0],
+              },
+            },
+          },
+          'layers': [
+            {'id': 'spot', 'type': 'circle', 'source': 'mine'},
+          ],
+        }),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    await _run(tester, 500);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Someone'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Map')), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('a map keeps the direction of the app around it', (tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.rtl,
+        child: Vmap(
+          rendering: _canvas,
+          style: const VmapStyle.json(_plain),
+          loadingBuilder: (context) => Text('${Directionality.of(context)}'),
+        ),
+      ),
+    );
+    expect(find.text('TextDirection.rtl'), findsOneWidget);
+  });
+
+  testWidgets('a map taken down leaves no timer behind', (tester) async {
+    await tester.pumpWidget(_ltr(const Vmap(rendering: _canvas)));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  });
+
+  testWidgets('a map taken down while its server is silent says nothing more', (
+    tester,
+  ) async {
+    HttpOverrides.global = null;
+    var connections = 0;
+    final silent = (await tester.runAsync(
+      () => ServerSocket.bind(InternetAddress.loopbackIPv4, 0),
+    ))!;
+    addTearDown(silent.close);
+    silent.listen((socket) {
+      connections++;
+      socket.listen((_) {}, onError: (_) {});
+    });
+    final address = 'https://127.0.0.1:${silent.port}/a';
+    final errors = <VmapError>[];
+    for (final style in [
+      VmapStyle.url(address),
+      VmapStyle.builtIn(tileJsonUrl: address),
+      VmapStyle.builtIn(tileJsonUrl: 'pmtiles://$address'),
+    ]) {
+      final before = connections;
+      await tester.pumpWidget(
+        _ltr(Vmap(rendering: _canvas, style: style, onError: errors.add)),
+      );
+      await _until(tester, () => connections > before);
+      await tester.pumpWidget(const SizedBox());
+      await _run(tester, 100);
+    }
+    // Dart's own HttpClient holds a timer while it connects.
+    await tester.pump(const Duration(seconds: 10));
+    expect(errors, isEmpty);
+  });
+
+  testWidgets('a map taken down while a tile rests leaves no timer', (
+    tester,
+  ) async {
+    await start(tester);
+    final errors = <VmapError>[];
+    await tester.pumpWidget(
+      _ltr(
+        Vmap(
+          rendering: _canvas,
+          onError: errors.add,
+          style: VmapStyle.json({
+            'version': 8,
+            'sources': {
+              'roads': {
+                'type': 'vector',
+                'tiles': [at('/{z}/{x}/{y}')],
+              },
+            },
+            'layers': const [
+              {
+                'id': 'road',
+                'type': 'line',
+                'source': 'roads',
+                'source-layer': 'road',
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+    await _until(tester, () => errors.isNotEmpty);
+    await _run(tester, 200);
+    final told = errors.length;
+    await tester.pumpWidget(const SizedBox());
+    await _run(tester, 200);
+    expect(errors, hasLength(told));
+  });
+
+  test('render options compare by what they say', () {
+    VmapRenderOptions options(int tiles) =>
+        VmapRenderOptions(maxCachedTiles: tiles);
+    expect(options(56), const VmapRenderOptions());
+    expect(options(56).hashCode, const VmapRenderOptions().hashCode);
+    expect(options(57), isNot(const VmapRenderOptions()));
+  });
+
+  test('equal styles and overlays hash alike', () {
+    VmapStyle style() => VmapStyle.builtIn(
+      palette: VmapPalette.light.copyWith(water: const Color(0xFF0000FF)),
+    );
+    expect(style(), style());
+    expect(style().hashCode, style().hashCode);
+    expect(style(), isNot(VmapStyle.light));
+    VmapOverlay overlay() => VmapOverlay(terrain: {'source': 'dem'});
+    expect(overlay(), overlay());
+    expect(overlay().hashCode, overlay().hashCode);
+  });
+}

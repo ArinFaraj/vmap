@@ -39,6 +39,7 @@ class TilePool {
     required this.onLoaded,
     required this.onFailed,
     this.onRelabeled,
+    this.onStartFailed,
     this.script,
     required this.shared,
     this.fonts,
@@ -91,6 +92,10 @@ class TilePool {
 
   /// Takes the labels of a tile sent before its glyph ranges arrived.
   final TileLoaded? onRelabeled;
+
+  /// Told each time the source could not start, or could not ask whether
+  /// what it remembers of the last run still holds.
+  final void Function(Object error)? onStartFailed;
 
   static const int _perWorker = 6;
 
@@ -217,7 +222,6 @@ class TilePool {
   /// Starts the source. One that fails closes the workers it spawned and
   /// starts again after a rest.
   Future<void> _start() async {
-    startError = null;
     try {
       final def = _def;
       final tileJsonUrl = def is TiledSource ? def.tileJsonUrl : null;
@@ -234,31 +238,63 @@ class TilePool {
       } else {
         throw StateError('The source ${def.name} has no tiles');
       }
+      startError = null;
     } catch (e) {
       startError = e;
       _closeWorkers();
+      if (_closed) return;
       _retry.later(() => _starting = _start());
+      onStartFailed?.call(e);
     }
   }
 
   /// Starts on the tile address [direct] the style gives.
   Future<void> _startOn(String direct) async {
     if (PmTiles.handles(direct) && _def.maxZoom == null) {
-      final archive = PmTiles(
-        direct,
-        userAgent: config.userAgent,
-        headers: config.headers,
-      );
-      try {
-        maxZoom = await archive.maxZoom;
-      } finally {
-        archive.close();
-      }
+      await _startFromArchive(direct);
     }
+    if (_closed) return;
     _use(direct);
     _confirmed = true;
     await _spawnWorkers(direct);
     _dispatch();
+  }
+
+  /// Takes the deepest zoom of the archive at [address] from the last run,
+  /// so tiles on disk show without the network, and reads it again from
+  /// the archive meanwhile. The first run waits for the archive.
+  Future<void> _startFromArchive(String address) async {
+    final archive = PmTiles(
+      address,
+      userAgent: config.userAgent,
+      headers: config.headers,
+    );
+    _stopAsking = archive.close;
+    final file = archive.local ? null : _templateFile(address);
+    final remembered = file != null && fileExists(file)
+        ? int.tryParse(utf8.decode(await readFile(file)))
+        : null;
+    Future<void> read() async {
+      try {
+        final deepest = await archive.maxZoom;
+        if (_closed) return;
+        maxZoom = deepest;
+        if (file != null && deepest != remembered) {
+          await writeFile(file, utf8.encode('$deepest')).catchError((_) {});
+        }
+      } finally {
+        _stopAsking = null;
+        archive.close();
+      }
+    }
+
+    if (remembered == null) return read();
+    maxZoom = remembered;
+    unawaited(
+      read().catchError((Object e) {
+        if (!_closed) onStartFailed?.call(e);
+      }),
+    );
   }
 
   /// Starts on the address the TileJSON at [tileJsonUrl] gave last run, so
@@ -289,8 +325,9 @@ class TilePool {
     String? current;
     try {
       current = await fetched;
-    } catch (_) {
+    } catch (e) {
       if (remembered == null) rethrow;
+      if (!_closed) onStartFailed?.call(e);
     }
     if (_closed) return;
     if (current != null && current != remembered) {
@@ -379,8 +416,13 @@ class TilePool {
     if (!_closed) worker.link.send(Fetched(url, bytes).toWire());
   }
 
+  /// Closes the connection the source's TileJSON or archive is read with,
+  /// while it is.
+  void Function()? _stopAsking;
+
   Future<String> _fetchTemplate(String tileJsonUrl) async {
     final client = Net(userAgent: config.userAgent);
+    _stopAsking = client.close;
     try {
       final (:template, maxZoom: deepest, attribution: credit) =
           await readTileJson(client, tileJsonUrl, config.headers);
@@ -395,6 +437,7 @@ class TilePool {
       }
       return template;
     } finally {
+      _stopAsking = null;
       client.close();
     }
   }
@@ -579,6 +622,7 @@ class TilePool {
   void close() {
     _closed = true;
     _retry.stop();
+    _stopAsking?.call();
     _store?.close();
     for (final q in _queries.values) {
       q.complete(null);
