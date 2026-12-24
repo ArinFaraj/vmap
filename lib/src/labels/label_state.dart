@@ -43,6 +43,10 @@ sealed class LabelCandidate {
   /// feature. One picture is kept for each.
   int ink = 0;
 
+  /// Its text size as last read, and the layer and zoom it was read for.
+  double sizeRead = 0, sizeZoom = -1;
+  Object? sizeLayer;
+
   late final bool hasText = text.isNotEmpty;
 
   /// Whether the text reads right to left, so its first letter is at its
@@ -296,8 +300,12 @@ class LabelState {
   /// The label's size now over the size its image was drawn at.
   double scale = 1;
 
-  /// How much a tilted map shrinks the label where it stands.
-  double perspective = 1;
+  /// How much a tilted map shrinks the label where it stands, and what the
+  /// placement under way found it to be.
+  double perspective = 1, seenPerspective = 1;
+
+  /// Whether the last frame drew it.
+  bool drawn = false;
 
   /// The text size placement last weighed the label at, in pixels with its
   /// perspective, and the part of [dx] and [dy] that is its translate,

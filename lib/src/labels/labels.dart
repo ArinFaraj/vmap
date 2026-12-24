@@ -51,7 +51,10 @@ class LabelEngine {
   set text(VmapTextStyle value) => _style.text = value;
 
   List<SymbolLayer> get symbols => _style.symbols;
-  set symbols(List<SymbolLayer> value) => _style.symbols = value;
+  set symbols(List<SymbolLayer> value) {
+    _style.symbols = value;
+    _undressed = true;
+  }
 
   /// The style's icons. Null until they have loaded.
   SpriteSheet? get sheet => _style.sheet;
@@ -81,6 +84,10 @@ class LabelEngine {
   static const int _maxConsidered = 1500;
 
   static const int _placementIntervalMs = 90;
+
+  /// While the map moves, placements start as far apart as a label takes to
+  /// fade, as MapLibre's do.
+  static const int _movingIntervalMs = 300;
   static const int _zoomingIntervalMs = 350;
 
   /// The state the app has given a feature of a source, for paint that
@@ -140,6 +147,20 @@ class LabelEngine {
   /// milliseconds, which done at once would make every placement's frame
   /// late, so it is spread over frames as MapLibre's pausable placement is.
   static const int _placeSliceMicros = 1000;
+  static const int _movingSliceMicros = 300;
+
+  /// The view the placement under way is worked out through, the labels it
+  /// has yet to gather, and those it has.
+  LabelView? _passView;
+  List<List<LabelCandidate>> _toGather = const [];
+  int _gatherList = 0, _gatherAt = 0;
+  final List<LabelState> _gathered = [];
+  bool _gathering = false;
+
+  /// Whether a label may have a new text to be drawn, or the order labels
+  /// are drawn in may have changed.
+  bool _undressed = true, _unordered = true;
+  double _dressedZoom = -1;
   int _placedAtMs = -1000;
   double _placedZoom = -1;
   int _placedSourcesKey = 0;
@@ -159,7 +180,17 @@ class LabelEngine {
   /// Ends the pass under way with what it has placed: the next frame's
   /// [_placeSome] finds nothing queued and finishes it, so the next pass
   /// starts from what changed.
-  void _endPass() => _queue.clear();
+  void _endPass() {
+    _queue.clear();
+    if (_gathering) {
+      _gathering = false;
+      for (final st in _gathered) {
+        st.seenPass = _pass;
+      }
+      _gathered.clear();
+      _placing = _pass;
+    }
+  }
 
   double _lastZoom = 0;
 
@@ -319,7 +350,10 @@ class LabelEngine {
   (double, ui.Offset, double)? _frameCamera;
 
   /// Lets go of the label images not drawn in the last pass.
-  void trimMemory() => _sprites.drop(_pass);
+  void trimMemory() {
+    _sprites.drop(_pass);
+    _undressed = true;
+  }
 
   /// Records each weighed label's boxes and draws them over the labels.
   bool get showCollisionBoxes => _points.debugBoxes != null;
@@ -335,6 +369,10 @@ class LabelEngine {
     _frameStates.clear();
     _live.clear();
     _queue.clear();
+    _gathering = false;
+    _gathered.clear();
+    _drawn.clear();
+    _undressed = _unordered = true;
     _placing = _pass;
     _placeAgain = true;
   }
@@ -386,9 +424,12 @@ class LabelEngine {
       pending = true;
     } else if (moved || _placeAgain) {
       final zoomingOut = zoom < _lastZoom;
-      final interval = !zooming || zoomingOut || _placedZoom - zoom > 0.4
+      final interval =
+          _view.still || zoomingOut || (zooming && _placedZoom - zoom > 0.4)
           ? _placementIntervalMs
-          : _zoomingIntervalMs;
+          : zooming
+          ? _zoomingIntervalMs
+          : _movingIntervalMs;
       if (nowMs - _placedAtMs >= interval) {
         final t0 = _clock.elapsedMicroseconds;
         _turning = tilt != _placedTilt;
@@ -413,7 +454,13 @@ class LabelEngine {
         : rasterBudgetMicros;
     bool timeUp() => _clock.elapsedMicroseconds - rasterStart > rasterMicros;
     final layoutZoom = zoom - 1 + zoomOffset;
-    for (final st in _frameStates) {
+    if (_dressedZoom != layoutZoom.floorToDouble()) {
+      _dressedZoom = layoutZoom.floorToDouble();
+      _undressed = true;
+    }
+    final dressing = _undressed;
+    _undressed = false;
+    for (final st in dressing ? _frameStates : const <LabelState>[]) {
       if (st.sprite?.dropped ?? false) {
         st.sprite = _sprites[_style.spriteKey(st)];
       }
@@ -426,11 +473,14 @@ class LabelEngine {
       if (cached == null &&
           ((!still && lastPlaceMicros > _heavyPlaceMicros) ||
               (rasterized > 0 && timeUp()))) {
-        pending = true;
+        pending = _undressed = true;
         break;
       }
       final resized = st.sprite != null;
-      if (!_dress(st, key, cached, layoutZoom, background)) continue;
+      if (!_dress(st, key, cached, layoutZoom, background)) {
+        _undressed = true;
+        continue;
+      }
       if (cached == null) {
         rasterized++;
         if (resized) work.resized++;
@@ -492,14 +542,27 @@ class LabelEngine {
       if (st.opacity != target) animating = true;
       if (st.opacity == 0 && target == 0) {
         st.live = false;
+        if (st.drawn) _unordered = true;
+        st.drawn = false;
         continue;
       }
       _live[kept++] = st;
-      if (st.opacity == 0) continue;
-      _drawn.add(st);
+      if (st.drawn != st.opacity > 0) {
+        st.drawn = st.opacity > 0;
+        _unordered = true;
+      }
     }
     _live.length = kept;
-    _order.sortForDrawing(_drawn);
+    if (tilt != _orderedTilt && (still || _drawn.isEmpty)) _unordered = true;
+    if (_unordered) {
+      _unordered = false;
+      _orderedTilt = tilt;
+      _drawn.clear();
+      for (final st in _live) {
+        if (st.drawn) _drawn.add(st);
+      }
+      _order.sortForDrawing(_drawn);
+    }
     final pages = glyphs.pages;
     var textLayer = -1 << 30;
     for (final st in _drawn) {
@@ -533,7 +596,6 @@ class LabelEngine {
       textLayer = layer;
     }
     _view.standAt(0);
-    _drawn.clear();
     if (sdfText != null) {
       canvas = sdfText.end(canvas, drawnBelow: _view.drewBelowText);
       if (sdfText.loading) animating = true;
@@ -554,7 +616,10 @@ class LabelEngine {
     return animating;
   }
 
+  /// The labels showing, in the order they are drawn, kept from frame to
+  /// frame until a label comes or goes.
   final List<LabelState> _drawn = [];
+  double _orderedTilt = double.nan;
 
   /// Gives [st] the sprite [cached], else one drawn now for [key] at
   /// [zoom]; false while its glyph ranges are on their way, whose arrival
@@ -592,7 +657,6 @@ class LabelEngine {
     if (st.placedSize <= 0) return;
     _view.project(st.worldX, st.worldY);
     final perspective = _view.ratio;
-    _style.bind(st.candidate);
     final size = _style.size(st.candidate, styleZoom) * perspective;
     if (size == st.placedSize || size <= 0) return;
     final k = size / st.placedSize;
@@ -624,14 +688,40 @@ class LabelEngine {
     _placing = _pass + 1;
     _placeAgain = false;
     occlusion.startPass(scale: _view.still ? _stillScale : 1);
-    final styleZoom = zoom - 1 + zoomOffset;
-    _style.layoutZoom = styleZoom.floorToDouble();
-    final states = _frameStates..clear();
+    _passView = _view.held();
+    _toGather = [...sources];
+    _gatherList = _gatherAt = 0;
+    _gathered.clear();
+    _gathering = true;
+    _queue.clear();
+    _queueAt = 0;
+    _considered = 0;
+    _fitKey = (zoom * 3).round();
+    _queueZoom = zoom;
+    _placeSome(size);
+  }
+
+  /// Gathers the labels that may show, until [until] if given;
+  /// false while some are left.
+  bool _gather(ui.Size size, double styleZoom, int? until) {
+    final world = _view.world;
+    final states = _gathered;
     // As MapLibre's viewportPadding: its collision grid reaches this far
     // past the screen, and a label whose box reaches into it is placed.
     const margin = 100.0;
-    for (final list in sources) {
-      for (final c in list) {
+    var weighed = 0;
+    // A road name drawn as an image is not laid on tilted ground.
+    final tilted = _view.tilted;
+    final noRoads = !_glyphText && (tilted.pitch > 0 || tilted.globe != null);
+    for (; _gatherList < _toGather.length; _gatherList++, _gatherAt = 0) {
+      final list = _toGather[_gatherList];
+      while (_gatherAt < list.length) {
+        if (until != null &&
+            ++weighed & 31 == 0 &&
+            _clock.elapsedMicroseconds > until) {
+          return false;
+        }
+        final c = list[_gatherAt++];
         if (!_style.inRange(c, styleZoom)) continue;
         _style.stand(c);
         _view.project(c.worldX, c.worldY);
@@ -639,13 +729,7 @@ class LabelEngine {
         final sx = _view.x;
         final sy = _view.y;
         if (_view.ratio < _perspectiveCutoff) continue;
-        // A road name drawn as an image is not laid on tilted ground.
-        final tilted = _view.tilted;
-        if (!_glyphText &&
-            (tilted.pitch > 0 || tilted.globe != null) &&
-            c.road != null) {
-          continue;
-        }
+        if (noRoads && c.road != null) continue;
         final reach = margin + _style.reach(c, styleZoom);
         if (sx < -reach ||
             sy < -reach ||
@@ -660,7 +744,7 @@ class LabelEngine {
         }
         st
           ..seenPass = _placing
-          ..perspective = _view.ratio
+          ..seenPerspective = _view.ratio
           ..iconOnGround = _style.symbolOf(c)?.iconOnGround ?? false
           ..candidate = c
           // Ties keep the order the tiles list them in, as MapLibre
@@ -670,12 +754,17 @@ class LabelEngine {
         states.add(st);
       }
     }
+    return true;
+  }
+
+  /// Orders what was gathered and clears the screen for it to be placed on.
+  void _startPlacing(ui.Size size) {
+    _toGather = const [];
     _order.sortForPlacement(
-      states,
+      _gathered,
       byTile: _style.rules.placesByTile,
       keepPlaced: _turning,
     );
-
     _boxes
       ..clear()
       ..group = 0
@@ -684,24 +773,31 @@ class LabelEngine {
     _road.debugCircles = _points.debugBoxes == null ? null : <double>[];
     _roads.startPass();
     _points.startPass();
-    _queue
-      ..clear()
-      ..addAll(states);
-    _queueAt = 0;
-    _considered = 0;
-    _fitKey = (zoom * 3).round();
-    _queueZoom = zoom;
-    _placeSome(size);
+    _queue.addAll(_gathered);
   }
 
   /// Places the labels of the placement under way until a frame's share of
   /// time is spent, and finishes it once all are placed: only then do the
   /// labels it left out start to fade.
   void _placeSome(ui.Size size) {
+    // A map at rest, or one that shows no label yet, is not made to wait.
+    final hurried = _view.still || _live.isEmpty;
+    final until =
+        _clock.elapsedMicroseconds +
+        (hurried ? _placeSliceMicros : _movingSliceMicros);
+    _view.through(_passView!, () => _placeUntil(size, until, hurried));
+  }
+
+  void _placeUntil(ui.Size size, int until, bool hurried) {
     final zoom = _queueZoom, fitKey = _fitKey;
     final styleZoom = zoom - 1 + zoomOffset;
     _style.layoutZoom = styleZoom.floorToDouble();
-    final until = _clock.elapsedMicroseconds + _placeSliceMicros;
+    if (_gathering) {
+      if (!_gather(size, styleZoom, hurried ? null : until)) return;
+      _gathering = false;
+      _startPlacing(size);
+      if (hurried) until = _clock.elapsedMicroseconds + _placeSliceMicros;
+    }
     var considered = _considered;
     while (_queueAt < _queue.length) {
       if (_clock.elapsedMicroseconds > until) {
@@ -710,7 +806,9 @@ class LabelEngine {
         return;
       }
       final order = _queueAt, st = _queue[_queueAt++];
-      st.placeOrder = order;
+      st
+        ..placeOrder = order
+        ..perspective = st.seenPerspective;
       final c = st.candidate;
       _style.stand(c);
       _boxes
@@ -809,6 +907,12 @@ class LabelEngine {
     }
     _view.standAt(0);
     _queue.clear();
+    _frameStates
+      ..clear()
+      ..addAll(_gathered);
+    _gathered.clear();
+    _passView = null;
+    _undressed = _unordered = true;
     _pass = _placing;
     _states.removeWhere((_, same) {
       same.removeWhere((st) => st.seenPass != _pass && !st.live);

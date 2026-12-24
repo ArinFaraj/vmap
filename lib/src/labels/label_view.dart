@@ -107,6 +107,37 @@ class LabelView {
     standAt(0);
   }
 
+  /// A view that stays as this one is now, for a placement that takes
+  /// several frames to be worked out through one camera.
+  LabelView held() => LabelView().._copy(this);
+
+  void _copy(LabelView from) {
+    cx = from.cx;
+    cy = from.cy;
+    world = from.world;
+    origin = from.origin;
+    tilted = from.tilted;
+    ground = from.ground;
+    perMetre = from.perMetre;
+    seaLevel = from.seaLevel;
+    devicePixelRatio = from.devicePixelRatio;
+    still = from.still;
+    moving = from.moving;
+    sdf = from.sdf;
+    standAt(0);
+  }
+
+  /// Runs [work] seen through [other], a [held] view.
+  void through(LabelView other, void Function() work) {
+    final own = held();
+    _copy(other);
+    try {
+      work();
+    } finally {
+      _copy(own);
+    }
+  }
+
   /// [at] moved to the nearest device pixel while the map is [still].
   double onPixel(double at) =>
       still ? (at * devicePixelRatio).roundToDouble() / devicePixelRatio : at;

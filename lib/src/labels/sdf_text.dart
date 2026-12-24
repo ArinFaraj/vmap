@@ -19,9 +19,41 @@ abstract class SdfText {
     MapView view,
   );
 
-  /// Room for [glyphs] glyphs laid on the flat map's ground once and drawn
-  /// from frame to frame, projected by the renderer.
+  /// Room for [glyphs] glyphs laid out once and drawn from frame to frame
+  /// by [label] or [groundLabel].
   KeptText keep(int glyphs);
+
+  /// Queues [text] for this frame, its middle at [x], [y] on the screen, a
+  /// glyph pixel along it [ax], [ay] and one down it [bx], [by], faded to
+  /// [opacity]. [look]'s colours are unfaded and its font scale zero.
+  void label(
+    KeptText text,
+    SdfLook look,
+    int layer,
+    double x,
+    double y,
+    double ax,
+    double ay,
+    double bx,
+    double by,
+    double opacity,
+  );
+
+  /// Queues [text] lying on the flat map's ground, its label anchored [x],
+  /// [y] from the camera's centre and a glyph pixel [pixel], both in
+  /// fractions of the world. [size] is the size it was laid out at over the
+  /// label's size at the centre of the view now: the renderer sizes the
+  /// label by its anchor's distance from that.
+  void groundLabel(
+    KeptText text,
+    SdfLook look,
+    int layer,
+    double x,
+    double y,
+    double pixel,
+    double size,
+    double opacity,
+  );
 
   /// Queues glyph [codePoint] of [face] with its pen origin on the shaped
   /// line, MapLibre's positioned glyph, at [ox], [oy] logical pixels; one
@@ -80,30 +112,16 @@ abstract class SdfText {
   bool get loading;
 }
 
-/// Glyphs laid on the ground once, held by the renderer that draws them.
+/// Glyphs laid out once, held by the renderer that draws them.
 abstract interface class KeptText {
-  /// Adds glyph [codePoint] of [face]: its pen origin [x], [y] from its
-  /// label's anchor in fractions of the world, the line running along
-  /// [tx], [ty] there, and a glyph pixel [pixel] of the world wide. [look]
-  /// gives its colours unfaded and its size at the label's anchor. False
-  /// when the glyph cannot be drawn yet; one with no ink adds nothing.
-  bool add(
-    int face,
-    int codePoint,
-    double x,
-    double y,
-    double tx,
-    double ty,
-    double pixel,
-    SdfLook look,
-  );
+  /// Adds glyph [codePoint] of [face], its pen origin [x], [y] glyph pixels
+  /// from the label's middle and the line running [angle] radians from the
+  /// label's own direction there. False when the glyph cannot be drawn so,
+  /// or not yet; one with no ink adds nothing.
+  bool add(int face, int codePoint, double x, double y, double angle);
 
-  /// Queues the glyphs for this frame, for a label anchored [x], [y] from
-  /// the camera's centre in fractions of the world, faded to [opacity].
-  /// [size] is the size the glyphs were laid out at over the label's size
-  /// at the centre of the view now: the renderer sizes the label by its
-  /// anchor's distance from that.
-  void draw(double x, double y, double size, double opacity, int layer);
+  /// The renderer that holds it, the only one that can draw it.
+  SdfText get by;
 }
 
 /// How a run of glyphs is drawn: colours premultiplied and faded, halo
@@ -119,7 +137,16 @@ class SdfLook {
     this.haloBlur,
     this.fontScale, {
     this.gammaScale = 1,
+    this.icon,
   });
+
+  /// An icon's place in the sprite sheet: its corner and size, the part of
+  /// the sheet it may show, and its kind and sampling, as sdf.vert reads
+  /// them. Null for text.
+  final Float32List? icon;
+
+  /// Where the renderer last wrote it.
+  int block = 0, entry = 0;
 
   /// Red, green, blue and alpha, premultiplied.
   final Float32List ink;
