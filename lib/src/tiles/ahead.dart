@@ -27,6 +27,11 @@ int aheadOwner(TileId id, int workers) => (id.x + id.y) % workers;
 class AheadTiles {
   AheadTiles(this._view, this._send) {
     _started = _start().catchError((_) => false);
+    Timer(_wait, () {
+      _coming.clear();
+      _built.clear();
+      _relabeled.clear();
+    });
   }
 
   final Map<Object?, Object?> _view;
@@ -43,14 +48,18 @@ class AheadTiles {
   final List<String> _fetched = [];
   bool _adopted = false;
 
+  /// How long a tile waits to be asked for before its memory is let go.
+  static const _wait = Duration(minutes: 1);
+
   double _number(String name) => (_view[name]! as num).toDouble();
 
   Future<bool> _start() async {
-    final url = _view['style']! as String;
-    final reply = await _net.get(url, const {});
-    final style = derefLayers(
-      jsonDecode(utf8.decode(reply.okBody(url))) as Map<String, Object?>,
-    );
+    var text = _view['document'] as String?;
+    if (text == null) {
+      final url = _view['style']! as String;
+      text = utf8.decode((await _net.get(url, const {})).okBody(url));
+    }
+    final style = derefLayers(jsonDecode(text) as Map<String, Object?>);
     final sheet = StyleSheet.compile(style);
     final source = sheet.sources.indexWhere((s) => s is TiledSource);
     if (source < 0) return false;
@@ -126,6 +135,7 @@ class AheadTiles {
     }
     if (job >= 0) return _send(message);
     final id = _jobs.remove(job)!;
+    if (!_coming.contains(id) && !_asked.containsKey(id)) return;
     _built[id] = wire;
     if (_asked.remove(id) case final asked?) _hand(id, asked);
   }
