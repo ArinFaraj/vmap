@@ -627,7 +627,7 @@ class VmapEngine extends ChangeNotifier {
   /// Draws every label again. Call it when a font has finished loading: a
   /// label drawn before that keeps the boxes it was drawn with.
   void fontsChanged() {
-    _labels.clear();
+    _labels.fontsChanged();
     notifyListeners();
   }
 

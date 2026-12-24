@@ -58,7 +58,10 @@ class StyleResources {
   SpriteSheet? get sprites => _joined ?? _styleSprites;
 
   /// Sprite sheets and glyph ranges asked for and not yet answered.
-  int get loading => _spritesLoading + _labels.glyphs.rangesPending;
+  int get loading =>
+      _spritesLoading +
+      (_labels.glyphs.fontsComing ? 1 : 0) +
+      _labels.glyphs.rangesPending;
 
   /// Loads [given] and vmap's own fonts for labels. The tile workers shape
   /// with them unless [shapeInWorkers] is false.
@@ -66,11 +69,16 @@ class StyleResources {
     List<VmapFont> given, {
     required bool shapeInWorkers,
   }) async {
+    _labels.glyphs.fontsComing = true;
     try {
-      // One after the other: flutter_test answers an asset with a
+      // Awaited one after the other: flutter_test answers an asset with a
       // SynchronousFuture, and Future.wait of those completes empty.
-      final vazirmatn = await rootBundle.load(defaultGlyphFont);
-      final syriac = await rootBundle.load(syriacGlyphFont);
+      final loads = [
+        for (final font in const [defaultGlyphFont, syriacGlyphFont])
+          rootBundle.load(font)..ignore(),
+      ];
+      final vazirmatn = await loads[0];
+      final syriac = await loads[1];
       final all = [
         ...given,
         VmapFont('Vazirmatn', vazirmatn.buffer.asUint8List()),
@@ -81,9 +89,12 @@ class StyleResources {
       final names = [for (final f in all) f.family];
       if (shapeInWorkers) fontBytes = faces;
       families = names;
+      _labels.glyphs.fontsComing = false;
       _labels.useGlyphs(GlyphFonts(faces, families: names));
       onChange();
     } catch (e) {
+      _labels.glyphs.fontsComing = false;
+      if (!_closed) onChange();
       onError(VmapError(VmapErrorKind.fonts, e));
     }
   }
