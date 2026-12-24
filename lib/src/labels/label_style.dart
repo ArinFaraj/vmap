@@ -46,7 +46,14 @@ class LabelStyle {
     final symbol = symbolOf(c);
     if (symbol == null) return text.markerSize * text.scale;
     context.zoom = styleZoom;
-    return finiteOr(symbol.size(context), 16) * text.scale;
+    if (c.sizeZoom != styleZoom || !identical(c.sizeLayer, symbol)) {
+      bind(c);
+      c
+        ..sizeRead = finiteOr(symbol.size(context), 16)
+        ..sizeZoom = styleZoom
+        ..sizeLayer = symbol;
+    }
+    return c.sizeRead * text.scale;
   }
 
   bool inRange(LabelCandidate c, double styleZoom) => switch (symbolOf(c)) {

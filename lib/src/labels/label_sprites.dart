@@ -13,7 +13,9 @@ import '../text/glyphs/maplibre_shaping.dart';
 import '../platform.dart';
 import '../stats.dart';
 import 'label_glyphs.dart';
+import 'ground_text.dart';
 import 'label_style.dart';
+import 'sdf_text.dart';
 
 /// A label's text drawn once, to be placed every frame.
 sealed class LabelSprite {
@@ -145,6 +147,18 @@ final class GlyphSprite extends LabelSprite {
   /// The face the glyphs of [font], a glyph's first number, have among
   /// distance fields.
   int face(int font) => _fieldLook.face(font);
+
+  /// Its glyphs about its middle as the renderer keeps them, and how they
+  /// look unfaded.
+  KeptText? kept;
+  late final bool keepable = GroundTextPainter.keepable(shaped);
+  late final SdfLook ink = SdfLook(
+    SdfLook.rgba(look.color, 1),
+    SdfLook.haloOf(look.halo, look.haloWidth, 1),
+    look.haloWidth,
+    look.haloBlur,
+    0,
+  );
 
   /// Whether its glyphs can be drawn from [fields], which is asked for
   /// those it lacks.

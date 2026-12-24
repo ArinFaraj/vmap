@@ -1,149 +1,107 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import '../labels/sdf_text.dart';
 
-/// One glyph or icon as sdf.vert reads it, an instance of [floats] floats
-/// in eight attributes of four. A quad placed on the screen and a glyph
-/// kept on the ground share the texels and the look; the shader tells them
-/// apart by the size in [anchor].
-abstract final class SdfQuad {
-  static const floats = 32;
+/// One glyph as sdf.vert reads it: [floats] packed numbers, each a whole
+/// one below 2^24, which a float holds exactly.
+abstract final class SdfWords {
+  static const floats = 4;
   static const bytes = floats * 4;
 
-  /// Where each attribute starts in an instance.
-  static const placement = 0,
-      axes = 4,
-      extent = 8,
-      ink = 12,
-      halo = 16,
-      params = 20,
-      clip = 24,
-      anchor = 28;
+  /// How far from its label's middle a glyph can lie, in glyph pixels.
+  static const reach = 2047.0;
 
-  /// A quad from [ox], [oy] on the screen spanning [tw] texels by [ax],
-  /// [ay] and [th] texels by [bx], [by], sampling from texel [tx], [ty].
-  /// [kind] is 0 for a glyph, 1 for a distance field icon and 2 for any
-  /// other; past [within] an icon is clear.
-  static void onScreen(
+  /// Writes a glyph whose quad starts at texel [tx], [ty] of the atlas and
+  /// spans [tw] by [th] of them, its corner [x], [y] glyph pixels from its
+  /// label's middle, turned [angle] radians. False when it cannot be packed.
+  static bool pack(
     Float32List out,
     int o,
-    double ox,
-    double oy,
-    double ax,
-    double ay,
-    double bx,
-    double by,
-    double tx,
-    double ty,
-    double tw,
-    double th,
-    SdfLook look, {
-    int kind = 0,
-    bool linear = true,
-    ui.Rect within = ui.Rect.zero,
-  }) {
-    _texelsAndLook(out, o, tx, ty, tw, th, look, kind, linear);
-    out
-      ..[o + placement] = ox
-      ..[o + placement + 1] = oy
-      ..[o + axes] = tw * ax
-      ..[o + axes + 1] = tw * ay
-      ..[o + axes + 2] = th * bx
-      ..[o + axes + 3] = th * by
-      ..[o + clip] = within.left
-      ..[o + clip + 1] = within.top
-      ..[o + clip + 2] = within.right
-      ..[o + clip + 3] = within.bottom
-      ..[o + anchor] = 0
-      ..[o + anchor + 1] = 0
-      ..[o + anchor + 2] = 0
-      ..[o + anchor + 3] = 1;
-  }
-
-  /// A glyph laid on the ground: its pen origin [x], [y] from its label's
-  /// anchor in fractions of the world, the line running along [dirX],
-  /// [dirY] there, a glyph pixel [pixel] of the world wide, and its quad's
-  /// corner [left], [top] glyph pixels from the pen origin. [atAnchor]
-  /// places it in a frame.
-  static void onGround(
-    Float32List out,
-    int o,
+    int tx,
+    int ty,
+    int tw,
+    int th,
     double x,
     double y,
-    double dirX,
-    double dirY,
-    double pixel,
-    double left,
-    double top,
-    double tx,
-    double ty,
-    double tw,
-    double th,
-    SdfLook look,
+    double angle,
   ) {
-    _texelsAndLook(out, o, tx, ty, tw, th, look, 0, true);
+    if (tw > 255 || th > 255 || !(x.abs() < reach) || !(y.abs() < reach)) {
+      return false;
+    }
+    final turn = (angle * (16384 / (2 * math.pi))).round() & 16383;
     out
-      ..[o + placement] = x
-      ..[o + placement + 1] = y
-      ..[o + axes] = dirX
-      ..[o + axes + 1] = dirY
-      ..[o + axes + 2] = pixel
-      ..[o + axes + 3] = 0
-      ..[o + clip] = left
-      ..[o + clip + 1] = top
-      ..[o + clip + 2] = 0
-      ..[o + clip + 3] = 0;
+      ..[o] = (tx + ty * 4096).toDouble()
+      ..[o + 1] = (tw + th * 256).toDouble()
+      ..[o + 2] = ((x * 32).round() + 65536 + (turn >> 7) * 131072).toDouble()
+      ..[o + 3] = ((y * 32).round() + 65536 + (turn & 127) * 131072).toDouble();
+    return true;
+  }
+}
+
+/// The labels of a draw and how they look, sdf.vert's SdfLabels: entries of
+/// four floats, a label's [labelEntries] or a look's.
+class SdfBlock {
+  static const entries = 240;
+  static const bytes = entries * 16;
+  static const labelEntries = 2;
+  static const onGround = 256, isIcon = 512;
+
+  final Float32List floats = Float32List(entries * 4);
+  int used = 0;
+
+  /// Told apart from every other block filled, for a look to remember
+  /// where it is in this one.
+  int _serial = 0;
+  static int _serials = 0;
+
+  void clear() {
+    used = 0;
+    _serial = ++_serials;
   }
 
-  /// Places a glyph written by [onGround] for a frame: its label anchored
-  /// [x], [y] from the camera's centre in fractions of the world, laid out
-  /// at [size] times its size at the centre now, faded to [opacity].
-  static void atAnchor(
-    Float32List out,
-    int o,
-    double x,
-    double y,
-    double size,
-    double opacity,
-  ) {
-    out
-      ..[o + anchor] = x
-      ..[o + anchor + 1] = y
-      ..[o + anchor + 2] = size
-      ..[o + anchor + 3] = opacity;
+  /// Whether a label that looks as [look] still fits.
+  bool fits(SdfLook look) =>
+      used + labelEntries + (look.block == _serial ? 0 : _entriesOf(look)) <=
+      entries;
+
+  static int _entriesOf(SdfLook look) => look.icon == null ? 3 : 6;
+
+  int _lookAt(SdfLook look) {
+    if (look.block == _serial) return look.entry;
+    final at = used;
+    used += _entriesOf(look);
+    look
+      ..block = _serial
+      ..entry = at;
+    final o = at * 4, ink = look.ink, halo = look.halo;
+    for (var i = 0; i < 4; i++) {
+      floats[o + i] = ink[i];
+      floats[o + 4 + i] = halo == null ? 0 : halo[i];
+    }
+    floats
+      ..[o + 8] = look.haloWidth
+      ..[o + 9] = look.haloBlur
+      ..[o + 10] = look.fontScale
+      ..[o + 11] = look.gammaScale;
+    if (look.icon case final icon?) {
+      floats.setRange(o + 12, o + 24, icon);
+    }
+    return at;
   }
 
-  static void _texelsAndLook(
-    Float32List out,
-    int o,
-    double tx,
-    double ty,
-    double tw,
-    double th,
-    SdfLook look,
-    int kind,
-    bool linear,
-  ) {
-    final inkOf = look.ink, haloOf = look.halo;
-    out
-      ..[o + placement + 2] = tx
-      ..[o + placement + 3] = ty
-      ..[o + extent] = tw
-      ..[o + extent + 1] = th
-      ..[o + extent + 2] = kind.toDouble()
-      ..[o + extent + 3] = linear ? 1 : 0
-      ..[o + ink] = inkOf[0]
-      ..[o + ink + 1] = inkOf[1]
-      ..[o + ink + 2] = inkOf[2]
-      ..[o + ink + 3] = inkOf[3]
-      ..[o + halo] = haloOf?[0] ?? 0
-      ..[o + halo + 1] = haloOf?[1] ?? 0
-      ..[o + halo + 2] = haloOf?[2] ?? 0
-      ..[o + halo + 3] = haloOf?[3] ?? 0
-      ..[o + params] = look.haloWidth
-      ..[o + params + 1] = look.haloBlur
-      ..[o + params + 2] = look.fontScale
-      ..[o + params + 3] = look.gammaScale;
+  /// Adds the label [record] at [from] holds, which looks as [look], and
+  /// returns its first entry. Its fourth number is [onGround], [isIcon] or
+  /// zero.
+  int add(Float32List record, int from, SdfLook look) {
+    final lookAt = _lookAt(look);
+    final at = used;
+    used += labelEntries;
+    final o = at * 4;
+    for (var i = 0; i < 8; i++) {
+      floats[o + i] = record[from + i];
+    }
+    floats[o + 3] += lookAt;
+    return at;
   }
 }
