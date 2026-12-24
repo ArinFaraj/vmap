@@ -466,11 +466,11 @@ class LabelEngine {
       _placedInMs = nowMs - _placedAtMs;
       pending = true;
     } else if (moved || _placeAgain) {
-      final zoomingOut = zoom < _lastZoom;
-      final interval =
-          _view.still || zoomingOut || (zooming && _placedZoom - zoom > 0.4)
+      // Zooming out crowds labels, so the sooner the further out it is.
+      final out = zooming ? (_placedZoom - zoom) / 0.4 : 0.0;
+      final interval = _view.still || out > 1
           ? _placementIntervalMs
-          : _movingIntervalMs + _placedInMs;
+          : _movingIntervalMs * (1 - math.max(0, out)) + _placedInMs;
       if (nowMs - _placedAtMs >= interval) {
         final t0 = _clock.elapsedMicroseconds;
         _turning = tilt != _placedTilt;
@@ -752,10 +752,18 @@ class LabelEngine {
     final all = zoomed || turned;
     final world = math.pow(2, styleZoom - _heldZoom).toDouble();
     var pinned = false;
+    var layer = -1;
+    double? shared;
     for (final st in all ? _drawn : _loose) {
       if (all && !st.loose && !(turned && _text.turnsOver(st))) {
         if (!zoomed) continue;
-        final size = _style.size(st.candidate, styleZoom);
+        if (st.drawLayer != layer) {
+          layer = st.drawLayer;
+          shared = layer < symbols.length
+              ? _style.sharedSize(symbols[layer], styleZoom)
+              : null;
+        }
+        final size = shared ?? _style.size(st.candidate, styleZoom);
         final grown = st.heldSize > 0 ? size / st.heldSize : 1.0;
         st.heldSize = size;
         st.drift *= grown / world;
