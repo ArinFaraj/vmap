@@ -71,6 +71,11 @@ class RasterTile {
   List<Uint8List>? edges;
   bool shading = false;
   bool shadeAgain = false;
+
+  /// The slopes a tile of heights was shaded from, kept where it may be lit
+  /// from another side, and the bearing [image] is lit for.
+  Uint8List? slopes;
+  double litFor = 0;
 }
 
 /// Makes [drawings] those of [layers], in order: restyled when [keep],
