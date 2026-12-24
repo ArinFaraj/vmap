@@ -244,7 +244,16 @@ Map<String, Object?> builtInStyle(
   const bridge = ['==', 'brunnel', 'bridge'];
   const ground = ['!=', 'brunnel', 'bridge'];
   final path = ('path', ['==', 'class', 'path'], _path, 13.5);
-  final rail = ('rail', ['all', ['in', 'class', 'rail', 'transit'], ['!=', 'brunnel', 'tunnel']], _rail, null);
+  final rail = (
+    'rail',
+    [
+      'all',
+      ['in', 'class', 'rail', 'transit'],
+      ['!=', 'brunnel', 'tunnel'],
+    ],
+    _rail,
+    null,
+  );
 
   if (night) {
     for (final (id, filter, width, minZoom, _, inner) in roads) {
@@ -570,9 +579,7 @@ Map<String, Object?> builtInStyle(
 
   return {
     'version': 8,
-    'metadata': {
-      MapLook.key: night ? _night : _day,
-    },
+    'metadata': {MapLook.key: night ? _night : _day},
     'projection': {
       'type': [
         'interpolate',
