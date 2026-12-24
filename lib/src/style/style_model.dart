@@ -567,11 +567,14 @@ class StyleProjection {
         : StyleProjection._(stops);
   }
 
-  static double? _amount(Object? type) => switch (type) {
-    'mercator' => 0,
-    'vertical-perspective' => 1,
-    _ => null,
-  };
+  static double? _amount(Object? type) {
+    if (type is! String) return null;
+    return switch (type) {
+      'mercator' => 0,
+      'vertical-perspective' => 1,
+      _ => null,
+    };
+  }
 
   static List<(double, double)>? _stopsOf(Object? type) {
     if (type == 'globe') return const [(11, 1), (12, 0)];
