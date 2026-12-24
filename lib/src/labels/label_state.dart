@@ -254,6 +254,10 @@ class LabelState {
   /// `text-rotation-alignment: viewport-glyph` asks.
   bool glyphsUpright = false;
 
+  /// Whether its anchor, one of several, was chosen by a guess at its size:
+  /// it is not shown there, as an anchor once shown is kept.
+  bool guessed = false;
+
   /// Whether the last finished placement shows it, and when that last
   /// changed, in the engine's milliseconds.
   bool shows = false;
