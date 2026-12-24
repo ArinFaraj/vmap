@@ -103,7 +103,12 @@ final class _WebGlBackend extends WebBackend {
   void checkPipeline(RenderPipeline pipeline) => pipeline.webGl._ensureLinked();
 
   @override
-  void forgetFramebuffers() => webGlContext._forgetFramebuffers();
+  void forgetFramebuffers(List<Texture> drop) {
+    webGlContext._forgetFramebuffers();
+    for (final texture in drop) {
+      texture.webGl._delete();
+    }
+  }
 }
 
 // Downcasts for values that cross the facade typed as the neutral interfaces.
