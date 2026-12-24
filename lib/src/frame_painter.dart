@@ -308,25 +308,20 @@ class FramePainter {
     final nowMs = _clock.elapsedMilliseconds;
     _fade.advance(
       nowMs,
-      fades: f.renderer.fadesTiles && f.terrain == null,
+      fades: _settled && f.renderer.fadesTiles && f.terrain == null,
       pressed: _sources.any((s) => s.shown.held),
     );
-    final look = f.sheet.look;
     final ahead = f.camera.ahead;
-    final stands =
-        look == null ||
-        f.standing > 0 ||
-        (ahead != null &&
-            look.standing(ahead.zoom + f.styleZoom - f.dataZoom, ahead.pitch) >
-                0);
     for (final s in _sources) {
+      final source = s.pool.source;
       s.raises =
-          stands ||
-          f.sheet.extrusions.any(
-            (e) =>
-                e.id != look.buildings &&
-                f.sheet.buckets[e.bucket].source == s.pool.source,
-          );
+          f.sheet.raises(source, f.styleZoom, f.view.pitch) ||
+          (ahead != null &&
+              f.sheet.raises(
+                source,
+                ahead.zoom + f.styleZoom - f.dataZoom,
+                ahead.pitch,
+              ));
       // Before the view asks for its tiles, so one the renderer let go of
       // is asked for again and not made ready from what it no longer has.
       s.dropSpent(current.canBuild);
@@ -686,6 +681,7 @@ class FramePainter {
       for (final (id, _) in s.missing) {
         if (!s.retries.resting(id, _clock.elapsedMilliseconds)) loading++;
       }
+      loading += s.unlabelled;
       unpack = math.max(unpack, s.pool.takeMaxUnpackMicros());
     }
     final timings = _stats.timings
@@ -733,6 +729,11 @@ class FramePainter {
           ) +
           (_ground.tiles?.waiting ?? 0)
       ..resourcesLoading = _resources.loading + _labels.glyphs.rangesPending;
+    if (!_stats.busy &&
+        _stats.tilesLoading == 0 &&
+        _stats.resourcesLoading == 0) {
+      _settled = true;
+    }
     final nowMs = _clock.elapsedMilliseconds;
     for (final s in _sources) {
       s.evictBeyondScreens(_maxCachedTiles, frame, nowMs);
@@ -758,13 +759,20 @@ class FramePainter {
     }
   }
 
+  /// Whether the map has shown a whole picture. Before that nothing fades
+  /// and a frame prepares more, as there is no picture to keep smooth.
+  bool _settled = false;
+
+  static const int _firstMicros = 12000;
+
   void _prepare(LoadedTile tile, double scale) {
-    if (_budget.spentUp) return;
+    final micros = _settled ? FrameBudget.micros : _firstMicros;
+    if (_budget.spent >= micros) return;
     final started = _clock.elapsedMicroseconds;
     tile.prepare(
       scale,
       _clock,
-      started + FrameBudget.micros - _budget.spent,
+      started + micros - _budget.spent,
       renderer: current,
     );
     final spent = _clock.elapsedMicroseconds - started;
