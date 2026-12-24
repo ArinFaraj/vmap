@@ -1,0 +1,178 @@
+@Tags(['gpu'])
+library;
+
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/src/camera/view.dart';
+import 'package:vmap/src/gpu/gpu_buffers.dart';
+import 'package:vmap/src/gpu/gpu_map.dart';
+import 'package:vmap/src/gpu/gpu_shim/gpu.dart' as gpu;
+import 'package:vmap/src/gpu/terrain_drape.dart';
+import 'package:vmap/src/render/map_renderer.dart';
+import 'package:vmap/src/stats.dart';
+import 'package:vmap/src/style/builtin_style.dart';
+import 'package:vmap/src/style/expr.dart';
+import 'package:vmap/src/style/palette.dart';
+import 'package:vmap/src/style/style_model.dart';
+import 'package:vmap/src/terrain/dem_tile.dart';
+import 'package:vmap/src/terrain/terrain.dart';
+import 'package:vmap/src/tiles/tile_builder.dart';
+import 'package:vmap/src/tiles/tile_id.dart';
+import 'package:vmap/src/tiles/tiles.dart';
+
+import 'support/gpu.dart';
+import 'support/mvt_fixture.dart' show polygon, tile;
+
+/// One layer of buildings, with the built in style's look or without.
+StyleSheet _sheet({required bool look}) {
+  final builtIn = builtInStyle(
+    VmapPalette.light,
+    tileJsonUrl: '',
+    nameKeys: const ['name'],
+  );
+  return StyleSheet.compile({
+    'version': 8,
+    if (look) 'metadata': builtIn['metadata'],
+    if (look) 'sky': builtIn['sky'],
+    'sources': {
+      'mine': {
+        'type': 'vector',
+        'tiles': ['http://127.0.0.1:1/{z}/{x}/{y}'],
+      },
+    },
+    'layers': [
+      {
+        'id': 'building-3d',
+        'type': 'fill-extrusion',
+        'source': 'mine',
+        'source-layer': 'building',
+        'paint': {'fill-extrusion-height': 40},
+      },
+    ],
+  });
+}
+
+/// [sheet] over one tile with one building in the middle of the view.
+RenderFrame _frame(
+  StyleSheet sheet, {
+  double globeness = 0,
+  ui.Size size = const ui.Size(64, 64),
+  double pitch = 50,
+  Terrain? terrain,
+}) {
+  const id = TileId(14, 6553, 6553);
+  final view = MapView(
+    centerX: (id.x + 0.5) / (1 << id.z),
+    centerY: (id.y + 0.5) / (1 << id.z),
+    zoom: 16,
+    width: size.width,
+    height: size.height,
+    pitch: pitch,
+    globeness: globeness,
+  );
+  final world = view.worldSize, span = world / (1 << id.z);
+  final origin = ui.Offset(view.centerX * world, view.centerY * world);
+  final built = TileBuilder(sheet, gpu: true).build(
+    tile('building', [
+      (
+        polygon,
+        const {},
+        [
+          [1900, 1900, 2200, 1900, 2200, 2200, 1900, 2200],
+        ],
+      ),
+    ]),
+    14,
+  );
+  return RenderFrame(
+    view: view,
+    origin: origin,
+    sheet: sheet,
+    fallback: const [[]],
+    ideal: [
+      [TileDraw(LoadedTile(id, built, sheet), -span / 2, -span / 2, span)],
+    ],
+    context: EvalContext()..zoom = 16,
+    styleZoom: 16,
+    devicePixelRatio: 1,
+    stats: VmapStats(),
+    states: const [null],
+    labelsVisible: false,
+    terrain: terrain,
+  );
+}
+
+void main() {
+  test(
+    'the shadows are let go when the map shows the globe or another style',
+    skip: gpuSkip,
+    () async {
+      final (library, _) = await gpuDevice();
+      final heap = GpuHeap();
+      final map = GpuMap.withShaders(library, heap);
+      addTearDown(map.dispose);
+      final clock = Stopwatch()..start();
+      Future<void> paint(RenderFrame frame) async {
+        for (final d in frame.ideal.single) {
+          while (!map.makeReady(d.tile, 1, clock, 1 << 40)) {}
+        }
+        for (var i = 0; i < 3; i++) {
+          final canvas = ui.Canvas(ui.PictureRecorder());
+          await paintAfterGpu(map, heap, canvas, frame);
+          map.presentUntil(canvas, frame.sheet.runs.length);
+        }
+      }
+
+      final city = _frame(_sheet(look: true));
+      await paint(city);
+      expect(map.holdsLight, isTrue);
+      await paint(_frame(_sheet(look: true), globeness: 1));
+      expect(map.holdsLight, isFalse);
+
+      await paint(city);
+      expect(map.holdsLight, isTrue);
+      await paint(_frame(_sheet(look: false)));
+      expect(map.holdsLight, isFalse);
+    },
+  );
+
+  test('a tile of ground has no more cells than heights or than its size', () {
+    expect(Drape.cellsFor(64, 1024), 64);
+    expect(Drape.cellsFor(64, 256), 32);
+    expect(Drape.cellsFor(32, 1024), 32);
+    expect(Drape.cellsFor(256, 1024), 128);
+    expect(Drape.cellsFor(0, 1024), 8);
+  });
+
+  test(
+    "a built in style's ground is held to the screen's size",
+    skip: gpuSkip,
+    () async {
+      final heights = DemTiles()
+        ..add(
+          const TileId(0, 0, 0),
+          DemTile.decode(Uint8List(64 * 64 * 4), 64, terrarium: false),
+        );
+      Future<int> height({required bool look}) async {
+        final (_, device) = await gpuDevice();
+        final frame = _frame(
+          _sheet(look: look),
+          size: const ui.Size(1080, 2000),
+          pitch: 68,
+          terrain: Terrain(heights, 1, 0, 0),
+        );
+        device.blocks.frame
+          ..[26] = 1
+          ..[27] = 1;
+        device.paints.begin(frame.states, frame.dashFade);
+        final drape = Drape(device)..drawAtlas(<gpu.CommandBuffer>[], frame);
+        return drape.atlasHeight;
+      }
+
+      expect(await height(look: true), 2048);
+      expect(await height(look: false), 4096);
+    },
+  );
+}

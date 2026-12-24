@@ -86,6 +86,10 @@ class GpuMap extends MapRenderer {
   @visibleForTesting
   set debugReuseFrames(bool reuse) => _frames.debugReuseFrames = reuse;
 
+  /// Whether the shadows' textures are held.
+  @visibleForTesting
+  bool get holdsLight => _made?.city.hasMaps ?? false;
+
   /// What the last frame was drawn from; a tile uploaded before the next
   /// is painted from it too.
   RenderFrame? _in;
@@ -318,6 +322,7 @@ class GpuMap extends MapRenderer {
       VmapEffects.reduced => false,
       VmapEffects.auto => !_slow.found,
     };
+    if (!lit) city.rest();
     final lightWaits =
         lit &&
         traced('vmap.gpu.light', () => city.update(device, buffers, f, clip));
@@ -344,7 +349,14 @@ class GpuMap extends MapRenderer {
         if (globe != null) {
           drape.drawGlobe(pass, globe, view, origin, clip);
         } else {
-          drape.drawGround(pass, terrain!, view, origin, clip);
+          drape.drawGround(
+            pass,
+            terrain!,
+            view,
+            origin,
+            clip,
+            toned: sheet.look != null,
+          );
         }
       });
       if (globe != null && terrain == null) {

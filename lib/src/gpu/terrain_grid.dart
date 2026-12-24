@@ -56,58 +56,89 @@ gpu.DeviceBuffer globeGridIndices() {
   return gpu.gpuContext.createDeviceBufferWithCopy(ByteData.sublistView(out));
 }
 
-const gridIndexCount = _grid * _grid * 6 + 4 * _grid * 6;
+/// The ground every tile shares: a square of [cells] by [cells], with a skirt
+/// hanging below its edge.
+class GroundGrid {
+  GroundGrid(this.cells);
 
-/// The grid's corners in rows, then a skirt corner under each corner of
-/// the edge, walking it round: top, right, bottom, left.
-List<(int, int)> get _edge => [
-  for (var i = 0; i < _grid; i++) (i, 0),
-  for (var j = 0; j < _grid; j++) (_grid, j),
-  for (var i = _grid; i > 0; i--) (i, _grid),
-  for (var j = _grid; j > 0; j--) (0, j),
-];
+  final int cells;
 
-gpu.DeviceBuffer gridCorners() {
-  final edge = _edge;
-  final out = Float32List(((_grid + 1) * (_grid + 1) + edge.length) * 2);
-  var o = 0;
-  for (var j = 0; j <= _grid; j++) {
-    for (var i = 0; i <= _grid; i++) {
+  late final gpu.DeviceBuffer corners = _makeCorners();
+  late final gpu.DeviceBuffer indices = _makeIndices();
+
+  /// The indices of the square alone, which come first, and with its skirt.
+  int get flatCount => cells * cells * 6;
+  int get count => flatCount + 4 * cells * 6;
+
+  /// The edge's corners, walking it round: top, right, bottom, left.
+  List<(int, int)> get _edge => [
+    for (var i = 0; i < cells; i++) (i, 0),
+    for (var j = 0; j < cells; j++) (cells, j),
+    for (var i = cells; i > 0; i--) (i, cells),
+    for (var j = cells; j > 0; j--) (0, j),
+  ];
+
+  /// The grid's corners in rows, then a skirt corner under each corner of
+  /// the edge.
+  gpu.DeviceBuffer _makeCorners() {
+    final edge = _edge;
+    final out = Float32List(((cells + 1) * (cells + 1) + edge.length) * 2);
+    var o = 0;
+    for (var j = 0; j <= cells; j++) {
+      for (var i = 0; i <= cells; i++) {
+        out
+          ..[o++] = i / cells
+          ..[o++] = j / cells;
+      }
+    }
+    for (final (i, j) in edge) {
       out
-        ..[o++] = i / _grid
-        ..[o++] = j / _grid;
+        ..[o++] = 2 + i / cells
+        ..[o++] = j / cells;
     }
+    return gpu.gpuContext.createDeviceBufferWithCopy(ByteData.sublistView(out));
   }
-  for (final (i, j) in edge) {
-    out
-      ..[o++] = 2 + i / _grid
-      ..[o++] = j / _grid;
-  }
-  return gpu.gpuContext.createDeviceBufferWithCopy(ByteData.sublistView(out));
-}
 
-gpu.DeviceBuffer gridIndices() {
-  final out = Uint16List(gridIndexCount);
-  var o = 0;
-  void quad(int a, int b, int c, int d) => out
-    ..[o++] = a
-    ..[o++] = c
-    ..[o++] = d
-    ..[o++] = a
-    ..[o++] = d
-    ..[o++] = b;
-  for (var j = 0; j < _grid; j++) {
-    for (var i = 0; i < _grid; i++) {
-      final a = j * (_grid + 1) + i;
-      quad(a, a + 1, a + _grid + 1, a + _grid + 2);
+  gpu.DeviceBuffer _makeIndices() {
+    final out = Uint16List(count);
+    var o = 0;
+    void quad(int a, int b, int c, int d) => out
+      ..[o++] = a
+      ..[o++] = c
+      ..[o++] = d
+      ..[o++] = a
+      ..[o++] = d
+      ..[o++] = b;
+    for (var j = 0; j < cells; j++) {
+      for (var i = 0; i < cells; i++) {
+        final a = j * (cells + 1) + i;
+        quad(a, a + 1, a + cells + 1, a + cells + 2);
+      }
     }
+    final edge = _edge;
+    final skirts = (cells + 1) * (cells + 1);
+    for (var k = 0; k < edge.length; k++) {
+      final next = (k + 1) % edge.length;
+      int top(int k) => edge[k].$2 * (cells + 1) + edge[k].$1;
+      quad(top(k), top(next), skirts + k, skirts + next);
+    }
+    return gpu.gpuContext.createDeviceBufferWithCopy(ByteData.sublistView(out));
   }
-  final edge = _edge;
-  final skirts = (_grid + 1) * (_grid + 1);
-  for (var k = 0; k < edge.length; k++) {
-    final next = (k + 1) % edge.length;
-    int top(int k) => edge[k].$2 * (_grid + 1) + edge[k].$1;
-    quad(top(k), top(next), skirts + k, skirts + next);
-  }
-  return gpu.gpuContext.createDeviceBufferWithCopy(ByteData.sublistView(out));
+
+  void bind(gpu.RenderPass pass) => pass
+    ..bindVertexBuffer(
+      gpu.BufferView(
+        corners,
+        offsetInBytes: 0,
+        lengthInBytes: corners.sizeInBytes,
+      ),
+    )
+    ..bindIndexBuffer(
+      gpu.BufferView(
+        indices,
+        offsetInBytes: 0,
+        lengthInBytes: indices.sizeInBytes,
+      ),
+      gpu.IndexType.int16,
+    );
 }
