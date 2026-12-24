@@ -1,0 +1,24 @@
+{
+  "width": 1280,
+  "height": 800,
+  "pixelRatio": 2,
+  "frames": 30,
+  "views": [
+    {"name": "zurich-flat", "style": ["sky"], "lat": 47.3769, "lng": 8.5417, "zoom": 16, "pitch": 0, "bearing": 20},
+    {"name": "zurich-flat-nolabels", "style": ["sky", "nolabels"], "lat": 47.3769, "lng": 8.5417, "zoom": 16, "pitch": 0, "bearing": 20},
+    {"name": "paris-flat", "style": ["sky"], "lat": 48.8606, "lng": 2.3376, "zoom": 14, "pitch": 0, "bearing": 20},
+    {"name": "paris-flat-nobuildings", "style": ["sky", "nobuildings"], "lat": 48.8606, "lng": 2.3376, "zoom": 14, "pitch": 0, "bearing": 20, "measured": false},
+    {"name": "paris-tilted", "style": ["sky"], "lat": 48.8606, "lng": 2.3376, "zoom": 16.5, "pitch": 60, "bearing": 20},
+    {"name": "paris-tilted-nolabels", "style": ["sky", "nolabels"], "lat": 48.8606, "lng": 2.3376, "zoom": 16.5, "pitch": 60, "bearing": 20},
+    {"name": "new-york", "style": ["sky"], "lat": 40.7075, "lng": -74.0095, "zoom": 15.7, "pitch": 72, "bearing": 20},
+    {"name": "new-york-nolabels", "style": ["sky", "nolabels"], "lat": 40.7075, "lng": -74.0095, "zoom": 15.7, "pitch": 72, "bearing": 20},
+    {"name": "erbil", "style": ["sky"], "lat": 36.1912, "lng": 44.0092, "zoom": 15.7, "pitch": 60, "bearing": 20},
+    {"name": "zermatt", "style": ["terrain"], "lat": 45.99, "lng": 7.7, "zoom": 11.5, "pitch": 60, "bearing": 20},
+    {"name": "zermatt-shade-above", "style": ["terrain", "shadeabove"], "lat": 45.99, "lng": 7.7, "zoom": 11.5, "pitch": 60, "bearing": 20, "measured": false},
+    {"name": "zermatt-shade-below", "style": ["terrain", "shadebelow"], "lat": 45.99, "lng": 7.7, "zoom": 11.5, "pitch": 60, "bearing": 20, "measured": false},
+    {"name": "zermatt-flat-shade-above", "style": ["shadeabove"], "lat": 45.99, "lng": 7.7, "zoom": 11.5, "pitch": 0, "bearing": 20, "measured": false},
+    {"name": "zermatt-flat-shade-below", "style": ["shadebelow"], "lat": 45.99, "lng": 7.7, "zoom": 11.5, "pitch": 0, "bearing": 20, "measured": false},
+    {"name": "matterhorn", "style": ["terrain", "shadeabove"], "lat": 45.9763, "lng": 7.6586, "zoom": 12.6, "pitch": 63, "bearing": 222, "measured": false},
+    {"name": "globe", "style": ["globe"], "lat": 30, "lng": 8.54, "zoom": 1.6, "pitch": 0, "bearing": 20}
+  ]
+}

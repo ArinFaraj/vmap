@@ -219,7 +219,7 @@ MapLibre's DOM markers do; pins and labels drawn by the engine do not.
   switch keeps MapLibre's exact behaviour for the render tests.
 - A building rises from the ground when its tile arrives instead of
   waiting for its three neighbours.
-- The vertex packed from 13 floats to 6 or 8 (already on the roadmap).
+- The vertex packed from 13 floats to 6: done.
 
 ### 5. Tiles in transit
 

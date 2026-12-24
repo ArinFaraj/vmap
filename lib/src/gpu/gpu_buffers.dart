@@ -276,10 +276,10 @@ class TileGpu implements RendererTileData {
     // The flat layers' indices first, then each building layer's.
     final indexParts = <(TypedData, int)>[];
     var indexAt = 0;
-    int indexPart(Uint32List data) {
+    int indexPart(TypedDataList<int> data) {
       final start = indexAt;
       if (data.isNotEmpty) indexParts.add((data, start));
-      indexAt += data.lengthInBytes;
+      indexAt += (data.lengthInBytes + 3) ~/ 4 * 4;
       return start;
     }
 
@@ -354,8 +354,8 @@ class TileGpu implements RendererTileData {
   /// at a time.
   static TypedData _slice(TypedData data, int from, int to) => switch (data) {
     Float32List() => Float32List.sublistView(data, from ~/ 4, to ~/ 4),
-    Uint32List() => Uint32List.sublistView(data, from ~/ 4, to ~/ 4),
     Uint16List() => Uint16List.sublistView(data, from ~/ 2, to ~/ 2),
+    Uint32List() => Uint32List.sublistView(data, from ~/ 4, to ~/ 4),
     _ => Uint8List.sublistView(data, from, to),
   };
 
@@ -409,8 +409,6 @@ class BuildingGpu {
 
   final BuiltExtrusion extrusion;
   final int offset, indexOffset;
-
-  int get indexCount => extrusion.indexCount;
 
   static const stride = BuiltExtrusion.floatsPerVertex * 4;
 

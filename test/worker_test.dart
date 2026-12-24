@@ -40,6 +40,7 @@ TilePool _pool(
   TileLoaded? onLoaded,
   TileFailed? onFailed,
   String? cacheDirectory,
+  bool gpu = false,
 }) {
   final pool = TilePool(
     VmapNetworkOptions(workers: 1, cacheDirectory: cacheDirectory),
@@ -50,6 +51,7 @@ TilePool _pool(
     onLoaded: onLoaded ?? (_, _) {},
     shared: SharedFetches().fetch,
     onFailed: onFailed ?? (_, _) {},
+    gpu: gpu,
   );
   addTearDown(pool.close);
   return pool;
@@ -89,6 +91,27 @@ void main() {
     expect(id, TileId(z, x, y));
     expect(tile.meshes, isNotEmpty);
   });
+
+  test('a pool for the GPU builds streams, and meshes once told to', () async {
+    final built = StreamController<BuiltTile>();
+    final tiles = StreamIterator(built.stream);
+    addTearDown(tiles.cancel);
+    final pool = _pool(
+      clustered,
+      gpu: true,
+      onLoaded: (_, tile) => built.add(tile),
+    )..want([TileId(z, x, y)]);
+    expect(await tiles.moveNext(), isTrue);
+    expect(tiles.current.gpu, isNotNull);
+    expect(tiles.current.meshes, isEmpty);
+
+    pool
+      ..buildForCanvas()
+      ..want([TileId(z, x, y)]);
+    expect(await tiles.moveNext(), isTrue);
+    expect(tiles.current.gpu, isNull);
+    expect(tiles.current.meshes, isNotEmpty);
+  }, timeout: const Timeout(Duration(seconds: 10)));
 
   test('a lookup finds what is drawn at a point and in a box', () async {
     final pool = _pool(clustered);

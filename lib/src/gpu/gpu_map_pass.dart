@@ -9,6 +9,8 @@ import '../render/pattern_growth.dart';
 import '../style/expr.dart';
 import '../style/style_model.dart';
 import '../tiles/built_tile.dart';
+import '../tiles/gpu_geometry.dart';
+import '../tiles/gpu_stream.dart';
 import '../tiles/tiles.dart';
 import 'gpu_buffers.dart';
 import 'gpu_device.dart';
@@ -308,6 +310,7 @@ class MapPass {
           ..setColorBlendEnable(true)
           ..setColorBlendEquation(adding ? addBlend : overBlend);
         _device.sprites.bind(renderPass, _device.pipelines, _device.host);
+        _wide = false;
         bound = true;
       }
       // As MapLibre, a circle is kept by the one tile its centre is in and
@@ -400,8 +403,9 @@ class MapPass {
     return paints.written(data, s, scale, d.gate(_styleZoom), () {
       final stream = data.stream!;
       final segments = stream.segments;
-      final slotEnd = s + 5 < segments.length
-          ? segments[s + 5]
+      final next = s + GpuStream.segmentLength + 2;
+      final slotEnd = next < segments.length
+          ? segments[next]
           : stream.slots.length;
       final written = paints.fill(
         _sheet,
@@ -439,7 +443,7 @@ class MapPass {
         _tileFrame(d);
         final scale = d.size / tileExtent;
         final segments = stream.segments;
-        for (var s = 0; s < segments.length; s += 3) {
+        for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
           if (segments[s] < to && segments[s] + segments[s + 1] > from) {
             _slotsOf(d, data, s, scale);
           }
@@ -448,11 +452,14 @@ class MapPass {
         for (var o = 0; o < outlines.length; o += 4) {
           if (outlines[o] < run.first || outlines[o] >= run.end) continue;
           _tileFrame(d, outline: true);
-          _slotsOf(d, data, outlines[o + 1] * 3, scale);
+          _slotsOf(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
         }
       }
     }
   }
+
+  /// Whether the flat pipeline bound is the one for wide streams.
+  bool _wide = false;
 
   /// Draws [run]'s layers of tile [d].
   void _drawFlat(TileDraw d, StyleRun run) {
@@ -463,46 +470,44 @@ class MapPass {
     final to = stream.layerFirst[run.end];
     if (from == to) return;
     final scale = d.size / tileExtent;
+    final pipelines = _device.pipelines;
+    if (stream.wide != _wide) {
+      _wide = stream.wide;
+      // On the web a pipeline starts with none of the last one's uniforms.
+      renderPass.bindPipeline(_wide ? pipelines.flatWide : pipelines.flat);
+      _device.sprites.bind(renderPass, pipelines, _device.host);
+    }
     _device.heights.bind(
       renderPass,
-      _device.pipelines,
+      pipelines,
       _device.host,
       raise ? _frame.terrain : null,
       d.tile.id,
       flat: true,
     );
     renderPass
+      ..bindUniform(pipelines.flatFrame, _tileFrame(d))
       ..bindVertexBuffer(
         gpu.BufferView(
           data.buffer!,
           offsetInBytes: data.vertexOffset,
           lengthInBytes: stream.vertexBytes,
         ),
-      )
-      ..bindUniform(_device.pipelines.flatFrame, _tileFrame(d));
+      );
     final segments = stream.segments;
-    void bindSlots(int s) => renderPass.bindUniform(
-      _device.pipelines.flatSlots,
+    void bindSegment(int s) => renderPass.bindUniform(
+      pipelines.flatSlots,
       _slotsOf(d, data, s, scale),
     );
-
-    void drawIndices(int first, int count) => renderPass
-      ..bindIndexBuffer(
-        gpu.BufferView(
-          data.indexBuffer!,
-          offsetInBytes: data.indexOffset + first * 4,
-          lengthInBytes: count * 4,
-        ),
-        gpu.IndexType.int32,
-      )
-      ..drawIndexed(count);
+    void drawIndices(int first, int count) =>
+        _drawIndices(stream, data, data.indexOffset, first, count);
 
     void drawRange(int from, int to) {
-      for (var s = 0; s < segments.length; s += 3) {
+      for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
         final first = math.max(segments[s], from);
         final count = math.min(segments[s] + segments[s + 1], to) - first;
         if (count <= 0) continue;
-        bindSlots(s);
+        bindSegment(s);
         drawIndices(first, count);
       }
     }
@@ -519,7 +524,7 @@ class MapPass {
         drawRange(done, end);
         done = end;
       }
-      bindSlots(outlines[o + 1] * 3);
+      bindSegment(outlines[o + 1] * GpuStream.segmentLength);
       renderPass
         ..bindUniform(_device.pipelines.flatFrame, _tileFrame(d, outline: true))
         ..setPrimitiveType(gpu.PrimitiveType.line);
@@ -529,6 +534,28 @@ class MapPass {
         ..bindUniform(_device.pipelines.flatFrame, _tileFrame(d));
     }
     if (to > done) drawRange(done, to);
+  }
+
+  /// Draws [count] of [geometry]'s indices from [first], which start at
+  /// [offset] in [data]'s index buffer.
+  void _drawIndices(
+    GpuGeometry geometry,
+    TileGpu data,
+    int offset,
+    int first,
+    int count,
+  ) {
+    final size = geometry.indexSize;
+    renderPass
+      ..bindIndexBuffer(
+        gpu.BufferView(
+          data.indexBuffer!,
+          offsetInBytes: offset + first * size,
+          lengthInBytes: count * size,
+        ),
+        size == 2 ? gpu.IndexType.int16 : gpu.IndexType.int32,
+      )
+      ..drawIndexed(count);
   }
 
   /// Draws [layer]'s buildings at [opacity], standing and depth tested,
@@ -770,13 +797,6 @@ class MapPass {
           opacity,
         );
         renderPass
-          ..bindVertexBuffer(
-            gpu.BufferView(
-              data.buffer!,
-              offsetInBytes: b.offset,
-              lengthInBytes: b.vertexCount * BuildingGpu.stride,
-            ),
-          )
           ..bindUniform(
             _device.pipelines.buildingFrame,
             host.emplace(_device.blocks.frameBytes),
@@ -792,16 +812,17 @@ class MapPass {
                 _styleZoom.floor(),
               ),
             ),
-          )
-          ..bindIndexBuffer(
-            gpu.BufferView(
-              data.indexBuffer!,
-              offsetInBytes: b.indexOffset,
-              lengthInBytes: b.indexCount * 4,
-            ),
-            gpu.IndexType.int32,
-          )
-          ..drawIndexed(b.indexCount);
+          );
+        final extrusion = b.extrusion;
+        if (extrusion.indexCount == 0) continue;
+        renderPass.bindVertexBuffer(
+          gpu.BufferView(
+            data.buffer!,
+            offsetInBytes: b.offset,
+            lengthInBytes: extrusion.vertexBytes,
+          ),
+        );
+        _drawIndices(extrusion, data, b.indexOffset, 0, extrusion.indexCount);
       }
     }
   }

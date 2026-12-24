@@ -6,6 +6,7 @@ library;
 import 'dart:typed_data';
 
 import '../options.dart';
+import '../platform.dart';
 import 'built_tile.dart';
 import 'tile_id.dart';
 
@@ -23,7 +24,7 @@ class WorkerSetup {
     this.gpu = false,
   });
 
-  /// Whether workers also build each tile's stream for the GPU renderer.
+  /// Whether workers build each tile for the GPU renderer, not the canvas.
   final bool gpu;
 
   /// The family of each of [fonts].
@@ -107,6 +108,7 @@ sealed class WorkerRequest {
         offset: wire[5]! as int,
       ),
       'cancel' => CancelTile(job),
+      'canvas' => const BuildForCanvas(),
       'template' => UseTemplate(wire[2]! as String),
       'fetched' => Fetched(wire[2]! as String, wire[3] as Uint8List?),
       'states' => UseStates(job, [
@@ -152,6 +154,14 @@ final class CancelTile extends WorkerRequest {
 
   @override
   List<Object?> toWire() => [job, 'cancel'];
+}
+
+/// Build tiles for the canvas from now on. Not answered.
+final class BuildForCanvas extends WorkerRequest {
+  const BuildForCanvas() : super(0);
+
+  @override
+  List<Object?> toWire() => [job, 'canvas'];
 }
 
 /// The tile address a worker fetches from, which a worker started before
@@ -287,6 +297,12 @@ sealed class WorkerReply {
         for (final hit in body! as List) TileHit.fromWire(hit! as List),
       ]),
       'fetch' => FetchWanted(body! as String),
+      'read' => DataRead(switch (body as List?) {
+        null => null,
+        [final int status, final String url] => HttpFailure(status, url),
+        [final String message] => TileFailure(message, corrupt: false),
+        _ => throw FormatException('A failure the worker cannot send: $body'),
+      }),
       'labels' => switch (body! as List) {
         [final int z, final int x, final int y, final int over, final List b] =>
           TileRelabeled(
@@ -324,6 +340,24 @@ final class FetchWanted extends WorkerReply {
 
   @override
   List<Object?> toWire() => [job, 'fetch', url];
+}
+
+/// The GeoJSON at the source's address was read, or why it was not.
+final class DataRead extends WorkerReply {
+  const DataRead(this.failure) : super(0);
+
+  final Object? failure;
+
+  @override
+  List<Object?> toWire() => [
+    job,
+    'read',
+    switch (failure) {
+      null => null,
+      HttpFailure(:final status, :final url) => [status, url],
+      final other => ['$other'],
+    },
+  ];
 }
 
 /// A tile's labels, sent after the tile itself when the glyph ranges they

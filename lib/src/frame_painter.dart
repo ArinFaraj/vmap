@@ -225,6 +225,11 @@ class FramePainter {
     _budget.start(zooming: (camera.zoom - _lastZoom).abs() > 0.002);
     final gpu = _gpu;
     _use(gpu != null && gpu.supports(sheet) ? gpu : _canvas);
+    if (drawsWithCanvas) {
+      for (final s in _sources) {
+        s.buildForCanvas();
+      }
+    }
     final renderer = current;
     final threeD = renderer.drawsIn3d;
     var waiting = false;

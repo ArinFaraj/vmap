@@ -13,6 +13,11 @@ sheet_info;
 
 uniform sampler2D sprite_sheet;
 
+// The whole numbers i wrapped into size, where mod may give size for zero.
+vec2 wrapped(vec2 i, vec2 size) {
+  return i - size * floor((i + 0.5) / size);
+}
+
 void main() {
   if (v_rect.z < 0.0) {
     discard;
@@ -40,8 +45,8 @@ void main() {
     vec2 t = mod(v_uv, size) - 0.5;
     vec2 i0 = floor(t);
     vec2 f = t - i0;
-    vec2 a = (v_rect.xy + mod(i0, size) + 0.5) / sheet_info.sheet_size.xy;
-    vec2 b = (v_rect.xy + mod(i0 + 1.0, size) + 0.5) / sheet_info.sheet_size.xy;
+    vec2 a = (v_rect.xy + wrapped(i0, size) + 0.5) / sheet_info.sheet_size.xy;
+    vec2 b = (v_rect.xy + wrapped(i0 + 1.0, size) + 0.5) / sheet_info.sheet_size.xy;
     vec4 pattern = mix(
       mix(texture(sprite_sheet, a), texture(sprite_sheet, vec2(b.x, a.y)), f.x),
       mix(texture(sprite_sheet, vec2(a.x, b.y)), texture(sprite_sheet, b), f.x),

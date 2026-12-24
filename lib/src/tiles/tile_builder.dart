@@ -18,22 +18,11 @@ import '../style/style_model.dart';
 import '../camera/subdivide.dart';
 import 'tessellate.dart';
 import 'built_tile.dart';
+import 'tile_shapes.dart';
 import 'label_measure.dart';
 import 'line_anchors.dart';
 
 import '../camera/mercator.dart';
-
-/// The geometry one bucket collects, or one combination of property values
-/// within it.
-class _Group {
-  _Group(this.bucket, this.props);
-
-  final int bucket;
-  final Map<String, Object?>? props;
-  FillMesher? fill;
-  LineMesher? line;
-  List<double>? points;
-}
 
 /// Turns one vector tile into the meshes and labels a style asks for.
 class TileBuilder {
@@ -53,15 +42,7 @@ class TileBuilder {
       if (sheet.symbols[i].source != source) continue;
       (_symbols[sheet.symbols[i].sourceLayer] ??= []).add(i);
     }
-    if (gpu) {
-      for (final layer in sheet.layers) {
-        if (layer case FillLayer(outline: _?)) _outlined.add(layer.bucket);
-      }
-    }
   }
-
-  /// The fill buckets a layer outlines, whose rings are kept as edges.
-  final Set<int> _outlined = {};
 
   late final LabelMeasure _measure = LabelMeasure(fonts: fonts, ranges: ranges);
 
@@ -89,8 +70,9 @@ class TileBuilder {
   /// again once it arrives, its names are where MapLibre puts them.
   bool get missedGlyphs => _measure.missedGlyphs;
 
-  /// Builds each tile's GPU stream as well.
-  final bool gpu;
+  /// Builds each tile's fills, lines and circles as a [GpuStream], or as
+  /// meshes for the canvas.
+  bool gpu;
 
   void _shape(List<BuiltLabel> labels) {
     final fonts = this.fonts;
@@ -167,11 +149,11 @@ class TileBuilder {
     int maxZoom = 14,
     int? over,
   }) {
-    final plain = List<_Group?>.filled(sheet.buckets.length, null);
-    final varied = <String, _Group>{};
+    final plain = List<TileShapes?>.filled(sheet.buckets.length, null);
+    final varied = <String, TileShapes>{};
     final variantCount = List<int>.filled(sheet.buckets.length, 0);
-    final lastVariant = List<_Group?>.filled(sheet.buckets.length, null);
-    final groups = <_Group>[];
+    final lastVariant = List<TileShapes?>.filled(sheet.buckets.length, null);
+    final groups = <TileShapes>[];
     final labels = <BuiltLabel>[];
     final namedLines = <int, List<NamedLine>>{};
     // Text along lines kept level on the screen, joined by name before its
@@ -193,11 +175,11 @@ class TileBuilder {
         maxZoom > styleZoom && (deepest || minZoom < styleZoom + 1);
     final context = _context..zoom = styleZoom;
 
-    _Group groupFor(int b, Bucket bucket) {
+    TileShapes groupFor(int b, Bucket bucket) {
       final keys = bucket.variantKeys;
       if (keys.isEmpty) {
         var group = plain[b];
-        if (group == null) groups.add(group = plain[b] = _Group(b, null));
+        if (group == null) groups.add(group = plain[b] = TileShapes(b, null));
         return group;
       }
       final values = [
@@ -212,7 +194,7 @@ class TileBuilder {
       final most = keys.contains(r'$id') ? _maxFeatures : _maxVariants;
       if (variantCount[b] >= most) return lastVariant[b]!;
       variantCount[b]++;
-      group = varied[key] = lastVariant[b] = _Group(b, {
+      group = varied[key] = lastVariant[b] = TileShapes(b, {
         for (var i = 0; i < keys.length; i++)
           if (values[i] != null) keys[i]: values[i],
       });
@@ -330,7 +312,6 @@ class TileBuilder {
                 b,
                 light: sheet.light,
                 gradient: extrude.verticalGradient,
-                patternPerMetre: -(1 << z) / 8192,
               )).add(
                 _sink.coords,
                 _starts,
@@ -355,29 +336,18 @@ class TileBuilder {
             final group = groupFor(b, bucket);
             if (bucket.kind == BucketKind.fill) {
               geometry();
-              _addPolygons(
-                group.fill ??= FillMesher(
-                  outlines: _outlined.contains(b),
-                  north: y == 0,
-                  south: y == (1 << z) - 1,
-                ),
-                pending,
-                ringTolerance,
-              );
+              _addPolygons(group, pending, ringTolerance);
               continue;
             }
             scaled();
             if (bucket.kind == BucketKind.circle) {
-              final points = group.points ??= [];
               void add(int i) {
                 final x = _sink.coords[i];
                 final y = _sink.coords[i + 1];
                 if (x < 0 || y < 0 || x >= tileExtent || y >= tileExtent) {
                   return;
                 }
-                points
-                  ..add(x)
-                  ..add(y);
+                group.addPoint(x, y);
               }
 
               // As MapLibre, a circle or a heatmap glow stands on every vertex
@@ -397,12 +367,6 @@ class TileBuilder {
               }
               continue;
             }
-            final mesher = group.line ??= LineMesher(
-              distances: bucket.dashed,
-              offsets: bucket.offset,
-              edged: bucket.edged,
-              join: bucket.join,
-            );
             for (var r = 0; r < _sink.ringCount; r++) {
               final start = _sink.ringStart(r);
               final end = _sink.ringEnd(r);
@@ -414,7 +378,7 @@ class TileBuilder {
                 final line = lineCell > 0
                     ? cutLine(_sink.coords, start, end, lineCell)
                     : _sink.coords;
-                mesher.addLine(
+                group.addLine(
                   line,
                   lineCell > 0 ? 0 : start,
                   lineCell > 0 ? line.length ~/ 2 : end,
@@ -455,9 +419,9 @@ class TileBuilder {
                   : _ring;
               final points = lineCell > 0 ? ring.length ~/ 2 : count + 1;
               if (bucket.outline) {
-                mesher.addOutline(ring, 0, points);
+                group.addOutline(ring, 0, points);
               } else {
-                mesher.addLine(ring, 0, points, lineTolerance, closed: true);
+                group.addLine(ring, 0, points, lineTolerance, closed: true);
               }
             }
           }
@@ -699,41 +663,48 @@ class TileBuilder {
       }
     }
 
-    final meshes = <BuiltMesh>[];
     groups.sort((a, b) => a.bucket - b.bucket);
-    for (final group in groups) {
-      final points = group.points;
-      if (points != null && points.isNotEmpty) {
-        meshes.add(
-          BuiltMesh(
-            group.bucket,
-            MeshChunk(Float32List.fromList(points), null, Uint16List(0)),
-            group.props,
+    final north = y == 0, south = y == (1 << z) - 1;
+    _shape(labels);
+    return BuiltTile(
+      gpu ? const [] : _meshes(groups, north: north, south: south),
+      labels,
+      [
+        for (final e in extruders.values)
+          ?e.finish(
+            cells: sheet.projection.isGlobe ? fillCells(z) : 0,
+            vertices: gpu,
           ),
-        );
-      }
-      final chunks = group.fill?.finish() ?? group.line?.finish();
-      if (chunks == null) continue;
+      ],
+      gpu
+          ? GpuStream.build(
+              sheet,
+              groups,
+              zoom: styleZoom,
+              fillCells: sheet.projection.isGlobe ? fillCells(z) : 0,
+              north: north,
+              south: south,
+            )
+          : null,
+    );
+  }
+
+  List<BuiltMesh> _meshes(
+    List<TileShapes> groups, {
+    required bool north,
+    required bool south,
+  }) {
+    final meshes = <BuiltMesh>[];
+    for (final group in groups) {
+      final bucket = sheet.buckets[group.bucket];
+      final chunks = bucket.kind == BucketKind.circle
+          ? [if (!group.isEmpty) group.points()]
+          : group.chunks(bucket, north: north, south: south);
       for (final chunk in chunks) {
         meshes.add(BuiltMesh(group.bucket, chunk, group.props));
       }
     }
-    _shape(labels);
-    return BuiltTile(meshes, labels, [
-      for (final e in extruders.values)
-        ?e.finish(
-          cells: sheet.projection.isGlobe ? fillCells(z) : 0,
-          vertices: gpu,
-        ),
-    ], gpu ? _stream(meshes, z, styleZoom) : null);
-  }
-
-  /// The tile's GPU stream, cut finer for a style drawn on the globe.
-  GpuStream? _stream(List<BuiltMesh> meshes, int z, double zoom) {
-    if (!sheet.projection.isGlobe) {
-      return GpuStream.build(sheet, meshes, zoom: zoom);
-    }
-    return GpuStream.build(sheet, meshes, zoom: zoom, fillCells: fillCells(z));
+    return meshes;
   }
 
   /// [layer]'s features by [sortKey], lowest first, ties in the tile's
@@ -763,8 +734,8 @@ class TileBuilder {
   }
 
   /// Groups the sink's rings into outer-ring-plus-holes polygons by winding
-  /// and hands each to [mesher].
-  void _addPolygons(FillMesher mesher, double scale, double tolerance) {
+  /// and hands each to [group].
+  void _addPolygons(TileShapes group, double scale, double tolerance) {
     final src = _sink.coords;
     if (_sink.coordCount > _ring.length) {
       _ring = Float64List(_sink.coordCount * 2);
@@ -777,7 +748,7 @@ class TileBuilder {
     _holes.clear();
 
     void flush() {
-      if (polygonStart >= 0) mesher.addPolygon(out, polygonStart, n, _holes);
+      if (polygonStart >= 0) group.addPolygon(out, polygonStart, n, _holes);
       polygonStart = -1;
       _holes.clear();
     }
@@ -820,7 +791,7 @@ class TileBuilder {
       }
       if (isOuter) {
         if (polygonStart >= 0) {
-          mesher.addPolygon(out, polygonStart, ringStart, _holes);
+          group.addPolygon(out, polygonStart, ringStart, _holes);
           _holes.clear();
         }
         polygonStart = ringStart;

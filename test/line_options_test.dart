@@ -6,9 +6,12 @@ import 'package:vmap/src/style/style_model.dart';
 import 'package:vmap/src/tiles/tessellate.dart';
 
 MeshChunk _corner(LineJoin join, {bool offsets = false}) {
-  final mesher = LineMesher(join: join, offsets: offsets)
-    ..addLine(Float64List.fromList([0, 0, 10, 0, 10, 10]), 0, 3, 0);
-  return mesher.finish().single;
+  final sink = ChunkSink(stroked: true, offsets: offsets);
+  LineMesher(
+    sink,
+    join: join,
+  ).addLine(Float64List.fromList([0, 0, 10, 0, 10, 10]), 0, 3, 0);
+  return sink.finish().single;
 }
 
 StyleSheet _sheet(Map<String, Object?> layout, Map<String, Object?> paint) =>
@@ -49,9 +52,12 @@ void main() {
   });
 
   test('a mitre join gives way to a bevel on a hairpin', () {
-    final mesher = LineMesher(join: LineJoin.miter)
-      ..addLine(Float64List.fromList([0, 0, 10, 0, 0, 1]), 0, 3, 0);
-    expect(mesher.finish().single.indices.length, 12 + 6 + 12);
+    final sink = ChunkSink(stroked: true);
+    LineMesher(
+      sink,
+      join: LineJoin.miter,
+    ).addLine(Float64List.fromList([0, 0, 10, 0, 0, 1]), 0, 3, 0);
+    expect(sink.finish().single.indices.length, 12 + 6 + 12);
   });
 
   test('offsets point to the right of the line and meet at the corner', () {
@@ -116,16 +122,18 @@ void main() {
   });
 
   test('the rim of a cap sits on the edge of a line that fades out', () {
-    MeshChunk capped({required bool edged}) =>
-        (LineMesher(distances: true, edged: edged)..addLine(
-              Float64List.fromList([0, 0, 10, 0]),
-              0,
-              2,
-              0,
-              cap: LineCap.round,
-            ))
-            .finish()
-            .single;
+    MeshChunk capped({required bool edged}) {
+      final sink = ChunkSink(stroked: true, distances: true);
+      LineMesher(sink, edged: edged).addLine(
+        Float64List.fromList([0, 0, 10, 0]),
+        0,
+        2,
+        0,
+        cap: LineCap.round,
+      );
+      return sink.finish().single;
+    }
+
     int onTheMiddle(MeshChunk chunk) => [
       for (var i = 1; i < chunk.distances!.length; i += 2)
         if (chunk.distances![i] == 0.5) i,

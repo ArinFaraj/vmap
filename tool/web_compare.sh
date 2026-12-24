@@ -3,6 +3,7 @@
 # one camera, and serves it.
 #
 #     tool/web_compare.sh [port] [--js]
+#     tool/web_compare.sh --build       only builds it, in /tmp/vmap_web_compare
 #
 # vmap is built for WebAssembly, whose renderer draws on a thread of its
 # own, unless --js. The page is served cross-origin isolated, which that
@@ -23,6 +24,7 @@ out=/tmp/vmap_web_compare
 mkdir -p "$out/dist"
 cp "$here"/style_compare/node_modules/maplibre-gl/dist/maplibre-gl{.mjs,-shared.mjs,-worker.mjs,.css} "$out/dist/"
 cp "$here/style_compare/node_modules/@mapbox/mapbox-gl-rtl-text/dist/mapbox-gl-rtl-text.js" "$out/rtl.js"
+if [ "$port" = --build ]; then exit; fi
 echo "http://127.0.0.1:$port/compare.html"
 python3 - "$port" "$out" <<'PY'
 import functools, http.server, sys

@@ -24,13 +24,16 @@ code. `tool/check.sh` builds it too.
 
 | To | Run |
 | --- | --- |
-| run what CI checks: formatting, the analyzer, every package's tests and the publish dry run | `tool/check.sh`, with `--gpu` on a Mac for the Flutter GPU tests too |
+| run what CI checks: formatting, the analyzer, every package's tests and the publish dry run | `tool/check.sh`, with `--gpu` on a Mac or Linux for the Flutter GPU tests too |
 | run the unit and golden tests | `flutter test` |
-| run the tests that draw with Flutter GPU, on a Mac | `flutter test --enable-impeller --enable-flutter-gpu --tags gpu` |
+| run the tests that draw with Flutter GPU, on a Mac or Linux | `flutter test --enable-impeller --enable-flutter-gpu --tags gpu` |
 | build the web worker | `dart run tool/build_web_worker.dart` |
 | run the example app | `flutter run`, in `example/` |
 | run the demo | `flutter run -d chrome --wasm`, in `demo/` |
 | run MapLibre's render tests against a checkout of maplibre-gl-js | `tool/render_suite.sh` |
+| draw the fixed views and count what a frame of each costs | `tool/fixed_views.sh` |
+| measure the table of target numbers, with that checkout | `tool/targets.sh` |
+| check that every name in the MapLibre style spec is read or listed | `dart run tool/check_spec.dart` |
 | draw real styles next to MapLibre GL JS | `tool/compare_style.sh` |
 | draw the pictures in the README | `tool/readme_shots.sh` |
 | see the notes a release of version X.Y.Z will get | `tool/release_notes.sh X.Y.Z` |
@@ -40,7 +43,7 @@ code. `tool/check.sh` builds it too.
 - Open them against `main`, one change each.
 - A bug fix comes with a test that fails without it.
 - `tool/check.sh` passes. A change to the GPU renderer also passes
-  `tool/check.sh --gpu` on a Mac.
+  `tool/check.sh --gpu` on a Mac or Linux.
 - The first line of a commit message says what changed in 72 characters or
   fewer. The body, when there is one, says why.
 - Code comments explain what the code cannot say for itself, such as a
