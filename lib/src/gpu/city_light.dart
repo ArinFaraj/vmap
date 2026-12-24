@@ -37,6 +37,9 @@ class CityLight {
   final Stopwatch _clock = Stopwatch();
   bool _mapped = false;
 
+  /// Frames since the light map was last read.
+  int _idle = 0;
+
   /// Whether the last frame read the light map.
   bool get mapped => _mapped;
 
@@ -123,7 +126,8 @@ class CityLight {
                 d,
     };
     _mapped = casts && width > 0 && tiles.isNotEmpty;
-    if (!casts && _cast != null) {
+    _idle = _mapped ? 0 : _idle + 1;
+    if (_cast != null && (!casts || _idle > 60)) {
       _cast = _soft = null;
       _place0 = null;
       _held = const {};
