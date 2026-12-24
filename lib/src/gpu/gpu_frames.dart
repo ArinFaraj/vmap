@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -13,7 +14,8 @@ import 'pass_target.dart';
 
 /// The textures frames are drawn into and the screen's size: a ring of
 /// three, so the GPU draws one while the canvas shows another, which
-/// [shown] lays down.
+/// [shown] lays down. On the web a frame leaves its texture as it is laid
+/// down, so one is enough there.
 class GpuFrames {
   GpuFrames({required this._multisample});
 
@@ -31,6 +33,36 @@ class GpuFrames {
   /// the two cannot share them, and the picture an image fades from is
   /// drawn beside both.
   gpu.Texture? _depth, _fedDepth, _beforeDepth;
+
+  /// The images a pass reads, and the pictures an image fades from. The
+  /// frames share them, as each is read in the frame that draws it, and
+  /// they are let go once no frame has asked for one in [_lingers].
+  final List<PassTarget> _fed = [], _before = [];
+  final Stopwatch _asked = Stopwatch();
+  Timer? _letGo;
+  static const _lingers = Duration(seconds: 2);
+
+  void _dropAsked() {
+    _letGo = null;
+    final left = _lingers - _asked.elapsed;
+    if (left > Duration.zero) {
+      _letGo = Timer(left, _dropAsked);
+      return;
+    }
+    _fed.clear();
+    _before.clear();
+    _fedDepth = _beforeDepth = null;
+    gpu.forgetFramebuffers();
+  }
+
+  PassTarget _ask(List<PassTarget> of, int index, PassTarget Function() make) {
+    _asked
+      ..reset()
+      ..start();
+    _letGo ??= Timer(_lingers, _dropAsked);
+    if (index == of.length) of.add(make());
+    return of[index];
+  }
 
   /// The samples and their depth, when the device multisamples. Every
   /// image shares them: only the native backends multisample, and they run
@@ -77,8 +109,9 @@ class GpuFrames {
     gpu.forgetFramebuffers();
     _densities.clear();
     _densityDepth = null;
-    _fedDepth = null;
-    _beforeDepth = null;
+    _fed.clear();
+    _before.clear();
+    _fedDepth = _beforeDepth = null;
     gpu.Texture depth(int samples) => device.scratch(
       width,
       height,
@@ -93,12 +126,12 @@ class GpuFrames {
           )
         : null;
     _ring = [
-      for (var i = 0; i < 3; i++)
+      for (var i = 0; i < (kIsWeb ? 1 : 3); i++)
         _FrameTarget(
           _shown(device),
           () => _shown(device),
-          () => _fed(device),
-          () => _before(device),
+          (index) => _ask(_fed, index, () => _makeFed(device)),
+          (index) => _ask(_before, index, () => _makeBefore(device)),
         ),
     ];
     for (final frame in _ring) {
@@ -123,7 +156,7 @@ class GpuFrames {
   }
 
   /// A texture for an image a pass reads, the size of the screen.
-  PassTarget _fed(GpuDevice device) => PassTarget(
+  PassTarget _makeFed(GpuDevice device) => PassTarget(
     _texture(device),
     depth: _fedDepth ??= device.scratch(
       width,
@@ -136,7 +169,7 @@ class GpuFrames {
 
   /// A texture for the picture an image fades from, the size of the
   /// screen.
-  PassTarget _before(GpuDevice device) => PassTarget(
+  PassTarget _makeBefore(GpuDevice device) => PassTarget(
     _texture(device),
     depth: _beforeDepth ??= device.scratch(
       width,
@@ -274,34 +307,33 @@ class GpuFrames {
     _ring = const [];
     gpu.forgetFramebuffers();
     _depth = null;
-    _fedDepth = null;
-    _beforeDepth = null;
+    _letGo?.cancel();
+    _letGo = null;
+    _fed.clear();
+    _before.clear();
+    _fedDepth = _beforeDepth = null;
     _multisampled = null;
   }
 }
 
 /// What one frame of the ring draws into: the map's texture, one more for
-/// each image laid over it, and one for each image a pass reads, each made
-/// the first time a frame asks for it.
+/// each image laid over it, made the first time a frame asks for it, and
+/// the images a pass reads, which the frames share.
 class _FrameTarget implements FrameTextures {
-  _FrameTarget(this.map, this._makeShown, this._makeFed, this._makeBefore);
+  _FrameTarget(this.map, this._makeShown, this._fedAt, this._beforeAt);
 
   @override
   final FrameTexture map;
   final FrameTexture Function() _makeShown;
-  final PassTarget Function() _makeFed, _makeBefore;
+  final PassTarget Function(int index) _fedAt, _beforeAt;
   final List<FrameTexture> _overlays = [];
-  final List<PassTarget> _fed = [], _before = [];
   int _nextOverlay = 0, _nextFed = 0, _nextBefore = 0;
 
   /// Starts a frame, which takes the textures from the first again.
   void rewind() => _nextOverlay = _nextFed = _nextBefore = 0;
 
   @override
-  PassTarget nextBefore() {
-    if (_nextBefore == _before.length) _before.add(_makeBefore());
-    return _before[_nextBefore++];
-  }
+  PassTarget nextBefore() => _beforeAt(_nextBefore++);
 
   @override
   FrameTexture nextShown() {
@@ -310,10 +342,7 @@ class _FrameTarget implements FrameTextures {
   }
 
   @override
-  PassTarget nextFed() {
-    if (_nextFed == _fed.length) _fed.add(_makeFed());
-    return _fed[_nextFed++];
-  }
+  PassTarget nextFed() => _fedAt(_nextFed++);
 
   void dispose() {
     map.image.dispose();
