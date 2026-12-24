@@ -75,7 +75,7 @@ class VmapStyle {
       other is VmapStyle &&
       other.url == url &&
       jsonEquals(other.json, json) &&
-      identical(other.palette, palette) &&
+      other.palette == palette &&
       other.tileJsonUrl == tileJsonUrl &&
       other.zoomOffset == zoomOffset &&
       (other.nameKeys ?? const []).join('|') ==
@@ -134,7 +134,8 @@ class VmapOverlay {
       images.entries.every((e) => other.images[e.key] == e.value);
 
   @override
-  int get hashCode => Object.hash(sources.length, layers.length, terrain);
+  int get hashCode =>
+      Object.hash(sources.length, layers.length, terrain?.length);
 
   /// [document] with these sources and layers added.
   Map<String, Object?> applyTo(Map<String, Object?> document) {

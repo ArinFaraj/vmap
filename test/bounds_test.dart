@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vmap/src/camera/bounds.dart';
 import 'package:vmap/src/camera/mercator.dart';
 import 'package:vmap/src/tiles/offline.dart';
 import 'package:vmap/vmap.dart';

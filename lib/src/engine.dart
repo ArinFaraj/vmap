@@ -43,6 +43,7 @@ import 'tiles/tiles.dart';
 import 'tiles/worker.dart';
 import 'platform.dart';
 import 'camera/mercator.dart';
+import 'net/net.dart' show RetryTimer;
 import 'tiles/tile_id.dart';
 
 /// Owns the tiles and labels and draws one frame of the map for a camera.
@@ -222,12 +223,19 @@ class VmapEngine extends ChangeNotifier {
   VmapError? get error {
     if (_styleError != null) return _styleError;
     for (final s in _sources) {
-      if (s.pool.startError case final e?) {
-        return VmapError(VmapErrorKind.tiles, e);
-      }
+      if (s.pool.startError case final e?) return _startError(s.def, e);
     }
     return null;
   }
+
+  static VmapError _startError(VectorSource source, Object error) => VmapError(
+    VmapErrorKind.tiles,
+    error,
+    url: switch (source) {
+      TiledSource(:final tileJsonUrl) => tileJsonUrl,
+      GeoJsonSource() => null,
+    },
+  );
 
   VmapError? _styleError;
 
@@ -329,24 +337,39 @@ class VmapEngine extends ChangeNotifier {
 
   /// Uses the style right away when it is at hand. One named by address is
   /// drawn from the copy kept from the last run while the current one
-  /// downloads.
-  Future<void> _loadStyle() async {
+  /// downloads. One that fails is asked for again after a rest.
+  Future<void> _loadStyle() {
     final wanted = _style;
+    _styleLoad.cancel();
+    final cancel = _styleLoad = Cancel();
+    final retry = RetryTimer();
+    cancel.onCancel(retry.stop);
     _styleError = null;
-    bool current() => !_disposed && wanted == _style;
-    final error = await loadStyle(
+    Future<void> load() => loadStyle(
       wanted,
       network,
       ready: _fontsLoaded,
-      current: current,
-      use: (document) => _apply(document, wanted),
-      onError: (e) => onError?.call(e),
+      cancel: cancel,
+      use: (document) {
+        _styleError = null;
+        _apply(document, wanted, loaded: true);
+      },
+      onError: (e, {required drawn}) {
+        if (!drawn) {
+          _styleError = e;
+          retry.later(load);
+        }
+        onError?.call(e);
+        notifyListeners();
+      },
     );
-    if (error != null && current()) {
-      _styleError = error;
-      notifyListeners();
-    }
+    return load();
   }
+
+  /// Calls off the style being loaded, and asking again for it.
+  Cancel _styleLoad = Cancel();
+
+  int _stylesLoaded = 0;
 
   Map<String, Object?>? _base;
   VmapOverlay? _overlay;
@@ -408,6 +431,7 @@ class VmapEngine extends ChangeNotifier {
     Map<String, Object?> base,
     VmapStyle from, {
     bool keepLabels = false,
+    bool loaded = false,
   }) {
     base = derefLayers(base);
     _base = base;
@@ -471,6 +495,10 @@ class VmapEngine extends ChangeNotifier {
             );
             _report(VmapErrorKind.tiles, failure);
           },
+          onStartFailed: (e) {
+            _report(VmapErrorKind.tiles, _startError(def, e));
+            if (!_disposed) notifyListeners();
+          },
           script: workerScript,
           shared: _resources.shared.fetch,
           fonts: _resources.fontBytes,
@@ -487,6 +515,7 @@ class VmapEngine extends ChangeNotifier {
     _sources
       ..clear()
       ..addAll(next);
+    if (loaded) _stylesLoaded++;
     notifyListeners();
   }
 
@@ -745,14 +774,13 @@ class VmapEngine extends ChangeNotifier {
     return slowest.clamp(150.0, 700.0) / 1000;
   }
 
-  bool _retryPending = false;
+  Timer? _frameLater;
 
   void _requestFrameLater() {
-    if (_retryPending || _disposed) return;
-    _retryPending = true;
-    Future<void>.delayed(const Duration(seconds: 3), () {
-      _retryPending = false;
-      if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    _frameLater ??= Timer(const Duration(seconds: 3), () {
+      _frameLater = null;
+      notifyListeners();
     });
   }
 
@@ -793,6 +821,8 @@ class VmapEngine extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _styleLoad.cancel();
+    _frameLater?.cancel();
     for (final s in _sources) {
       s.dispose();
     }
@@ -824,6 +854,13 @@ class _Host implements FrameHost {
 
   @override
   bool get transitionsRunning => _engine._transitionsRunning();
+}
+
+/// What the `Vmap` widget needs to know of a load; not part of the public
+/// API.
+extension VmapEngineLoads on VmapEngine {
+  /// How many styles have loaded, each counted once it is applied.
+  int get stylesLoaded => _stylesLoaded;
 }
 
 /// Drawing a frame as planes, for the `Vmap` widget on the web.
