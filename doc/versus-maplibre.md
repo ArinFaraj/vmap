@@ -96,18 +96,20 @@ Processor time of the whole app while moving, ms a second:
 No gap between vmap and `maplibre` here is clearly larger than the spread of
 single runs, so more runs are needed to call one sure. New York is a tie.
 
-The rest. Which of the two vmap builds these came from was not recorded:
+The rest:
 
-|  | vmap | maplibre |
-| --- | --- | --- |
-| UI thread, p99 build of a frame, ms | 2.4 to 3.8 | **0.3 to 0.5** |
-| Memory footprint of the app, MB | 604 | **544** |
-| Graphics memory in that, MB | 255 | **213** |
-| Frames drawn at rest | none | none |
-| Kurdish text | **joined** | letters left unjoined |
+|  | vmap before round 2 | vmap with the labels experiment | maplibre |
+| --- | --- | --- | --- |
+| UI thread, p99 build of a frame, ms | 3.2 to 4.0 | 2.4 to 3.8 | **0.3 to 0.5** |
+| Memory footprint of the app, MB | 574 | 604 | **544** |
+| Graphics memory in that, MB | not recorded | 255 | **213** |
+| Frames drawn at rest | none | none | none |
+| Kurdish text | **joined** | **joined** | letters left unjoined |
 
 - vmap loses on the UI thread, as `maplibre` works on threads of its own, and
-  on memory. The Dart heap holds about 155 MB of vmap's footprint.
+  on memory. With the labels experiment the Dart heap holds about 155 MB.
+- Footprints of single runs of vmap were 511 to 608 MB, so the 30 MB between its
+  two builds are not certain.
 - Less is better in every row with a number.
 
 The app that measured this is `tool/duel` on the branch `overhaul/duel`. Its
