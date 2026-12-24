@@ -473,6 +473,26 @@ which draws the map too. Tiles are built in a web worker vmap ships. There
 is no disk cache in a browser, and a PMTiles archive has to be at an
 `https://` address.
 
+An app whose first view is known can have its tiles built while Flutter is
+still loading. This is optional. In `web/index.html`, before Flutter's own
+script:
+
+```html
+<script src="assets/packages/vmap/assets/vmap_start.js"></script>
+<script>
+  vmapStart({
+    style: 'https://tiles.openfreemap.org/styles/liberty',
+    lat: 36.1912, lng: 44.0092, zoom: 14,
+  });
+</script>
+```
+
+It also takes `bearing`, `pitch`, the map's `width` and `height` when it
+does not fill the window, and `workers` when `VmapNetworkOptions` asks for
+other than two. `style` is an address or a style document, the same the map
+is given; the built in styles gain nothing from it yet. When the map opens
+on another view or style it loads as it does without the script.
+
 ## flutter_map
 
 Apps already on [flutter_map](https://pub.dev/packages/flutter_map) can

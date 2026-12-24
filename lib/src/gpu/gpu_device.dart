@@ -108,7 +108,7 @@ class GpuDevice {
   /// over only tiles it uploaded, so this is null only for a tile with
   /// nothing for the GPU.
   TileGpu? drawn(TileDraw d) => switch (d.tile.rendererData) {
-    final TileGpu data when data.ready => data..drawnFrame = heap.frame,
+    final TileGpu data when data.groundReady => data..drawnFrame = heap.frame,
     _ => null,
   };
 }

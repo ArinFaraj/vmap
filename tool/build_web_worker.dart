@@ -49,7 +49,7 @@ Future<void> main(List<String> arguments) async {
   final result = await Process.run(dart, [
     'compile',
     'js',
-    '-O2',
+    '-O3',
     '--no-source-maps',
     '--libraries-spec=$sdk/libraries.json',
     '--platform-binaries=$sdk/kernel',

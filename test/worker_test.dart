@@ -209,6 +209,74 @@ void main() {
     expect(failed, [const TileId(1, 1, 0)]);
   });
 
+  test('a tile whose glyphs are late says its names follow', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final glyphs = Completer<void>();
+    server.listen((request) async {
+      await glyphs.future;
+      request.response.statusCode = HttpStatus.notFound;
+      await request.response.close();
+    });
+    final style = {
+      'version': 8,
+      'glyphs': 'http://127.0.0.1:${server.port}/{fontstack}/{range}.pbf',
+      'sources': {
+        'data': {
+          'type': 'geojson',
+          'data': {
+            'type': 'Feature',
+            'properties': {'name': 'Road'},
+            'geometry': {
+              'type': 'LineString',
+              'coordinates': [
+                [-120.0, 0.0],
+                [120.0, 0.0],
+              ],
+            },
+          },
+        },
+      },
+      'layers': [
+        {
+          'id': 'names',
+          'type': 'symbol',
+          'source': 'data',
+          'layout': {
+            'text-field': '{name}',
+            'text-font': ['Sans'],
+            'symbol-placement': 'line',
+          },
+        },
+      ],
+    };
+    final events = <String>[];
+    final pool = TilePool(
+      const VmapNetworkOptions(workers: 1),
+      style: style,
+      nameKeys: null,
+      sheet: StyleSheet.compile(style),
+      source: 0,
+      onLoaded: (_, built) =>
+          events.add('loaded ${built.labels.length} ${built.labelsFollow}'),
+      onRelabeled: (_, built) => events.add('names ${built.labels.isNotEmpty}'),
+      shared: SharedFetches().fetch,
+      onFailed: (_, failure) => events.add('failed'),
+      gpu: false,
+    );
+    addTearDown(pool.close);
+    pool.want(const [TileId(0, 0, 0)]);
+    final watch = Stopwatch()..start();
+    while (events.length < 2) {
+      if (watch.elapsed > const Duration(seconds: 5)) {
+        fail('timed out: $events');
+      }
+      if (events.isNotEmpty && !glyphs.isCompleted) glyphs.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(events, ['loaded 0 true', 'names true']);
+  });
+
   group('a tile that cannot be read', () {
     late HttpServer server;
     late Directory cache;

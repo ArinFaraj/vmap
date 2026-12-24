@@ -47,6 +47,26 @@ class _PlanesViewState extends State<PlanesView> {
       held: widget.showing == MapShowing.pageWithCanvas,
     );
 
+  /// Whether the last frame had an image whose page element was not there
+  /// yet. It is drawn again once the element is, and only then counts.
+  bool _missed = false;
+  final ValueNotifier<int> _again = ValueNotifier(0);
+
+  void _made(int index, PagePlane page) {
+    _pages[index] = page;
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted) _again.value++;
+      })
+      ..scheduleFrame();
+  }
+
+  @override
+  void dispose() {
+    _again.dispose();
+    super.dispose();
+  }
+
   /// GPU planes the last frame had, which the stack has a place for. A
   /// frame has one nearly always, so its place is there from the start.
   int _places = 1;
@@ -68,7 +88,8 @@ class _PlanesViewState extends State<PlanesView> {
         _pages.removeWhere((i, _) => i >= places);
       });
     }
-    widget.painted();
+    _missed = gpu.indexed.any((plane) => !_pages.containsKey(plane.$1));
+    if (!_missed) widget.painted();
   }
 
   @override
@@ -87,12 +108,13 @@ class _PlanesViewState extends State<PlanesView> {
             _planes,
             _drawn,
             () => _onCanvasMeanwhile,
+            _again,
           ),
         ),
         for (var i = 0; i < _places; i++) ...[
           IgnorePointer(
             key: ValueKey(('gpu', i)),
-            child: pagePlaneView((page) => _pages[i] = page),
+            child: pagePlaneView((page) => _made(i, page)),
           ),
           CustomPaint(
             key: ValueKey(('picture', i)),
@@ -106,8 +128,13 @@ class _PlanesViewState extends State<PlanesView> {
 
 /// Draws the frame into the planes and paints the first picture.
 class _FramePainter extends CustomPainter {
-  _FramePainter(this.whole, this.planes, this.drawn, this.onCanvas)
-    : super(repaint: Listenable.merge([whole.engine, whole.controller]));
+  _FramePainter(
+    this.whole,
+    this.planes,
+    this.drawn,
+    this.onCanvas,
+    Listenable again,
+  ) : super(repaint: Listenable.merge([whole.engine, whole.controller, again]));
 
   /// Paints the frame when it goes on Flutter's canvas, as [onCanvas] says.
   final MapPainter whole;

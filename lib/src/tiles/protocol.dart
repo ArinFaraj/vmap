@@ -90,6 +90,7 @@ sealed class WorkerRequest {
         job,
         tile().at(wire[6]! as int),
         maxZoom: wire[5]! as int,
+        parts: TileParts.values[wire[7]! as int],
       ),
       'find' => FindInTile(
         job,
@@ -125,9 +126,30 @@ sealed class WorkerRequest {
   List<Object?> toWire();
 }
 
+/// How much of a tile a worker builds: all of it, all but its buildings,
+/// its buildings alone, for a tile that is here without them, or its labels
+/// alone.
+enum TileParts {
+  whole,
+  ground,
+  buildings,
+  labels;
+
+  bool get hasBuildings => this == whole || this == buildings;
+  bool get hasGround => this == whole || this == ground;
+  bool get hasLabels => this != buildings;
+}
+
 /// Build a tile's meshes and labels.
 final class BuildTile extends WorkerRequest {
-  const BuildTile(super.job, this.tile, {required this.maxZoom});
+  const BuildTile(
+    super.job,
+    this.tile, {
+    required this.maxZoom,
+    this.parts = TileParts.whole,
+  });
+
+  final TileParts parts;
 
   final TileId tile;
 
@@ -143,6 +165,7 @@ final class BuildTile extends WorkerRequest {
     tile.y,
     maxZoom,
     tile.over,
+    parts.index,
   ];
 }
 
