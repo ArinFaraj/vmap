@@ -1,0 +1,156 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:vmap/src/camera/camera.dart';
+import 'package:vmap/src/camera/map_camera.dart';
+import 'package:vmap/src/labels/label_state.dart';
+import 'package:vmap/src/labels/labels.dart';
+import 'package:vmap/src/labels/text_style.dart';
+import 'package:vmap/src/style/style_model.dart';
+import 'package:vmap/src/tiles/built_tile.dart';
+
+const _size = ui.Size(400, 400);
+const _zoom = 2.0;
+const _world = 1024.0;
+const _span = 0.25;
+
+final _sheet = StyleSheet.compile({
+  'version': 8,
+  'sources': {
+    'places': {'type': 'vector', 'url': 'https://example.org/planet'},
+  },
+  'layers': [
+    {
+      'id': 'names',
+      'type': 'symbol',
+      'source': 'places',
+      'source-layer': 'place',
+      'layout': {
+        'text-field': ['get', 'name'],
+        'text-size': 14,
+      },
+    },
+  ],
+});
+
+LabelCandidate _place(String key, double x, double y, {int rank = 5}) =>
+    TileLabel(
+      key,
+      BuiltLabel(
+        0,
+        rank,
+        key,
+        x / _world / _span * tileExtent,
+        y / _world / _span * tileExtent,
+        null,
+      ),
+      0,
+      0,
+      _span,
+    );
+
+LabelEngine _engine() => LabelEngine(const VmapTextStyle())
+  ..symbols = _sheet.symbols
+  ..zoomOffset = 0;
+
+double _sinh(double x) => (math.exp(x) - math.exp(-x)) / 2;
+
+bool _paint(
+  LabelEngine labels,
+  List<LabelCandidate> places, {
+  double bearing = 0,
+  int key = 1,
+}) {
+  final x = _size.width / 2 / _world, y = _size.height / 2 / _world;
+  final lat = math.atan(_sinh(math.pi * (1 - 2 * y))) * 180 / math.pi;
+  final recorder = ui.PictureRecorder();
+  final pending = labels.paint(
+    ui.Canvas(recorder),
+    MapFrame(
+      zoom: _zoom,
+      origin: ui.Offset.zero,
+      size: _size,
+      rotation: bearing * math.pi / 180,
+      devicePixelRatio: 1,
+      view: VmapCamera(
+        center: LatLng(lat, x * 360 - 180),
+        zoom: _zoom - 1,
+        bearing: bearing,
+      ).view(_size.width, _size.height),
+    ),
+    sources: [places],
+    sourcesKey: key,
+    background: 0xFFFFFFFF,
+    dt: 1 / 60,
+    rasterBudgetMicros: 1000000,
+    zooming: false,
+  );
+  recorder.endRecording().dispose();
+  return pending;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('a map with more labels than it weighs comes to rest', () async {
+    final engine = _engine();
+    final places = [
+      for (var i = 0; i < 4000; i++)
+        _place('p$i', 5 + 390 * (i % 80) / 80, 5 + 390 * (i ~/ 80) / 50),
+    ];
+    var pending = true;
+    for (var frame = 0; pending && frame < 400; frame++) {
+      pending = _paint(engine, places);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(pending, isFalse);
+    expect(engine.placedKeys, isNotEmpty);
+  });
+
+  test('on a moving map a label that just came stays a second', () async {
+    final engine = _engine();
+    final low = _place('low', 200, 200, rank: 100000);
+    final high = _place('high', 200, 205, rank: 1);
+    final clock = Stopwatch();
+    var bearing = 0.0;
+    Duration? gone;
+    while (gone == null && clock.elapsedMilliseconds < 5000) {
+      final came = clock.isRunning;
+      _paint(
+        engine,
+        came ? [low, high] : [low],
+        bearing: bearing += 0.01,
+        key: came ? 2 : 1,
+      );
+      if (engine.placedKeys.contains('low')) {
+        clock.start();
+      } else if (came) {
+        gone = clock.elapsed;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(gone, isNotNull, reason: 'it makes way in the end');
+    expect(gone!.inMilliseconds, greaterThan(900));
+    expect(engine.placedKeys, {'high'});
+  });
+
+  test('a map at rest gives the place to the label it belongs to', () async {
+    final engine = _engine();
+    final low = _place('low', 200, 200, rank: 100000);
+    final high = _place('high', 200, 205, rank: 1);
+    for (var frame = 0; frame < 40; frame++) {
+      _paint(engine, [low], bearing: frame * 0.01);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(engine.placedKeys, {'low'});
+    var pending = true;
+    for (var frame = 0; pending && frame < 60; frame++) {
+      pending = _paint(engine, [low, high], bearing: 1, key: 2);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(pending, isFalse);
+    expect(engine.placedKeys, {'high'});
+  });
+}
