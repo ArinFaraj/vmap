@@ -153,4 +153,14 @@ void main() {
     expect(pending, isFalse);
     expect(engine.placedKeys, {'high'});
   });
+
+  test('the first picture shows its labels in full at once', () {
+    final engine = _engine()..first = true;
+    final low = _place('low', 200, 200);
+    _paint(engine, [low]);
+    _paint(engine, [low]);
+    _paint(engine, [low]);
+    expect(engine.shownKeys, {'low'});
+    expect(low.state!.opacity, 1);
+  });
 }

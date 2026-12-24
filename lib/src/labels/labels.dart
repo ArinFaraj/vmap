@@ -395,6 +395,11 @@ class LabelEngine {
     _placeAgain = true;
   }
 
+  /// Draws again after Flutter took in a font, when it drew any label.
+  void fontsChanged() {
+    if (_sprites.usesFlutterText) clear();
+  }
+
   void clear() {
     _sprites.clear();
     _painter.dropPins();
@@ -414,6 +419,16 @@ class LabelEngine {
     _placing = _pass;
     _placeAgain = true;
   }
+
+  /// Whether the map has yet to show its first whole picture. Until then
+  /// labels are placed in one go and show without fading while the camera
+  /// stands, as MapLibre fades none before the map first comes to rest.
+  bool first = false;
+
+  bool get _atOnce => first && _view.still;
+
+  /// The time the placement under way may take in one frame.
+  int _slice(int micros) => _atOnce ? 1000000 : micros;
 
   /// Returns true while another frame is needed: a fade is running, a label
   /// is waiting to be drawn, or the camera moved since labels were last placed.
@@ -471,7 +486,7 @@ class LabelEngine {
       final interval = _view.still || out > 1
           ? _placementIntervalMs
           : _movingIntervalMs * (1 - math.max(0, out)) + _placedInMs;
-      if (nowMs - _placedAtMs >= interval) {
+      if (_atOnce || nowMs - _placedAtMs >= interval) {
         final t0 = _clock.elapsedMicroseconds;
         _turning = tilt != _placedTilt;
         _place(sources, zoom, world, origin, size);
@@ -494,7 +509,8 @@ class LabelEngine {
     final rasterMicros = still
         ? rasterBudgetMicros * _stillScale
         : rasterBudgetMicros;
-    bool timeUp() => _clock.elapsedMicroseconds - rasterStart > rasterMicros;
+    bool timeUp() =>
+        !_atOnce && _clock.elapsedMicroseconds - rasterStart > rasterMicros;
     final layoutZoom = zoom - 1 + zoomOffset;
     if (_dressedZoom != layoutZoom.floorToDouble()) {
       _dressedZoom = layoutZoom.floorToDouble();
@@ -559,7 +575,7 @@ class LabelEngine {
     var animating = pending;
     if (_rangesChanged(styleZoom)) _untargeted = true;
     if (_untargeted) _aim(styleZoom);
-    if (_fade(dt / _fadeSeconds)) animating = true;
+    if (_fade(_atOnce ? 1 : dt / _fadeSeconds)) animating = true;
     if (tilt != _orderedTilt && (still || _drawn.isEmpty)) _unordered = true;
     if (_unordered) {
       _unordered = _held = false;
@@ -1040,7 +1056,7 @@ class LabelEngine {
     final hurried = _view.still || _live.isEmpty;
     final until =
         _clock.elapsedMicroseconds +
-        (hurried ? _placeSliceMicros : _movingSliceMicros);
+        _slice(hurried ? _placeSliceMicros : _movingSliceMicros);
     _view.through(_passView!, () => _placeUntil(size, until, hurried));
   }
 
@@ -1052,7 +1068,9 @@ class LabelEngine {
       if (!_gather(size, styleZoom, hurried ? null : until)) return;
       _gathering = false;
       _startPlacing(size);
-      if (hurried) until = _clock.elapsedMicroseconds + _placeSliceMicros;
+      if (hurried) {
+        until = _clock.elapsedMicroseconds + _slice(_placeSliceMicros);
+      }
     }
     var considered = _considered;
     while (_queueAt < _queue.length) {

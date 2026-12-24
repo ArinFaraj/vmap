@@ -280,6 +280,9 @@ class LabelSprites {
 
   int get length => _byKey.length;
 
+  /// Whether any was drawn by Flutter, with the app's fonts.
+  bool get usesFlutterText => _byKey.values.any((s) => s is! GlyphSprite);
+
   void clear() {
     for (final sprite in _byKey.values) {
       sprite.dispose();
@@ -347,7 +350,8 @@ class LabelSprites {
     ShapedText? shaped,
   }) {
     final store = _glyphs.ranges;
-    if (_glyphs.fonts == null || store == null) return false;
+    if (store == null) return false;
+    if (_glyphs.fonts == null && !_glyphs.fontsComing) return false;
     if (shaped != null || fontStack.isEmpty) return true;
     final plain = plainText(text);
     final face = store.face(fontStack);
@@ -426,6 +430,7 @@ class LabelSprites {
     ShapedText? shaped,
   }) {
     final fonts = _glyphs.fonts;
+    if (fonts == null && _glyphs.fontsComing) return null;
     final store = look.fontStack.isEmpty ? null : _glyphs.ranges;
     final format = look.format;
     final plain = plainText(look.text);
