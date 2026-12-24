@@ -32,6 +32,17 @@ final _sheet = StyleSheet.compile({
         'text-size': 14,
       },
     },
+    {
+      'id': 'beside',
+      'type': 'symbol',
+      'source': 'places',
+      'source-layer': 'place',
+      'layout': {
+        'text-field': ['get', 'name'],
+        'text-size': 14,
+        'text-variable-anchor': ['left', 'right'],
+      },
+    },
   ],
 });
 
@@ -41,10 +52,11 @@ LabelCandidate _place(
   double y, {
   int rank = 5,
   String? text,
+  int layer = 0,
 }) => TileLabel(
   key,
   BuiltLabel(
-    0,
+    layer,
     rank,
     text ?? key,
     x / _world / _span * tileExtent,
@@ -167,6 +179,68 @@ void main() {
     _paint(engine, [low]);
     expect(engine.shownKeys, {'low'});
     expect(low.state!.opacity, 1);
+  });
+
+  group('the first picture ends the same whichever tile came first:', () {
+    Future<LabelEngine> settle(List<List<LabelCandidate>> arrivals) async {
+      final engine = _engine()..first = true;
+      for (final (at, places) in arrivals.indexed) {
+        var pending = true;
+        for (var frame = 0; pending && frame < 60; frame++) {
+          pending = _paint(engine, places, key: at + 1);
+          await Future<void>.delayed(const Duration(milliseconds: 2));
+        }
+        expect(pending, isFalse);
+      }
+      return engine;
+    }
+
+    test('which of two labels shows', () async {
+      for (final low in [true, false]) {
+        final worse = _place('worse', 200, 200, rank: 20);
+        final better = _place('better', 200, 205, rank: 1);
+        final engine = await settle([
+          [if (low) worse else better],
+          [worse, better],
+        ]);
+        expect(engine.placedKeys, {'better'}, reason: 'worse first: $low');
+      }
+    });
+
+    test('after the camera moved while tiles came', () async {
+      final engine = _engine()..first = true;
+      final worse = _place('worse', 200, 200, rank: 20);
+      final better = _place('better', 200, 205, rank: 1);
+      for (var frame = 0; frame < 20; frame++) {
+        _paint(engine, [worse], bearing: frame * 0.01);
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      for (var frame = 0; frame < 6; frame++) {
+        _paint(engine, [worse, better], bearing: 1 + frame * 0.01, key: 2);
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      }
+      var pending = true;
+      for (var frame = 0; pending && frame < 60; frame++) {
+        pending = _paint(engine, [worse, better], bearing: 1.05, key: 2);
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      expect(engine.placedKeys, {'better'});
+    });
+
+    test('which side of its place a name takes', () async {
+      for (final late in [true, false]) {
+        final name = _place('name', 200, 200, rank: 30, layer: 1);
+        final near = _place('near', 230, 212, rank: 20);
+        final best = _place('best', 230, 226, rank: 1);
+        final engine = await settle([
+          [name, near, if (!late) best],
+          [name, near, best],
+        ]);
+        expect(engine.placedKeys, {'name', 'best'});
+        expect(name.state!.side, 0, reason: 'best late: $late');
+      }
+    });
   });
 
   test('a copy from another tile waits as the name that went does', () async {

@@ -997,6 +997,7 @@ class LabelEngine {
     occlusion.startPass(scale: _view.still ? _stillScale : 1);
     _passView = _view.held();
     _moving = !_view.still;
+    _points.anew = _atOnce;
     _leaned = false;
     _toGather = [...sources];
     _gatherList = _gatherAt = 0;
@@ -1065,7 +1066,9 @@ class LabelEngine {
           ..candidate = c
           // Ties keep the order the tiles list them in, as MapLibre
           // places features.
-          ..rank = c.rank - (st.placed ? _style.rules.placedLead : 0)
+          ..rank =
+              c.rank -
+              (st.placed && !_points.anew ? _style.rules.placedLead : 0)
           ..listed = states.length;
         states.add(st);
       }
