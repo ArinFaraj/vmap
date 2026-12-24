@@ -12,6 +12,8 @@ uniform vec3 u_sun_pos;
 uniform vec3 u_globe_position;
 uniform float u_globe_radius;
 uniform float u_atmosphere_blend;
+// 1 for the thin rim MapLibre draws since 6.22, 0 for the wide one before.
+uniform float u_thin;
 
 out vec4 fragColor;
 
@@ -102,5 +104,6 @@ void main() {
     );
     color.rgb = 1.0 - exp(-1.0 * color.rgb);
     color = pow(color, vec4(1.0 / 2.2));
-    fragColor = vec4(color.rgb, 1.0 - color.a) * u_atmosphere_blend;
+    float alpha = max(1.0 - color.a, max(color.r, max(color.g, color.b)) * u_thin);
+    fragColor = vec4(color.rgb, alpha) * u_atmosphere_blend;
 }

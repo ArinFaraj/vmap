@@ -13,6 +13,7 @@ import '../tiles/tiles.dart';
 import '../trace.dart';
 
 import 'gpu_buffers.dart';
+import 'city_light.dart';
 import 'frame_layers.dart';
 import 'gpu_device.dart';
 import 'gpu_frames.dart';
@@ -22,7 +23,12 @@ import 'sdf_text_gpu.dart';
 import 'terrain_drape.dart';
 
 /// What the renderer draws with once the device has made its pipelines.
-typedef _Ready = ({GpuDevice device, Drape drape, SdfTextGpu sdf});
+typedef _Ready = ({
+  GpuDevice device,
+  Drape drape,
+  SdfTextGpu sdf,
+  CityLight city,
+});
 
 const _bundle = 'packages/vmap/build/shaderbundles/vmap_gpu.shaderbundle';
 
@@ -115,7 +121,12 @@ class GpuMap extends MapRenderer {
       );
       final sdf = SdfTextGpu(device, library, guard: _guard);
       if (kIsWeb) _startPipelines(device, sdf);
-      return _made = (device: device, drape: Drape(device), sdf: sdf);
+      return _made = (
+        device: device,
+        drape: Drape(device),
+        sdf: sdf,
+        city: CityLight(),
+      );
     } catch (e) {
       _lose(e);
       return null;
@@ -212,7 +223,7 @@ class GpuMap extends MapRenderer {
     _in = f;
     final made = _ready();
     if (made == null) return true;
-    final (:device, :drape, :sdf) = made;
+    final (:device, :drape, :sdf, :city) = made;
     sdf.aimApart(f.planes);
     final GpuDevice(pipelines: p, :host, :blocks, :sprites, :paints, :ramps) =
         device;
@@ -276,6 +287,10 @@ class GpuMap extends MapRenderer {
     if (raised) {
       traced('vmap.gpu.drape', () => drape.drawAtlas(buffers, f));
     }
+    final lit =
+        sheet.look != null &&
+        globe == null &&
+        traced('vmap.gpu.light', () => city.update(device, buffers, f, clip));
     final heats = _heats(device, buffers, f, clip);
     final fadesFrom = f.before;
     final layers = _frames.begin(
@@ -284,6 +299,7 @@ class GpuMap extends MapRenderer {
           ? MapPass.before(device, pass, f, clip, fadesFrom!)
           : MapPass(device, pass, f, clip),
     );
+    if (lit) layers.setUpPasses((pass) => pass.city = city);
     // The raised ground holds every vector layer, laid after the
     // backgrounds and rasters under the labels.
     if (raised) layers.splits.add((sheet.labelsRun - 1, 0));
@@ -308,6 +324,7 @@ class GpuMap extends MapRenderer {
         // Circles and heatmaps stand on raised ground.
         layers.setUpPasses(
           (pass) => pass
+            ..city = lit ? city : null
             ..raise = true
             ..standing = true
             ..globe = globe,
@@ -348,6 +365,7 @@ class GpuMap extends MapRenderer {
     final RenderFrame(:sheet, :context) = f;
     final flat = layout == _Layout.flat;
     final splits = flat ? _FlatSplits(layers, sheet.labelsRun) : null;
+    var laid = !flat || sheet.look == null;
     for (final (index, run) in sheet.runs.indexed) {
       final vector = run.source >= 0;
       final heat = heats[run];
@@ -368,6 +386,12 @@ class GpuMap extends MapRenderer {
         continue;
       }
       splits?.before(index, run);
+      if (!laid && (building != null || index >= sheet.labelsRun)) {
+        laid = true;
+        layers
+          ..flush()
+          ..each((into) => into.layLight());
+      }
       if (!vector) continue;
       if (building != null) {
         if (!layers.showsBuildings(building)) continue;
@@ -389,6 +413,7 @@ class GpuMap extends MapRenderer {
       }
     }
     layers.flush();
+    if (!laid) layers.each((into) => into.layLight());
   }
 
   static const Map<StyleRun, Heat> _noHeats = {};

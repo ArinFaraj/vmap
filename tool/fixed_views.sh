@@ -83,7 +83,7 @@ trap 'kill $server 2>/dev/null || true' EXIT
 until curl -s -o /dev/null "http://127.0.0.1:$port/"; do sleep 0.2; done
 
 rm -f "${out:?}"/*.png "${out:?}/results.json"
-VMAP_BACKGROUND=1 OUT="$out" VIEWS="$root/tool/fixed_views/views.json" \
+VMAP_BACKGROUND=1 OUT="$out" VIEWS="${VIEWS:-$root/tool/fixed_views/views.json}" \
   ONLY="$only" PICTURES_ONLY="$pictures" SERVER="http://127.0.0.1:$port" \
   "${run[@]}" >"$out/run.log" 2>&1 || {
   tail -20 "$out/run.log"

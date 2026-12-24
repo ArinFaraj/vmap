@@ -62,5 +62,33 @@
   "CompositeFragment": {
     "type": "fragment",
     "file": "shaders/gpu/composite.frag"
+  },
+  "CastVertex": {
+    "type": "vertex",
+    "file": "shaders/gpu/cast.vert"
+  },
+  "CastFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/cast.frag"
+  },
+  "SoftenFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/soften.frag"
+  },
+  "LightVertex": {
+    "type": "vertex",
+    "file": "shaders/gpu/light.vert"
+  },
+  "LightFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/light.frag"
+  },
+  "CityVertex": {
+    "type": "vertex",
+    "file": "shaders/gpu/city.vert"
+  },
+  "CityFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/city.frag"
   }
 }

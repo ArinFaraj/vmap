@@ -54,7 +54,8 @@ Future<void> main() async {
 class _View {
   _View(Map<String, Object?> json)
     : name = json['name']! as String,
-      changes = (json['style']! as List).join(','),
+      builtIn = json['builtIn'] as String?,
+      changes = (json['style'] as List? ?? const []).join(','),
       zoom = (json['zoom']! as num).toDouble(),
       pitch = (json['pitch']! as num).toDouble(),
       bearing = (json['bearing']! as num).toDouble(),
@@ -63,6 +64,9 @@ class _View {
       measured = json['measured'] != false;
 
   final String name, changes;
+
+  /// The built in style, `light` or `dark`, instead of one by address.
+  final String? builtIn;
   final double zoom, pitch, bearing, lat, lng;
 
   /// False for a view that is only there for its picture.
@@ -99,7 +103,43 @@ class _Run {
   static const _heapFrames = 15;
 
   late final VmapEngine _engine = VmapEngine(
-    style: VmapStyle.url('$server/style/liberty/${view.changes}'),
+    style: switch (view.builtIn) {
+      null => VmapStyle.url('$server/style/liberty/${view.changes}'),
+      final name => VmapStyle.builtIn(
+        palette: name == 'dark' ? VmapPalette.dark : VmapPalette.light,
+        tileJsonUrl: '$server/planet',
+      ),
+    },
+    overlay: view.changes.contains('terrain')
+        ? VmapOverlay(
+            sources: {
+              'heights': {
+                'type': 'raster-dem',
+                'tiles': ['$server/dem/{z}/{x}/{y}.png'],
+                'encoding': 'terrarium',
+                'tileSize': 256,
+                'maxzoom': 13,
+              },
+            },
+            layers: const [
+              {
+                'id': 'hills',
+                'before': 'water',
+                'type': 'hillshade',
+                'source': 'heights',
+                'paint': {
+                  'hillshade-illumination-anchor': 'map',
+                  'hillshade-illumination-direction': 300,
+                  'hillshade-exaggeration': 0.55,
+                  'hillshade-shadow-color': '#4a5a78',
+                  'hillshade-highlight-color': '#fffaf0',
+                  'hillshade-accent-color': '#6b7a86',
+                },
+              },
+            ],
+            terrain: const {'source': 'heights', 'exaggeration': 1.2},
+          )
+        : const VmapOverlay(),
     rendering: const VmapRenderOptions(),
   )..onError = (error) => _errors.add('$error');
   final List<String> _errors = [];
@@ -113,7 +153,7 @@ class _Run {
     final settled = await _settle();
     if (!settled) _errors.add('not settled after 90 seconds');
     if (_engine.drawingWith != VmapRenderer.gpu) {
-      throw StateError('Flutter GPU is not on');
+      throw StateError('Flutter GPU is not on: $_errors');
     }
     final result = <String, Object?>{
       'settledMs': clock.elapsedMilliseconds,
@@ -211,7 +251,7 @@ class _Run {
     }
     final stats = _engine.stats..resetTimers();
     final reused = stats.gpuFramesReused;
-    final paints = <int>[];
+    final paints = <int>[], whole = <int>[];
     _sent();
     for (var i = 0; i < frames; i++) {
       _at = at(i);
@@ -219,7 +259,9 @@ class _Run {
       _paint();
       paints.add(clock.elapsedMicroseconds);
       await _finish();
+      whole.add(clock.elapsedMicroseconds);
     }
+    whole.sort();
     paints.sort();
     final timings = stats.timings;
     return {
@@ -229,6 +271,7 @@ class _Run {
           key: value / frames,
       },
       'paintMs': timings.paintMicros / 1000 / math.max(1, timings.frames),
+      'wholeMedianMs': whole[frames ~/ 2] / 1000,
       'paintMedianMs': paints[frames ~/ 2] / 1000,
       'paint95Ms': paints[(frames * .95).floor()] / 1000,
       'labelMs': timings.labelMicros / 1000 / math.max(1, timings.frames),

@@ -3,6 +3,7 @@ import 'json_equals.dart';
 import 'dart:typed_data';
 
 import 'expr.dart';
+import 'look.dart';
 import 'raster_style.dart';
 import 'style_compiler.dart';
 import 'style_extrusion.dart';
@@ -642,6 +643,7 @@ class StyleSheet {
     this.sky,
     this.projection = StyleProjection.mercator,
     this.light = const ExtrusionLight(),
+    this.look,
     required this.rasters,
     required this.attributions,
     this.extrusions = const [],
@@ -653,6 +655,9 @@ class StyleSheet {
 
   /// The heights the root `terrain` raises the ground by, when it has one.
   final TerrainLayer? terrain;
+
+  /// The light of the built in styles, null for any other.
+  final MapLook? look;
 
   /// The root `light` buildings are shaded by.
   final ExtrusionLight light;
