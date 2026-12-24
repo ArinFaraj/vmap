@@ -103,7 +103,7 @@ class GpuHeap {
   static const capBytes = 256 << 20;
 
   /// Free room kept ahead of what uploads ask for.
-  static const _headroom = 12 << 20;
+  static const _headroom = 4 << 20;
 
   final List<_Slab> _slabs = [];
   final List<_Slab> _indexSlabs = [];
