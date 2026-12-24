@@ -12,8 +12,10 @@
 # starts of their names.
 #
 # Tiles are fetched once into VMAP_TILE_CACHE, ~/.cache/vmap_fixed_views when
-# not set, so two runs draw the same map. Counts and bytes are the same on
-# every machine; times only compare builds measured on one.
+# not set, so two runs draw the same map. Counts and bytes repeat within
+# half a percent, the Dart heap within about five; times only compare builds measured
+# on one machine with nothing else running. All the views take about 15
+# minutes with a software GPU.
 #
 # Linux needs what `flutter build linux` needs, and with no display, Xvfb.
 set -euo pipefail
