@@ -20,6 +20,15 @@ const _plain = <String, Object?>{
   ],
 };
 
+const _places = <String, Object?>{
+  'type': 'Feature',
+  'properties': <String, Object?>{},
+  'geometry': {
+    'type': 'Point',
+    'coordinates': [0, 0],
+  },
+};
+
 const _canvas = VmapRenderOptions(renderer: VmapRenderer.canvas);
 
 /// Lets sockets and isolates run, and the map draw, for [ms].
@@ -80,6 +89,10 @@ void main() {
             'maxzoom': 2,
           }),
         );
+      } else if (request.uri.path == '/places.json') {
+        response.write(jsonEncode(_places));
+      } else if (request.uri.path == '/broken.json') {
+        response.write('not json');
       } else if (request.uri.path.startsWith('/style')) {
         response.write(jsonEncode(_plain));
       } else {
@@ -120,6 +133,65 @@ void main() {
     down = false;
     await _until(tester, () => controller.engine!.error == null);
     await _until(tester, () => controller.engine!.stats.tilesDrawn > 0);
+  });
+
+  VmapStyle dots(String address) => VmapStyle.json({
+    ..._plain,
+    'sources': {
+      'places': {'type': 'geojson', 'data': address},
+    },
+    'layers': [
+      {'id': 'dots', 'type': 'circle', 'source': 'places'},
+    ],
+  });
+
+  testWidgets('GeoJSON that cannot be fetched is told, and asked for again', (
+    tester,
+  ) async {
+    await start(tester);
+    final errors = <VmapError>[];
+    final controller = VmapController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _ltr(
+        Vmap(
+          controller: controller,
+          rendering: _canvas,
+          style: dots(at('/places.json')),
+          onError: errors.add,
+          loadingBuilder: (_) => const Text('loading'),
+        ),
+      ),
+    );
+    await _until(tester, () => errors.isNotEmpty);
+    await tester.pump();
+    expect(errors.first.kind, VmapErrorKind.tiles);
+    expect(errors.first.url, at('/places.json'));
+    expect('${errors.first}', contains('503'));
+    expect(controller.engine!.error, isNotNull);
+    expect(_coverOpacity(tester), 0);
+
+    down = false;
+    await _until(tester, () => controller.engine!.error == null);
+    await _until(tester, () => controller.engine!.stats.tilesDrawn > 0);
+  });
+
+  testWidgets('so is an answer that is not GeoJSON', (tester) async {
+    await start(tester);
+    down = false;
+    final errors = <VmapError>[];
+    await tester.pumpWidget(
+      _ltr(
+        Vmap(
+          rendering: _canvas,
+          style: dots(at('/broken.json')),
+          onError: errors.add,
+        ),
+      ),
+    );
+    await _until(tester, () => errors.isNotEmpty);
+    expect(errors.first.kind, VmapErrorKind.tiles);
+    expect(errors.first.url, at('/broken.json'));
   });
 
   testWidgets('a style that fails is asked for until it loads', (tester) async {

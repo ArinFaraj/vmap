@@ -256,9 +256,25 @@ class TilePool {
     }
     if (_closed) return;
     _use(direct);
-    _confirmed = true;
+    final read = switch (_def) {
+      GeoJsonSource(data: String _) => _dataRead = Completer<Object?>(),
+      _ => null,
+    };
     await _spawnWorkers(direct);
+    if (_closed) return;
+    if (await read?.future case final failure?) throw failure;
+    _confirmed = true;
+    _notOnDisk.clear();
     _dispatch();
+  }
+
+  /// Completes once the worker has read the GeoJSON at the source's
+  /// address, with why it could not if it failed.
+  Completer<Object?>? _dataRead;
+
+  void _readEnded(Object? failure) {
+    _dataRead?.complete(failure);
+    _dataRead = null;
   }
 
   /// Takes the deepest zoom of the archive at [address] from the last run,
@@ -377,6 +393,7 @@ class TilePool {
 
   Future<_Worker> _spawnWorker(int index, String template) async {
     final worker = _Worker();
+    final gpu = _gpu;
     worker.link = await startWorker(
       tileWorkerMain,
       WorkerSetup(
@@ -393,10 +410,11 @@ class TilePool {
       (message) {
         switch (WorkerReply.fromWire(message! as List<Object?>)) {
           case final TileOutcome outcome:
-    final gpu = _gpu;
             _onResult(worker, outcome);
           case FetchWanted(:final url):
             _sendFetched(worker, url);
+          case DataRead(:final failure):
+            _readEnded(failure);
           case TileRelabeled(:final tile, :final labels):
             if (!_closed) onRelabeled?.call(tile, labels);
           case final reply:
@@ -407,6 +425,7 @@ class TilePool {
       debugName: 'vmap-tiles-$source-$index',
     );
     if (_states.isNotEmpty) _sendStates(worker);
+    if (gpu != _gpu) worker.link.send(const BuildForCanvas().toWire());
     return worker;
   }
 
@@ -425,7 +444,6 @@ class TilePool {
   Future<String> _fetchTemplate(String tileJsonUrl) async {
     final client = Net(userAgent: config.userAgent);
     _stopAsking = client.close;
-    if (gpu != _gpu) worker.link.send(const BuildForCanvas().toWire());
     try {
       final (:template, maxZoom: deepest, attribution: credit) =
           await readTileJson(client, tileJsonUrl, config.headers);
@@ -449,6 +467,7 @@ class TilePool {
   /// and returns whether it had to. A source with nothing to keep (data
   /// held by the style, an archive on this device) answers false.
   Future<bool> keep(TileId id) async {
+    if (_def is GeoJsonSource) return false;
     await _starting;
     if (startError case final error?) throw error;
     final store = _store;
@@ -518,6 +537,17 @@ class TilePool {
     _stale.addAll(_inflight.keys);
   }
 
+  /// Builds tiles for the canvas from now on; tiles being built already are
+  /// built again.
+  void buildForCanvas() {
+    if (!_gpu) return;
+    _gpu = false;
+    for (final w in _workers) {
+      w.link.send(const BuildForCanvas().toWire());
+    }
+    _stale.addAll(_inflight.keys);
+  }
+
   void _sendStates(_Worker worker) =>
       worker.link.send(UseStates(_nextJob++, _states).toWire());
 
@@ -537,17 +567,6 @@ class TilePool {
       return;
     }
     final rank = _wanted.indexOf(id);
-  /// Builds tiles for the canvas from now on; tiles being built already are
-  /// built again.
-  void buildForCanvas() {
-    if (!_gpu) return;
-    _gpu = false;
-    for (final w in _workers) {
-      w.link.send(const BuildForCanvas().toWire());
-    }
-    _stale.addAll(_inflight.keys);
-  }
-
     if (rank >= 0) {
       _wanted = [..._wanted]..removeAt(rank);
       if (rank < _urgent) _urgent--;
@@ -637,6 +656,7 @@ class TilePool {
     _closed = true;
     _retry.stop();
     _stopAsking?.call();
+    _readEnded(null);
     _store?.close();
     for (final q in _queries.values) {
       q.complete(null);
@@ -732,8 +752,14 @@ Future<void> tileWorkerMain(
       if (data is! String) return tiles(data);
       try {
         final reply = await client.get(data, setup.config.headers);
-        return tiles(jsonDecode(utf8.decode(reply.okBody(data))));
-      } catch (_) {
+        final json = jsonDecode(utf8.decode(reply.okBody(data)));
+        if (json is! Map) throw FormatException('Not GeoJSON at $data');
+        final read = tiles(json);
+        answer(const DataRead(null));
+        return read;
+      } catch (e) {
+        // The pool closes this worker and starts another after a rest.
+        answer(DataRead(e));
         return GeoJsonTiles(null);
       }
     }();
@@ -835,6 +861,9 @@ Future<void> tileWorkerMain(
       case UseStates(:final states):
         builder.states = {for (final (id, state) in states) id: state};
         return null;
+      case BuildForCanvas():
+        builder.gpu = false;
+        return null;
       case UseTemplate(:final template):
         useTemplate(template);
         return null;
@@ -861,9 +890,6 @@ Future<void> tileWorkerMain(
           final building = traceNow;
           BuiltTile build() =>
               builder.buildLayers(
-      case BuildForCanvas():
-        builder.gpu = false;
-        return null;
                 layers,
                 tile.z,
                 x: tile.x,

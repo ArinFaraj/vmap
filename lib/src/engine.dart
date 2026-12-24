@@ -233,7 +233,7 @@ class VmapEngine extends ChangeNotifier {
     error,
     url: switch (source) {
       TiledSource(:final tileJsonUrl, :final tiles) => tileJsonUrl ?? tiles,
-      GeoJsonSource() => null,
+      GeoJsonSource(:final data) => data is String ? data : null,
     },
   );
 
