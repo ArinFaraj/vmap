@@ -10,6 +10,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:vmap/src/camera/map_camera.dart';
 import 'package:vmap/src/camera/view.dart';
+import 'package:vmap/src/style/builtin_style.dart';
+import 'package:vmap/src/style/palette.dart';
 import 'package:vmap/vmap.dart';
 
 import 'render_suite/pixelmatch.dart';
@@ -206,6 +208,15 @@ Future<_Result> _runOne(String id, String dir) async {
         ((style['metadata'] as Map?)?['test'] as Map?)
             ?.cast<String, Object?>() ??
         const {};
+    if (test['builtin'] case final String tone) {
+      style.addAll(
+        builtInStyle(
+          tone == 'dark' ? VmapPalette.dark : VmapPalette.light,
+          tileJsonUrl: 'http://127.0.0.1:3900/tj.json',
+          nameKeys: const ['name'],
+        ),
+      );
+    }
     result.allowed = (test['allowed'] as num? ?? 0.00025).toDouble();
     final width = (test['width'] as num? ?? 512).toInt();
     final height = (test['height'] as num? ?? 512).toInt();
@@ -241,6 +252,32 @@ Future<_Result> _runOne(String id, String dir) async {
     if (_idleCheck) {
       final busy = await session.framesAskedWhileIdle();
       if (busy > 2) result.note ??= 'asked for $busy frames while idle';
+    }
+    if (test['pan'] case final List pan) {
+      final shown = session;
+      final world = 512 * math.pow(2, shown.camera.zoom);
+      final x0 = (shown.camera.longitude + 180) / 360 * world;
+      final lat0 = shown.camera.latitude * math.pi / 180;
+      final y0 = (1 - math.log(math.tan(lat0) + 1 / math.cos(lat0)) / math.pi) / 2 * world;
+      Directory('$_out/$id').createSync(recursive: true);
+      for (var k = 0; k <= (pan[2] as num); k++) {
+        final x = x0 + k * (pan[0] as num), y = y0 + k * (pan[1] as num);
+        if (pan.length > 3) {
+          shown.camera.zoom += pan[3] as num;
+          shown.camera.bearing += pan[4] as num;
+        }
+        shown.camera.longitude = x / world * 360 - 180;
+        final n = math.pi * (1 - 2 * y / world);
+        shown.camera.latitude = math.atan((math.exp(n) - math.exp(-n)) / 2) * 180 / math.pi;
+        for (var i = 0; i < 6; i++) {
+          shown._paintNow(false);
+          await Future<void>.delayed(const Duration(milliseconds: 16));
+        }
+        final frame = shown.capture();
+        final png = await frame.toByteData(format: ui.ImageByteFormat.png);
+        File('$_out/$id/f$k.png').writeAsBytesSync(png!.buffer.asUint8List());
+        frame.dispose();
+      }
     }
     var actual = session.capture();
     // The runner reads back the bottom-left corner of that size.
