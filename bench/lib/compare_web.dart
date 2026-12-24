@@ -9,13 +9,25 @@ import 'package:web/web.dart' as web;
 /// vmap's half of web/compare.html: a map that takes its style and camera
 /// from the page's address, follows the camera the page posts to it, and
 /// posts its own camera back when someone moves it. With `globe=1` the
-/// style is drawn as a globe, as the page asks MapLibre to.
+/// style is drawn as a globe, as the page asks MapLibre to. With
+/// `builtin=light` or `dark` it is vmap's own style, its tiles from the
+/// page's server, and with `hills=1` its hills.
 Future<void> main() async {
   final q = Uri.base.queryParameters;
   double param(String key, double fallback) =>
       double.tryParse(q[key] ?? '') ?? fallback;
   final url = q['style'] ?? 'https://tiles.openfreemap.org/styles/liberty';
   var style = VmapStyle.url(url);
+  if (q['builtin'] case final palette?) {
+    final server = Uri.base.origin;
+    style = VmapStyle.builtIn(
+      palette: palette == 'dark' ? VmapPalette.dark : VmapPalette.light,
+      tileJsonUrl: '$server/planet',
+      hills: q['hills'] == '1'
+          ? VmapHills(tiles: '$server/dem/{z}/{x}/{y}.png')
+          : null,
+    );
+  }
   if (q['globe'] == '1') {
     final response = await web.window.fetch(url.toJS).toDart;
     final text = (await response.text().toDart).toDart;

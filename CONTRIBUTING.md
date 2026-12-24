@@ -33,6 +33,7 @@ code. `tool/check.sh` builds it too.
 | run MapLibre's render tests against a checkout of maplibre-gl-js | `tool/render_suite.sh` |
 | set vmap beside MapLibre GL JS over the same views and write doc/versus-maplibre.md | `tool/versus.sh` |
 | draw the fixed views and count what a frame of each costs | `tool/fixed_views.sh` |
+| play a tilt and a dive frame by frame in Chrome and fail when the picture jumps | `tool/steady.sh` |
 | measure the table of target numbers, with that checkout | `tool/targets.sh` |
 | check that every name in the MapLibre style spec is read or listed | `dart run tool/check_spec.dart` |
 | draw real styles next to MapLibre GL JS | `tool/compare_style.sh` |
