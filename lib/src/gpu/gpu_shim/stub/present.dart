@@ -57,8 +57,9 @@ void overwriteTextureRows(
 void checkPipeline(RenderPipeline pipeline) {}
 
 /// Lets go of the framebuffers kept for textures that are about to go.
-/// Native keeps none.
-void forgetFramebuffers() {}
+/// Native keeps none, and lets the textures of [drop] go with their last
+/// reference.
+void forgetFramebuffers({List<Texture> drop = const []}) {}
 
 /// As the native submitCounted.
 void submitCounted(CommandBuffer commands, void Function() done) {

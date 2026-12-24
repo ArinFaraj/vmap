@@ -9,8 +9,9 @@ import 'pass_target.dart';
 /// gradient in ramp row [row] at [opacity].
 typedef Heat = ({gpu.Texture density, double row, double opacity});
 
-/// A texture a frame draws into and the image the canvas shows it by.
-typedef FrameTexture = ({PassTarget target, ui.Image image});
+/// A texture a frame draws into and the image the canvas shows it by, or
+/// null on the web, where that is a copy.
+typedef FrameTexture = ({PassTarget target, ui.Image? image});
 
 /// A pass begun on a frame's texture and the commands it is recorded in.
 typedef OpenPass = ({MapPass pass, gpu.CommandBuffer commands});
@@ -48,7 +49,7 @@ class FrameImage {
 
   /// What the canvas shows [texture] by: on the web a copy, taken when the
   /// image is first laid down.
-  ui.Image image;
+  ui.Image? image;
   bool copied = false;
 
   /// Whether the page was handed this image: shown again, it keeps what it

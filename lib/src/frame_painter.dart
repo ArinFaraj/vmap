@@ -214,18 +214,18 @@ class FramePainter {
       ..zoom = styleZoom
       ..nowMs = _clock.elapsedMilliseconds.toDouble();
     _zoomHistory.update(styleZoom, now);
-    _meshes.startFrame(
-      sheet,
-      styleZoom,
-      camera.rotation,
-      standing: sheet.extrusions.isNotEmpty,
-      dashFade: _zoomHistory.fade,
-    );
     _backdrop.startFrame();
     _budget.start(zooming: (camera.zoom - _lastZoom).abs() > 0.002);
     final gpu = _gpu;
     _use(gpu != null && gpu.supports(sheet) ? gpu : _canvas);
     if (drawsWithCanvas) {
+      _meshes.startFrame(
+        sheet,
+        styleZoom,
+        camera.rotation,
+        standing: sheet.extrusions.isNotEmpty,
+        dashFade: _zoomHistory.fade,
+      );
       for (final s in _sources) {
         s.buildForCanvas();
       }

@@ -51,4 +51,6 @@ Changed from flutter_scene:
   handles a failure.
 - `forgetFramebuffers`: lets go of the framebuffers cached for render
   targets, whose keys hold their textures, when a renderer drops its
-  targets, as vmap does on a resize.
+  targets, as vmap does on a resize, and deletes those it is given.
+- A WebGL texture gets its storage at its first use, so the texture of a
+  frame drawn in the canvas costs nothing.
