@@ -30,8 +30,9 @@ const table = (head, rows) => lines.push(
   `| ${head.join(' | ')} |`, `|${' --- |'.repeat(head.length)}`,
   ...rows.map((row) => `| ${row.join(' | ')} |`), '');
 
-lines.push('# vmap beside MapLibre GL JS', '',
+lines.push('# vmap beside MapLibre', '',
   '<!-- Written by tool/versus.sh. Change that, not this page. -->', '',
+  '## In a browser: MapLibre GL JS', '',
   `The same views, style (OpenFreeMap Liberty) and tiles in vmap and in`,
   `MapLibre GL JS ${version}, in the same browser. Each cell is vmap / MapLibre`,
   'and the better one is bold. Less is better in every row but the suite.', '');
@@ -57,9 +58,9 @@ if (web) {
       return `${better === 'a' ? `**${text(a)}**` : text(a)} / ${better === 'b' ? `**${text(b)}**` : text(b)}`;
     })];
   }));
-  if (losses.length) lines.push('## Where vmap loses in at least one view', '', ...losses, '');
-  if (wins.length) lines.push('## Where vmap wins in every view that differs', '', ...wins, '');
-  if (even.length) lines.push('## Where the two are even', '', ...even, '');
+  if (losses.length) lines.push('### Where vmap loses in at least one view', '', ...losses, '');
+  if (wins.length) lines.push('### Where vmap wins in every view that differs', '', ...wins, '');
+  if (even.length) lines.push('### Where the two are even', '', ...even, '');
 }
 if (suite) {
   const outside = new Set(tool('render_suite_out_of_scope.tsv').split('\n')
@@ -67,7 +68,7 @@ if (suite) {
   const passed = suite.filter(({ok}) => ok).length;
   const scoped = suite.filter(({id}) => !outside.has(id));
   const all = suite.length;
-  lines.push('## MapLibre\'s render tests', '');
+  lines.push('### MapLibre\'s render tests', '');
   table(['', 'vmap', 'MapLibre'], [
     ['All tests', `${passed.toLocaleString('en')} of ${all.toLocaleString('en')}`, 'its own tests'],
     ['Tests of what vmap sets out to draw',
@@ -78,7 +79,7 @@ if (suite) {
     'equal or behind, never ahead.', '');
 }
 if (web) {
-  lines.push('## How it was measured', '',
+  lines.push('### How it was measured', '',
     `${web.browser}, ${web.cores} cores, WebGL by`, `\`${web.driver}\`.`, '',
     `- ${web.width} by ${web.height}. Counts and memory at pixel ratio ${web.pixelRatio}, times at 1.`,
     `- Times are the median of ${web.rounds} runs, each in a fresh browser context, the`,
@@ -99,5 +100,28 @@ if (web) {
     '- vmap draws buildings farther away than MapLibre, which adds draws and indices.', '',
     '`tool/versus.sh` measures again and writes this page.', '');
 }
+
+const {rival, runs, processor, others} = JSON.parse(tool('versus/flutter_package.json'));
+lines.push(`## In a Flutter app: the package ${rival}`, '',
+  'Measured by hand, not by `tool/versus.sh`: macOS with a real GPU, 120 Hz,',
+  'profile mode, the Liberty style, a window of 2550 by 2196 pixels. These',
+  `numbers do not compare with those above. They are means of ${runs} runs taken in`,
+  'turns, and single runs of one build differ by up to a third.', '',
+  'Processor time of the whole app while moving, ms a second:', '');
+table(['', ...processor.builds], processor.moves.map(([move, ...values]) => {
+  const tie = values.at(-1) === 'tie' && values.pop();
+  const least = Math.min(...values);
+  return [tie ? `${move} (a tie)` : move,
+    ...values.map((value) => value === least && !tie ? `**${value}**` : value)];
+}));
+lines.push('No gap between vmap and `maplibre` here is clearly larger than the spread of',
+  'single runs, so more runs are needed to call one sure. New York is a tie.', '',
+  'The rest. Which of the two vmap builds these came from was not recorded:', '');
+table(['', 'vmap', 'maplibre'], others);
+lines.push('- vmap loses on the UI thread, as `maplibre` works on threads of its own, and',
+  '  on memory. The Dart heap holds about 155 MB of vmap\'s footprint.',
+  '- Less is better in every row with a number.', '',
+  'The app that measured this is `tool/duel` on the branch `overhaul/duel`. Its',
+  'numbers are kept in `tool/versus/flutter_package.json`.', '');
 writeFileSync(target, `${lines.join('\n').trimEnd()}\n`);
 console.log(lines.join('\n'));
