@@ -6,12 +6,13 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
-import 'package:flutter_gpu/gpu.dart' as gpu;
 import 'package:vmap/vmap.dart';
+
+import 'gpu_counts.dart';
 
 /// Draws the fixed views offscreen, saves a picture of each, and counts what
 /// a still and a moving frame ask of the GPU. Run by tool/fixed_views.sh,
-/// which gives it the flutter_gpu that keeps `gpuCounts`.
+/// which gives it a flutter_gpu that counts.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const SizedBox.expand());
@@ -107,7 +108,7 @@ class _Run {
   int _tileBytes = 0;
 
   Future<Map<String, Object?>> measure() async {
-    gpu.gpuCounts.clear();
+    gpuCounts.clear();
     final clock = Stopwatch()..start();
     final settled = await _settle();
     if (!settled) _errors.add('not settled after 90 seconds');
@@ -116,7 +117,7 @@ class _Run {
     }
     final result = <String, Object?>{
       'settledMs': clock.elapsedMilliseconds,
-      'load': Map.of(gpu.gpuCounts),
+      'load': Map.of(gpuCounts),
     };
     await _save(view.name);
     if (view.measured && frames > 0) {
@@ -138,8 +139,8 @@ class _Run {
   /// Starts the counts again, keeping the bytes of tiles sent so far: tiles
   /// are all the renderer flushes.
   void _sent() {
-    _tileBytes += gpu.gpuCounts['flushedBytes'] ?? 0;
-    gpu.gpuCounts.clear();
+    _tileBytes += gpuCounts['flushedBytes'] ?? 0;
+    gpuCounts.clear();
   }
 
   void _paint() {
@@ -216,7 +217,7 @@ class _Run {
     return {
       'reused': stats.gpuFramesReused - reused,
       'counts': {
-        for (final MapEntry(:key, :value) in gpu.gpuCounts.entries)
+        for (final MapEntry(:key, :value) in gpuCounts.entries)
           key: value / frames,
       },
       'paintMs': timings.paintMicros / 1000 / math.max(1, timings.frames),

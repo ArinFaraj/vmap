@@ -52,6 +52,8 @@ sed -i.bak "s#path: \.\.\$#path: $vmap#; s#path: \.\./#path: $vmap/#" \
 printf 'dependency_overrides:\n  flutter_gpu:\n    path: flutter_gpu\n' \
   >"$app/pubspec_overrides.yaml"
 dart run "$root/tool/fixed_views/count_gpu.dart" "$flutter_root" "$app/flutter_gpu"
+echo "export 'package:flutter_gpu/gpu.dart' show gpuCounts;" \
+  >"$app/lib/gpu_counts.dart"
 
 case "$(uname -s)" in
   Linux) platform=linux ;;
