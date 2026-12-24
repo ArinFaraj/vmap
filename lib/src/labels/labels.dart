@@ -626,6 +626,7 @@ class LabelEngine {
     if (_rangesChanged(styleZoom)) _untargeted = true;
     if (_untargeted) _aim(styleZoom);
     if (_fade(_atOnce ? 1 : dt / _fadeSeconds)) animating = true;
+    if (view.pitch > 0) _dropPassed(_held ? _loose : _drawn);
     if (tilt != _orderedTilt && (still || _drawn.isEmpty)) _unordered = true;
     if (_unordered) {
       _unordered = _held = false;
@@ -795,6 +796,26 @@ class LabelEngine {
     _fading.length = kept;
     if (left) _live.removeWhere((st) => !st.live);
     return kept > 0;
+  }
+
+  /// How near the camera a label may come, over the distance to the middle
+  /// of the screen: the ground there is far below the screen, and a label's
+  /// size grows without end on the way to the camera.
+  static const _nearest = 0.05;
+
+  /// Takes those of [labels] the camera has flown past off the screen, until
+  /// a placement shows them again. The renderer does so for those it keeps.
+  void _dropPassed(List<LabelState> labels) {
+    for (final st in labels) {
+      _view
+        ..standAt(0)
+        ..project(st.worldX, st.worldY);
+      if (_view.depth >= _nearest) continue;
+      st
+        ..opacity = 0
+        ..drawn = false;
+      _unordered = true;
+    }
   }
 
   /// Those whose opacity changed this frame.
