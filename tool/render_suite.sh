@@ -53,7 +53,7 @@ fi
 trap 'kill $server $mvt 2>/dev/null || true' EXIT
 
 mkdir -p "$out"
-printf '%s\n' "$filter" >"$out/filter"
+printf '%s\n' "$filter" >"$out/filter.txt"
 scope="$(cd "$(dirname "$0")" && pwd)/render_suite_out_of_scope.tsv"
 exceptions="$(cd "$(dirname "$0")" && pwd)/render_suite_exceptions.tsv"
 cd "$(dirname "$0")/../bench"
