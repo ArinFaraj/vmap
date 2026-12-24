@@ -13,6 +13,7 @@ const web = read('web.json'), suite = read('suite/results.json');
 
 const measures = [
   ['First full picture, ms', 'firstMs', 1, 0],
+  ['The same, with vmap_start.js in vmap\'s page, ms', 'scriptMs', 1, 0],
   ["Moving frame, the map's own code, ms", 'ownMs', 1, 1],
   ['Moving frame, all work on the page\'s thread, ms', 'pageMs', 1, 1],
   ['Moving frame, processor time of all the page\'s threads, ms', 'processorMs', 1, 1],
@@ -40,7 +41,8 @@ lines.push('# vmap beside MapLibre', '',
 if (web) {
   const views = Object.entries(web.views);
   const wins = [], losses = [], even = [];
-  table(['', ...views.map(([name]) => name)], measures.map(([title, key, unit, digits]) => {
+  table(['', ...views.map(([name]) => name)], measures.filter(([, key]) =>
+    views.some(([, {vmap}]) => key in vmap)).map(([title, key, unit, digits]) => {
     const shown = views.map(([, {vmap, maplibre}]) =>
       [vmap[key], maplibre[key]].map((value) =>
         value == null ? null : Number((value / unit).toFixed(digits))));
@@ -89,7 +91,8 @@ if (web) {
       '  something was timed or counted, so the times are the maps\' own work and',
       '  say nothing about frame rates.'] : []),
     '- A full picture is the time from opening the page to the map saying it is idle.',
-    '  vmap\'s page is a Flutter app and starts Flutter first.',
+    '  vmap\'s page is a Flutter app and starts Flutter first. `vmap_start.js` is a',
+    '  script an app may add to its page; MapLibre has the same times in both rows.',
     '- The moving camera goes along a short path in 60 steps, one a browser frame,',
     '  after the tiles of the whole path were loaded.',
     '- vmap\'s own code is its paint, MapLibre\'s is its render call. The page\'s',
@@ -101,12 +104,13 @@ if (web) {
     '`tool/versus.sh` measures again and writes this page.', '');
 }
 
-const {rival, runs, processor, others} = JSON.parse(tool('versus/flutter_package.json'));
+const {rival, runs, processor, others, later} = JSON.parse(tool('versus/flutter_package.json'));
 lines.push(`## In a Flutter app: the package ${rival}`, '',
   'Measured by hand, not by `tool/versus.sh`: macOS with a real GPU, 120 Hz,',
   'profile mode, the Liberty style, a window of 2550 by 2196 pixels. These',
   `numbers do not compare with those above. They are means of ${runs} runs taken in`,
   'turns, and single runs of one build differ by up to a third.', '',
+  '### Before the steps of round 2 were joined', '',
   'Processor time of the whole app while moving, ms a second:', '');
 table(['', ...processor.builds], processor.moves.map(([move, ...values]) => {
   const tie = values.at(-1) === 'tie' && values.pop();
@@ -123,6 +127,17 @@ lines.push('- vmap loses on the UI thread, as `maplibre` works on threads of its
   '- Footprints of single runs of vmap were 511 to 608 MB, so the 30 MB between its',
   '  two builds are not certain.',
   '- Less is better in every row with a number.', '',
+  '### With an early join of labels, web start and look', '',
+  'Another session, so its numbers do not compare with the ones above. The build',
+  'is a trial join (labels at 9ae71c9, web start at efba060, look at aca504d), not',
+  'the joined branch.', '',
+  'Processor time of the whole app while moving, ms a second:', '');
+table(['', later.build, 'maplibre'], later.moves.map(([move, ours, theirs]) =>
+  [move, ours, `**${theirs}**`]));
+lines.push('One run of each side skipped frames and looks disturbed, so this is a tie to',
+  'slightly behind, not a win.', '', 'The rest:', '');
+table(['', later.build, 'maplibre'], later.others);
+lines.push('- The UI thread times are of the undisturbed runs.', '',
   'The app that measured this is `tool/duel` on the branch `overhaul/duel`. Its',
   'numbers are kept in `tool/versus/flutter_package.json`.', '');
 writeFileSync(target, `${lines.join('\n').trimEnd()}\n`);

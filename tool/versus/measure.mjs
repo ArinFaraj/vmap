@@ -67,11 +67,11 @@ const open = async (ratio, ...scripts) => {
   await page.goto(`${server}/versus.html`);
   return {context, page};
 };
-const load = (page, map, view) => {
+const load = (page, map, view, script = false) => {
   const query = new URLSearchParams({
     style: `${server}/style/liberty/${view.style}`,
     lat: view.lat, lng: view.lng, zoom: view.zoom, pitch: view.pitch,
-    bearing: view.bearing,
+    bearing: view.bearing, early: script ? 1 : 0,
   });
   return page.evaluate((...args) => versus.load(...args),
     map, `${pages[map]}?${query}`, patience);
@@ -144,6 +144,12 @@ const timeOne = async (map, view) => {
     processorMs: (processorAfter - processor) / own.frames,
   };
 };
+const firstWithScript = async (view) => {
+  const {context, page} = await open(1, noPixels);
+  const ms = await load(page, 'vmap', view, true);
+  await context.close();
+  return ms;
+};
 const pictureOne = async (map, view) => {
   const {context, page} = await open(1);
   await load(page, map, view);
@@ -172,9 +178,11 @@ for (const view of views) {
     for (const map of round % 2 ? [...maps].reverse() : maps) {
       row[map].runs.push(await timeOne(map, view));
     }
+    row.vmap.runs.at(-1).scriptMs = await firstWithScript(view);
+    row.maplibre.runs.at(-1).scriptMs = row.maplibre.runs.at(-1).firstMs;
   }
   for (const map of maps) {
-    for (const key of ['ownMs', 'pageMs', 'processorMs', 'firstMs']) {
+    for (const key of ['ownMs', 'pageMs', 'processorMs', 'firstMs', 'scriptMs']) {
       const times = row[map].runs.map((run) => run[key]);
       row[map][key] = times.includes(null) || !times.length ? null : median(times);
     }
