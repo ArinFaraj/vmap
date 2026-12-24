@@ -151,6 +151,10 @@ class LabelEngine {
   /// milliseconds, which done at once would make every placement's frame
   /// late, so it is spread over frames as MapLibre's pausable placement is.
   static const int _placeSliceMicros = 1000;
+
+  /// The same on a map at rest, where a placement spread thin only keeps
+  /// the map drawing for longer.
+  static const int _restSliceMicros = 3000;
   static const int _movingSliceMicros = 250;
 
   /// The view the placement under way is worked out through, the labels it
@@ -1116,7 +1120,13 @@ class LabelEngine {
     final hurried = _view.still || _live.isEmpty;
     final until =
         _clock.elapsedMicroseconds +
-        _slice(hurried ? _placeSliceMicros : _movingSliceMicros);
+        _slice(
+          _view.still
+              ? _restSliceMicros
+              : hurried
+              ? _placeSliceMicros
+              : _movingSliceMicros,
+        );
     _view.through(_passView!, () => _placeUntil(size, until, hurried));
   }
 
@@ -1129,7 +1139,9 @@ class LabelEngine {
       _gathering = false;
       _startPlacing(size);
       if (hurried) {
-        until = _clock.elapsedMicroseconds + _slice(_placeSliceMicros);
+        until =
+            _clock.elapsedMicroseconds +
+            _slice(_view.still ? _restSliceMicros : _placeSliceMicros);
       }
     }
     var considered = _considered;
