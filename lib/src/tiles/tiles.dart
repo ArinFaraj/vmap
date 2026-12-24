@@ -21,14 +21,45 @@ import '../camera/view.dart';
 class LoadedTile {
   LoadedTile(this.id, BuiltTile built, this.sheet)
     : _built = built,
-      extrusions = built.extrusions,
+      _extrusions = built.extrusions,
+      _lacksBuildings = built.lacksBuildings,
       gpu = built.gpu;
 
   /// The buildings to stand up on a tilted map.
-  final List<BuiltExtrusion> extrusions;
+  List<BuiltExtrusion> get extrusions => _extrusions;
+  List<BuiltExtrusion> _extrusions;
+
+  /// Whether the tile was built without its buildings, or let them go.
+  bool get lacksBuildings => _lacksBuildings;
+  bool _lacksBuildings;
+
+  /// Buildings that came after the tile, until its renderer has them.
+  List<BuiltExtrusion>? _coming;
+  bool get raising => _coming != null;
+
+  /// Set when buildings came after the tile, to rise from the ground.
+  bool risesNow = false;
+
+  /// Takes the [buildings] it was built without.
+  void raise(List<BuiltExtrusion> buildings) {
+    if (!_lacksBuildings) return;
+    _lacksBuildings = false;
+    if (buildings.isNotEmpty) _coming = buildings;
+  }
+
+  /// Lets its buildings go, on a map that shows none.
+  void lower() {
+    if (_extrusions.isEmpty && _coming == null) return;
+    if (!_ready || (_rendererData?.dropBuildings() ?? true) == false) return;
+    _extrusions = const [];
+    _coming = null;
+    _lacksBuildings = true;
+    _stands = null;
+    stoodSinceMs = null;
+  }
 
   /// Whether any of [extrusions] has height.
-  late final bool stands = () {
+  bool get stands => _stands ??= () {
     for (final e in extrusions) {
       for (var i = 0; i < e.info.length; i += BuiltExtrusion.stride) {
         if (e.info[i] > 0) return true;
@@ -36,6 +67,7 @@ class LoadedTile {
     }
     return false;
   }();
+  bool? _stands;
 
   /// The fill, line and circle layers, in a tile built for the GPU renderer.
   final GpuStream? gpu;
@@ -150,7 +182,18 @@ class LoadedTile {
     int deadline, {
     required MapRenderer renderer,
   }) {
-    if (_ready) return;
+    if (_ready) {
+      final coming = _coming;
+      if (coming == null ||
+          !renderer.makeBuildingsReady(this, coming, clock, deadline)) {
+        return;
+      }
+      _extrusions = coming;
+      _coming = null;
+      _stands = null;
+      risesNow = true;
+      return;
+    }
     final built = _built;
     if (built != null && !_labels(built, clock, deadline)) return;
     if (!renderer.makeReady(this, scale, clock, deadline)) return;
@@ -389,6 +432,7 @@ class TileSource {
   /// again from changed data or for a changed style shows at once:
   /// fading, it would trail behind data that changes with every frame.
   void put(LoadedTile tile) {
+    _lowered = false;
     final replaced = tiles[tile.id];
     replaced?.dispose();
     if (previous.containsKey(tile.id) || replaced?.joined != null) {
@@ -396,6 +440,72 @@ class TileSource {
     }
     tiles[tile.id] = tile;
   }
+
+  /// Gives tile [id], here without its buildings, those it lacks.
+  void raise(TileId id, List<BuiltExtrusion> buildings) {
+    retries.loaded(id);
+    tiles[id]?.raise(buildings);
+  }
+
+  /// Whether the map shows this source's buildings: while it does not,
+  /// tiles are built without them, and those already here let theirs go
+  /// once [_lowerAfterMs] have passed.
+  bool raises = true;
+  static const _lowerAfterMs = 3000;
+  int? _flatSinceMs;
+  bool _lowered = false;
+
+  /// Set when the buildings no longer shown are still to be let go.
+  bool lowering = false;
+
+  void _lower(int nowMs) {
+    lowering = false;
+    if (raises) {
+      _flatSinceMs = null;
+      _lowered = false;
+      return;
+    }
+    if (_lowered) return;
+    final since = _flatSinceMs ??= nowMs;
+    if (nowMs - since < _lowerAfterMs) {
+      lowering = tiles.values.any((t) => t.extrusions.isNotEmpty || t.raising);
+      return;
+    }
+    _lowered = true;
+    for (final tile in tiles.values.followedBy(previous.values)) {
+      if (tile.extrusions.isEmpty && !tile.raising) continue;
+      tile.lower();
+      if (!tile.lacksBuildings) _lowered = false;
+    }
+  }
+
+  /// Asks for the buildings of the shown tiles that lack them and gets
+  /// those that came ready to draw. Returns whether any is on its way.
+  bool _raise(int nowMs, void Function(LoadedTile tile, double scale) prepare) {
+    if (!raises) return false;
+    for (final d in shown.ideal.followedBy(shown.fallback)) {
+      if (d.tile.lacksBuildings || d.tile.raising) lacking.add(d.tile);
+    }
+    if (lacking.isEmpty) return false;
+    final asked = <TileId>[];
+    var waiting = false;
+    for (final tile in lacking) {
+      if (tile.raising) {
+        prepare(tile, 1);
+        waiting = true;
+      } else if (retries.resting(tile.id, nowMs)) {
+        retrying = true;
+      } else {
+        asked.add(tile.id);
+      }
+    }
+    if (asked.isEmpty) return waiting;
+    pool.wantBuildings(asked);
+    return true;
+  }
+
+  /// The tiles this frame draws buildings of that have yet to get them.
+  final Set<LoadedTile> lacking = {};
 
   /// The tile [t] of a cover is, or null off the top or bottom of the
   /// world.
@@ -424,6 +534,9 @@ class TileSource {
     int? newest,
   }) {
     retrying = false;
+    pool.standing = raises;
+    _lower(nowMs);
+    lacking.clear();
     maxDataZoom = pool.coverMaxZoom;
     final view = camera.view;
     lastPicked = picked;
@@ -466,7 +579,8 @@ class TileSource {
       pool.want([...wantedNow], later: [...wantedLater]);
     }
     _hadWanted = wanting;
-    return ground.waiting || (far?.waiting ?? false);
+    final raising = _raise(nowMs, prepare);
+    return ground.waiting || (far?.waiting ?? false) || raising;
   }
 
   /// Lays [before] out from the view [cover] took this frame, with the

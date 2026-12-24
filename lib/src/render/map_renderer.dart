@@ -5,6 +5,7 @@ import '../labels/sdf_text.dart';
 import '../style/sprites.dart';
 import '../style/style_model.dart';
 import '../terrain/terrain.dart';
+import '../tiles/extrusion.dart' show BuiltExtrusion;
 import '../tiles/tiles.dart' show LoadedTile, TileDraw;
 import '../camera/view.dart';
 import '../stats.dart';
@@ -151,6 +152,15 @@ abstract class MapRenderer {
   /// all of it is; what it keeps goes in [LoadedTile.rendererData].
   bool makeReady(LoadedTile tile, double scale, Stopwatch clock, int deadline);
 
+  /// Makes the [buildings] of [tile], a ready one that came without them,
+  /// drawable as [makeReady] does the tile.
+  bool makeBuildingsReady(
+    LoadedTile tile,
+    List<BuiltExtrusion> buildings,
+    Stopwatch clock,
+    int deadline,
+  ) => true;
+
   /// Whether it can make [tile] ready from what the tile still holds,
   /// after it or another renderer made it ready and let go of it. A tile
   /// it cannot is dropped and fetched again.
@@ -191,5 +201,8 @@ abstract class MapRenderer {
 
 /// What a [MapRenderer] keeps for one tile, released with the tile.
 abstract interface class RendererTileData {
+  /// Lets go of the tile's buildings alone. False when it cannot yet.
+  bool dropBuildings();
+
   void dispose();
 }
