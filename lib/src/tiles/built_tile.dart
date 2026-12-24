@@ -85,6 +85,9 @@ class BuiltTile {
   final List<BuiltLabel> labels;
   final List<BuiltExtrusion> extrusions;
 
+  /// Whether the tile was built without its buildings.
+  bool lacksBuildings = false;
+
   /// Names every label for the tile at [z], [x], [y]. A point's place is
   /// taken to [grid] steps across the world: coarse for vector tiles, where
   /// a place sits a little differently from zoom to zoom, fine for an app's
@@ -140,6 +143,7 @@ class BuiltTile {
     [for (final e in extrusions) e.toMessage()],
     _glyphMessage(),
     gpu?.toMessage(),
+    lacksBuildings,
   ];
 
   /// Every label's shaped glyphs in one buffer, so a tile of hundreds of
@@ -170,6 +174,7 @@ class BuiltTile {
       final List extrusions,
       final glyphPack,
       final gpu,
+      final bool lacksBuildings,
     ]) {
       final glyphs = glyphPack == null
           ? null
@@ -263,7 +268,7 @@ class BuiltTile {
             BuiltExtrusion.fromMessage(e as List<Object?>),
         ],
         gpu == null ? null : GpuStream.fromMessage(gpu as List<Object?>),
-      );
+      )..lacksBuildings = lacksBuildings;
     }
     throw FormatException('Not a built tile: ${message.length} fields');
   }

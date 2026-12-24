@@ -30,6 +30,7 @@ Future<void> main() async {
       style: style,
       workers: int.tryParse(q['workers'] ?? ''),
       labelStats: q['labels'] == 'stats',
+      frameLog: q['frames'] == 'log',
       farBuildings: q['far'] != '0',
       camera: VmapCamera(
         center: LatLng(param('lat', 36.1912), param('lng', 44.0092)),
@@ -47,6 +48,7 @@ class _CompareMap extends StatefulWidget {
     required this.camera,
     this.workers,
     this.labelStats = false,
+    this.frameLog = false,
     this.farBuildings = true,
   });
 
@@ -57,6 +59,10 @@ class _CompareMap extends StatefulWidget {
   /// Whether to count labels that blink, shown, hidden and shown again
   /// within a second, for the page to read.
   final bool labelStats;
+
+  /// Whether to log what each frame drew and still waited for, in the
+  /// page's console, with the time since the page opened.
+  final bool frameLog;
 
   final VmapStyle style;
 
@@ -79,6 +85,9 @@ class _CompareMapState extends State<_CompareMap> {
   void initState() {
     super.initState();
     web.window.addEventListener('message', _onMessage);
+    if (widget.frameLog) {
+      SchedulerBinding.instance.addPersistentFrameCallback(_logFrame);
+    }
     if (widget.labelStats) {
       SchedulerBinding.instance.scheduleFrameCallback(_countLabels);
     }
@@ -89,6 +98,22 @@ class _CompareMapState extends State<_CompareMap> {
     web.window.removeEventListener('message', _onMessage);
     _controller.dispose();
     super.dispose();
+  }
+
+  int _framesLogged = 0;
+
+  void _logFrame(Duration _) {
+    final stats = _controller.engine?.stats;
+    final t = stats?.timings;
+    if (t == null || t.frames == _framesLogged) return;
+    _framesLogged = t.frames;
+    web.console.log(
+      '${web.window.performance.now().round()} frame ${t.frames} '
+              'tiles ${stats!.tilesDrawn} loading ${stats.tilesLoading} '
+              'resources ${stats.resourcesLoading} labels ${stats.labelStates} '
+              'preparing ${stats.preparing} busy ${stats.busy}'
+          .toJS,
+    );
   }
 
   final Map<String, (bool, int, int)> _seen = {};

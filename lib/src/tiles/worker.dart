@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'ahead.dart' show aheadOwner;
 import 'cluster.dart';
 import 'geojson.dart';
 import 'mlt.dart';
@@ -39,6 +40,7 @@ class TilePool {
     required this.onLoaded,
     required this.onFailed,
     this.onRelabeled,
+    this.onBuildings,
     this.onStartFailed,
     this.script,
     required this.shared,
@@ -94,6 +96,9 @@ class TilePool {
   /// Takes the labels of a tile sent before its glyph ranges arrived.
   final TileLoaded? onRelabeled;
 
+  /// Takes the buildings of a tile sent without them.
+  final TileLoaded? onBuildings;
+
   /// Told each time the source could not start, or could not ask whether
   /// what it remembers of the last run still holds.
   final void Function(Object error)? onStartFailed;
@@ -103,6 +108,15 @@ class TilePool {
   final List<_Worker> _workers = [];
   final Map<int, TileId> _inflight = {};
   final Map<int, _Worker> _jobWorker = {};
+
+  /// Whether tiles asked for from now on are built with their buildings.
+  bool standing = true;
+
+  /// Jobs building the buildings of a tile alone.
+  final Map<int, TileId> _raising = {};
+
+  /// The worker that built each tile's data last and may still hold it.
+  final Map<int, _Worker> _heldBy = {};
   final Set<TileId> _inflightIds = {};
 
   /// Jobs called off, whose failure is no failure of the tile.
@@ -196,6 +210,35 @@ class TilePool {
       }
     }
     _dispatch();
+  }
+
+  /// Asks for the buildings of [ids], tiles that came without them, unless
+  /// they are on their way.
+  void wantBuildings(Iterable<TileId> ids) {
+    if (_closed) return;
+    final coming = _raising.values.toSet();
+    for (final id in ids) {
+      if (coming.contains(id)) continue;
+      var free = _heldBy[_dataKey(id)];
+      if (free == null || !_workers.contains(free)) {
+        free = null;
+        for (final w in _workers) {
+          if (free == null || w.busy < free.busy) free = w;
+        }
+      }
+      if (free == null || free.busy >= 2 * _perWorker) continue;
+      final job = _nextJob++;
+      _raising[job] = id;
+      free.busy++;
+      free.link.send(
+        BuildTile(
+          job,
+          id,
+          maxZoom: maxZoom,
+          parts: TileParts.buildings,
+        ).toWire(),
+      );
+    }
   }
 
   /// The data tile [id] is built from: past the deepest zoom, pieces of one
@@ -484,6 +527,10 @@ class TilePool {
     return found;
   }
 
+  /// Until the first view's tiles are here, which the workers may have
+  /// begun, each its own, before the map asked.
+  bool _ahead = true;
+
   void _dispatch() {
     if (_workers.isEmpty || _closed) return;
     final loadingFrom = <int, _Worker>{
@@ -501,6 +548,9 @@ class TilePool {
       // worker, which shares the download, and costs no bandwidth.
       var free = loadingFrom[key];
       if (free != null && free.busy >= 2 * _perWorker) continue;
+      if (free == null && _ahead && _workers.every((w) => w.link.ahead)) {
+        free = _workers[aheadOwner(id, _workers.length)];
+      }
       if (free == null) {
         for (final w in _workers) {
           if (w.busy < _perWorker && (free == null || w.busy < free.busy)) {
@@ -518,7 +568,16 @@ class TilePool {
       loadingFrom[key] = free;
       traceInstant('vmap.tile.asked', () => {'id': '${id.z}/${id.x}/${id.y}'});
       free.busy++;
-      free.link.send(BuildTile(job, id, maxZoom: maxZoom).toWire());
+      if (_heldBy.length > 256) _heldBy.clear();
+      _heldBy[key] = free;
+      free.link.send(
+        BuildTile(
+          job,
+          id,
+          maxZoom: maxZoom,
+          parts: standing ? TileParts.whole : TileParts.ground,
+        ).toWire(),
+      );
     }
   }
 
@@ -534,7 +593,9 @@ class TilePool {
     for (final w in _workers) {
       _sendStates(w);
     }
-    _stale.addAll(_inflight.keys);
+    _stale
+      ..addAll(_inflight.keys)
+      ..addAll(_raising.keys);
   }
 
   /// Builds tiles for the canvas from now on; tiles being built already are
@@ -554,6 +615,19 @@ class TilePool {
   void _onResult(_Worker worker, TileOutcome outcome) {
     worker.busy--;
     final job = outcome.job;
+    if (_raising.remove(job) case final id?) {
+      if (_closed) return;
+      if (!_stale.remove(job)) {
+        switch (outcome) {
+          case TileBuilt(:final tile):
+            onBuildings?.call(id, tile);
+          case TileNotBuilt(:final failure):
+            onFailed(id, failure);
+        }
+      }
+      _dispatch();
+      return;
+    }
     final id = _inflight.remove(job);
     final askedAt = _askedAt.remove(job);
     _later.remove(job);
@@ -581,6 +655,7 @@ class TilePool {
         }
         final started = _clock.elapsedMicroseconds;
         onLoaded(id, tile);
+        if (_inflight.isEmpty) _ahead = false;
         final spent = _clock.elapsedMicroseconds - started;
         if (spent > _maxUnpackMicros) _maxUnpackMicros = spent;
     }
@@ -666,6 +741,8 @@ class TilePool {
   }
 
   void _closeWorkers() {
+    _heldBy.clear();
+    _raising.clear();
     for (final w in _workers) {
       w.close();
     }
@@ -696,6 +773,7 @@ Future<void> tileWorkerMain(
   );
   final source = setup.source;
   final def = sheet.sources[source];
+  final raises = sheet.buildingSources.contains(source);
   final fonts = setup.fonts;
   final glyphs = sheet.glyphs;
   // Without fonts the labels are drawn from the style's glyph ranges, and
@@ -856,6 +934,8 @@ Future<void> tileWorkerMain(
     );
   }
 
+  var turn = Future<void>.value();
+
   Future<WorkerReply?> reply(WorkerRequest request) async {
     switch (request) {
       case UseStates(:final states):
@@ -874,7 +954,7 @@ Future<void> tileWorkerMain(
         final waiting = asked[url];
         if (waiting != null && !waiting.isCompleted) waiting.complete(bytes);
         return null;
-      case BuildTile(:final job, :final tile, :final maxZoom):
+      case BuildTile(:final job, :final tile, :final maxZoom, :final parts):
         dataMaxZoom = maxZoom;
         building.add(job);
         try {
@@ -888,7 +968,7 @@ Future<void> tileWorkerMain(
             },
           );
           final building = traceNow;
-          BuiltTile build() =>
+          BuiltTile build(TileParts parts) =>
               builder.buildLayers(
                 layers,
                 tile.z,
@@ -898,6 +978,7 @@ Future<void> tileWorkerMain(
                     ? math.max(maxZoom, splitZoom)
                     : maxZoom,
                 over: tile.over,
+                parts: parts,
               )..keyLabels(
                 tile.z,
                 tile.x,
@@ -905,7 +986,12 @@ Future<void> tileWorkerMain(
                 grid: geoJson == null ? 1024 : 1 << 24,
               );
           if (iconSizes != null) await iconSizes;
-          var built = layers.isEmpty ? BuiltTile(const [], const []) : build();
+          // One build a turn, so glyph ranges that arrived meanwhile are
+          // taken in before the next.
+          await (turn = turn.then((_) => Future.delayed(Duration.zero)));
+          var built = layers.isEmpty
+              ? BuiltTile(const [], const [])
+              : build(parts);
           if (layers.isNotEmpty && builder.missedGlyphs && ranges != null) {
             // The ranges some names were measured without are on their way:
             // the tile goes now without names, and its names follow once
@@ -914,7 +1000,7 @@ Future<void> tileWorkerMain(
               for (var i = 0; i < 300 && ranges.pending > 0; i++) {
                 await Future<void>.delayed(const Duration(milliseconds: 10));
               }
-              final labelled = build();
+              final labelled = build(TileParts.labels);
               answer(TileRelabeled(tile, BuiltTile(const [], labelled.labels)));
             }());
             built = BuiltTile(
@@ -931,6 +1017,7 @@ Future<void> tileWorkerMain(
               'ms': '${(traceNow - building) ~/ 1000}',
             },
           );
+          built.lacksBuildings = parts == TileParts.ground && raises;
           return TileBuilt(job, built);
         } on Cancelled {
           return TileNotBuilt(
