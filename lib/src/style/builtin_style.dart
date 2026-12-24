@@ -52,6 +52,7 @@ Map<String, Object?> builtInStyle(
     Object? filter,
     double? minZoom,
     bool caps = true,
+    bool thin = false,
     Object? blur,
     Object? opacity,
   }) {
@@ -66,7 +67,10 @@ Map<String, Object?> builtInStyle(
         ['==', r'$type', 'LineString'],
         ?filter,
       ],
-      'layout': {'line-cap': caps ? 'round' : 'butt', 'line-join': 'round'},
+      'layout': {
+        'line-cap': caps && !thin ? 'round' : 'butt',
+        'line-join': thin ? 'miter' : 'round',
+      },
       'paint': {
         'line-color': tone(color),
         'line-width': width,
@@ -290,6 +294,7 @@ Map<String, Object?> builtInStyle(
       Tone.path,
       path.$3,
       minZoom: path.$4,
+      thin: true,
       filter: ['all', path.$2, level],
     );
     for (final (id, filter, width, minZoom, _, inner) in roads) {
