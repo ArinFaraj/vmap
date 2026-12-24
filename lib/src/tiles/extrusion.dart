@@ -662,6 +662,7 @@ class ExtrusionPainter {
         opacity,
         sheet.light,
         sheet.buckets[layer.bucket].extrude?.verticalGradient ?? true,
+        sheet.look?.buildings == layer.id ? sheet.look!.tint : const [1, 1, 1],
       );
     }
     return false;
@@ -675,6 +676,7 @@ class ExtrusionPainter {
     double opacity,
     ExtrusionLight light,
     bool gradient,
+    List<double> tint,
   ) {
     if (_keys.length < n) {
       _keys = Float64List(n * 2);
@@ -721,6 +723,7 @@ class ExtrusionPainter {
         opacity,
         light,
         gradient,
+        tint,
       );
     }
     if (_vertices == 0) return;
@@ -761,6 +764,7 @@ class ExtrusionPainter {
     double opacity,
     ExtrusionLight light,
     bool gradient,
+    List<double> tint,
   ) {
     final info = e.info;
     final i = b * BuiltExtrusion.stride;
@@ -773,7 +777,8 @@ class ExtrusionPainter {
       final x = ox + w[j * 4] * scale, y = oy + w[j * 4 + 1] * scale;
       if (view.depth3(x, y, top) < 0.05) return;
     }
-    final r = info[i + 8], g = info[i + 9], bl = info[i + 10];
+    final r = info[i + 8] * tint[0], g = info[i + 9] * tint[1];
+    final bl = info[i + 10] * tint[2];
     final alpha = (info[i + 11] * opacity * 255).round() << 24;
     final firstRoof = info[i + 6].toInt(), roofs = info[i + 7].toInt();
     _reserve(walls * 6 + roofs);

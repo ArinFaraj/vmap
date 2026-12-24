@@ -8,6 +8,7 @@ class MapLook {
     required this.sun,
     required this.sky,
     required this.bounce,
+    required this.tint,
     required this.shade,
     required this.window,
     required this.shadow,
@@ -43,6 +44,7 @@ class MapLook {
       sun: light('sun'),
       sky: light('sky'),
       bounce: light('bounce'),
+      tint: light('tint'),
       shade: color('shade'),
       window: light('window'),
       shadow: number('shadow'),
@@ -60,6 +62,10 @@ class MapLook {
 
   /// Linear light: the sun's, the sky's and what the ground throws back.
   final List<double> sun, sky, bounce, window;
+
+  /// What the canvas renderer, which has none of this light, multiplies
+  /// the buildings' colours by.
+  final List<double> tint;
 
   /// What shadows tint the ground with.
   final Rgba shade;
