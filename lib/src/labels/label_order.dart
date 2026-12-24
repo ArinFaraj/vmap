@@ -29,7 +29,7 @@ class LabelOrder {
   }) {
     _keepPlaced = keepPlaced;
     if (!byTile) {
-      states.sort((a, b) => a.compareListed(b));
+      states.sort((a, b) => a.compareToPlace(b));
       return;
     }
     final bearing = -_view.mapTurn;
@@ -85,6 +85,7 @@ class LabelOrder {
           (late * 65536.0 + place[of[i]]) * 16777216.0 + st.listed.toDouble();
     }
     states.sort((a, b) {
+      if (a.fresh != b.fresh) return a.fresh ? -1 : 1;
       final byRank = a.rank - b.rank;
       if (byRank != 0) return byRank;
       return a.placeKey < b.placeKey ? -1 : 1;
@@ -166,6 +167,7 @@ class LabelOrder {
   /// `Style._updatePlacement` sorts them in), then the order the tile lists
   /// its symbols in.
   int _placementOrder(LabelState a, LabelState b) {
+    if (a.fresh != b.fresh) return a.fresh ? -1 : 1;
     final byRank = a.rank - b.rank;
     if (byRank != 0) return byRank;
     if (_keepPlaced && a.placed != b.placed) return a.placed ? -1 : 1;

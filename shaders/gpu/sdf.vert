@@ -38,8 +38,8 @@ sdf_ground;
 // and down in screen pixels and how far the middle is moved.
 //
 // A look: the ink; the halo; the halo's width and blur, the logical pixels a
-// glyph pixel covers, 0 to take the label's own, and how much the edge
-// softens. An icon's has three more: its corner and size in the sprite sheet,
+// glyph pixel covers, 0 to take the label's own and below 0 for that many
+// times its own, and how much the edge softens. An icon's has three more: its corner and size in the sprite sheet,
 // the part of the sheet it may show, and its kind and whether it samples
 // between texels.
 uniform SdfLabels {
@@ -155,13 +155,13 @@ void main() {
     position = rolled(vec2(centre.x, sdf_ground.turn.z * centre.y) / depth) +
         ratio * (basis.zw + p * basis.xy);
     if (params.z <= 0.0) {
-      params.z = basis.x * ratio;
+      params.z = basis.x * ratio * (params.z < 0.0 ? -params.z : 1.0);
     }
   } else {
     vec2 p = pen + local.x * along + local.y * vec2(-along.y, along.x);
     position = place.xy + p.x * basis.xy + p.y * basis.zw;
     if (params.z <= 0.0) {
-      params.z = length(basis.xy);
+      params.z = length(basis.xy) * (params.z < 0.0 ? -params.z : 1.0);
     }
   }
   texel += local;

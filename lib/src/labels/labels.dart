@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'collision_boxes.dart';
 import '../style/expr.dart';
 import '../style/format.dart';
+import 'ground_text.dart';
 import 'label_glyphs.dart';
 import 'label_painter.dart';
 import 'label_text_painter.dart';
@@ -20,6 +21,7 @@ import 'label_order.dart';
 import 'label_rules.dart';
 import 'label_view.dart';
 import '../camera/camera.dart';
+import '../camera/view.dart';
 import '../net/net.dart' show FetchBytes;
 import '../style/pins.dart';
 import 'point_labels.dart';
@@ -53,7 +55,8 @@ class LabelEngine {
   List<SymbolLayer> get symbols => _style.symbols;
   set symbols(List<SymbolLayer> value) {
     _style.symbols = value;
-    _undressed = true;
+    _undressed = _untargeted = true;
+    _held = false;
   }
 
   /// The style's icons. Null until they have loaded.
@@ -87,10 +90,9 @@ class LabelEngine {
 
   static const int _placementIntervalMs = 90;
 
-  /// While the map moves, placements start as far apart as a label takes to
-  /// fade, as MapLibre's do.
+  /// While the map moves, a placement starts once the labels the last one
+  /// brought have faded in, as MapLibre's do.
   static const int _movingIntervalMs = 300;
-  static const int _zoomingIntervalMs = 350;
 
   /// The state the app has given a feature of a source, for paint that
   /// reads `feature-state`.
@@ -149,7 +151,7 @@ class LabelEngine {
   /// milliseconds, which done at once would make every placement's frame
   /// late, so it is spread over frames as MapLibre's pausable placement is.
   static const int _placeSliceMicros = 1000;
-  static const int _movingSliceMicros = 200;
+  static const int _movingSliceMicros = 250;
 
   /// The view the placement under way is worked out through, the labels it
   /// has yet to gather, and those it has.
@@ -164,6 +166,19 @@ class LabelEngine {
   bool _undressed = true, _unordered = true;
   double _dressedZoom = -1;
   int _placedAtMs = -1000;
+
+  /// This frame's time, and whether the map moved in the frame the placement
+  /// under way began in.
+  int _nowMs = 0;
+  bool _moving = false;
+
+  /// How long a label on a moving map stays as it is once it came or went.
+  static const int _settleMs = 1000;
+
+  bool _settling(LabelState st) => _nowMs - st.changedAt < _settleMs;
+
+  /// How long the last placement took, over the frames it was spread on.
+  int _placedInMs = 0;
   double _placedZoom = -1;
   int _placedSourcesKey = 0;
   ui.Offset _placedOrigin = ui.Offset.zero;
@@ -362,7 +377,7 @@ class LabelEngine {
   /// Lets go of the label images not drawn in the last pass.
   void trimMemory() {
     _sprites.drop(_pass);
-    _undressed = true;
+    _undressed = _untargeted = true;
   }
 
   /// Records each weighed label's boxes and draws them over the labels.
@@ -381,6 +396,7 @@ class LabelEngine {
     _states.clear();
     _frameStates.clear();
     _live.clear();
+    _fading.clear();
     _queue.clear();
     _gathering = false;
     _gathered.clear();
@@ -423,7 +439,7 @@ class LabelEngine {
     final frameKey = (zoom, origin, tilt);
     _view.still = frameKey == _frameCamera;
     _frameCamera = frameKey;
-    final nowMs = _clock.elapsedMilliseconds;
+    final nowMs = _nowMs = _clock.elapsedMilliseconds;
     final moved =
         zoom != _placedZoom ||
         origin != _placedOrigin ||
@@ -435,21 +451,21 @@ class LabelEngine {
       final t0 = _clock.elapsedMicroseconds;
       _placeSome(size);
       lastPlaceMicros = _clock.elapsedMicroseconds - t0;
+      _placedInMs = nowMs - _placedAtMs;
       pending = true;
     } else if (moved || _placeAgain) {
       final zoomingOut = zoom < _lastZoom;
       final interval =
           _view.still || zoomingOut || (zooming && _placedZoom - zoom > 0.4)
           ? _placementIntervalMs
-          : zooming
-          ? _zoomingIntervalMs
-          : _movingIntervalMs;
+          : _movingIntervalMs + _placedInMs;
       if (nowMs - _placedAtMs >= interval) {
         final t0 = _clock.elapsedMicroseconds;
         _turning = tilt != _placedTilt;
         _place(sources, zoom, world, origin, size);
         lastPlaceMicros = _clock.elapsedMicroseconds - t0;
         _placedAtMs = nowMs;
+        _placedInMs = 0;
         _placedZoom = zoom;
         _placedOrigin = origin;
         _placedTilt = tilt;
@@ -529,47 +545,9 @@ class LabelEngine {
     final styleZoom = zoom - 1 + zoomOffset;
     _style.layoutZoom = styleZoom.floorToDouble();
     var animating = pending;
-    final step = dt / _fadeSeconds;
-    work.statesWalked += _live.length;
-    var kept = 0;
-    _faded.clear();
-    for (var i = 0; i < _live.length; i++) {
-      final st = _live[i];
-      final seen = st.seenPass >= _pass;
-      if (st.sprite?.dropped ?? false) {
-        st.sprite = _sprites[_style.spriteKey(st)];
-      }
-      final sprite = st.sprite;
-      final inRange = _style.inRange(st.candidate, styleZoom);
-      if (_placing == _pass) {
-        final wantsText = st.candidate.hasText && st.showText;
-        st.shows = st.placed && (sprite != null || !wantsText);
-      }
-      final target = seen && inRange && st.shows ? 1.0 : 0.0;
-      final before = st.opacity;
-      if (st.opacity < target) {
-        st.opacity = math.min(1, st.opacity + step);
-      } else if (st.opacity > target) {
-        st.opacity = math.max(
-          0,
-          st.opacity - (seen && inRange ? step : step * 3),
-        );
-      }
-      if (st.opacity != target) animating = true;
-      if (st.opacity != before) _faded.add(st);
-      if (st.opacity == 0 && target == 0) {
-        st.live = false;
-        if (st.drawn) _unordered = true;
-        st.drawn = false;
-        continue;
-      }
-      _live[kept++] = st;
-      if (st.drawn != st.opacity > 0) {
-        st.drawn = st.opacity > 0;
-        _unordered = true;
-      }
-    }
-    _live.length = kept;
+    if (_rangesChanged(styleZoom)) _untargeted = true;
+    if (_untargeted) _aim(styleZoom);
+    if (_fade(dt / _fadeSeconds)) animating = true;
     if (tilt != _orderedTilt && (still || _drawn.isEmpty)) _unordered = true;
     if (_unordered) {
       _unordered = _held = false;
@@ -581,74 +559,41 @@ class LabelEngine {
       _order.sortForDrawing(_drawn);
     }
     final pages = glyphs.pages;
-    var textLayer = -1 << 30;
-    final turned = (view.bearing - _heldBearing).abs();
-    final again =
-        _held &&
-        !still &&
-        zoom == _heldZoom &&
-        turned < _heldTurn &&
-        _view.onFlatGround &&
-        sdfText != null &&
-        identical(sdfText, _heldBy) &&
-        sdfText.again();
-    if (again) {
-      for (final st in _faded) {
-        if (st.textNumber >= 0) sdfText.fade(st.textNumber, st.opacity);
-        if (st.iconNumber >= 0) {
-          sdfText.fade(st.iconNumber, st.opacity * st.iconOpacity);
+    if (!_drawAgain(canvas, sdfText, view)) {
+      _held = !still && sdfText != null && pages != null && _drawn.isNotEmpty;
+      _loose.clear();
+      _textLayer = -1 << 30;
+      for (final st in _drawn) {
+        _style.stand(st.candidate);
+        _grow(st, styleZoom);
+        final first = sdfText?.queued ?? 0;
+        _drawIcon(canvas, st, styleZoom);
+        final next = sdfText?.queued ?? 0;
+        _drawText(canvas, st);
+        if (!_held) continue;
+        final last = sdfText!.queued;
+        st
+          ..heldSize = _style.size(st.candidate, styleZoom)
+          ..iconNumber = next > first ? first : -1
+          ..iconPieces = next - first
+          ..textNumber = last > next ? next : -1
+          ..textPieces = last - next;
+        final pin = _pinOf(st) != null;
+        if ((last == next && _wantsText(st)) ||
+            (next == first && !pin && _hasIcon(st))) {
+          _held = false;
         }
-      }
-    }
-    var whole = !still && sdfText != null && pages != null;
-    for (final st in again ? const <LabelState>[] : _drawn) {
-      final first = sdfText?.queued ?? 0;
-      st.textNumber = st.iconNumber = -1;
-      _style.stand(st.candidate);
-      _grow(st, styleZoom);
-      final layer = LabelOrder.layerOf(st.candidate);
-      final sprite = st.sprite;
-      final wantsText = st.candidate.hasText && st.showText;
-      final icon = st.icon;
-      final sheet = _style.sheet;
-      final pin = st.pin;
-      final pins = _points.pins;
-      if (pin != null && pins != null && st.showIcon) {
-        _painter.paintPin(canvas, st, pin, pins);
-        whole = false;
-      } else if (icon != null && st.showIcon && sheet != null) {
-        if (pages != null && textLayer != layer) pages.flush(canvas);
-        final symbol = _style.symbolOf(st.candidate);
-        _painter.paintIcon(
-          canvas,
-          st,
-          icon,
-          sheet,
-          symbol,
-          icon.sdf && symbol != null
-              ? _style.bound(st.candidate, styleZoom)
-              : null,
-        );
-        if (whole && sdfText!.queued == first + 1) {
-          st.iconNumber = first;
-        } else {
-          whole = false;
+        var follows = !pin;
+        for (var n = first; n < last; n++) {
+          follows = follows && sdfText.follows(n);
         }
+        st.loose = !follows;
+        if (!follows) _loose.add(st);
       }
-      if (sprite == null || !wantsText) continue;
-      final own = sdfText?.queued ?? 0;
-      _text.paintText(canvas, st, sprite);
-      if (whole && sdfText!.queued == own + 1) {
-        st.textNumber = own;
-      } else {
-        whole = false;
-      }
-      textLayer = layer;
-    }
-    if (!again) {
-      _held = whole && _drawn.isNotEmpty;
       _heldBy = sdfText;
-      _heldZoom = zoom;
+      _view.standAt(0);
+      _heldFlat = _view.onFlatGround;
+      _heldZoom = styleZoom;
       _heldBearing = view.bearing;
     }
     _view.standAt(0);
@@ -677,17 +622,219 @@ class LabelEngine {
   final List<LabelState> _drawn = [];
   double _orderedTilt = double.nan;
 
+  /// Those on their way to being shown or gone.
+  final List<LabelState> _fading = [];
+
+  /// Whether the labels' targets are to be worked out again, and the layers
+  /// whose zooms the map was in when they were.
+  bool _untargeted = true;
+  final List<bool> _inRange = [];
+
+  /// Whether the map entered or left the zooms of a layer since it was last
+  /// asked.
+  bool _rangesChanged(double styleZoom) {
+    var changed = _inRange.length != symbols.length;
+    if (changed) _inRange.length = 0;
+    for (var i = 0; i < symbols.length; i++) {
+      final layer = symbols[i];
+      final now = styleZoom >= layer.minZoom && styleZoom < layer.maxZoom;
+      if (i == _inRange.length) {
+        _inRange.add(now);
+      } else if (_inRange[i] != now) {
+        _inRange[i] = now;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /// Works out which labels are to show, as the last finished placement has
+  /// it: the one under way changes nothing before it ends.
+  void _aim(double styleZoom) {
+    final placing = _placing != _pass;
+    _untargeted = placing;
+    work.statesWalked += _live.length;
+    var kept = 0;
+    for (final st in _live) {
+      final seen = st.seenPass >= _pass;
+      if (st.sprite?.dropped ?? false) {
+        st.sprite = _sprites[_style.spriteKey(st)];
+      }
+      if (!placing) {
+        final shows = st.placed && (st.sprite != null || !_wantsText(st));
+        if (shows != st.shows) st.changedAt = _nowMs;
+        st.shows = shows;
+      }
+      st.leaving = !seen || !_style.inRange(st.candidate, styleZoom);
+      st.target = !st.leaving && st.shows ? 1 : 0;
+      if (st.opacity != st.target) {
+        if (!st.fading) _fading.add(st);
+        st.fading = true;
+      } else if (st.target == 0) {
+        st.live = false;
+        continue;
+      }
+      _live[kept++] = st;
+    }
+    _live.length = kept;
+  }
+
+  /// Fades labels by [step] towards what they are to be; false when none
+  /// is on its way.
+  bool _fade(double step) {
+    var kept = 0;
+    _faded.clear();
+    var left = false;
+    for (final st in _fading) {
+      if (st.gone) continue;
+      if (st.opacity < st.target) {
+        st.opacity = math.min(1, st.opacity + step);
+      } else if (st.opacity > st.target) {
+        st.opacity = math.max(0, st.opacity - (st.leaving ? step * 3 : step));
+      }
+      _faded.add(st);
+      if (st.drawn != st.opacity > 0) {
+        st.drawn = st.opacity > 0;
+        _unordered = true;
+      }
+      if (st.opacity != st.target) {
+        _fading[kept++] = st;
+        continue;
+      }
+      st.fading = false;
+      if (st.opacity == 0) {
+        st.live = false;
+        left = true;
+      }
+    }
+    _fading.length = kept;
+    if (left) _live.removeWhere((st) => !st.live);
+    return kept > 0;
+  }
+
   /// Those whose opacity changed this frame.
   final List<LabelState> _faded = [];
 
-  /// Whether the renderer keeps all that is drawn, placed in the world, so
-  /// a frame that only moves the camera queues nothing: what it was queued
-  /// with, and how many degrees the map may turn before names that then
-  /// read backwards are looked for again.
-  bool _held = false;
+  /// Whether the renderer keeps all that is drawn, so a frame that only
+  /// moves the camera queues nothing but the [_loose] labels, which do not
+  /// lie or stand on the flat ground: what it was queued with and through,
+  /// and how many degrees the map may turn before names that then read
+  /// backwards are looked for again.
+  bool _held = false, _heldFlat = false;
+  final List<LabelState> _loose = [];
   SdfText? _heldBy;
   double _heldZoom = -1, _heldBearing = 0;
   static const double _heldTurn = 3;
+
+  /// Has [sdf] draw what it keeps, the labels moved, faded and sized as they
+  /// are now. False when it does not keep them all.
+  bool _drawAgain(ui.Canvas canvas, SdfText? sdf, MapView view) {
+    final styleZoom = _lastZoom - 1 + zoomOffset;
+    if (_view.onFlatGround != _heldFlat) return false;
+    if (!_held || _view.still || sdf == null || !identical(sdf, _heldBy)) {
+      return false;
+    }
+    if (!sdf.again()) return false;
+    final zoomed = styleZoom != _heldZoom;
+    final turned = (view.bearing - _heldBearing).abs() > _heldTurn;
+    final all = zoomed || turned;
+    final world = math.pow(2, styleZoom - _heldZoom).toDouble();
+    var pinned = false;
+    for (final st in all ? _drawn : _loose) {
+      if (all && !st.loose && !(turned && _text.turnsOver(st))) {
+        if (!zoomed) continue;
+        final size = _style.size(st.candidate, styleZoom);
+        final grown = st.heldSize > 0 ? size / st.heldSize : 1.0;
+        st.heldSize = size;
+        st.drift *= grown / world;
+        if (st.curve == null ||
+            (st.drift - 1).abs() < GroundTextPainter.zoomingDrift) {
+          if (st.textPieces > 0) sdf.grow(st.textNumber, grown, world);
+          if (st.iconPieces > 0) sdf.grow(st.iconNumber, 1, world);
+          continue;
+        }
+      }
+      _style.stand(st.candidate);
+      _grow(st, styleZoom);
+      if (st.pin != null && _pinOf(st) != null) {
+        pinned = true;
+      } else if (st.iconPieces > 0) {
+        sdf.replace(st.iconNumber);
+        _drawIcon(canvas, st, styleZoom);
+        if (sdf.queued != st.iconNumber + st.iconPieces) return _requeue(sdf);
+      }
+      if (st.textPieces > 0) {
+        sdf.replace(st.textNumber);
+        _drawText(canvas, st);
+        if (sdf.queued != st.textNumber + st.textPieces) return _requeue(sdf);
+      }
+      if (sdf.unlike) return _requeue(sdf);
+    }
+    for (final st in _faded) {
+      if (!st.drawn || st.loose) continue;
+      for (var n = 0; n < st.textPieces; n++) {
+        sdf.fade(st.textNumber + n, st.opacity);
+      }
+      for (var n = 0; n < st.iconPieces; n++) {
+        sdf.fade(st.iconNumber + n, st.opacity * st.iconOpacity);
+      }
+    }
+    if (pinned) {
+      for (final st in _loose) {
+        if (_pinOf(st) == null) continue;
+        _style.stand(st.candidate);
+        _drawIcon(canvas, st, styleZoom);
+      }
+    }
+    _heldZoom = styleZoom;
+    if (turned) _heldBearing = view.bearing;
+    return true;
+  }
+
+  bool _requeue(SdfText sdf) {
+    sdf.restart();
+    return false;
+  }
+
+  static bool _wantsText(LabelState st) => st.candidate.hasText && st.showText;
+
+  /// The pin drawn in place of [st]'s icon.
+  VmapPin? _pinOf(LabelState st) =>
+      st.showIcon && _points.pins != null ? st.pin : null;
+
+  bool _hasIcon(LabelState st) =>
+      st.icon != null && st.showIcon && _style.sheet != null;
+
+  /// The layer the text drawn last on the canvas belongs to.
+  int _textLayer = 0;
+
+  void _drawIcon(ui.Canvas canvas, LabelState st, double styleZoom) {
+    if (_pinOf(st) case final pin?) {
+      _painter.paintPin(canvas, st, pin, _points.pins!);
+      return;
+    }
+    if (!_hasIcon(st)) return;
+    final icon = st.icon!;
+    if (_textLayer != LabelOrder.layerOf(st.candidate)) {
+      glyphs.pages?.flush(canvas);
+    }
+    final symbol = _style.symbolOf(st.candidate);
+    _painter.paintIcon(
+      canvas,
+      st,
+      icon,
+      _style.sheet!,
+      symbol,
+      icon.sdf && symbol != null ? _style.bound(st.candidate, styleZoom) : null,
+    );
+  }
+
+  void _drawText(ui.Canvas canvas, LabelState st) {
+    final sprite = st.sprite;
+    if (sprite == null || !_wantsText(st)) return;
+    _text.paintText(canvas, st, sprite);
+    _textLayer = LabelOrder.layerOf(st.candidate);
+  }
 
   /// Gives [st] the sprite [cached], else one drawn now for [key] at
   /// [zoom]; false while its glyph ranges are on their way, whose arrival
@@ -707,6 +854,7 @@ class LabelEngine {
       ..spriteKey = key;
     _placeAgain = true;
     _held = false;
+    _untargeted = true;
     return true;
   }
 
@@ -758,6 +906,7 @@ class LabelEngine {
     _placeAgain = false;
     occlusion.startPass(scale: _view.still ? _stillScale : 1);
     _passView = _view.held();
+    _moving = !_view.still;
     _toGather = [...sources];
     _gatherList = _gatherAt = 0;
     _gathered.clear();
@@ -820,6 +969,7 @@ class LabelEngine {
         st
           ..seenPass = _placing
           ..seenPerspective = _view.ratio
+          ..fresh = _moving && st.shows && _settling(st)
           ..iconOnGround = _style.symbolOf(c)?.iconOnGround ?? false
           ..candidate = c
           // Ties keep the order the tiles list them in, as MapLibre
@@ -885,6 +1035,11 @@ class LabelEngine {
         ..placeOrder = order
         ..weighed = false
         ..perspective = st.seenPerspective;
+      // One that went a moment ago does not come straight back.
+      if (_moving && !st.shows && _settling(st)) {
+        st.placed = false;
+        continue;
+      }
       final c = st.candidate;
       _style.stand(c);
       _boxes
@@ -982,7 +1137,7 @@ class LabelEngine {
       _live.add(st);
     }
     _passView = null;
-    _undressed = _unordered = true;
+    _undressed = _unordered = _untargeted = true;
     _pass = _placing;
     _states.removeWhere((_, same) {
       same.removeWhere((st) => st.gone = st.seenPass != _pass && !st.live);
@@ -995,10 +1150,11 @@ class LabelEngine {
   /// would show. Past the time budget a label keeps what it had, and placing
   /// again asks the rest, until every label has its answer for this camera.
   bool _behindBuilding(LabelState st) {
+    if (st.fresh) return false;
     if (_view.ground != null || !_marker(st.candidate)) return false;
     if (st.occludedFor != occlusion.view) {
       final c = st.candidate;
-      final hidden = occlusion.hides(c.worldX, c.worldY);
+      final hidden = occlusion.hides(c.worldX, c.worldY, st.roof);
       if (hidden == null) {
         _placeAgain = true;
       } else {

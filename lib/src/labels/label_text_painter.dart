@@ -41,6 +41,16 @@ class LabelTextPainter {
   final ui.Paint _imagePaint = ui.Paint()
     ..filterQuality = ui.FilterQuality.medium;
 
+  /// Whether [st]'s name along a road has come to read the other way than
+  /// it was laid out.
+  bool turnsOver(LabelState st) {
+    final ground = st.ground;
+    return st.onGround &&
+        st.keepUpright &&
+        ground != null &&
+        _geometry.flipped(st) != ground.flip;
+  }
+
   /// Draws a label's text: an image cut into strips along a bent road, a
   /// recording played back, or an image. A road's name is always an image,
   /// so only an image follows a bend.
@@ -386,15 +396,31 @@ class LabelTextPainter {
     });
   }
 
-  final Map<(int, int?, double, double), SdfLook> _looks = {};
+  final Map<(int, int?, double, double, double), SdfLook> _looks = {};
 
   /// How [sprite]'s text looks unfaded, one object for all text that looks
   /// the same, so the renderer sends it once.
-  SdfLook _shared(GlyphSprite sprite) {
-    final look = sprite.look;
+  SdfLook _shared(GlyphSprite sprite) => _run(sprite, 0, 1);
+
+  /// How a run of a formatted text looks, in its own colour [own] unless
+  /// that is 0 and [scale] times the text's size.
+  SdfLook _run(GlyphSprite sprite, int own, double scale) {
+    final look = sprite.look, color = own == 0 ? look.color : own;
     if (_looks.length > 512) _looks.clear();
-    return _looks[(look.color, look.halo, look.haloWidth, look.haloBlur)] ??=
-        sprite.ink;
+    return _looks[(
+      color,
+      look.halo,
+      look.haloWidth,
+      look.haloBlur,
+      scale,
+    )] ??= SdfLook(
+      SdfLook.rgba(color, 1),
+      SdfLook.haloOf(look.halo, look.haloWidth, 1),
+      look.haloWidth,
+      look.haloBlur,
+      scale == 1 ? 0 : -1 / scale,
+      shared: true,
+    );
   }
 
   /// Queues [st]'s text facing the viewer from glyphs kept about its
@@ -518,13 +544,13 @@ class LabelTextPainter {
         return;
       }
     }
-    final halo = SdfLook.haloOf(look.halo, look.haloWidth, st.opacity);
-    final plain = SdfLook.rgba(look.color, st.opacity);
+    // Text on raised ground softens with its distance, so no two labels
+    // look the same.
     SdfLook lookOf(int i, double fontScale, double gammaScale) {
       final own = colors?[i ~/ 5] ?? 0;
       return SdfLook(
-        own == 0 ? plain : SdfLook.rgba(own, st.opacity),
-        halo,
+        SdfLook.rgba(own == 0 ? look.color : own, 1),
+        SdfLook.haloOf(look.halo, look.haloWidth, 1),
         look.haloWidth,
         look.haloBlur,
         fontScale,
@@ -587,14 +613,14 @@ class LabelTextPainter {
           by,
           colors == null ? look0 : lookOf(i, size / GlyphPbf.em, soften),
           layer,
+          st.opacity,
         );
       });
       return;
     }
 
-    final flat = lookOf(0, em / GlyphPbf.em, 1);
     void put(int i, double ox, double oy, double c, double s) {
-      final u = em * (scales?[i ~/ 5] ?? 1.0) / GlyphPbf.em;
+      final run = scales?[i ~/ 5] ?? 1.0, u = em * run / GlyphPbf.em;
       var ax = c * u, ay = s * u, bx = -s * u, by = c * u;
       // A glyph lying on its side in vertical text turns a quarter more.
       if ((turns?[i ~/ 5] ?? 0) == 1) (ax, ay, bx, by) = (bx, by, -ax, -ay);
@@ -607,8 +633,9 @@ class LabelTextPainter {
         ay,
         bx,
         by,
-        colors == null ? flat : lookOf(i, em / GlyphPbf.em, 1),
+        _run(sprite, colors?[i ~/ 5] ?? 0, run),
         layer,
+        st.opacity,
       );
     }
 
@@ -730,17 +757,12 @@ class LabelTextPainter {
       vy * k,
       sdf: false,
       linear: true,
-      look: SdfLook(
-        Float32List.fromList([st.opacity, st.opacity, st.opacity, st.opacity]),
-        null,
-        0,
-        0,
-        1,
-      ),
+      look: null,
       layer: switch (st.candidate) {
         TileLabel(:final tile) => tile.layer,
         _ => -1,
       },
+      opacity: st.opacity,
     );
   }
 
