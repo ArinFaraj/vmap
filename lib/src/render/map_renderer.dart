@@ -52,7 +52,18 @@ class RenderFrame {
     this.farBuildings,
     this.before,
     this.labelsVisible = true,
+    this.standing = 1,
   });
+
+  /// How much of their height the buildings of a style with a look have.
+  final double standing;
+
+  /// Whether [layer] is the one the style's look lights and raises.
+  bool looksAfter(ExtrusionLayer layer) => sheet.look?.buildings == layer.id;
+
+  /// Whether [layer]'s buildings stand at all in this frame.
+  bool shows(ExtrusionLayer layer) =>
+      layer.showsAt(styleZoom) && (standing > 0 || !looksAfter(layer));
 
   /// The tiles the frame's own fade in over, or null when none do.
   final TilesBefore? before;

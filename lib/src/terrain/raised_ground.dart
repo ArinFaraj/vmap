@@ -25,7 +25,7 @@ class RaisedGround {
   /// under it.
   double? centerElevation;
 
-  double _centre = 0;
+  double _centre = 0, _rise = 1;
 
   /// Raises the ground by [layer]'s heights, or lays it flat for null.
   void use(TerrainLayer? layer) {
@@ -49,14 +49,17 @@ class RaisedGround {
 
   /// Asks for the heights under [view] and keeps them in [terrain]. Returns
   /// the view over that ground, and whether the ground is still easing to
-  /// its height.
-  ({MapView view, bool easing}) raise(MapView view) {
+  /// its height. The ground has [rise] of its height, and is flat at 0.
+  ({MapView view, bool easing}) raise(MapView view, {double rise = 1}) {
     final terrain = tiles;
-    if (terrain == null) {
+    if (_rise > 0) _centre *= rise / _rise;
+    _rise = rise;
+    if (terrain == null || rise == 0) {
+      terrain?.want(const []);
       this.terrain = null;
       return (view: view, easing: false);
     }
-    final exaggeration = terrain.layer.exaggeration;
+    final exaggeration = terrain.layer.exaggeration * rise;
     final shallower = terrain.shallower;
     final zoom = math.max(
       0,
@@ -82,13 +85,23 @@ class RaisedGround {
     // Eased, so an arriving tile of heights does not make the map jump.
     final fixed = centerElevation;
     final centre = fixed != null
-        ? _centre = fixed
+        ? _centre = fixed * rise
         : _centre += (under - _centre) * 0.15;
     final easing = fixed == null && (under - centre).abs() > 0.5;
     final centreTile = terrain.heights.locate(view.centerX, view.centerY, zoom);
+    var highest = centreTile?.$1.max ?? 0;
+    for (final p in [(x: eye.x, y: eye.y), ...view.ground().skip(2)]) {
+      final near = terrain.heights.locate(
+        p.x / view.worldSize,
+        p.y / view.worldSize,
+        zoom,
+      );
+      if (near != null) highest = math.max(highest, near.$1.max);
+    }
     final raised = view.withGround(
       centre,
       (centreTile?.$1.min ?? 0) * exaggeration,
+      highest * exaggeration,
     );
     terrain.want(
       {

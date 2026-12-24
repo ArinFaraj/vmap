@@ -1,4 +1,5 @@
 import 'builtin_style.dart';
+import 'hills.dart';
 import 'json_equals.dart';
 import 'palette.dart';
 import 'sprites.dart' show VmapImage;
@@ -11,6 +12,7 @@ class VmapStyle {
   const VmapStyle.url(String this.url, {this.nameKeys, this.zoomOffset = 0})
     : json = null,
       palette = null,
+      hills = null,
       tileJsonUrl = null;
 
   /// A MapLibre style document already decoded from JSON.
@@ -20,14 +22,17 @@ class VmapStyle {
     this.zoomOffset = 0,
   }) : url = null,
        palette = null,
+       hills = null,
        tileJsonUrl = null;
 
   /// The built in style in the colours of [palette], reading OpenMapTiles
-  /// schema tiles from [tileJsonUrl].
+  /// schema tiles from [tileJsonUrl]. It asks for nothing else, unless it
+  /// is given [hills].
   const VmapStyle.builtIn({
     VmapPalette this.palette = VmapPalette.light,
     this.nameKeys,
     this.tileJsonUrl = 'https://tiles.openfreemap.org/planet',
+    this.hills,
     this.zoomOffset = 0,
   }) : url = null,
        json = null;
@@ -46,6 +51,9 @@ class VmapStyle {
 
   /// The colours, for the built in style.
   final VmapPalette? palette;
+
+  /// Hills, for the built in style; none when null.
+  final VmapHills? hills;
 
   /// Where the built in style reads its tiles' TileJSON.
   final String? tileJsonUrl;
@@ -68,6 +76,7 @@ class VmapStyle {
               palette!,
               tileJsonUrl: tileJsonUrl!,
               nameKeys: nameKeys ?? const ['name'],
+              hills: hills,
             ));
 
   @override
@@ -77,6 +86,7 @@ class VmapStyle {
       jsonEquals(other.json, json) &&
       other.palette == palette &&
       other.tileJsonUrl == tileJsonUrl &&
+      other.hills == hills &&
       other.zoomOffset == zoomOffset &&
       (other.nameKeys ?? const []).join('|') ==
           (nameKeys ?? const []).join('|');
@@ -87,6 +97,7 @@ class VmapStyle {
     json?.length,
     palette,
     tileJsonUrl,
+    hills,
     zoomOffset,
     nameKeys?.join('|'),
   );

@@ -206,6 +206,23 @@ class Drape {
     }
   }
 
+  int _unused = 0;
+
+  /// Lets go of the atlas once nothing was laid over the ground for
+  /// [_lingers] frames, so a map that went from the globe or from raised
+  /// ground to flat ground does not hold it.
+  void rest() {
+    if (_atlas == null || ++_unused < _lingers) return;
+    _atlas = _layerAtlas = null;
+    _height = 0;
+    _kept.clear();
+    for (final free in _free) {
+      free.clear();
+    }
+  }
+
+  static const _lingers = 60;
+
   gpu.Texture _texture() => gpu.gpuContext.createTexture(
     gpu.StorageMode.devicePrivate,
     _width,
@@ -231,6 +248,7 @@ class Drape {
       beyond: view.height,
     );
     _frame++;
+    _unused = 0;
     final dpr = _device.blocks.frame[26];
     final chosen = <(CoverTile, _Slot)>[];
     final sizes = _sizesFor(all, view, dpr);

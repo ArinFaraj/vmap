@@ -33,6 +33,31 @@ class GpuPipelines {
     buildingSheet = _buildingFragment.getUniformSlot('SheetInfo');
     buildingSprites = _buildingFragment.getUniformSlot('sprite_sheet');
 
+    _cityVertex = shader('CityVertex');
+    _cityFragment = shader('CityFragment');
+    cityFrame = _cityVertex.getUniformSlot('FrameInfo');
+    cityDem = _cityVertex.getUniformSlot('DemInfo');
+    cityHeights = _cityVertex.getUniformSlot('heights');
+    cityTile = _cityVertex.getUniformSlot('TileInfo');
+    cityPlace = _cityVertex.getUniformSlot('PlaceInfo');
+    cityLook = _cityFragment.getUniformSlot('LookInfo');
+    cityCast = _cityFragment.getUniformSlot('cast_map');
+    citySoft = _cityFragment.getUniformSlot('soft_map');
+
+    _castVertex = shader('CastVertex');
+    _castFragment = shader('CastFragment');
+    castInfo = _castVertex.getUniformSlot('CastInfo');
+
+    _softenFragment = shader('SoftenFragment');
+    softenInfo = _softenFragment.getUniformSlot('SoftenInfo');
+    softenCast = _softenFragment.getUniformSlot('cast_map');
+
+    _lightVertex = shader('LightVertex');
+    _lightFragment = shader('LightFragment');
+    lightScreen = _lightVertex.getUniformSlot('ScreenInfo');
+    lightLook = _lightFragment.getUniformSlot('LookInfo');
+    lightSoft = _lightFragment.getUniformSlot('soft_map');
+
     _groundVertex = shader('TerrainVertex');
     _groundFragment = shader('TerrainFragment');
     groundFrame = _groundVertex.getUniformSlot('FrameInfo');
@@ -61,6 +86,61 @@ class GpuPipelines {
   }
 
   final gpu.ShaderLibrary _library;
+  late final gpu.Shader _cityVertex,
+      _cityFragment,
+      _castVertex,
+      _castFragment,
+      _softenFragment,
+      _lightVertex,
+      _lightFragment;
+  late final gpu.UniformSlot cityFrame,
+      cityDem,
+      cityHeights,
+      cityTile,
+      cityPlace,
+      cityLook,
+      cityCast,
+      citySoft,
+      castInfo,
+      softenInfo,
+      softenCast,
+      lightScreen,
+      lightLook,
+      lightSoft;
+
+  static const _more = gpu.VertexAttribute(
+    name: 'more',
+    format: gpu.VertexFormat.float32,
+    offsetInBytes: 16,
+  );
+
+  /// Buildings under a style's own light.
+  late final gpu.RenderPipeline city = _packed(
+    _cityVertex,
+    _cityFragment,
+    strideInBytes: BuildingGpu.stride,
+    more: _more,
+  );
+
+  /// Buildings into the light map.
+  late final gpu.RenderPipeline cast = _packed(
+    _castVertex,
+    _castFragment,
+    strideInBytes: BuildingGpu.stride,
+  );
+
+  /// The light map into its soft shadows and open sky.
+  late final gpu.RenderPipeline soften = _onPositions(
+    _heatVertex,
+    _softenFragment,
+  );
+
+  /// Shadows, occlusion and haze over flat ground.
+  late final gpu.RenderPipeline light = _onPositions(
+    _lightVertex,
+    _lightFragment,
+  );
+
   late final gpu.Shader _mapVertex,
       _mapFragment,
       _buildingVertex,

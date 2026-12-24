@@ -7,6 +7,7 @@ import 'gpu_shim/gpu.dart' as gpu;
 
 import '../style/expr.dart';
 import '../labels/sdf_text.dart';
+import '../options.dart' show VmapEffects;
 import '../render/map_renderer.dart';
 import '../style/style_model.dart';
 import '../tiles/extrusion.dart' show BuiltExtrusion;
@@ -14,16 +15,23 @@ import '../tiles/tiles.dart';
 import '../trace.dart';
 
 import 'gpu_buffers.dart';
+import 'city_light.dart';
 import 'frame_layers.dart';
 import 'gpu_device.dart';
 import 'gpu_frames.dart';
 import 'gpu_map_pass.dart';
 import 'gpu_pipelines.dart';
 import 'sdf_text_gpu.dart';
+import 'slow_gpu.dart';
 import 'terrain_drape.dart';
 
 /// What the renderer draws with once the device has made its pipelines.
-typedef _Ready = ({GpuDevice device, Drape drape, SdfTextGpu sdf});
+typedef _Ready = ({
+  GpuDevice device,
+  Drape drape,
+  SdfTextGpu sdf,
+  CityLight city,
+});
 
 const _bundle = 'packages/vmap/build/shaderbundles/vmap_gpu.shaderbundle';
 
@@ -32,7 +40,7 @@ const _bundle = 'packages/vmap/build/shaderbundles/vmap_gpu.shaderbundle';
 /// shader, buildings with a depth buffer. Set it as the engine's renderer;
 /// where Flutter GPU is missing, [create] gives null and the canvas draws.
 class GpuMap extends MapRenderer {
-  GpuMap._(bool multisample, this._heap)
+  GpuMap._(bool multisample, this._heap, [this._effects = VmapEffects.auto])
     : _frames = GpuFrames(multisample: multisample);
 
   /// A renderer drawing with [library], its frames counted in [heap].
@@ -43,10 +51,13 @@ class GpuMap extends MapRenderer {
   /// A renderer when this device runs Flutter GPU, otherwise null. With
   /// [multisample] false edges are cut at pixel centres, as MapLibre draws
   /// without its `antialias` option; the web never multisamples.
-  static GpuMap? create({bool multisample = true}) {
+  static GpuMap? create({
+    bool multisample = true,
+    VmapEffects effects = VmapEffects.auto,
+  }) {
     try {
       gpu.gpuContext;
-      return GpuMap._(multisample, GpuHeap()).._load();
+      return GpuMap._(multisample, GpuHeap(), effects).._load();
     } catch (_) {
       return null;
     }
@@ -62,6 +73,9 @@ class GpuMap extends MapRenderer {
     final sdf = _ready()?.sdf;
     return sdf != null && sdf.ready ? sdf : null;
   }
+
+  final VmapEffects _effects;
+  final SlowGpu _slow = SlowGpu();
 
   final GpuHeap _heap;
   final GpuFrames _frames;
@@ -116,7 +130,12 @@ class GpuMap extends MapRenderer {
       );
       final sdf = SdfTextGpu(device, library, guard: _guard);
       if (kIsWeb) _startPipelines(device, sdf);
-      return _made = (device: device, drape: Drape(device), sdf: sdf);
+      return _made = (
+        device: device,
+        drape: Drape(device),
+        sdf: sdf,
+        city: CityLight(),
+      );
     } catch (e) {
       _lose(e);
       return null;
@@ -228,7 +247,7 @@ class GpuMap extends MapRenderer {
     _in = f;
     final made = _ready();
     if (made == null) return true;
-    final (:device, :drape, :sdf) = made;
+    final (:device, :drape, :sdf, :city) = made;
     sdf.aimApart(f.planes);
     final GpuDevice(pipelines: p, :host, :blocks, :sprites, :paints, :ramps) =
         device;
@@ -249,10 +268,7 @@ class GpuMap extends MapRenderer {
           _frames.multisamples &&
           (view.globe != null ||
               terrain != null ||
-              (view.pitch > 0 &&
-                  sheet.extrusions.any(
-                    (e) => styleZoom >= e.minZoom && styleZoom < e.maxZoom,
-                  )));
+              (view.pitch > 0 && sheet.extrusions.any(f.shows)));
     // Making a pipeline compiles its shaders on this thread, which on iOS
     // is the app's main thread. The first frame makes only the pipelines it
     // draws with, the second warms up the rest into the spare frame, which
@@ -260,7 +276,9 @@ class GpuMap extends MapRenderer {
     // labels are shown, its labels on the canvas until then.
     if (_frame >= 2 && !_warm) _warmUp(device);
     if (_frame >= 3 && f.labelsVisible) sdf.build();
-    if (_frames.showAgain(view, _frame)) {
+    final again = _frames.showAgain(view, _frame);
+    if (_effects == VmapEffects.auto && city.mapped) _slow.count(late: again);
+    if (again) {
       f.stats.gpuFramesReused++;
       return true;
     }
@@ -291,7 +309,18 @@ class GpuMap extends MapRenderer {
     // The drape is drawn before the frame's own pass, which samples it.
     if (raised) {
       traced('vmap.gpu.drape', () => drape.drawAtlas(buffers, f));
+    } else {
+      drape.rest();
     }
+    final lit = sheet.look != null && globe == null;
+    city.casts = switch (_effects) {
+      VmapEffects.full => true,
+      VmapEffects.reduced => false,
+      VmapEffects.auto => !_slow.found,
+    };
+    final lightWaits =
+        lit &&
+        traced('vmap.gpu.light', () => city.update(device, buffers, f, clip));
     final heats = _heats(device, buffers, f, clip);
     final fadesFrom = f.before;
     final layers = _frames.begin(
@@ -300,6 +329,7 @@ class GpuMap extends MapRenderer {
           ? MapPass.before(device, pass, f, clip, fadesFrom!)
           : MapPass(device, pass, f, clip),
     );
+    if (lit) layers.setUpPasses((pass) => pass.city = city);
     // The raised ground holds every vector layer, laid after the
     // backgrounds and rasters under the labels.
     if (raised) layers.splits.add((sheet.labelsRun - 1, 0));
@@ -324,6 +354,7 @@ class GpuMap extends MapRenderer {
         // Circles and heatmaps stand on raised ground.
         layers.setUpPasses(
           (pass) => pass
+            ..city = lit ? city : null
             ..raise = true
             ..standing = true
             ..globe = globe,
@@ -347,7 +378,8 @@ class GpuMap extends MapRenderer {
         snapshot: f.planes == null,
       ),
     );
-    return sprites.loading ||
+    return lightWaits ||
+        sprites.loading ||
         drape.sending ||
         (f.labelsVisible && sdf.unbuilt) ||
         !_warm;
@@ -364,6 +396,7 @@ class GpuMap extends MapRenderer {
     final RenderFrame(:sheet, :context) = f;
     final flat = layout == _Layout.flat;
     final splits = flat ? _FlatSplits(layers, sheet.labelsRun) : null;
+    var laid = !flat || sheet.look == null || !(_made?.city.lays ?? false);
     for (final (index, run) in sheet.runs.indexed) {
       final vector = run.source >= 0;
       final heat = heats[run];
@@ -384,6 +417,12 @@ class GpuMap extends MapRenderer {
         continue;
       }
       splits?.before(index, run);
+      if (!laid && (building != null || index >= sheet.labelsRun)) {
+        laid = true;
+        layers
+          ..flush()
+          ..each((into) => into.layLight());
+      }
       if (!vector) continue;
       if (building != null) {
         if (!layers.showsBuildings(building)) continue;
@@ -405,6 +444,7 @@ class GpuMap extends MapRenderer {
       }
     }
     layers.flush();
+    if (!laid) layers.each((into) => into.layLight());
   }
 
   static const Map<StyleRun, Heat> _noHeats = {};

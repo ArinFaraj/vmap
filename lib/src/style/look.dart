@@ -1,0 +1,109 @@
+import 'expr.dart';
+
+/// The light a style asks for past what MapLibre draws: cast shadows, sky
+/// light, occlusion, haze over flat ground and lit windows. Read from the
+/// style's `metadata`, where only the built in styles set it.
+class MapLook {
+  const MapLook({
+    required this.sun,
+    required this.sky,
+    required this.bounce,
+    required this.tint,
+    required this.shade,
+    required this.window,
+    required this.shadow,
+    required this.occlusion,
+    required this.windows,
+    required this.haze,
+    required this.hazeFrom,
+    required this.hazeTo,
+    required this.thinRim,
+    required this.buildings,
+    required this.zooms,
+    required this.pitches,
+    required this.hills,
+  });
+
+  static const key = 'vmap:look';
+
+  static MapLook? of(Object? metadata) {
+    if (metadata is! Map || metadata[key] is! Map) return null;
+    final json = metadata[key]! as Map;
+    List<double> light(String name) => [
+      for (final v in json[name]! as List) (v as num).toDouble(),
+    ];
+    double number(String name) => (json[name]! as num).toDouble();
+    (double, double) pair(String name) {
+      final [a, b] = light(name);
+      return (a, b);
+    }
+
+    final context = EvalContext();
+    Rgba color(String name) =>
+        Rgba.of(compileExpr(json[name])(context)) ?? const Rgba(0, 0, 0, 1);
+    return MapLook(
+      sun: light('sun'),
+      sky: light('sky'),
+      bounce: light('bounce'),
+      tint: light('tint'),
+      shade: color('shade'),
+      window: light('window'),
+      shadow: number('shadow'),
+      occlusion: number('occlusion'),
+      windows: number('windows'),
+      haze: number('haze'),
+      hazeFrom: number('haze-from'),
+      hazeTo: number('haze-to'),
+      thinRim: json['thin-rim'] == true,
+      buildings: json['buildings']! as String,
+      zooms: pair('building-zooms'),
+      pitches: pair('building-pitches'),
+      hills: pair('hill-pitches'),
+    );
+  }
+
+  /// Linear light: the sun's, the sky's and what the ground throws back.
+  final List<double> sun, sky, bounce, window;
+
+  /// What the canvas renderer, which has none of this light, multiplies
+  /// the buildings' colours by.
+  final List<double> tint;
+
+  /// What shadows tint the ground with.
+  final Rgba shade;
+  final double shadow, occlusion;
+
+  /// The share of windows lit, 0 by day.
+  final double windows;
+
+  /// How strong the haze gets, and between which distances it thickens, in
+  /// camera distances.
+  final double haze, hazeFrom, hazeTo;
+
+  /// The globe's thin rim of air.
+  final bool thinRim;
+
+  /// The id of the layer of buildings this lights. They rise over [zooms]
+  /// and as the map tilts over [pitches], from nothing to their full height.
+  final String buildings;
+  final (double, double) zooms, pitches;
+
+  /// How much of their height the buildings have at style zoom [zoom] on a
+  /// map tilted [pitch] degrees, from 0 to 1.
+  double standing(double zoom, double pitch) =>
+      _ease(zooms, zoom) * _ease(pitches, pitch);
+
+  /// The ground rises as the map tilts over these degrees of pitch: from
+  /// above, raised ground looks as shaded flat ground does and costs more.
+  final (double, double) hills;
+
+  /// How much of its height the ground has on a map tilted [pitch] degrees,
+  /// from 0 to 1.
+  double raised(double pitch) => _ease(hills, pitch);
+
+  static double _ease((double, double) over, double v) {
+    final (from, to) = over;
+    final t = ((v - from) / (to - from)).clamp(0.0, 1.0);
+    return t * t * (3 - 2 * t);
+  }
+}

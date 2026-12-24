@@ -3,6 +3,7 @@ import 'json_equals.dart';
 import 'dart:typed_data';
 
 import 'expr.dart';
+import 'look.dart';
 import 'raster_style.dart';
 import 'style_compiler.dart';
 import 'style_extrusion.dart';
@@ -566,11 +567,14 @@ class StyleProjection {
         : StyleProjection._(stops);
   }
 
-  static double? _amount(Object? type) => switch (type) {
-    'mercator' => 0,
-    'vertical-perspective' => 1,
-    _ => null,
-  };
+  static double? _amount(Object? type) {
+    if (type is! String) return null;
+    return switch (type) {
+      'mercator' => 0,
+      'vertical-perspective' => 1,
+      _ => null,
+    };
+  }
 
   static List<(double, double)>? _stopsOf(Object? type) {
     if (type == 'globe') return const [(11, 1), (12, 0)];
@@ -646,6 +650,7 @@ class StyleSheet {
     this.sky,
     this.projection = StyleProjection.mercator,
     this.light = const ExtrusionLight(),
+    this.look,
     required this.rasters,
     required this.attributions,
     this.extrusions = const [],
@@ -657,6 +662,9 @@ class StyleSheet {
 
   /// The heights the root `terrain` raises the ground by, when it has one.
   final TerrainLayer? terrain;
+
+  /// The light of the built in styles, null for any other.
+  final MapLook? look;
 
   /// The root `light` buildings are shaded by.
   final ExtrusionLight light;
@@ -703,6 +711,18 @@ class StyleSheet {
   late final Set<int> buildingSources = {
     for (final e in extrusions) buckets[e.bucket].source,
   };
+
+  /// Whether [source]'s buildings stand at style zoom [zoom] on a map tilted
+  /// [pitch] degrees, so that its tiles are wanted with them: always, but
+  /// for the layer a [look] raises.
+  bool raises(int source, double zoom, double pitch) {
+    final look = this.look;
+    return look == null ||
+        look.standing(zoom, pitch) > 0 ||
+        extrusions.any(
+          (e) => e.id != look.buildings && buckets[e.bucket].source == source,
+        );
+  }
 
   /// The sources whose buildings are built from `feature-state`.
   late final Set<int> stateBuiltSources = {
