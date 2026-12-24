@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'ahead.dart' show aheadOwner;
 import 'cluster.dart';
 import 'geojson.dart';
 import 'mlt.dart';
@@ -484,6 +485,10 @@ class TilePool {
     return found;
   }
 
+  /// Until the first view's tiles are here, which the workers may have
+  /// begun, each its own, before the map asked.
+  bool _ahead = true;
+
   void _dispatch() {
     if (_workers.isEmpty || _closed) return;
     final loadingFrom = <int, _Worker>{
@@ -501,6 +506,9 @@ class TilePool {
       // worker, which shares the download, and costs no bandwidth.
       var free = loadingFrom[key];
       if (free != null && free.busy >= 2 * _perWorker) continue;
+      if (free == null && _ahead && _workers.every((w) => w.link.ahead)) {
+        free = _workers[aheadOwner(id, _workers.length)];
+      }
       if (free == null) {
         for (final w in _workers) {
           if (w.busy < _perWorker && (free == null || w.busy < free.busy)) {
@@ -581,6 +589,7 @@ class TilePool {
         }
         final started = _clock.elapsedMicroseconds;
         onLoaded(id, tile);
+        if (_inflight.isEmpty) _ahead = false;
         final spent = _clock.elapsedMicroseconds - started;
         if (spent > _maxUnpackMicros) _maxUnpackMicros = spent;
     }
@@ -856,6 +865,8 @@ Future<void> tileWorkerMain(
     );
   }
 
+  var turn = Future<void>.value();
+
   Future<WorkerReply?> reply(WorkerRequest request) async {
     switch (request) {
       case UseStates(:final states):
@@ -888,7 +899,7 @@ Future<void> tileWorkerMain(
             },
           );
           final building = traceNow;
-          BuiltTile build() =>
+          BuiltTile build({bool labelsOnly = false}) =>
               builder.buildLayers(
                 layers,
                 tile.z,
@@ -898,6 +909,7 @@ Future<void> tileWorkerMain(
                     ? math.max(maxZoom, splitZoom)
                     : maxZoom,
                 over: tile.over,
+                labelsOnly: labelsOnly,
               )..keyLabels(
                 tile.z,
                 tile.x,
@@ -905,6 +917,9 @@ Future<void> tileWorkerMain(
                 grid: geoJson == null ? 1024 : 1 << 24,
               );
           if (iconSizes != null) await iconSizes;
+          // One build a turn, so glyph ranges that arrived meanwhile are
+          // taken in before the next.
+          await (turn = turn.then((_) => Future.delayed(Duration.zero)));
           var built = layers.isEmpty ? BuiltTile(const [], const []) : build();
           if (layers.isNotEmpty && builder.missedGlyphs && ranges != null) {
             // The ranges some names were measured without are on their way:
@@ -914,7 +929,7 @@ Future<void> tileWorkerMain(
               for (var i = 0; i < 300 && ranges.pending > 0; i++) {
                 await Future<void>.delayed(const Duration(milliseconds: 10));
               }
-              final labelled = build();
+              final labelled = build(labelsOnly: true);
               answer(TileRelabeled(tile, BuiltTile(const [], labelled.labels)));
             }());
             built = BuiltTile(

@@ -84,8 +84,16 @@ class GpuStream extends GpuGeometry {
 
   /// The packed form of a 2D vector for the shader.
   static double packPair(double x, double y) {
-    int q(double v) => ((v * 128).round().clamp(-2048, 2047)) + 2048;
-    return (q(x) + q(y) * 4096).toDouble();
+    return (_twelveBits(x) + _twelveBits(y) * 4096).toDouble();
+  }
+
+  static int _twelveBits(double v) {
+    final code = GpuGeometry.nearest(v * 128) + 2048;
+    return code < 0
+        ? 0
+        : code > 4095
+        ? 4095
+        : code;
   }
 
   static const fill = 0,
