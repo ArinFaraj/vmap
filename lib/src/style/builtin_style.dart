@@ -687,7 +687,7 @@ const _night = <String, Object?>{
   'window': [1.0, 0.74, 0.44],
   'shadow': 0.3,
   'occlusion': 0.25,
-  'windows': 0.12,
+  'windows': 0.09,
   'haze': 1,
   'haze-from': 1.3,
   'haze-to': 3.8,
