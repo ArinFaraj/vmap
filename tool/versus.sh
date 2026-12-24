@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sets vmap beside MapLibre GL JS over the fixed views and writes the table
 # in doc/versus-maplibre.md: the first full picture, the work, draws and bytes
-# of a moving frame, memory, and MapLibre's render tests.
+# of a moving frame, memory, and MapLibre's render tests. The rows for the
+# Flutter package maplibre are copied from tool/versus/flutter_package.json.
 #
 #     tool/versus.sh <maplibre-gl-js checkout> [out dir] [part ...]
 #

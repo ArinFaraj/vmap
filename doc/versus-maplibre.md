@@ -1,6 +1,8 @@
-# vmap beside MapLibre GL JS
+# vmap beside MapLibre
 
 <!-- Written by tool/versus.sh. Change that, not this page. -->
+
+## In a browser: MapLibre GL JS
 
 The same views, style (OpenFreeMap Liberty) and tiles in vmap and in
 MapLibre GL JS 6.23.1, in the same browser. Each cell is vmap / MapLibre
@@ -21,7 +23,7 @@ and the better one is bold. Less is better in every row but the suite.
 | Memory of the page and its workers, MB | 135 / **66** | 160 / **90** | 143 / **81** | 151 / **83** | 147 / **82** | 142 / **70** | 137 / **55** |
 | Frames drawn in two seconds at rest | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
 
-## Where vmap loses in at least one view
+### Where vmap loses in at least one view
 
 - First full picture, ms: worse in 7 and better in 0 of 7 views, 1.81 to 3.15 times MapLibre's.
 - Moving frame, the map's own code, ms: worse in 4 and better in 3 of 7 views, 0.86 to 1.90 times MapLibre's.
@@ -33,16 +35,16 @@ and the better one is bold. Less is better in every row but the suite.
 - GPU textures and frame buffers, MB: worse in 7 and better in 0 of 7 views, 2.08 to 8.20 times MapLibre's.
 - Memory of the page and its workers, MB: worse in 7 and better in 0 of 7 views, 1.77 to 2.49 times MapLibre's.
 
-## Where vmap wins in every view that differs
+### Where vmap wins in every view that differs
 
 - Draw calls a moving frame: worse in 0 and better in 7 of 7 views, 0.29 to 0.70 times MapLibre's.
 - Uniform calls a moving frame: worse in 0 and better in 7 of 7 views, 0.32 to 0.44 times MapLibre's.
 
-## Where the two are even
+### Where the two are even
 
 - Frames drawn in two seconds at rest: worse in 0 and better in 0 of 7 views, no ratio.
 
-## MapLibre's render tests
+### MapLibre's render tests
 
 |  | vmap | MapLibre |
 | --- | --- | --- |
@@ -52,7 +54,7 @@ and the better one is bold. Less is better in every row but the suite.
 The expected pictures are drawn by MapLibre, so a test can show vmap
 equal or behind, never ahead.
 
-## How it was measured
+### How it was measured
 
 Chrome/159.0.8154.112, 4 cores, WebGL by
 `ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)`.
@@ -75,3 +77,38 @@ Chrome/159.0.8154.112, 4 cores, WebGL by
 - vmap draws buildings farther away than MapLibre, which adds draws and indices.
 
 `tool/versus.sh` measures again and writes this page.
+
+## In a Flutter app: the package maplibre 0.5.0
+
+Measured by hand, not by `tool/versus.sh`: macOS with a real GPU, 120 Hz,
+profile mode, the Liberty style, a window of 2550 by 2196 pixels. These
+numbers do not compare with those above. They are means of 3 runs taken in
+turns, and single runs of one build differ by up to a third.
+
+Processor time of the whole app while moving, ms a second:
+
+|  | vmap before round 2 | vmap with the labels experiment | maplibre |
+| --- | --- | --- | --- |
+| Tilted Erbil | 361 | **293** | 327 |
+| Tilted New York (a tie) | 338 | 291 | 297 |
+| Flat zoom | 289 | **245** | 334 |
+
+No gap between vmap and `maplibre` here is clearly larger than the spread of
+single runs, so more runs are needed to call one sure. New York is a tie.
+
+The rest. Which of the two vmap builds these came from was not recorded:
+
+|  | vmap | maplibre |
+| --- | --- | --- |
+| UI thread, p99 build of a frame, ms | 2.4 to 3.8 | **0.3 to 0.5** |
+| Memory footprint of the app, MB | 604 | **544** |
+| Graphics memory in that, MB | 255 | **213** |
+| Frames drawn at rest | none | none |
+| Kurdish text | **joined** | letters left unjoined |
+
+- vmap loses on the UI thread, as `maplibre` works on threads of its own, and
+  on memory. The Dart heap holds about 155 MB of vmap's footprint.
+- Less is better in every row with a number.
+
+The app that measured this is `tool/duel` on the branch `overhaul/duel`. Its
+numbers are kept in `tool/versus/flutter_package.json`.

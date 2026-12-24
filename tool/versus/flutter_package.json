@@ -1,0 +1,19 @@
+{
+  "rival": "maplibre 0.5.0",
+  "runs": 3,
+  "processor": {
+    "builds": ["vmap before round 2", "vmap with the labels experiment", "maplibre"],
+    "moves": [
+      ["Tilted Erbil", 361, 293, 327],
+      ["Tilted New York", 338, 291, 297, "tie"],
+      ["Flat zoom", 289, 245, 334]
+    ]
+  },
+  "others": [
+    ["UI thread, p99 build of a frame, ms", "2.4 to 3.8", "**0.3 to 0.5**"],
+    ["Memory footprint of the app, MB", "604", "**544**"],
+    ["Graphics memory in that, MB", "255", "**213**"],
+    ["Frames drawn at rest", "none", "none"],
+    ["Kurdish text", "**joined**", "letters left unjoined"]
+  ]
+}
