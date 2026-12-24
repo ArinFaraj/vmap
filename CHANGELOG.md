@@ -1,10 +1,54 @@
 ## Unreleased
 
+A new look for the built in styles, labels that cost a moving map far less, a
+faster start on the web, and tiles half the size.
+
+**The built in styles**
+
+- New colours by day and night, and a globe at low zooms.
+- Buildings lie flat from above and rise as the map tilts and comes closer,
+  with cast shadows, light from the sky, haze in the distance and lit windows
+  at night. Street names hide behind them. Styles an app brings look as they
+  did.
+- `VmapRenderOptions(effects:)` sets how much of that light is drawn: all of it
+  (`VmapEffects.full`), no shadows (`reduced`), or all of it until the GPU falls
+  behind (`auto`, the default). Shadows take about 40 MB of GPU memory while
+  buildings stand.
+- `VmapStyle.builtIn(hills: VmapHills())` shades the hills and raises the ground.
+  It is off unless set, as it asks a second server for tiles of heights, which
+  `VmapHills(tiles:)` can name.
+
+**Labels**
+
+- Over flat ground labels stay on the GPU between frames, and a moving frame
+  sends only what changed. Over a tilted Paris on a Mac, painting a frame takes
+  0.58 ms instead of 1.49, and labels are 19% of it instead of 67%.
+- Labels no longer blink on a moving map: one that came stays for at least a
+  second, and one that went waits as long.
+- A symbol layer with `"vmap:hidden-by-buildings": true` in its `metadata`
+  leaves out names along lines that buildings hide.
+- Fixed: a view crowded with labels could go on asking for frames and never
+  come to rest.
+
+**The web**
+
+- The first full picture comes sooner. In Chrome, over seven views, it took 1.0
+  to 1.8 times as long as MapLibre GL JS's, down from 1.8 to 3.1.
+- `vmap_start.js`, an optional script for the page, has the first view's tiles
+  built while Flutter loads. See the README.
+- `onIdle` waits for sprites, glyphs and late names, so it is called later than
+  before.
+
+**Memory and tiles**
+
 - Tiles take about half the GPU memory: buildings 20 bytes a vertex instead of
   52, fills and lines 16 instead of 24, indices 16 bits instead of 32 but in
-  the densest tiles. Ten zoom 14 tiles of Paris go from 134 to 68 MB.
+  the densest fills and lines. Ten zoom 14 tiles of Paris go from 134 to 68 MB.
 - Geometry further than two tiles from its own is cut off there, as MapLibre
   does.
+
+**Terrain**
+
 - Over terrain, raster, hillshade and background layers keep their place in
   the style. They were drawn under every fill and line.
 - `hillshade-illumination-anchor` is read. Its default, `viewport`, turns the
@@ -12,6 +56,10 @@
   for the light of earlier versions.
 - Terrain takes up to 67 MB less memory in styles without a
   `fill-layer-opacity` or `line-layer-opacity`.
+- Fixed: a slope beside the camera could be missing, leaving a black corner.
+
+**Loading and failures**
+
 - `onError` hears a source that could not start, with its address, and the
   loading cover goes.
 - GeoJSON named by an address reports a failed download, or an answer that is
@@ -22,6 +70,9 @@
 - Fixed: a region downloaded from a vector PMTiles archive was blank without a
   network when the style gave no `maxzoom`. An archive last opened with an
   older version has to be opened once with a network.
+
+**The API**
+
 - `VmapBounds` may cross the 180th meridian: a west greater than its east does,
   and `VmapBounds.around` takes the shorter way. Fitting, downloads and
   `featuresIn` follow. Before, `fitBounds` took corners given the wrong way
