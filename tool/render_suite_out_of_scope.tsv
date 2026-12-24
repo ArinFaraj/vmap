@@ -43,6 +43,7 @@ debug/padding/set-padding	MapLibre's debug overlays
 debug/raster	MapLibre's debug overlays
 debug/tile	MapLibre's debug overlays
 debug/tile-raster	MapLibre's debug overlays
+fill-layer-blend/overdraw-inspector	MapLibre's debug overlays
 icon-padding/databind	MapLibre's debug overlays
 icon-padding/default	MapLibre's debug overlays
 icon-rotate/with-offset	MapLibre's debug overlays

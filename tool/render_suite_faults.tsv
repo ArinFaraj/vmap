@@ -1,0 +1,69 @@
+# Failing render tests that show something a user would notice, each with what
+# it is about. They were picked by looking at the pictures of the 6.14.0 suite;
+# tool/targets.sh counts how many still fail.
+circle-radius/antimeridian	globe
+projection/globe/antimeridian-overdraw/line-dasharray	globe
+projection/globe/antimeridian-overdraw/line-gradient	globe
+projection/globe/antimeridian-overdraw/line-gradient-dasharray	globe
+projection/globe/antimeridian-overdraw/line-pattern	globe
+projection/globe/antimeridian-overdraw/wide-band-closeup	globe
+projection/globe/background-pattern	globe
+projection/globe/circle-planet	globe
+projection/globe/fill-planet-pole-top	globe
+projection/globe/fill-translate	globe
+projection/globe/heatmap	globe
+projection/globe/image-non-parallelogram	globe
+projection/globe/symbol-height-offset-behind-horizon	globe
+projection/globe/symbol-height-offset-tile-retention	globe
+projection/globe/terrain/circle-planet	globe
+projection/globe/terrain/fill-translate	globe
+projection/globe/terrain/heatmap	globe
+fill-layer-opacity/terrain	raised ground
+line-layer-opacity/terrain	raised ground
+terrain-shading/default	raised ground
+terrain/dem-cell-centre-hillshade-peak	raised ground
+terrain/fog-sky-blend-globe	raised ground
+terrain/heatmap	raised ground
+terrain/image	raised ground
+terrain/image-projective	raised ground
+terrain/pitched-world	raised ground
+terrain/rtt-mipmap-minification/pitch-70	raised ground
+terrain/skirts-auto	raised ground
+is-supported-script/filter	text
+is-supported-script/layout	text
+regressions/mapbox-gl-js#5546	text
+regressions/mapbox-gl-js#6548	text
+regressions/mapbox-gl-native#11729	text
+symbol-cross-fade/chinese-fading-after-initial-load	text
+symbol-cross-fade/chinese-no-fading-Initial-load	text
+symbol-sort-key/text-expression	text
+text-arabic/persian-and-urdu	text
+text-field/formatted-grapheme-sections	text
+text-field/formatted-images-vertical	text
+text-field/formatted-vertical-align-vertical-text	text
+text-keep-upright/line-placement-true-offset	text
+text-keep-upright/line-placement-true-pitched	text
+text-keep-upright/line-placement-true-roll-pitch-bearing	text
+text-local-glyphs/cjk	text
+text-local-glyphs/missing	text
+text-local-glyphs/no-glyphs	text
+text-local-ideographs/cjk-symbols	text
+text-writing-mode/line_label/chinese	text
+text-writing-mode/line_label/chinese-punctuation	text
+text-writing-mode/line_label/mixed	text
+text-writing-mode/line_label/mixed-upright-digits	text
+text-writing-mode/line_label/mixed-upright-edge-cases	text
+text-writing-mode/point_label/cjk-variable-anchors-vertical-horizontal-mode-icon-text-fit	text
+text-writing-mode/point_label/mixed-multiline-vertical-horizontal-mode-icon-text-fit	text
+fill-extrusion-pattern/2x-on-1x-add-image-dds	patterns, gradients and mitres
+fill-extrusion-pattern/feature-expression	patterns, gradients and mitres
+fill-extrusion-pattern/function	patterns, gradients and mitres
+fill-extrusion-pattern/function-2	patterns, gradients and mitres
+fill-extrusion-pattern/global-state	patterns, gradients and mitres
+fill-extrusion-pattern/literal	patterns, gradients and mitres
+line-gradient/gradient-step	patterns, gradients and mitres
+line-gradient/gradient-step-zoomed	patterns, gradients and mitres
+line-gradient/gradient-step-zoomed-cross-continental	patterns, gradients and mitres
+line-miter-limit/global-state	patterns, gradients and mitres
+regressions/maplibre-gl-js#7704-pattern	patterns, gradients and mitres
+terrain/fill-extrusion-vertical-gradient-pattern	patterns, gradients and mitres

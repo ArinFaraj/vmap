@@ -31,6 +31,9 @@ code. `tool/check.sh` builds it too.
 | run the example app | `flutter run`, in `example/` |
 | run the demo | `flutter run -d chrome --wasm`, in `demo/` |
 | run MapLibre's render tests against a checkout of maplibre-gl-js | `tool/render_suite.sh` |
+| draw the fixed views and count what a frame of each costs | `tool/fixed_views.sh` |
+| measure the table of target numbers, with that checkout | `tool/targets.sh` |
+| check that every name in the MapLibre style spec is read or listed | `dart run tool/check_spec.dart` |
 | draw real styles next to MapLibre GL JS | `tool/compare_style.sh` |
 | draw the pictures in the README | `tool/readme_shots.sh` |
 | see the notes a release of version X.Y.Z will get | `tool/release_notes.sh X.Y.Z` |

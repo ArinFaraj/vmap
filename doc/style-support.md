@@ -1,9 +1,13 @@
 # What vmap reads from a MapLibre style
 
 The measure is MapLibre's own render tests: CI draws them on the GPU and
-1,394 of the 1,519 that apply to vmap pass. The tests left out, each with its
-reason, are in `tool/render_suite_out_of_scope.tsv`, and the ones that apply
-but do not have to pass yet are in `tool/render_suite_exceptions.tsv`.
+1,417 of the 1,778 that apply to vmap pass, against MapLibre GL JS 6.23.1. The
+tests left out, each with its reason, are in
+`tool/render_suite_out_of_scope.tsv`. The ones that apply but do not have to
+pass yet are in `tool/render_suite_exceptions.tsv`, and count as failed here.
+
+`tool/style_spec_gaps.tsv` lists every name of the style spec 27.7.0 that vmap
+does not read. CI fails when the spec has a name that is in neither.
 
 | | |
 | --- | --- |
@@ -32,6 +36,16 @@ and halo and an icon's size, colour and opacity, and all of them may read
 ## What it does not read
 
 - HTML `canvas` and `video` sources, and custom layers drawn by JavaScript.
+- Blend modes: `fill-layer-blend`, `line-layer-blend`, `raster-layer-blend`.
+- `fill-rounded-corner-distance`, `heatmap-geometry-mode`,
+  `hillshade-illumination-anchor` and `icon-keep-upright`.
+- Ambient light and shadows: `ambient-color`, `ambient-intensity` and
+  `shadow-intensity` of the `light`, and
+  `fill-extrusion-ambient-occlusion-*`. Roofs: `fill-extrusion-roof-*`.
+- `interpolate-oklab` and `interpolate-oklch`, and `pitch`, `bearing` and
+  `distance-from-camera` in the filter of a symbol layer.
+- A source's `sparse`, `volatile`, `heightMode` and `tolerance`.
+- The style's own camera, which is the app's to set.
 - The `identity` projection, a camera pitch beyond 90 degrees, and the
   `font-faces` style property.
 - Dashes on a `line-gradient` line as MapLibre measures them. MapLibre sizes
