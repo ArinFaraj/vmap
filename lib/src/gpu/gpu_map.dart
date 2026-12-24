@@ -297,8 +297,8 @@ class GpuMap extends MapRenderer {
     blocks.frame
       ..[26] = devicePixelRatio
       ..[27] = 1;
-    paints.begin(f.states, f.dashFade);
     ramps.update(sheet, context);
+    paints.begin(f);
     // Past 60 degrees MapLibre's far plane ends the ground short of the
     // horizon; raised ground nearer than it still rises above that line.
     final clip = view.clipMatrix(
@@ -331,8 +331,15 @@ class GpuMap extends MapRenderer {
     final layers = _frames.begin(
       mix: fadesFrom?.mix,
       passOn: (pass, {required before}) => before
-          ? MapPass.before(device, pass, f, clip, fadesFrom!)
-          : MapPass(device, pass, f, clip),
+          ? MapPass.before(
+              device,
+              pass,
+              f,
+              clip,
+              fadesFrom!,
+              sampled: _frames.sampled,
+            )
+          : MapPass(device, pass, f, clip, sampled: _frames.sampled),
     );
     if (lit) layers.setUpPasses((pass) => pass.city = city);
     // The raised ground holds every vector layer, laid after the

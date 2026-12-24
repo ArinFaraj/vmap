@@ -29,6 +29,7 @@ class MapPass {
     List<List<TileDraw>>? fallback,
     List<List<TileDraw>>? ideal,
     List<List<TileDraw>>? far,
+    this.sampled = false,
   }) : _fallback = fallback ?? _frame.fallback,
        _ideal = ideal ?? _frame.ideal,
        _far = far ?? _frame.farBuildings?.tiles;
@@ -39,21 +40,28 @@ class MapPass {
     gpu.RenderPass renderPass,
     RenderFrame frame,
     Float64List clip,
-    TilesBefore before,
-  ) : this(
-        device,
-        renderPass,
-        frame,
-        clip,
-        fallback: before.fallback,
-        ideal: before.ideal,
-        far: before.far,
-      );
+    TilesBefore before, {
+    bool sampled = false,
+  }) : this(
+         device,
+         renderPass,
+         frame,
+         clip,
+         fallback: before.fallback,
+         ideal: before.ideal,
+         far: before.far,
+         sampled: sampled,
+       );
 
   final GpuDevice _device;
   final gpu.RenderPass renderPass;
   final RenderFrame _frame;
   final Float64List _clip;
+
+  /// Whether the pass is multisampled, which smooths a fill's edges. The
+  /// outlines that do so otherwise, one more draw for every layer of fills
+  /// in every tile, are left out then.
+  final bool sampled;
 
   MapView get _view => _frame.view;
   StyleSheet get _sheet => _frame.sheet;
@@ -313,7 +321,7 @@ class MapPass {
           ..setCullMode(gpu.CullMode.none)
           ..setColorBlendEnable(true)
           ..setColorBlendEquation(adding ? addBlend : overBlend);
-        _device.sprites.bind(renderPass, _device.pipelines, _device.host);
+        _bindShared();
         _wide = false;
         bound = true;
       }
@@ -372,6 +380,16 @@ class MapPass {
     }
   }
 
+  /// Binds what every tile's flat layers read: the sprite sheet, the line
+  /// ramps, and flat ground unless they are raised.
+  void _bindShared() {
+    final GpuDevice(:pipelines, :host) = _device;
+    _device.sprites.bind(renderPass, pipelines, host);
+    if (!raise) {
+      _device.heights.bind(renderPass, pipelines, host, null, null, flat: true);
+    }
+  }
+
   /// Each tile's frame block as written in this pass, the same for every
   /// run of its layers, and the one its fills' outlines are drawn with.
   /// [raise] and [globe] are set before the pass's first draw.
@@ -411,7 +429,7 @@ class MapPass {
       final slotEnd = next < segments.length
           ? segments[next]
           : stream.slots.length;
-      final written = paints.fill(
+      return paints.fill(
         _sheet,
         d,
         data,
@@ -421,10 +439,6 @@ class MapPass {
         _context,
         _styleZoom,
         _view.bearing,
-      );
-      return _device.host.emplace(
-        written,
-        boundBytes: paints.slotBytes.lengthInBytes,
       );
     });
   }
@@ -452,6 +466,7 @@ class MapPass {
             _slotsOf(d, data, s, scale);
           }
         }
+        if (sampled) continue;
         final outlines = stream.outlines;
         for (var o = 0; o < outlines.length; o += 4) {
           if (outlines[o] < run.first || outlines[o] >= run.end) continue;
@@ -479,16 +494,18 @@ class MapPass {
       _wide = stream.wide;
       // On the web a pipeline starts with none of the last one's uniforms.
       renderPass.bindPipeline(_wide ? pipelines.flatWide : pipelines.flat);
-      _device.sprites.bind(renderPass, pipelines, _device.host);
+      _bindShared();
     }
-    _device.heights.bind(
-      renderPass,
-      pipelines,
-      _device.host,
-      raise ? _frame.terrain : null,
-      d.tile.id,
-      flat: true,
-    );
+    if (raise) {
+      _device.heights.bind(
+        renderPass,
+        pipelines,
+        _device.host,
+        _frame.terrain,
+        d.tile.id,
+        flat: true,
+      );
+    }
     renderPass
       ..bindUniform(pipelines.flatFrame, _tileFrame(d))
       ..bindVertexBuffer(
@@ -499,10 +516,13 @@ class MapPass {
         ),
       );
     final segments = stream.segments;
-    void bindSegment(int s) => renderPass.bindUniform(
-      pipelines.flatSlots,
-      _slotsOf(d, data, s, scale),
-    );
+    var bound = -1;
+    void bindSegment(int s) {
+      if (s == bound) return;
+      bound = s;
+      renderPass.bindUniform(pipelines.flatSlots, _slotsOf(d, data, s, scale));
+    }
+
     void drawIndices(int first, int count) =>
         _drawIndices(stream, data, data.indexOffset, first, count);
 
@@ -520,7 +540,7 @@ class MapPass {
     // next layer: lines through the fill's own vertices.
     final outlines = stream.outlines;
     var done = from;
-    for (var o = 0; o < outlines.length; o += 4) {
+    for (var o = 0; !sampled && o < outlines.length; o += 4) {
       final layer = outlines[o];
       if (layer < run.first || layer >= run.end) continue;
       final end = stream.layerFirst[layer + 1];
@@ -780,20 +800,25 @@ class MapPass {
     final (mx, my) = layer.moved(_context, view.bearing);
     final eye = view.eye, origin = _frame.origin;
     final reach = _frame.farBuildings?.reach;
+    final terrain = _frame.terrain;
+    var grounded = false, unpatterned = false;
     for (final d in tiles) {
       final data = _device.drawn(d);
       if (data == null) continue;
       if (data.buildings.every((b) => b.extrusion.bucket != layer.bucket)) {
         continue;
       }
-      _device.heights.bind(
-        renderPass,
-        _device.pipelines,
-        _device.host,
-        _frame.terrain,
-        d.tile.id,
-        city: city != null,
-      );
+      if (terrain != null || !grounded) {
+        grounded = true;
+        _device.heights.bind(
+          renderPass,
+          _device.pipelines,
+          _device.host,
+          terrain,
+          d.tile.id,
+          city: city != null,
+        );
+      }
       final unit = d.size / tileExtent;
       renderPass.bindUniform(
         city == null
@@ -814,23 +839,25 @@ class MapPass {
         ),
       );
       city?.bindPlace(_device, renderPass, d);
+      _device.blocks.times(
+        _clip,
+        d.size / tileExtent,
+        perMetre,
+        d.left + mx,
+        d.top + my,
+        opacity,
+      );
+      renderPass.bindUniform(
+        city == null
+            ? _device.pipelines.buildingFrame
+            : _device.pipelines.cityFrame,
+        host.emplace(_device.blocks.frameBytes),
+      );
       for (final b in data.buildings) {
         if (b.extrusion.bucket != layer.bucket) continue;
-        _device.blocks.times(
-          _clip,
-          d.size / tileExtent,
-          perMetre,
-          d.left + mx,
-          d.top + my,
-          opacity,
-        );
-        renderPass.bindUniform(
-          city == null
-              ? _device.pipelines.buildingFrame
-              : _device.pipelines.cityFrame,
-          host.emplace(_device.blocks.frameBytes),
-        );
-        if (city == null) {
+        final plain = b.extrusion.patterns.isEmpty;
+        if (city == null && !(plain && unpatterned)) {
+          unpatterned = plain;
           renderPass.bindUniform(
             _device.pipelines.buildingPatterns,
             host.emplace(

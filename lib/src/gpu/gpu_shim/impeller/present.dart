@@ -59,22 +59,31 @@ const bool geometryInOwnBuffers = false;
 /// with: here its memory goes when it is no longer referenced.
 void releaseGeometryBuffer(DeviceBuffer buffer) {}
 
-/// Writes rows [top] to [top] + [rows] of [texels], a whole single-plane
-/// texture's bytes, into [texture]; here the whole texture goes over.
+/// Writes [texels], [rows] whole rows at one byte a texel, into [texture]
+/// from row [top].
 void overwriteTextureRows(
   Texture texture,
   ByteData texels, {
   required int top,
   required int rows,
-}) => texture.overwrite(texels);
+}) {
+  final from = gpuContext.createDeviceBufferWithCopy(texels);
+  gpuContext.createCommandBuffer()
+    ..copyBufferToTexture(
+      BufferView(from, offsetInBytes: 0, lengthInBytes: texels.lengthInBytes),
+      TextureRegion(texture, y: top, height: rows),
+    )
+    ..submit();
+}
 
 /// Makes sure [pipeline] was built, throwing an [Exception] when it could
 /// not be: here [GpuContext.createRenderPipeline] already did.
 void checkPipeline(RenderPipeline pipeline) {}
 
 /// Lets go of the framebuffers kept for textures that are about to go.
-/// Native keeps none.
-void forgetFramebuffers() {}
+/// Native keeps none, and lets the textures of [drop] go with their last
+/// reference.
+void forgetFramebuffers({List<Texture> drop = const []}) {}
 
 /// Submits [commands], a frame's last, and calls [done] once the GPU has
 /// finished them. The count rides on an empty command buffer sent after

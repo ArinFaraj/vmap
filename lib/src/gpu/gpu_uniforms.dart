@@ -6,6 +6,7 @@ import '../camera/globe.dart';
 import '../camera/mercator.dart';
 import '../camera/view.dart';
 import '../platform.dart' show imagePixels;
+import '../render/map_renderer.dart' show RenderFrame;
 import '../render/pattern_growth.dart';
 import '../render/zoom_history.dart';
 import '../style/expr.dart';
@@ -376,8 +377,9 @@ class FrameBlocks {
   }
 }
 
-/// Each style layer's paint for the tiles drawn this frame, written into
-/// the slot table flat.vert reads per draw.
+/// Each style layer's paint, written into the slot table flat.vert reads
+/// per draw. What is written stays for the frames after it while nothing
+/// it follows from changes, as on a map moved at one zoom.
 class LayerSlots {
   LayerSlots(this._ramps, this._sprites);
 
@@ -390,47 +392,72 @@ class LayerSlots {
   final Float32List slots = Float32List(240 * 4);
   late final ByteData slotBytes = ByteData.sublistView(slots);
 
-  /// One layer's paint this frame, in screen pixels, before a tile's scale.
+  final UniformArena _arena = UniformArena(blockBytes: 128 << 10);
+
+  /// What the slots kept follow from, and their number: a tile's slots of
+  /// another number are out of date.
+  _PaintKey? _key;
+  int _kept = 0;
+
+  /// How much is written before all of it starts again, though nothing
+  /// changed: the slots of tiles long gone are among it.
+  static const _mostBytes = 256 << 10;
+
+  StyleSheet? _turnsOf;
+  bool _turns = false;
+
+  /// One layer's paint, in screen pixels, before a tile's scale.
   final Map<int, LayerPaint> _layerPaint = {};
 
-  /// Each tile's slots as written this frame: over raised ground a tile is
-  /// drawn into every slot of the atlas it reaches, with the same paint
-  /// each time.
-  final Map<TileGpu, _TileSlots> _written = Map.identity();
-
-  /// The slots [write] puts in place for segment [segment] of [data] at
-  /// [scale], its layers shown as at zoom [gate], written once a frame.
+  /// The slots of segment [segment] of [data] at [scale], its layers shown
+  /// as at zoom [gate], which [write] gives where they are not kept.
   gpu.BufferView written(
     TileGpu data,
     int segment,
     double scale,
     double gate,
-    gpu.BufferView Function() write,
+    ByteData Function() write,
   ) {
-    final first = _written[data];
+    final first = data.paintsKept == _kept ? data.paints : null;
     var slots = first;
     while (slots != null && (slots.scale != scale || slots.gate != gate)) {
       slots = slots.next;
     }
-    slots ??= _written[data] = _TileSlots(
-      scale,
-      gate,
-      data.stream!.segments.length,
-      first,
+    if (slots == null) {
+      slots = TileSlots(scale, gate, data.stream!.segments.length, first);
+      data
+        ..paints = slots
+        ..paintsKept = _kept;
+    }
+    return slots.views[segment] ??= _arena.emplace(
+      write(),
+      boundBytes: slotBytes.lengthInBytes,
     );
-    return slots.views[segment] ??= write();
   }
 
-  /// Forgets the last frame's paint, for a frame with the features'
-  /// [states] by source and its [dashFade].
-  void begin(
-    List<Map<Object, Map<String, Object?>>?> states,
-    DashFade dashFade,
-  ) {
+  /// Begins frame [f], forgetting the paint kept when it no longer holds.
+  void begin(RenderFrame f) {
+    final sheet = f.sheet;
+    if (!identical(sheet, _turnsOf)) {
+      _turnsOf = sheet;
+      _turns = sheet.layers.any((l) => l.translateOnScreen);
+    }
+    final key = _PaintKey(
+      sheet,
+      f.sprites,
+      f.styleZoom,
+      _turns ? f.view.bearing : 0,
+      f.dashFade,
+      f.states,
+    );
+    final held = !f.transitioning && (_key?.same(key) ?? false);
+    _key = f.transitioning ? null : key;
+    if (held && _arena.written < _mostBytes) return;
+    _kept++;
+    _arena.reset();
     _layerPaint.clear();
-    _written.clear();
-    _states = states;
-    _dashFade = dashFade;
+    _states = f.states;
+    _dashFade = f.dashFade;
   }
 
   /// A layer's paint at [styleZoom], for the feature of [props] or for
@@ -506,13 +533,35 @@ class LayerSlots {
   }
 }
 
-/// One tile's slots as written this frame at one scale, by segment, and
-/// those written at another scale after it.
-class _TileSlots {
-  _TileSlots(this.scale, this.gate, int segments, this.next)
-    : views = List.filled(segments, null);
+/// What a frame's paint follows from, besides the tiles.
+class _PaintKey {
+  _PaintKey(
+    this.sheet,
+    this.sprites,
+    this.zoom,
+    this.bearing,
+    this.dashFade,
+    this.states,
+  );
 
-  final double scale, gate;
-  final List<gpu.BufferView?> views;
-  final _TileSlots? next;
+  final StyleSheet sheet;
+  final SpriteSheet? sprites;
+  final double zoom, bearing;
+  final DashFade dashFade;
+  final List<Map<Object, Map<String, Object?>>?> states;
+
+  bool same(_PaintKey other) {
+    if (!identical(sheet, other.sheet) ||
+        !identical(sprites, other.sprites) ||
+        zoom != other.zoom ||
+        bearing != other.bearing ||
+        dashFade != other.dashFade ||
+        states.length != other.states.length) {
+      return false;
+    }
+    for (var i = 0; i < states.length; i++) {
+      if (!identical(states[i], other.states[i])) return false;
+    }
+    return true;
+  }
 }

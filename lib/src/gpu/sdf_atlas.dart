@@ -22,10 +22,12 @@ class SdfAtlas {
       : gpu.PixelFormat.a8UNormInt;
   static const channel = kIsWeb ? 0 : 3;
 
-  final Uint8List _texels = Uint8List(side * side);
-
-  /// The rows of [_texels] written since they were last sent.
-  int _dirtyTop = side, _dirtyBottom = 0;
+  /// The shelf being filled, and whether it has a glyph not sent yet. The
+  /// shelves under it are on the GPU alone, but for the [_filled] ones
+  /// that are still to go.
+  Uint8List _texels = Uint8List(side * 48);
+  bool _dirty = false;
+  final List<({Uint8List texels, int top, int rows})> _filled = [];
   int _shelfX = 0, _shelfY = 0, _shelfH = 0;
 
   /// Each glyph's corner by face and code point, or -1 for one with no
@@ -51,36 +53,51 @@ class SdfAtlas {
     }
     const border = GlyphPbf.border;
     final w = glyph.width + 2 * border, h = glyph.height + 2 * border;
-    if (_shelfX + w + 2 > side) {
-      _shelfX = 0;
-      _shelfY += _shelfH;
-      _shelfH = 0;
-    }
+    if (_shelfX + w + 2 > side) _nextShelf();
     if (_shelfY + h + 2 > side) return -1;
+    if (_texels.length < (h + 2) * side) {
+      _texels = Uint8List((h + 2) * side)..setAll(0, _texels);
+    }
     final x = _shelfX, y = _shelfY;
     for (var row = 0; row < h; row++) {
-      final to = (y + 1 + row) * side + x + 1;
+      final to = (1 + row) * side + x + 1;
       _texels.setRange(to, to + w, glyph.bitmap, row * w);
     }
     _shelfX += w + 2;
     _shelfH = math.max(_shelfH, h + 2);
-    _dirtyTop = math.min(_dirtyTop, y);
-    _dirtyBottom = math.max(_dirtyBottom, y + h + 2);
+    _dirty = true;
     final corner = x + y * side;
     _placed.put(face, codePoint, corner);
     return corner;
   }
 
-  /// Sends [texture] the rows written since the atlas was last sent.
+  void _nextShelf() {
+    if (_dirty) {
+      _filled.add((texels: _texels, top: _shelfY, rows: _shelfH));
+      _texels = Uint8List(side * 48);
+      _dirty = false;
+    } else {
+      _texels.fillRange(0, _texels.length, 0);
+    }
+    _shelfX = 0;
+    _shelfY += _shelfH;
+    _shelfH = 0;
+  }
+
+  /// Sends [texture] the shelves that got a glyph since it was last sent.
   void send(gpu.Texture texture) {
-    if (_dirtyBottom <= _dirtyTop) return;
-    gpu.overwriteTextureRows(
+    void write(Uint8List texels, int top, int rows) => gpu.overwriteTextureRows(
       texture,
-      ByteData.sublistView(_texels),
-      top: _dirtyTop,
-      rows: math.min(_dirtyBottom, side) - _dirtyTop,
+      ByteData.sublistView(texels, 0, rows * side),
+      top: top,
+      rows: rows,
     );
-    _dirtyTop = side;
-    _dirtyBottom = 0;
+    for (final (:texels, :top, :rows) in _filled) {
+      write(texels, top, rows);
+    }
+    _filled.clear();
+    if (!_dirty) return;
+    _dirty = false;
+    write(_texels, _shelfY, _shelfH);
   }
 }

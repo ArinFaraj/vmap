@@ -58,7 +58,7 @@ abstract base class WebBackend {
 
   void checkPipeline(RenderPipeline pipeline);
 
-  void forgetFramebuffers();
+  void forgetFramebuffers(List<Texture> drop);
 }
 
 final WebBackend _backend = createWebGlBackend();
@@ -323,9 +323,8 @@ DeviceBuffer createUniformBuffer(int sizeInBytes) =>
 /// reads a buffer before writing any part of it.
 const bool geometryInOwnBuffers = true;
 
-/// Writes rows [top] to [top] + [rows] of [texels], a whole texture's
-/// bytes at one byte a texel, into [texture], and only those: crossing
-/// to WebGL copies every byte sent.
+/// Writes [texels], [rows] whole rows at one byte a texel, into [texture]
+/// from row [top].
 void overwriteTextureRows(
   Texture texture,
   ByteData texels, {
@@ -355,8 +354,10 @@ void checkPipeline(RenderPipeline pipeline) => _backend.checkPipeline(pipeline);
 
 /// Lets go of the framebuffers kept for render targets, which hold their
 /// textures, when those textures are about to go. The ones still drawn
-/// into are made again as they are next used.
-void forgetFramebuffers() => _backend.forgetFramebuffers();
+/// into are made again as they are next used. Those of [drop] are deleted
+/// at once, not when the garbage collector finds them.
+void forgetFramebuffers({List<Texture> drop = const []}) =>
+    _backend.forgetFramebuffers(drop);
 
 /// Submits [commands], a frame's last, and calls [done] once the GPU has
 /// finished them.

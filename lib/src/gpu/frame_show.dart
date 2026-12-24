@@ -156,6 +156,7 @@ class FrameShow {
         ..transform(warp);
     }
     for (final FrameImage(:image) in images) {
+      if (image == null) continue;
       canvas.drawImageRect(
         image,
         ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),

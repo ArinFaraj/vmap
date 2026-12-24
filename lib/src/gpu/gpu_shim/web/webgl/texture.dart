@@ -128,49 +128,7 @@ final class WebGlTexture extends Texture {
     _glFormat = entry;
 
     final gl = _gpuContext._gl;
-    if (sampleCount == 1) {
-      final target = glTarget;
-      _texture = gl.createTexture();
-      if (_texture == null) {
-        throw StateError('Failed to create WebGL texture');
-      }
-      // The setup unit keeps this bind from replacing a texture a render
-      // pass bound for its next draw.
-      _gpuContext._bindTextureForSetup(target, _texture);
-      // texStorage2D on the cube target allocates all six faces (and their
-      // mips). A cube must be square.
-      gl.texStorage2D(
-        target,
-        mipLevelCount,
-        entry.internalFormat,
-        width,
-        height,
-      );
-      // Sensible default sampler state for sampling. Pipelines override
-      // these per `bindTexture` later via sampler objects.
-      gl.texParameteri(
-        target,
-        web.WebGL2RenderingContext.TEXTURE_MIN_FILTER,
-        mipLevelCount > 1
-            ? web.WebGL2RenderingContext.LINEAR_MIPMAP_LINEAR
-            : web.WebGL2RenderingContext.LINEAR,
-      );
-      gl.texParameteri(
-        target,
-        web.WebGL2RenderingContext.TEXTURE_MAG_FILTER,
-        web.WebGL2RenderingContext.LINEAR,
-      );
-      gl.texParameteri(
-        target,
-        web.WebGL2RenderingContext.TEXTURE_WRAP_S,
-        web.WebGL2RenderingContext.CLAMP_TO_EDGE,
-      );
-      gl.texParameteri(
-        target,
-        web.WebGL2RenderingContext.TEXTURE_WRAP_T,
-        web.WebGL2RenderingContext.CLAMP_TO_EDGE,
-      );
-    } else {
+    if (sampleCount != 1) {
       // MSAA. We use a renderbuffer for color storage; bindable as an FBO
       // attachment but not directly sampleable. Resolve to a sibling
       // single-sample texture for shader reads at end of pass.
@@ -191,6 +149,68 @@ final class WebGlTexture extends Texture {
       );
     }
     _valid = true;
+  }
+
+  /// The texture with its storage, made at its first use: a frame drawn in
+  /// the canvas itself never touches its own.
+  web.WebGLTexture? _allocate() {
+    if (sampleCount != 1 || !_valid) return null;
+    final gl = _gpuContext._gl;
+    final target = glTarget;
+    final texture = gl.createTexture();
+    if (texture == null) {
+      throw StateError('Failed to create WebGL texture');
+    }
+    // The setup unit keeps this bind from replacing a texture a render
+    // pass bound for its next draw.
+    _gpuContext._bindTextureForSetup(target, texture);
+    // texStorage2D on the cube target allocates all six faces (and their
+    // mips). A cube must be square.
+    gl.texStorage2D(
+      target,
+      mipLevelCount,
+      _glFormat.internalFormat,
+      width,
+      height,
+    );
+    // Sensible default sampler state for sampling. Pipelines override
+    // these per `bindTexture` later via sampler objects.
+    gl.texParameteri(
+      target,
+      web.WebGL2RenderingContext.TEXTURE_MIN_FILTER,
+      mipLevelCount > 1
+          ? web.WebGL2RenderingContext.LINEAR_MIPMAP_LINEAR
+          : web.WebGL2RenderingContext.LINEAR,
+    );
+    gl.texParameteri(
+      target,
+      web.WebGL2RenderingContext.TEXTURE_MAG_FILTER,
+      web.WebGL2RenderingContext.LINEAR,
+    );
+    gl.texParameteri(
+      target,
+      web.WebGL2RenderingContext.TEXTURE_WRAP_S,
+      web.WebGL2RenderingContext.CLAMP_TO_EDGE,
+    );
+    gl.texParameteri(
+      target,
+      web.WebGL2RenderingContext.TEXTURE_WRAP_T,
+      web.WebGL2RenderingContext.CLAMP_TO_EDGE,
+    );
+    return texture;
+  }
+
+  void _delete() {
+    if (!_valid) return;
+    _valid = false;
+    final texture = _madeTexture, renderbuffer = _renderbuffer;
+    _madeTexture = null;
+    _renderbuffer = null;
+    if (texture != null) {
+      _gpuContext._state.unbindTexture(texture);
+      _gpuContext._gl.deleteTexture(texture);
+    }
+    if (renderbuffer != null) _gpuContext._gl.deleteRenderbuffer(renderbuffer);
   }
 
   /// Wrapping a `ui.Image`'s backing texture is not possible on this backend:
@@ -238,7 +258,8 @@ final class WebGlTexture extends Texture {
   double _lastAnisotropy = -1;
 
   late final _GlFormat _glFormat;
-  web.WebGLTexture? _texture;
+  web.WebGLTexture? _madeTexture;
+  web.WebGLTexture? get _texture => _madeTexture ??= _allocate();
   web.WebGLRenderbuffer? _renderbuffer;
   bool _valid = false;
 
@@ -368,8 +389,8 @@ final class WebGlTexture extends Texture {
     );
   }
 
-  /// Writes rows [top] to [top] + [rows] of [texels], the whole base level
-  /// at one byte a texel.
+  /// Writes [texels], [rows] whole rows at one byte a texel, into the base
+  /// level from row [top].
   void _overwriteRows(ByteData texels, int top, int rows) {
     if (rows <= 0) return;
     _gpuContext._bindTextureForSetup(glTarget, _texture);
@@ -382,9 +403,7 @@ final class WebGlTexture extends Texture {
       rows.toJS,
       _glFormat.format.toJS,
       _glFormat.type,
-      texels.buffer
-          .asUint8List(texels.offsetInBytes + top * width, rows * width)
-          .toJS,
+      texels.buffer.asUint8List(texels.offsetInBytes, rows * width).toJS,
     );
   }
 
