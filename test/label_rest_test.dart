@@ -78,9 +78,12 @@ bool _paint(
   LabelEngine labels,
   List<LabelCandidate> places, {
   double bearing = 0,
+  double pitch = 0,
+  double? middle,
   int key = 1,
 }) {
-  final x = _size.width / 2 / _world, y = _size.height / 2 / _world;
+  final x = _size.width / 2 / _world;
+  final y = (middle ?? _size.height / 2) / _world;
   final lat = math.atan(_sinh(math.pi * (1 - 2 * y))) * 180 / math.pi;
   final recorder = ui.PictureRecorder();
   final pending = labels.paint(
@@ -95,6 +98,7 @@ bool _paint(
         center: LatLng(lat, x * 360 - 180),
         zoom: _zoom - 1,
         bearing: bearing,
+        pitch: pitch,
       ).view(_size.width, _size.height),
     ),
     sources: [places],
@@ -241,6 +245,18 @@ void main() {
         expect(name.state!.side, 0, reason: 'best late: $late');
       }
     });
+  });
+
+  test('a label the camera flies past is gone at once', () {
+    final engine = _engine()..first = true;
+    final passed = _place('passed', 200, 900);
+    for (var i = 0; i < 3; i++) {
+      _paint(engine, [passed], pitch: 60, middle: 900);
+    }
+    expect(passed.state!.opacity, 1);
+    engine.first = false;
+    _paint(engine, [passed], pitch: 60, middle: 150);
+    expect(passed.state!.opacity, 0);
   });
 
   test('a copy from another tile waits as the name that went does', () async {
