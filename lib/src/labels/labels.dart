@@ -888,7 +888,13 @@ class LabelEngine {
     st
       ..sprite = sprite
       ..spriteKey = key;
-    if (st.placed) _enliven(st);
+    // On a map at rest the placement at its real size comes next, and may
+    // choose another anchor than the one it would be seen at.
+    if (st.placed &&
+        !_view.still &&
+        (_style.symbolOf(st.candidate)?.anchors.isEmpty ?? true)) {
+      _enliven(st);
+    }
     _placeAgain = true;
     _held = false;
     _untargeted = true;
