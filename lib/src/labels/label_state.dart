@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show listEquals;
 
 import 'label_sprites.dart';
+import 'occlusion.dart' show RoofUnder;
 import 'sdf_text.dart';
 import '../style/pins.dart';
 import '../style/sprites.dart';
@@ -39,9 +40,16 @@ sealed class LabelCandidate {
   /// This label when it is a map label at a point, not along a road.
   TileLabel? get point => null;
 
+  /// The state it was last given.
+  LabelState? state;
+
   /// The colours the text was last asked for in, when they come from the
   /// feature. One picture is kept for each.
   int ink = 0;
+
+  /// Its text size as last read, and the layer and zoom it was read for.
+  double sizeRead = 0, sizeZoom = -1;
+  Object? sizeLayer;
 
   late final bool hasText = text.isNotEmpty;
 
@@ -95,6 +103,20 @@ final class TileLabel extends LabelCandidate {
   /// the name is centred. A road named every `symbol-spacing` has one
   /// label per anchor.
   late final double anchorAlong = _along(tile.line, tile.x, tile.y);
+
+  /// The road's direction there on the flat map.
+  late final double anchorAngle = _angleAt(tile.line, anchorAlong);
+
+  static double _angleAt(Float32List? line, double along) {
+    if (line == null) return 0;
+    var walked = 0.0;
+    for (var i = 2; i < line.length; i += 2) {
+      final dx = line[i] - line[i - 2], dy = line[i + 1] - line[i - 1];
+      walked += math.sqrt(dx * dx + dy * dy);
+      if (walked >= along || i + 2 >= line.length) return math.atan2(dy, dx);
+    }
+    return 0;
+  }
 
   static double _along(Float32List? line, double x, double y) {
     if (line == null) return 0;
@@ -202,10 +224,27 @@ class GroundText {
 /// What one label is across frames: whether it is placed, how far it has
 /// faded, and where it sits.
 class LabelState {
-  LabelState(this.candidate);
+  LabelState(this.candidate, this.by)
+    : worldX = candidate.worldX,
+      worldY = candidate.worldY;
+
+  /// The engine whose label it is: two maps may show one candidate.
+  final Object by;
 
   /// Its text laid on the ground, kept while it fits.
   GroundText? ground;
+
+  /// The size its text is drawn at over the size [ground] was laid out at.
+  double drift = 1;
+
+  /// Whether [ground] was found to fit since the label was last placed.
+  bool groundFits = false;
+
+  /// No longer among the engine's states.
+  bool gone = false;
+
+  /// Where it comes among labels of one rank, as one number.
+  double placeKey = 0;
 
   /// How far across its road a road name drawn as an image is moved, in
   /// pixels: its `text-offset` at its size, as placement weighed it.
@@ -215,11 +254,48 @@ class LabelState {
   /// `text-rotation-alignment: viewport-glyph` asks.
   bool glyphsUpright = false;
 
+  /// Whether its anchor, one of several, was chosen by a guess at its size:
+  /// it is not shown there, as an anchor once shown is kept.
+  bool guessed = false;
+
+  /// Whether the last finished placement shows it, and when that last
+  /// changed, in the engine's milliseconds.
+  bool shows = false;
+  int changedAt = -1 << 30;
+
+  /// Whether it came so lately that, on a moving map, it is placed ahead of
+  /// what it would make way for: a label that goes as it comes only blinks.
+  bool fresh = false;
+
+  /// How far it is to fade, set as a placement ends and as the zoom passes
+  /// an edge of its layer's, and whether it is on its way there.
+  double target = 0;
+  bool fading = false;
+
+  /// Whether it goes at once, out of its layer's zooms or no longer listed.
+  bool leaving = false;
+
+  /// What the renderer keeps of its text and of its icon: the number of the
+  /// first piece, below zero for none, and how many.
+  int textNumber = -1, textPieces = 0;
+  int iconNumber = -1, iconPieces = 0;
+
+  /// Whether any of that does not lie or stand on the flat ground, and is
+  /// given again in every frame.
+  bool loose = false;
+
+  /// Its text size before the distance's, when last given or grown.
+  double heldSize = 0;
+
   /// Hidden by a building, as last found.
   bool occluded = false;
 
   /// The [BuildingOcclusion.view] [occluded] was found for.
   int occludedFor = 0;
+  final RoofUnder roof = RoofUnder();
+
+  /// How long the name of a road is on the screen, in logical pixels.
+  double nameLength = 0;
 
   LabelCandidate candidate;
   LabelSprite? sprite;
@@ -239,6 +315,10 @@ class LabelState {
   int keySide = 0;
   double opacity = 0;
   bool placed = false;
+
+  /// Whether the last placement came to it, rather than leaving it out
+  /// unseen, past the most it weighs or behind a hill.
+  bool weighed = false;
   int seenPass = -1;
 
   /// Where it comes in placement: lowest [rank] first, then as the tiles
@@ -248,6 +328,10 @@ class LabelState {
 
   int compareListed(LabelState other) =>
       rank != other.rank ? rank - other.rank : listed - other.listed;
+
+  /// As [compareListed], the [fresh] ones first.
+  int compareToPlace(LabelState other) =>
+      fresh != other.fresh ? (fresh ? -1 : 1) : compareListed(other);
 
   /// Where it falls in its layer's drawing order by screen y.
   double drawY = 0;
@@ -262,8 +346,8 @@ class LabelState {
   double tileWidth = -1;
   double tileRow = 0;
   double tileColumn = 0;
-  double worldX = 0;
-  double worldY = 0;
+  double worldX;
+  double worldY;
 
   /// The angle of the road the text runs along, on the map and on the
   /// screen. The second follows the map's rotation and never reads upside
@@ -296,8 +380,12 @@ class LabelState {
   /// The label's size now over the size its image was drawn at.
   double scale = 1;
 
-  /// How much a tilted map shrinks the label where it stands.
-  double perspective = 1;
+  /// How much a tilted map shrinks the label where it stands, and what the
+  /// placement under way found it to be.
+  double perspective = 1, seenPerspective = 1;
+
+  /// Whether the last frame drew it.
+  bool drawn = false;
 
   /// The text size placement last weighed the label at, in pixels with its
   /// perspective, and the part of [dx] and [dy] that is its translate,
