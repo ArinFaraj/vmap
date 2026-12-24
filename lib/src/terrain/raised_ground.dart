@@ -49,8 +49,13 @@ class RaisedGround {
 
   /// Asks for the heights under [view] and keeps them in [terrain]. Returns
   /// the view over that ground, and whether the ground is still easing to
-  /// its height. The ground has [rise] of its height, and is flat at 0.
-  ({MapView view, bool easing}) raise(MapView view, {double rise = 1}) {
+  /// its height, which without [ease] it takes at once. The ground has [rise]
+  /// of its height, and is flat at 0.
+  ({MapView view, bool easing}) raise(
+    MapView view, {
+    double rise = 1,
+    bool ease = true,
+  }) {
     final terrain = tiles;
     if (_rise > 0) _centre *= rise / _rise;
     _rise = rise;
@@ -86,7 +91,7 @@ class RaisedGround {
     final fixed = centerElevation;
     final centre = fixed != null
         ? _centre = fixed * rise
-        : _centre += (under - _centre) * 0.15;
+        : _centre += (under - _centre) * (ease ? 0.15 : 1);
     final easing = fixed == null && (under - centre).abs() > 0.5;
     final centreTile = terrain.heights.locate(view.centerX, view.centerY, zoom);
     var highest = centreTile?.$1.max ?? 0;
