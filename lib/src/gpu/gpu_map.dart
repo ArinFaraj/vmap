@@ -7,6 +7,7 @@ import 'gpu_shim/gpu.dart' as gpu;
 
 import '../style/expr.dart';
 import '../labels/sdf_text.dart';
+import '../options.dart' show VmapEffects;
 import '../render/map_renderer.dart';
 import '../style/style_model.dart';
 import '../tiles/extrusion.dart' show BuiltExtrusion;
@@ -21,6 +22,7 @@ import 'gpu_frames.dart';
 import 'gpu_map_pass.dart';
 import 'gpu_pipelines.dart';
 import 'sdf_text_gpu.dart';
+import 'slow_gpu.dart';
 import 'terrain_drape.dart';
 
 /// What the renderer draws with once the device has made its pipelines.
@@ -38,7 +40,7 @@ const _bundle = 'packages/vmap/build/shaderbundles/vmap_gpu.shaderbundle';
 /// shader, buildings with a depth buffer. Set it as the engine's renderer;
 /// where Flutter GPU is missing, [create] gives null and the canvas draws.
 class GpuMap extends MapRenderer {
-  GpuMap._(bool multisample, this._heap)
+  GpuMap._(bool multisample, this._heap, [this._effects = VmapEffects.auto])
     : _frames = GpuFrames(multisample: multisample);
 
   /// A renderer drawing with [library], its frames counted in [heap].
@@ -49,10 +51,13 @@ class GpuMap extends MapRenderer {
   /// A renderer when this device runs Flutter GPU, otherwise null. With
   /// [multisample] false edges are cut at pixel centres, as MapLibre draws
   /// without its `antialias` option; the web never multisamples.
-  static GpuMap? create({bool multisample = true}) {
+  static GpuMap? create({
+    bool multisample = true,
+    VmapEffects effects = VmapEffects.auto,
+  }) {
     try {
       gpu.gpuContext;
-      return GpuMap._(multisample, GpuHeap()).._load();
+      return GpuMap._(multisample, GpuHeap(), effects).._load();
     } catch (_) {
       return null;
     }
@@ -68,6 +73,9 @@ class GpuMap extends MapRenderer {
     final sdf = _ready()?.sdf;
     return sdf != null && sdf.ready ? sdf : null;
   }
+
+  final VmapEffects _effects;
+  final SlowGpu _slow = SlowGpu();
 
   final GpuHeap _heap;
   final GpuFrames _frames;
@@ -260,10 +268,7 @@ class GpuMap extends MapRenderer {
           _frames.multisamples &&
           (view.globe != null ||
               terrain != null ||
-              (view.pitch > 0 &&
-                  sheet.extrusions.any(
-                    (e) => styleZoom >= e.minZoom && styleZoom < e.maxZoom,
-                  )));
+              (view.pitch > 0 && sheet.extrusions.any(f.shows)));
     // Making a pipeline compiles its shaders on this thread, which on iOS
     // is the app's main thread. The first frame makes only the pipelines it
     // draws with, the second warms up the rest into the spare frame, which
@@ -271,7 +276,9 @@ class GpuMap extends MapRenderer {
     // labels are shown, its labels on the canvas until then.
     if (_frame >= 2 && !_warm) _warmUp(device);
     if (_frame >= 3 && f.labelsVisible) sdf.build();
-    if (_frames.showAgain(view, _frame)) {
+    final again = _frames.showAgain(view, _frame);
+    if (_effects == VmapEffects.auto && city.mapped) _slow.count(late: again);
+    if (again) {
       f.stats.gpuFramesReused++;
       return true;
     }
@@ -304,6 +311,11 @@ class GpuMap extends MapRenderer {
       traced('vmap.gpu.drape', () => drape.drawAtlas(buffers, f));
     }
     final lit = sheet.look != null && globe == null;
+    city.casts = switch (_effects) {
+      VmapEffects.full => true,
+      VmapEffects.reduced => false,
+      VmapEffects.auto => !_slow.found,
+    };
     final lightWaits =
         lit &&
         traced('vmap.gpu.light', () => city.update(device, buffers, f, clip));
@@ -382,7 +394,7 @@ class GpuMap extends MapRenderer {
     final RenderFrame(:sheet, :context) = f;
     final flat = layout == _Layout.flat;
     final splits = flat ? _FlatSplits(layers, sheet.labelsRun) : null;
-    var laid = !flat || sheet.look == null;
+    var laid = !flat || sheet.look == null || !(_made?.city.lays ?? false);
     for (final (index, run) in sheet.runs.indexed) {
       final vector = run.source >= 0;
       final heat = heats[run];

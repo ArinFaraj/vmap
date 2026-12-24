@@ -37,6 +37,16 @@ class CityLight {
   final Stopwatch _clock = Stopwatch();
   bool _mapped = false;
 
+  /// Whether the last frame read the light map.
+  bool get mapped => _mapped;
+
+  /// Whether buildings cast shadows; without, the light map is let go.
+  bool casts = true;
+
+  /// Whether the last frame has shadows or haze for the ground.
+  bool get lays => _mapped || _hazy > 0;
+  double _hazy = 0;
+
   /// Times the light map was made, for the bench.
   static int made = 0;
 
@@ -100,7 +110,7 @@ class CityLight {
 
     final layers = [
       for (final e in sheet.extrusions)
-        if (f.styleZoom >= e.minZoom && f.styleZoom < e.maxZoom) e,
+        if (f.looksAfter(e) && f.shows(e)) e,
     ];
     final tiles = <TileDraw>{
       for (final e in layers)
@@ -112,7 +122,12 @@ class CityLight {
                   device.drawn(d) != null)
                 d,
     };
-    _mapped = width > 0 && tiles.isNotEmpty;
+    _mapped = casts && width > 0 && tiles.isNotEmpty;
+    if (!casts && _cast != null) {
+      _cast = _soft = null;
+      _place0 = null;
+      _held = const {};
+    }
     if (_mapped) {
       final place = Object.hash(_half, _nearX, _nearY, _farX, _farY, sun);
       final held = {for (final d in tiles) d.tile};
@@ -216,24 +231,8 @@ class CityLight {
         final data = device.drawn(d)!;
         for (final b in data.buildings) {
           final e = b.extrusion;
-          if (!buckets.contains(e.bucket) || e.indexCount == 0) continue;
-          pass
-            ..bindVertexBuffer(
-              gpu.BufferView(
-                data.buffer!,
-                offsetInBytes: b.offset,
-                lengthInBytes: e.vertexBytes,
-              ),
-            )
-            ..bindIndexBuffer(
-              gpu.BufferView(
-                data.indexBuffer!,
-                offsetInBytes: b.indexOffset,
-                lengthInBytes: e.indexCount * e.indexSize,
-              ),
-              e.indexSize == 2 ? gpu.IndexType.int16 : gpu.IndexType.int32,
-            )
-            ..drawIndexed(e.indexCount);
+          if (!buckets.contains(e.bucket)) continue;
+          b.draw(pass, data);
         }
       }
     }
@@ -287,11 +286,14 @@ class CityLight {
     final view = f.view;
     final haze = Rgba.of(f.sheet.sky!.fogColor(f.context)) ?? look.shade;
     final metre = _perMetre / _world / _half;
-    final hazy = ((view.pitch - 20) / 25).clamp(0.0, 1.0);
+    final hazy = _hazy = ((view.pitch - 20) / 25).clamp(0.0, 1.0);
+    // The light map holds the buildings at their full height, so its
+    // shadows come in as they near it.
+    final risen = f.standing * f.standing;
     _look.setAll(0, [
-      sun.$1, sun.$2, sun.$3, look.shadow, //
+      sun.$1, sun.$2, sun.$3, look.shadow * risen, //
       ...look.sun, metre,
-      ...look.sky, look.occlusion,
+      ...look.sky, look.occlusion * risen,
       ...look.bounce, 0,
       haze.r, haze.g, haze.b, look.haze * hazy,
       look.hazeFrom, look.hazeTo, 1 / 260, 0,

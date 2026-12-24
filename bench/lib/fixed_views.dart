@@ -140,7 +140,7 @@ class _Run {
             terrain: const {'source': 'heights', 'exaggeration': 1.2},
           )
         : const VmapOverlay(),
-    rendering: const VmapRenderOptions(),
+    rendering: const VmapRenderOptions(effects: VmapEffects.full),
   )..onError = (error) => _errors.add('$error');
   final List<String> _errors = [];
   ui.Image? _last;

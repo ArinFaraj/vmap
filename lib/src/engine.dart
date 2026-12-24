@@ -78,7 +78,10 @@ class VmapEngine extends ChangeNotifier {
        _renderer =
            debugRenderer ??
            (rendering.renderer == VmapRenderer.gpu
-               ? GpuMap.create(multisample: rendering.antialias)
+               ? GpuMap.create(
+                   multisample: rendering.antialias,
+                   effects: rendering.effects,
+                 )
                : null) {
     _labels.stateOf = (source, id) => _states.at(_sources[source].def.name, id);
     if (rendering.renderer == VmapRenderer.gpu && _renderer == null) {

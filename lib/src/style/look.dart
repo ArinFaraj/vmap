@@ -17,6 +17,9 @@ class MapLook {
     required this.hazeFrom,
     required this.hazeTo,
     required this.thinRim,
+    required this.buildings,
+    required this.zooms,
+    required this.pitches,
   });
 
   static const key = 'vmap:look';
@@ -28,6 +31,11 @@ class MapLook {
       for (final v in json[name]! as List) (v as num).toDouble(),
     ];
     double number(String name) => (json[name]! as num).toDouble();
+    (double, double) pair(String name) {
+      final [a, b] = light(name);
+      return (a, b);
+    }
+
     final context = EvalContext();
     Rgba color(String name) =>
         Rgba.of(compileExpr(json[name])(context)) ?? const Rgba(0, 0, 0, 1);
@@ -44,6 +52,9 @@ class MapLook {
       hazeFrom: number('haze-from'),
       hazeTo: number('haze-to'),
       thinRim: json['thin-rim'] == true,
+      buildings: json['buildings']! as String,
+      zooms: pair('building-zooms'),
+      pitches: pair('building-pitches'),
     );
   }
 
@@ -63,4 +74,20 @@ class MapLook {
 
   /// The globe's thin rim of air.
   final bool thinRim;
+
+  /// The id of the layer of buildings this lights. They rise over [zooms]
+  /// and as the map tilts over [pitches], from nothing to their full height.
+  final String buildings;
+  final (double, double) zooms, pitches;
+
+  /// How much of their height the buildings have at style zoom [zoom] on a
+  /// map tilted [pitch] degrees, from 0 to 1.
+  double standing(double zoom, double pitch) =>
+      _ease(zooms, zoom) * _ease(pitches, pitch);
+
+  static double _ease((double, double) over, double v) {
+    final (from, to) = over;
+    final t = ((v - from) / (to - from)).clamp(0.0, 1.0);
+    return t * t * (3 - 2 * t);
+  }
 }
