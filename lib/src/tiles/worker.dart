@@ -1008,7 +1008,7 @@ Future<void> tileWorkerMain(
               const [],
               built.extrusions,
               built.gpu,
-            );
+            )..labelsFollow = true;
           }
           traceInstant(
             'vmap.tile.built',

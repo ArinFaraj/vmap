@@ -88,6 +88,10 @@ class BuiltTile {
   /// Whether the tile was built without its buildings.
   bool lacksBuildings = false;
 
+  /// Whether its labels follow, once the glyph ranges they are measured
+  /// with are here.
+  bool labelsFollow = false;
+
   /// Names every label for the tile at [z], [x], [y]. A point's place is
   /// taken to [grid] steps across the world: coarse for vector tiles, where
   /// a place sits a little differently from zoom to zoom, fine for an app's
@@ -144,6 +148,7 @@ class BuiltTile {
     _glyphMessage(),
     gpu?.toMessage(),
     lacksBuildings,
+    labelsFollow,
   ];
 
   /// Every label's shaped glyphs in one buffer, so a tile of hundreds of
@@ -175,6 +180,7 @@ class BuiltTile {
       final glyphPack,
       final gpu,
       final bool lacksBuildings,
+      final bool labelsFollow,
     ]) {
       final glyphs = glyphPack == null
           ? null
@@ -201,74 +207,76 @@ class BuiltTile {
       }
 
       return BuiltTile(
-        [
-          for (final m in meshes)
-            switch (m) {
-              [
-                final int bucket,
-                final Object positions,
-                final extrusions,
-                final Object indices,
-                final distances,
-                final Map? props,
-                final offsets,
-              ] =>
-                BuiltMesh(
-                  bucket,
-                  MeshChunk(
-                    unpackFloats(positions),
-                    _floats(extrusions),
-                    unpackShorts(indices),
-                    _floats(distances),
-                    _floats(offsets),
+          [
+            for (final m in meshes)
+              switch (m) {
+                [
+                  final int bucket,
+                  final Object positions,
+                  final extrusions,
+                  final Object indices,
+                  final distances,
+                  final Map? props,
+                  final offsets,
+                ] =>
+                  BuiltMesh(
+                    bucket,
+                    MeshChunk(
+                      unpackFloats(positions),
+                      _floats(extrusions),
+                      unpackShorts(indices),
+                      _floats(distances),
+                      _floats(offsets),
+                    ),
+                    props?.cast<String, Object?>(),
                   ),
-                  props?.cast<String, Object?>(),
-                ),
-              _ => throw FormatException('Not a mesh of a built tile: $m'),
-            },
-        ],
-        [
-          for (final l in labels)
-            switch (l) {
-              [
-                final int layer,
-                final int priority,
-                final String text,
-                final num x,
-                final num y,
-                final Float32List? line,
-                final String icon,
-                final num angle,
-                final bool spaced,
-                final String key,
-                final bool turns,
-                final Map? props,
-                final List? shaped,
-              ] =>
-                BuiltLabel(
-                    layer,
-                    priority,
-                    text,
-                    x.toDouble(),
-                    y.toDouble(),
-                    line == null ? null : ownFloats(line),
-                    icon: icon,
-                    angle: angle.toDouble(),
-                    spaced: spaced,
-                    turns: turns,
-                  )
-                  ..key = key
-                  ..props = props?.cast<String, Object?>()
-                  ..shaped = shapedOf(shaped),
-              _ => throw FormatException('Not a label of a built tile: $l'),
-            },
-        ],
-        [
-          for (final e in extrusions)
-            BuiltExtrusion.fromMessage(e as List<Object?>),
-        ],
-        gpu == null ? null : GpuStream.fromMessage(gpu as List<Object?>),
-      )..lacksBuildings = lacksBuildings;
+                _ => throw FormatException('Not a mesh of a built tile: $m'),
+              },
+          ],
+          [
+            for (final l in labels)
+              switch (l) {
+                [
+                  final int layer,
+                  final int priority,
+                  final String text,
+                  final num x,
+                  final num y,
+                  final Float32List? line,
+                  final String icon,
+                  final num angle,
+                  final bool spaced,
+                  final String key,
+                  final bool turns,
+                  final Map? props,
+                  final List? shaped,
+                ] =>
+                  BuiltLabel(
+                      layer,
+                      priority,
+                      text,
+                      x.toDouble(),
+                      y.toDouble(),
+                      line == null ? null : ownFloats(line),
+                      icon: icon,
+                      angle: angle.toDouble(),
+                      spaced: spaced,
+                      turns: turns,
+                    )
+                    ..key = key
+                    ..props = props?.cast<String, Object?>()
+                    ..shaped = shapedOf(shaped),
+                _ => throw FormatException('Not a label of a built tile: $l'),
+              },
+          ],
+          [
+            for (final e in extrusions)
+              BuiltExtrusion.fromMessage(e as List<Object?>),
+          ],
+          gpu == null ? null : GpuStream.fromMessage(gpu as List<Object?>),
+        )
+        ..lacksBuildings = lacksBuildings
+        ..labelsFollow = labelsFollow;
     }
     throw FormatException('Not a built tile: ${message.length} fields');
   }

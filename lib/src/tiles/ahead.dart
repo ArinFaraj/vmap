@@ -163,8 +163,11 @@ class AheadTiles {
   void ask(Object? message) {
     final wire = message! as List<Object?>;
     if (wire[1] == 'build') {
-      final BuildTile(:job, :tile) = WorkerRequest.fromWire(wire) as BuildTile;
-      if (_coming.contains(tile) && !_handed.contains(tile)) {
+      final BuildTile(:job, :tile, :parts) =
+          WorkerRequest.fromWire(wire) as BuildTile;
+      if (parts.hasGround &&
+          _coming.contains(tile) &&
+          !_handed.contains(tile)) {
         if (_built.containsKey(tile)) return _hand(tile, job);
         _asked[tile] = job;
         return;
