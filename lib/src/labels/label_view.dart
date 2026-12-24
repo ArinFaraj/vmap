@@ -210,6 +210,24 @@ class LabelView {
     return turn;
   }
 
+  /// Whether a line through [wx], [wy] at [angle] on the flat map runs
+  /// leftwards on the screen.
+  bool runsLeft(double wx, double wy, double angle) {
+    final view = tilted;
+    final keepX = x, keepY = y, keepRatio = ratio, keepDepth = depth;
+    final step = 8 / view.worldSize;
+    final dx = math.cos(angle) * step, dy = math.sin(angle) * step;
+    project(wx - dx, wy - dy);
+    final from = x;
+    project(wx + dx, wy + dy);
+    final left = x < from;
+    x = keepX;
+    y = keepY;
+    ratio = keepRatio;
+    depth = keepDepth;
+    return left;
+  }
+
   /// [screenAngle] turned by half a turn where needed so text along it
   /// reads left to right: between minus and plus a quarter turn. With
   /// [keep] false it is only brought between minus and plus a half turn.

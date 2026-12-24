@@ -30,6 +30,9 @@ class RoadPlacement {
   final PointLabels _points;
   final LabelStyle _style;
 
+  /// Nine points of the path being weighed, x and y in turn.
+  final Float64List _path = Float64List(18);
+
   /// With the debug view on, the collision circles of names along lines as
   /// the last placement laid them: x, y, radius and 1 when the name ran
   /// into something.
@@ -236,8 +239,9 @@ class RoadPlacement {
     // The path from the first glyph's middle to the last's on the screen:
     // laid on the ground and projected for text pitched with the map, as
     // MapLibre lays it in its label plane, else along the road on screen.
-    final path = <double>[];
     const samples = 8;
+    final path = _path;
+    var filled = 0;
     if (st.onGround) {
       _view.project(st.worldX, st.worldY);
       final k =
@@ -264,9 +268,8 @@ class RoadPlacement {
           wy = st.worldY + sn * along + c * lift * k;
         }
         _view.project(wx, wy);
-        path
-          ..add(_view.x + shiftX)
-          ..add(_view.y + shiftY);
+        path[filled++] = _view.x + shiftX;
+        path[filled++] = _view.y + shiftY;
       }
     } else {
       OffsetLine? line;
@@ -282,13 +285,11 @@ class RoadPlacement {
         final along = first + (last - first) * q / samples;
         if (line != null) {
           line.at(along, at);
-          path
-            ..add(at[0] + shiftX)
-            ..add(at[1] + shiftY);
+          path[filled++] = at[0] + shiftX;
+          path[filled++] = at[1] + shiftY;
         } else {
-          path
-            ..add(sx + cos * along - sin * lift)
-            ..add(sy + sin * along + cos * lift);
+          path[filled++] = sx + cos * along - sin * lift;
+          path[filled++] = sy + sin * along + cos * lift;
         }
       }
     }

@@ -34,7 +34,24 @@ class BuildingOcclusion {
 
   /// Takes this frame's [view] and the [tiles] on screen. Buildings count
   /// once the zoom is in their layer's range.
+  ///
+  /// Nothing is worked out until a placement asks: most frames place none.
   void update(
+    MapView view,
+    Iterable<TileDraw> tiles,
+    StyleSheet sheet,
+    double styleZoom,
+  ) => _pending = () => _update(view, tiles, sheet, styleZoom);
+
+  void Function()? _pending;
+
+  void _settle() {
+    final update = _pending;
+    _pending = null;
+    update?.call();
+  }
+
+  void _update(
     MapView view,
     Iterable<TileDraw> tiles,
     StyleSheet sheet,
@@ -42,7 +59,7 @@ class BuildingOcclusion {
   ) {
     _buildings.clear();
     _view = view;
-    this.view = 0;
+    _stamp = 0;
     if (view.pitch < 15) return;
     final eye = view.eye;
     final shown = {
@@ -57,16 +74,22 @@ class BuildingOcclusion {
       }
     }
     _perMetre = perMetreAt(view);
-    this.view = Object.hash(eye.x, eye.y, eye.height, _buildings.length);
+    _stamp = Object.hash(eye.x, eye.y, eye.height, _buildings.length);
   }
 
   /// Which camera and buildings the answers of [hides] hold for: an answer
   /// found for the same value still stands.
-  int view = 0;
+  int get view {
+    _settle();
+    return _stamp;
+  }
+
+  int _stamp = 0;
 
   /// Whether a building hides the ground point [wx], [wy], in fractions of
   /// the world, or null once this placement's budget is spent.
   bool? hides(double wx, double wy) {
+    _settle();
     final view = _view;
     if (view == null || _buildings.isEmpty) return false;
     if (_spent > _budget) return null;

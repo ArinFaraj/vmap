@@ -208,7 +208,8 @@ class LabelEngine {
     _style,
     glyphs,
   );
-  late final PointLabels _points = PointLabels(_view, _boxes, _roads, _style);
+  late final PointLabels _points = PointLabels(_view, _boxes, _roads, _style)
+    ..hidden = _behindBuilding;
   late final RoadPlacement _road = RoadPlacement(
     _view,
     _boxes,
@@ -287,6 +288,10 @@ class LabelEngine {
   /// MapLibre's cross tile index does, so two places of one name both show.
   /// Null when another tile's copy of the same label came first this pass.
   LabelState? _stateFor(LabelCandidate c, double world) {
+    final last = c.state;
+    if (last != null && !last.gone && identical(last.candidate, c)) {
+      return last.seenPass == _placing ? null : last;
+    }
     const near = _sameLabelPx * _sameLabelPx;
     final same = _states[c.key] ??= [];
     for (final st in same) {
@@ -365,6 +370,9 @@ class LabelEngine {
   void clear() {
     _sprites.clear();
     _painter.dropPins();
+    for (final st in _allStates) {
+      st.gone = true;
+    }
     _states.clear();
     _frameStates.clear();
     _live.clear();
@@ -730,18 +738,24 @@ class LabelEngine {
         final sy = _view.y;
         if (_view.ratio < _perspectiveCutoff) continue;
         if (noRoads && c.road != null) continue;
-        final reach = margin + _style.reach(c, styleZoom);
-        if (sx < -reach ||
-            sy < -reach ||
-            sx > size.width + reach ||
-            sy > size.height + reach) {
-          continue;
+        if (sx < -margin ||
+            sy < -margin ||
+            sx > size.width + margin ||
+            sy > size.height + margin) {
+          final reach = margin + _style.reach(c, styleZoom);
+          if (sx < -reach ||
+              sy < -reach ||
+              sx > size.width + reach ||
+              sy > size.height + reach) {
+            continue;
+          }
         }
         final st = _stateFor(c, world);
         if (st == null) continue;
         if (!st.glyphsAsked && st.sprite == null && c.hasText) {
           st.glyphsAsked = _askGlyphs(c);
         }
+        c.state = st;
         st
           ..seenPass = _placing
           ..seenPerspective = _view.ratio
@@ -834,19 +848,8 @@ class LabelEngine {
         st.occluded = _view.behindHill(c.worldX, c.worldY);
       } else if (!_marker(c)) {
         st.occluded = false;
-      } else if (st.occludedFor != occlusion.view) {
-        // Past the time budget a label keeps what it had, and placing again
-        // asks the rest, until every label has its answer for this camera.
-        final hidden = occlusion.hides(c.worldX, c.worldY);
-        if (hidden == null) {
-          _placeAgain = true;
-        } else {
-          st
-            ..occluded = hidden
-            ..occludedFor = occlusion.view;
-        }
       }
-      if (st.occluded) {
+      if (st.occluded && _view.ground != null) {
         st.placed = false;
         continue;
       }
@@ -915,10 +918,29 @@ class LabelEngine {
     _undressed = _unordered = true;
     _pass = _placing;
     _states.removeWhere((_, same) {
-      same.removeWhere((st) => st.seenPass != _pass && !st.live);
+      same.removeWhere((st) => st.gone = st.seenPass != _pass && !st.live);
       return same.isEmpty;
     });
     _sprites.trim(_pass);
+  }
+
+  /// Whether a building hides the marker [st], asked only of one that
+  /// would show. Past the time budget a label keeps what it had, and placing
+  /// again asks the rest, until every label has its answer for this camera.
+  bool _behindBuilding(LabelState st) {
+    if (_view.ground != null || !_marker(st.candidate)) return false;
+    if (st.occludedFor != occlusion.view) {
+      final c = st.candidate;
+      final hidden = occlusion.hides(c.worldX, c.worldY);
+      if (hidden == null) {
+        _placeAgain = true;
+      } else {
+        st
+          ..occluded = hidden
+          ..occludedFor = occlusion.view;
+      }
+    }
+    return st.occluded;
   }
 
   /// Places [st] in its writing mode; true when it shows.
@@ -968,6 +990,7 @@ class LabelEngine {
 
     st
       ..placed = false
+      ..groundFits = false
       ..showText = c.hasText
       ..showIcon = false;
     final placed = road != null

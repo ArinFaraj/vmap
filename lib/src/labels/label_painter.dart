@@ -155,6 +155,46 @@ class LabelPainter {
     );
   }
 
+  final Expando<ui.Rect> _padded = Expando();
+  final SdfLook _faded = SdfLook(Float32List(4), null, 0, 0, 1);
+
+  /// Queues [st]'s [icon] when it is a plain picture upright on a moving
+  /// map, as most are, which needs none of what [paintIcon] weighs.
+  bool _plainIcon(LabelState st, SpriteImage icon, SymbolLayer? symbol) {
+    final gpu = _view.sdf, c = st.candidate;
+    if (gpu == null ||
+        symbol == null ||
+        _view.still ||
+        icon.sdf ||
+        symbol.textFit ||
+        st.iconOnGround ||
+        c is! TileLabel ||
+        c.tile.line != null ||
+        c.tile.turns ||
+        c.tile.angle != 0) {
+      return false;
+    }
+    _view.project(st.worldX, st.worldY);
+    final from = icon.source;
+    final kx = st.iconW / from.width, ky = st.iconH / from.height;
+    if (!(kx > 0) || !(ky > 0)) return false;
+    _faded.ink[3] = st.opacity * st.iconOpacity;
+    return gpu.icon(
+      _padded[icon] ??= from.inflate(1),
+      from,
+      _view.x + st.iconDx - st.iconW / 2 - kx,
+      _view.y + st.iconDy - st.iconH / 2 - ky,
+      kx,
+      0,
+      0,
+      ky,
+      sdf: false,
+      linear: true,
+      look: _faded,
+      layer: c.tile.layer,
+    );
+  }
+
   /// Draws [st]'s icon from the sprite sheet, tinted by its layer's paint
   /// read in [tint] when it is an SDF icon.
   void paintIcon(
@@ -165,6 +205,7 @@ class LabelPainter {
     SymbolLayer? symbol,
     EvalContext? tint,
   ) {
+    if (_plainIcon(st, icon, symbol)) return;
     _imagePaint.color = ui.Color.fromRGBO(
       255,
       255,
