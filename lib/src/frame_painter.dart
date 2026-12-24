@@ -28,7 +28,7 @@ import 'tiles/tile_fade.dart';
 import 'tiles/tiles.dart';
 import 'render/zoom_history.dart';
 
-const int _labelBudgetMicros = 1000;
+const int _labelBudgetMicros = 1000, _movingLabelMicros = 400;
 
 /// Saves [canvas] and turns it so the unrolled picture of [view] lands
 /// where its [MapView.roll] puts it.
@@ -146,6 +146,7 @@ class FramePainter {
   int _lastPaintMicros = 0;
   int _buildingMicros = 0;
   double _lastZoom = 0;
+  (double, ui.Offset, double, double)? _lastAt;
   final ZoomHistory _zoomHistory = ZoomHistory();
   final Atmosphere _atmosphere = Atmosphere();
   late final Backdrop _backdrop = Backdrop(_context);
@@ -215,7 +216,17 @@ class FramePainter {
       ..nowMs = _clock.elapsedMilliseconds.toDouble();
     _zoomHistory.update(styleZoom, now);
     _backdrop.startFrame();
-    _budget.start(zooming: (camera.zoom - _lastZoom).abs() > 0.002);
+    final at = (
+      camera.zoom,
+      camera.origin,
+      camera.view.pitch,
+      camera.view.bearing,
+    );
+    _budget.start(
+      zooming: (camera.zoom - _lastZoom).abs() > 0.002,
+      moving: _settled && at != _lastAt,
+    );
+    _lastAt = at;
     final gpu = _gpu;
     _use(gpu != null && gpu.supports(sheet) ? gpu : _canvas);
     if (drawsWithCanvas) {
@@ -621,7 +632,11 @@ class FramePainter {
           _markerLabels.length,
       background: sheet.background(_context)?.toArgb() ?? 0xFFFFFFFF,
       dt: f.dt,
-      rasterBudgetMicros: _budget.spent > 1000 ? 1 : _labelBudgetMicros,
+      rasterBudgetMicros: _budget.spentUp
+          ? 1
+          : _budget.moving
+          ? _movingLabelMicros
+          : _labelBudgetMicros,
       styleNowMs: _clock.elapsedMilliseconds.toDouble(),
       zooming: _budget.zooming,
       terrain: f.terrain,
@@ -773,7 +788,7 @@ class FramePainter {
   static const int _firstMicros = 12000;
 
   void _prepare(LoadedTile tile, double scale) {
-    final micros = _settled ? FrameBudget.micros : _firstMicros;
+    final micros = _settled ? _budget.micros : _firstMicros;
     if (_budget.spent >= micros) return;
     final started = _clock.elapsedMicroseconds;
     tile.prepare(
