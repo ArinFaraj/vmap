@@ -73,10 +73,19 @@ out vec4 v_rect;
 out vec4 v_sphere;
 out vec3 v_camera;
 
-// The two numbers packed in v, the second in units of [unit].
+// The two numbers packed in v, the second in units of [unit]. Some phone GPUs
+// round the division past a whole number: what is left over then says so.
 vec2 halves(float v, float unit) {
   float high = floor(v / unit);
-  return vec2(v - high * unit, high);
+  float low = v - high * unit;
+  float carry = step(unit - 0.5, low) - step(low, -0.5);
+  return vec2(low - carry * unit, high + carry);
+}
+
+// The colour packed in v as red plus 256 green plus 65536 blue.
+vec3 unpack_rgb(float v) {
+  vec2 blue = halves(v, 65536.0);
+  return vec3(halves(blue.x, 256.0), blue.y) / 255.0;
 }
 
 float height_at(vec2 p) {
@@ -127,16 +136,12 @@ void main() {
   float turn = py.y + rest.y * 128.0 + (words.y < 0.0 ? 512.0 : 0.0);
   bool roof = turn < 0.5;
   float angle = (turn - 1.0) / 1020.0 * 2.0 * PI;
-  bool patterned = words.w < 0.0;
+  bool patterned = words.w < -0.5;
   vec2 wrap = halves(-1.0 - words.w, 262144.0);
   vec3 s = tile_info.tile.z > 0.0
       ? to_sphere(position.xy + tile_info.shift.xy)
       : vec3(0.0);
-  float rgb = max(words.w, 0.0);
-  float b = floor(rgb / 65536.0);
-  float g = floor((rgb - b * 65536.0) / 256.0);
-  float r = rgb - b * 65536.0 - g * 256.0;
-  vec3 color = vec3(r, g, b) / 255.0;
+  vec3 color = unpack_rgb(max(words.w, 0.0));
   // MapLibre's fill-extrusion lighting.
   float value = dot(color, vec3(0.2126, 0.7152, 0.0722));
   vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(cos(angle), sin(angle), 0.0);
