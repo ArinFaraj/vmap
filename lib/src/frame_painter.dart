@@ -590,12 +590,19 @@ class FramePainter {
     final shown = [
       for (final s in _sources) ...[...s.shown.ideal, ...s.shown.fallback],
     ];
-    _labels.occlusion.update(view, shown, sheet, f.styleZoom);
+    _labels.occlusion.update(
+      view,
+      shown,
+      sheet,
+      f.styleZoom,
+      standing: f.standing,
+    );
     if (_transitions.isNotEmpty &&
         _transitions.touches({for (final s in sheet.symbols) s.id})) {
       _labels.placeNow();
     }
     final recorder = f.textInMap ? ui.PictureRecorder() : null;
+    _labels.first = !_settled;
     final moving = _labels.paint(
       recorder == null ? f.canvas : ui.Canvas(recorder),
       camera,

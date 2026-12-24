@@ -259,6 +259,11 @@ class VectorLayers {
           final offset => compileExpr(offset),
         },
         heightFromSea: layout['symbol-height-anchor'] == 'absolute',
+        hiddenByBuildings: switch (layer.raw['metadata']) {
+          final Map metadata =>
+            metadata[SymbolLayer.hiddenByBuildingsKey] == true,
+          _ => false,
+        },
         maxBend: switch (asNumber(layout['text-max-angle'])) {
           final degrees? => degrees * math.pi / 180,
           null => null,

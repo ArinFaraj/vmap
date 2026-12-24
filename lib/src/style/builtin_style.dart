@@ -1,6 +1,7 @@
 import 'hills.dart';
 import 'look.dart';
 import 'palette.dart';
+import 'style_model.dart' show SymbolLayer;
 
 /// The package's own style as a MapLibre style document, for tiles in the
 /// OpenMapTiles schema.
@@ -364,6 +365,7 @@ Map<String, Object?> builtInStyle(
       'minzoom': minZoom,
       'maxzoom': ?maxZoom,
       'filter': filter,
+      if (line) 'metadata': const {SymbolLayer.hiddenByBuildingsKey: true},
       'layout': {
         'text-field': [
           'coalesce',
