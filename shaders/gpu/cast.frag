@@ -5,7 +5,7 @@ out vec4 frag_color;
 // green.
 void main() {
   float h = clamp(v_height, 0.0, 1000.0) + 0.002;
-  float low = mod(floor(h * 64.0), 256.0);
-  float high = floor(h / 4.0);
-  frag_color = vec4(high / 255.0, low / 255.0, 0.0, 1.0);
+  float all = floor(h * 64.0);
+  float high = floor((all + 0.5) / 256.0);
+  frag_color = vec4(high / 255.0, (all - high * 256.0) / 255.0, 0.0, 1.0);
 }
