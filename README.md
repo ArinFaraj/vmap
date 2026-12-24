@@ -450,8 +450,7 @@ Vmap(
 
 The loading builder covers the map until it first draws tiles. `onError`
 hears every style, tile, sprite, font or GPU failure; the map keeps retrying
-where that can help. GeoJSON named by an address is the exception: when it
-cannot be read it draws nothing, and `onError` does not hear of it.
+where that can help.
 
 ## The web
 

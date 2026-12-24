@@ -1,9 +1,8 @@
 ## Unreleased
 
-- Tiles take about half the GPU memory: buildings 24 bytes a vertex instead of
-  52, fills and lines 16 instead of 24, indices 16 bits instead of 32. Ten
-  zoom 14 tiles of Paris go from 134 to 66 MB. A dense tile takes a few more
-  draw calls.
+- Tiles take about half the GPU memory: buildings 20 bytes a vertex instead of
+  52, fills and lines 16 instead of 24, indices 16 bits instead of 32 but in
+  the densest tiles. Ten zoom 14 tiles of Paris go from 134 to 68 MB.
 - Geometry further than two tiles from its own is cut off there, as MapLibre
   does.
 - Over terrain, raster, hillshade and background layers keep their place in
@@ -15,6 +14,8 @@
   `fill-layer-opacity` or `line-layer-opacity`.
 - `onError` hears a source that could not start, with its address, and the
   loading cover goes.
+- GeoJSON named by an address reports a failed download, or an answer that is
+  not GeoJSON, like any other source, and is asked for again.
 - A style that could not be loaded is asked for again until it loads.
 - Fixed: a request that hung while connecting, as behind a silent proxy, never
   timed out and kept its place in the queue.

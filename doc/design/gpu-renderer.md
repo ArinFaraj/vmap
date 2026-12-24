@@ -80,8 +80,19 @@ gradient, has a fifth float for the second of them, and the shader build
 The shader puts a line vertex at `base + extrusion * halfWidth[slot]`, so
 a width change is a uniform write, not a rebuild.
 
-A building vertex is six floats (`BuiltExtrusion`). Indices are 16 bits, so a
-draw names at most 65,535 vertices and a dense tile takes a few more draws.
+A building vertex is five floats (`BuiltExtrusion`): x and y, 17 bits each,
+with how much of the light a wall keeps and part of the way it faces above
+them; the height; the colour, or for a pattern its index and the place round
+the building; and the middle of the building with the rest of the way it
+faces.
+
+Indices are 16 bits, and 32 in a tile whose stream or buildings have more
+than 65,535 vertices, so either is one draw however dense the tile is.
+
+A division on some phone GPUs rounds past a whole number. A shader therefore
+splits a packed float with `halves`, which reads from what is left over
+whether that happened, compares what it unpacked with half a unit to spare,
+and unpacks before interpolation, never after it.
 
 ## Clipping
 
