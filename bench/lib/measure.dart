@@ -1,6 +1,8 @@
 // ignore_for_file: implementation_imports, avoid_print
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as dev;
+import 'dart:isolate';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -40,6 +42,20 @@ Future<void> run() async {
     }
     await one(v);
   }
+}
+
+final _client = HttpClient();
+Future<int> heapUsed() async {
+  final info = await dev.Service.getInfo();
+  final id = dev.Service.getIsolateId(Isolate.current)!;
+  final req = await _client.getUrl(
+    info.serverUri!.resolve('getMemoryUsage?isolateId=${Uri.encodeComponent(id)}'),
+  );
+  final res = await req.close();
+  final body = await res.transform(utf8.decoder).join();
+  final m = jsonDecode(body) as Map;
+  if (m['result'] == null) throw body;
+  return ((m['result'] as Map)['heapUsage'] as num).toInt();
 }
 
 Future<void> one(V v) async {
@@ -140,6 +156,28 @@ Future<void> one(V v) async {
     };
   }
 
+  for (final moving in [false, true]) {
+    try {
+      final base = <int>[], one = <int>[];
+      for (var i = 0; i < 25; i++) {
+        final a = await heapUsed();
+        final b = await heapUsed();
+        if (moving) at = (i + 1) / 40;
+        paint();
+        final c = await heapUsed();
+        base.add(b - a);
+        one.add(c - b);
+        await drain();
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      base.sort();
+      one.sort();
+      print('ALLOC ${v.name} moving=$moving base ${base[12]} frame ${one[12]} net ${one[12] - base[12]} all $one');
+    } catch (e) {
+      print('ALLOC failed $e');
+    }
+  }
+  at = 0;
   final still = await phase(20, (_) {});
   final moving = await phase(passes, (i) => at = (i + 1) / passes);
   final png2 = await last!.toByteData(format: ui.ImageByteFormat.png);
