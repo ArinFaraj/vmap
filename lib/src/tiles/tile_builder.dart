@@ -36,6 +36,8 @@ class _Group {
 }
 
 /// Turns one vector tile into the meshes and labels a style asks for.
+int xStream = 0, xShape = 0;
+
 class TileBuilder {
   /// Builds the tiles of the style's source number [source].
   TileBuilder(
@@ -718,7 +720,9 @@ class TileBuilder {
         meshes.add(BuiltMesh(group.bucket, chunk, group.props));
       }
     }
+    final xt = Stopwatch()..start();
     _shape(labels);
+    xShape = xt.elapsedMicroseconds;
     return BuiltTile(meshes, labels, [
       for (final e in extruders.values)
         ?e.finish(
@@ -730,6 +734,13 @@ class TileBuilder {
 
   /// The tile's GPU stream, cut finer for a style drawn on the globe.
   GpuStream? _stream(List<BuiltMesh> meshes, int z, double zoom) {
+    final t = Stopwatch()..start();
+    final out = _stream0(meshes, z, zoom);
+    xStream = t.elapsedMicroseconds;
+    return out;
+  }
+
+  GpuStream? _stream0(List<BuiltMesh> meshes, int z, double zoom) {
     if (!sheet.projection.isGlobe) {
       return GpuStream.build(sheet, meshes, zoom: zoom);
     }

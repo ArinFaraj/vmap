@@ -792,7 +792,16 @@ Future<void> tileWorkerMain(
         building.add(job);
         try {
           final fetched = traceNow;
+          final xf = Stopwatch()..start();
           final layers = await layersOf(tile, job);
+          final xFetch = xf.elapsedMicroseconds;
+          var xDecode = 0;
+          if (layers.isNotEmpty && geoJson == null && tile.z <= dataMaxZoom) {
+            final bytes = await fetch(tile, null);
+            final t = Stopwatch()..start();
+            MvtTile.decode(bytes);
+            xDecode = t.elapsedMicroseconds;
+          }
           traceInstant(
             'vmap.tile.fetched',
             () => {
@@ -818,7 +827,37 @@ Future<void> tileWorkerMain(
                 grid: geoJson == null ? 1024 : 1 << 24,
               );
           if (iconSizes != null) await iconSizes;
+          xStream = xShape = 0;
+          final xb = Stopwatch()..start();
           var built = layers.isEmpty ? BuiltTile(const [], const []) : build();
+          final xBuild = xb.elapsedMicroseconds;
+          if (layers.isNotEmpty) {
+            final g = built.gpu;
+            final used = <int>{};
+            var once = 0, onceIdx = 0;
+            final seen = <int, int>{};
+            if (g != null) {
+              for (final m in built.meshes) {
+                once += m.chunk.positions.length ~/ 2;
+                onceIdx += m.chunk.indices.length;
+              }
+            }
+            final xm = Stopwatch()..start();
+            var stage = 0;
+            var small = 0;
+            if (g != null) {
+              for (var v = 0; v < g.vertices.length; v += 6) {
+                final x = g.vertices[v], y = g.vertices[v + 1];
+                if (x == x.roundToDouble() && y == y.roundToDouble()) small++;
+              }
+            }
+            stage = xm.elapsedMicroseconds;
+            used.clear();
+            seen.clear();
+            print(
+              'TILE ${jsonEncode({'id': '${tile.z}/${tile.x}/${tile.y}', 'over': tile.over, 'fetchMs': xFetch / 1000, 'decodeMs': xDecode / 1000, 'buildMs': xBuild / 1000, 'streamMs': xStream / 1000, 'shapeMs': xShape / 1000, 'verts': (g?.vertices.length ?? 0) ~/ 6, 'idx': g?.indices.length ?? 0, 'slots': g?.slots.length ?? 0, 'segments': (g?.segments.length ?? 0) ~/ 3, 'outlineIdx': [for (var i = 3; i < (g?.outlines.length ?? 0); i += 4) g!.outlines[i]].fold(0, (a, b) => a + b), 'onceVerts': once, 'onceIdx': onceIdx, 'intVerts': small, 'exVerts': built.extrusions.fold(0, (a, e) => a + e.vertexCount), 'exIdx': built.extrusions.fold(0, (a, e) => a + e.indexCount), 'exBytes': built.extrusions.fold(0, (a, e) => a + e.vertices.lengthInBytes), 'labels': built.labels.length, 'glyphFloats': built.labels.fold(0, (a, l) => a + (l.shaped?.glyphs.length ?? 0)), 'x': stage})}',
+            );
+          }
           if (layers.isNotEmpty && builder.missedGlyphs && ranges != null) {
             // The ranges some names were measured without are on their way:
             // the tile goes now without names, and its names follow once

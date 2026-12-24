@@ -23,6 +23,10 @@ dependencies:
     path: ../vmap_flutter_map
   web: ^1.1.1
 
+dependency_overrides:
+  flutter_gpu:
+    path: flutter_gpu_counted
+
 dev_dependencies:
   flutter_lints: ^6.0.0
 

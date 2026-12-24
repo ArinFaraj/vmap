@@ -144,8 +144,10 @@ packages:
     version: "0.7.0"
   flutter_gpu:
     dependency: "direct main"
-    description: flutter
-    source: sdk
+    description:
+      path: flutter_gpu_counted
+      relative: true
+    source: path
     version: "0.0.0"
   flutter_gpu_shaders:
     dependency: transitive

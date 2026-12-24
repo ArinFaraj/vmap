@@ -15,7 +15,8 @@ extension type _Canvas._(JSObject _) implements JSObject {
 /// canvas is a page element, which shows a frame left in it with no copy.
 sealed class _Presenter {
   factory _Presenter() =>
-      ui_web.browser.browserEngine == ui_web.BrowserEngine.blink
+      ui_web.browser.browserEngine == ui_web.BrowserEngine.blink &&
+          !const bool.fromEnvironment('PAGE_CANVAS')
       ? _OffscreenPresenter()
       : _ElementPresenter();
 
