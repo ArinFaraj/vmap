@@ -170,7 +170,14 @@ void main() {
         (tile_info.eye.w - away) / (tile_info.eye.w * 0.3));
   }
   float h = position.z * risen + ground;
-  vec4 flat_pos = frame_info.mvp * vec4(position.xy, h, 1.0);
+  vec2 at = position.xy;
+  if (frame_info.light_color.w > 0.0) {
+    vec3 sun = frame_info.light.xyz;
+    at -= sun.xy / sun.z * position.z * risen * frame_info.light_color.w;
+    h = ground;
+    v_color = vec4(0.05, 0.07, 0.15, frame_info.fade.x);
+  }
+  vec4 flat_pos = frame_info.mvp * vec4(at, h, 1.0);
   if (risen <= 0.0) {
     flat_pos = vec4(2.0, 2.0, 2.0, 1.0);
   }

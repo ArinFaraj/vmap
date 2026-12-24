@@ -537,6 +537,8 @@ class MapPass {
   /// colour where it is the nearest, each pixel once, so the walls behind
   /// do not show through those in front.
   void drawBuildings(ExtrusionLayer layer, {double opacity = 1}) {
+    _drawBuildings(layer, _Walls.shadow, 0.28 * opacity);
+    _clearStencil();
     if (opacity >= 1) {
       _drawBuildings(layer, _Walls.whole, 1);
     } else {
@@ -605,16 +607,20 @@ class MapPass {
         ..setCullMode(gpu.CullMode.backFace)
         ..setWindingOrder(gpu.WindingOrder.clockwise)
         ..setColorBlendEnable(true)
-        ..setDepthWriteEnable(walls != _Walls.colour)
+        ..setDepthWriteEnable(walls != _Walls.colour && walls != _Walls.shadow)
         ..setDepthCompareOperation(gpu.CompareFunction.lessEqual);
+      if (walls == _Walls.shadow) renderPass.setCullMode(gpu.CullMode.none);
+      _casting = walls == _Walls.shadow;
       switch (walls) {
         case _Walls.whole:
-          renderPass.setStencilConfig(gpu.StencilConfig());
+          renderPass
+            ..setColorBlendEquation(overBlend)
+            ..setStencilConfig(gpu.StencilConfig());
         case _Walls.depth:
           renderPass
             ..setColorBlendEquation(_keepColour)
             ..setStencilConfig(gpu.StencilConfig());
-        case _Walls.colour:
+        case _Walls.colour || _Walls.shadow:
           renderPass
             ..setColorBlendEquation(overBlend)
             ..setStencilReference(_drawn)
@@ -637,7 +643,7 @@ class MapPass {
       if (standIn) {
         for (final (k, f) in shared.indexed) {
           final mark = sharedMarks[k];
-          if (walls == _Walls.colour) {
+          if (walls == _Walls.colour || walls == _Walls.shadow) {
             // Only over the squares it stands in for, where nothing is
             // coloured yet; coloured, its number gains [_drawnBit].
             renderPass
@@ -718,6 +724,8 @@ class MapPass {
     _marked = -1;
   }
 
+  bool _casting = false;
+
   void _drawBuildingsOf(
     ExtrusionLayer layer,
     List<TileDraw> tiles,
@@ -769,6 +777,7 @@ class MapPass {
           d.top + my,
           opacity,
         );
+        _device.blocks.frame[39] = _casting ? perMetre / unit : 0;
         renderPass
           ..bindVertexBuffer(
             gpu.BufferView(
@@ -809,4 +818,4 @@ class MapPass {
 
 /// What a building draw writes: everything, depth alone, or colour alone
 /// where the depth already drawn is its own.
-enum _Walls { whole, depth, colour }
+enum _Walls { whole, depth, colour, shadow }
