@@ -345,6 +345,27 @@ void main() {
     expect(far.sunk, 0);
   });
 
+  test('buildings past the ground tiles are missing until they come', () {
+    final camera = tilted();
+    ready(const TileId(14, 8000, 8000)).joined = 0;
+    void look({BuildingReach? reach}) => step(
+      camera,
+      nowMs: 5000,
+      dataZoom: 15.3,
+      standing: true,
+      farBuildings: reach,
+    );
+
+    look(reach: camera.view.buildingReach());
+    const id = TileId(15, 16000, 16000);
+    expect(source.farMissing, contains(id));
+    built(id);
+    look(reach: camera.view.buildingReach());
+    expect(source.farMissing, isNot(contains(id)));
+    look();
+    expect(source.farMissing, isEmpty);
+  });
+
   test('buildings past the ground tiles fade in with the next picture', () {
     final camera = tilted();
     void stepAt(int nowMs) => step(
