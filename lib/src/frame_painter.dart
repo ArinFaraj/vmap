@@ -637,9 +637,7 @@ class FramePainter {
       ui.Rect.fromLTRB(b.left, b.top, b.right, b.bottom),
       globe,
       blend,
-      f.sheet.look == null
-          ? f.sheet.light
-          : const ExtrusionLight(position: [1.15, 210, 0]),
+      f.sheet.light,
       thin: f.sheet.look?.thinRim ?? false,
     )) {
       f.waiting = true;

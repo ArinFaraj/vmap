@@ -12,7 +12,7 @@ uniform vec3 u_sun_pos;
 uniform vec3 u_globe_position;
 uniform float u_globe_radius;
 uniform float u_atmosphere_blend;
-// 1 for the thin rim MapLibre draws since 6.22, 0 for the wide one before.
+// 1 for an even, thin blue rim in place of the air the sun lights.
 uniform float u_thin;
 
 out vec4 fragColor;
@@ -89,6 +89,15 @@ void main() {
     vec2 at = FlutterFragCoord().xy / u_size;
     vec3 view_direction = u_ray_x * (at.x * 2.0 - 1.0) + u_ray_y * (1.0 - at.y * 2.0) + u_ray_origin;
     vec3 scale_camera_pos = -u_globe_position * EARTH_RADIUS / u_globe_radius;
+    if (u_thin > 0.5) {
+        vec3 ray = normalize(view_direction);
+        float along = max(dot(ray, u_globe_position), 0.0);
+        float off = sqrt(max(dot(u_globe_position, u_globe_position) - along * along, 0.0)) / u_globe_radius;
+        float air = off > 1.0 ? exp((1.0 - off) * 38.0) : 0.12 + 0.88 * pow(off, 26.0);
+        vec3 blue = mix(vec3(0.20, 0.45, 0.95), vec3(0.72, 0.88, 1.0), air * air);
+        fragColor = vec4(blue, 1.0) * air * 0.85 * u_atmosphere_blend;
+        return;
+    }
     vec4 color = atmosphere(
         normalize(view_direction),
         scale_camera_pos,
@@ -104,6 +113,5 @@ void main() {
     );
     color.rgb = 1.0 - exp(-1.0 * color.rgb);
     color = pow(color, vec4(1.0 / 2.2));
-    float alpha = max(1.0 - color.a, max(color.r, max(color.g, color.b)) * u_thin);
-    fragColor = vec4(color.rgb, alpha) * u_atmosphere_blend;
+    fragColor = vec4(color.rgb, 1.0 - color.a) * u_atmosphere_blend;
 }
