@@ -30,10 +30,10 @@ void main() {
   float metre = soften_info.info.y / quarter;
   if (soften_info.info.x > 0.5) {
     float reach = 0.0, found = 0.0;
-    for (int i = 0; i < 24; i++) {
+    for (int i = 0; i < 12; i++) {
       float k = float(i) + 0.5;
       float a = k * 2.39996323;
-      float h = height_at(v_uv + vec2(cos(a), sin(a)) * sqrt(k / 24.0) * 7.0 * metre);
+      float h = height_at(v_uv + vec2(cos(a), sin(a)) * sqrt(k / 12.0) * 7.0 * metre);
       if (h > 0.4) {
         reach += h;
         found += 1.0;
@@ -42,12 +42,12 @@ void main() {
     float soft = found > 0.0 ? reach / found * soften_info.info.w : 0.0;
     float r = max(soft * metre, 1.7 / quarter);
     float shade = 0.0;
-    for (int i = 0; i < 48; i++) {
+    for (int i = 0; i < 28; i++) {
       float k = float(i) + 0.5;
       float a = k * 2.39996323;
-      shade += step(0.4, height_at(v_uv + vec2(cos(a), sin(a)) * sqrt(k / 48.0) * r));
+      shade += step(0.4, height_at(v_uv + vec2(cos(a), sin(a)) * sqrt(k / 28.0) * r));
     }
-    frag_color = vec4(shade / 48.0, 0.0, 0.0, 1.0);
+    frag_color = vec4(shade / 28.0, 0.0, 0.0, 1.0);
     return;
   }
   // A roof's own height a little past its edge, so what is read there is the
@@ -59,19 +59,19 @@ void main() {
   }
   own = max(own, height_at(v_uv));
   vec4 closed = vec4(0.0);
-  for (int i = 0; i < 16; i++) {
-    float a = (float(i) + 0.5) * 0.39269908;
+  for (int i = 0; i < 12; i++) {
+    float a = (float(i) + 0.5) * 0.52359878;
     vec2 way = vec2(cos(a), sin(a)) * metre;
     vec4 most = vec4(0.0);
     float d = 1.5;
-    for (int j = 0; j < 7; j++) {
+    for (int j = 0; j < 6; j++) {
       float h = height_at(v_uv + way * d);
       most = max(most, vec4(
         open_to(h - own - 0.3, d), open_to(h, d),
         open_to(h - 12.0, d), open_to(h - 40.0, d)));
-      d *= 1.75;
+      d *= 1.95;
     }
     closed += most;
   }
-  frag_color = 1.0 - closed / 16.0;
+  frag_color = 1.0 - closed / 12.0;
 }

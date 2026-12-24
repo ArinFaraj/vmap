@@ -287,9 +287,9 @@ class GpuMap extends MapRenderer {
     if (raised) {
       traced('vmap.gpu.drape', () => drape.drawAtlas(buffers, f));
     }
-    final lit =
-        sheet.look != null &&
-        globe == null &&
+    final lit = sheet.look != null && globe == null;
+    final lightWaits =
+        lit &&
         traced('vmap.gpu.light', () => city.update(device, buffers, f, clip));
     final heats = _heats(device, buffers, f, clip);
     final fadesFrom = f.before;
@@ -348,7 +348,8 @@ class GpuMap extends MapRenderer {
         snapshot: f.planes == null,
       ),
     );
-    return sprites.loading ||
+    return lightWaits ||
+        sprites.loading ||
         drape.sending ||
         (f.labelsVisible && sdf.unbuilt) ||
         !_warm;

@@ -151,7 +151,14 @@ class _Run {
     gpuCounts.clear();
     final clock = Stopwatch()..start();
     final settled = await _settle();
-    if (!settled) _errors.add('not settled after 90 seconds');
+    if (!settled) {
+      final s = _engine.stats;
+      _errors.add(
+        'not settled after 200 seconds: ${s.tilesLoading} tiles and '
+        '${s.resourcesLoading} resources loading, busy ${s.busy}, '
+        'preparing ${s.preparing}',
+      );
+    }
     if (_engine.drawingWith != VmapRenderer.gpu) {
       throw StateError('Flutter GPU is not on: $_errors');
     }
@@ -219,7 +226,7 @@ class _Run {
     final clock = Stopwatch()..start();
     var calm = 0;
     while (calm < 6) {
-      if (clock.elapsed > const Duration(seconds: 90)) return false;
+      if (clock.elapsed > const Duration(seconds: 200)) return false;
       _paint();
       await _finish();
       await Future<void>.delayed(const Duration(milliseconds: 20));
