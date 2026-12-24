@@ -330,7 +330,6 @@ class TileBuilder {
                 b,
                 light: sheet.light,
                 gradient: extrude.verticalGradient,
-                patternPerMetre: -(1 << z) / 8192,
               )).add(
                 _sink.coords,
                 _starts,

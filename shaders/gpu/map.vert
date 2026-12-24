@@ -39,8 +39,15 @@ dem_info;
 
 uniform sampler2D heights;
 
-in vec2 position;
-in vec4 packed_data;
+// As GpuStream packs them: x and the slot; y, the kind and, times 7, where
+// a line vertex sits across its line or which way a circle faces, and 49
+// more when the last is an offset; a line's extrusion or a circle's corner;
+// and the distance along a line, its offset or a circle's blur.
+in vec4 words;
+#ifdef VMAP_WIDE
+// A line's offset, or a dashed gradient line's share.
+in float extra;
+#endif
 out vec4 v_color;
 out vec3 v_dash;
 out vec4 v_dash_before;
@@ -152,10 +159,30 @@ vec2 unpack_pair(float v) {
 void main() {
   // Kinds: 0 a fill, 1 a line, 2 a patterned fill, 3 a circle, 4 a
   // patterned line, 5 a gradient line, 6 a heatmap's point.
-  float across = floor(packed_data.z / 131072.0);
-  float slot_kind = packed_data.z - across * 131072.0;
-  float kind = floor(slot_kind / 16384.0);
-  int s = int(slot_kind - kind * 16384.0 + 0.5);
+  float slot_index = floor(words.x / 131072.0);
+  float code = floor(words.y / 131072.0);
+  vec2 cell = vec2(words.x - slot_index * 131072.0, words.y - code * 131072.0);
+  vec2 position = cell / 8.0 - 8192.0;
+  // A fill's vertex at a pole has a code of its own.
+  if (cell.y < 0.5) {
+    position.y = -32768.0;
+  } else if (cell.y > 131070.5) {
+    position.y = 32767.0;
+  }
+  float along = words.w;
+#ifdef VMAP_WIDE
+  float beside = extra;
+#else
+  float beside = 0.0;
+  if (code > 48.5) {
+    beside = words.w;
+    along = 0.0;
+    code -= 49.0;
+  }
+#endif
+  float across = floor((code + 0.5) / 7.0);
+  float kind = code - across * 7.0;
+  int s = int(slot_index + 0.5);
   vec4 color = slot_info.slot[s * 3];
   vec4 p = slot_info.slot[s * 3 + 1];
   vec4 q = slot_info.slot[s * 3 + 2];
@@ -194,8 +221,8 @@ void main() {
     // a flat view, w how much farther than the centre a point is, and
     // fog_range.z the device pixel ratio: one device pixel here is this
     // many tile units.
-    vec2 ext = unpack_pair(packed_data.x);
-    vec2 centre = pos + q.xy + unpack_pair(packed_data.y) * stroke.y;
+    vec2 ext = unpack_pair(words.z);
+    vec2 centre = pos + q.xy + unpack_pair(beside) * stroke.y;
     float w = project(centre).w;
     float pixel = w * grow / max(frame_info.fade.y * frame_info.fog_range.z, 1e-6);
     float outer = stroke.x + pixel * 0.5;
@@ -203,10 +230,12 @@ void main() {
     // As MapLibre: a vertex on an edge fades by how far across the line a
     // pixel is, whatever its corner's shape; one of a round cap or join by
     // its distance from the centre line point, which cuts the true arc.
-    bool round_vertex = abs(across - 64.0) < 0.5;
-    bool left = across < 63.5;
-    float past = abs(across - 1.0) < 0.5 || abs(across - 125.0) < 0.5 ? 1.0
-        : abs(across - 2.0) < 0.5 || abs(across - 126.0) < 0.5 ? -1.0
+    // across: 0 left, 1 right, 2 round, then past a butt end, 3 and 5
+    // ahead of it, 4 and 6 behind, the first two of them left.
+    bool round_vertex = abs(across - 2.0) < 0.5;
+    bool left = across < 0.5 || abs(across - 3.5) < 1.0;
+    float past = abs(across - 3.0) < 0.5 || abs(across - 5.0) < 0.5 ? 1.0
+        : abs(across - 4.0) < 0.5 || abs(across - 6.0) < 0.5 ? -1.0
         : 0.0;
     vec2 n = left ? ext : -ext;
     pos = centre + ext * outer + vec2(n.y, -n.x) * past * pixel;
@@ -220,10 +249,10 @@ void main() {
   // A circle: p.x its radius and p.y its ring's width in tile units, p.z
   // its ring's colour packed as red plus 256 green plus 65536 blue, p.w the
   // ring's alpha.
-  // packed_data.w: 1 when it faces the screen, plus 2 when it keeps its
+  // across: 1 when it faces the screen, plus 2 when it keeps its
   // size however far it is. fade.zw turns screen pixels into clip space.
-  vec2 corner = unpack_pair(packed_data.x);
-  float facing = circle ? packed_data.w : 0.0;
+  vec2 corner = unpack_pair(words.z);
+  float facing = circle ? across : 0.0;
   bool on_screen = mod(facing, 2.0) > 0.5;
   bool fixed_size = facing > 1.5;
   if (circle) {
@@ -254,10 +283,10 @@ void main() {
   // texture and colour.y one over the distance along a whole line.
   v_pattern = p;
   if (patterned_line) {
-    v_uv = vec3(packed_data.w / color.z, side_v, 2.0);
+    v_uv = vec3(along / color.z, side_v, 2.0);
   } else if (gradient_line) {
-    // A dashed one keeps its share of the line in packed_data.y.
-    v_uv = vec3((p.w > 0.0 ? packed_data.y : packed_data.w) * color.y, color.x, 3.0);
+    // A dashed one keeps its share of the line beside.
+    v_uv = vec3((p.w > 0.0 ? beside : along) * color.y, color.x, 3.0);
   } else {
     bool patterned = abs(kind - 2.0) < 0.5;
     vec2 uv = (patterned ? position : pos) * color.r * frame_info.fade.y;
@@ -279,7 +308,7 @@ void main() {
   bool plain_line = abs(kind - 1.0) < 0.5;
   bool dashed = (plain_line || gradient_line) && p.w > 0.0;
   v_dash = vec3(
-    dashed ? packed_data.w / p.w : 0.0,
+    dashed ? along / p.w : 0.0,
     plain_line || dashed ? p.z : 0.0,
     dashed ? p.w / line_pixel : 0.0);
   // A dashed line cross-fading from the zoom level before, as MapLibre's
@@ -291,13 +320,13 @@ void main() {
     float before_row = floor(q.w / 4096.0);
     float before_repeat = p.w * (q.w - before_row * 4096.0) / 256.0;
     v_dash_before = vec4(
-      packed_data.w / before_repeat,
+      along / before_repeat,
       (before_row - 0.5) / frame_info.outline_info.z,
       before_repeat / line_pixel,
       frame_info.outline_info.y);
   }
-  // v_circle.z: one for a circle, plus its blur, packed_data.y.
-  v_circle = vec4(corner, circle ? 1.0 + packed_data.y : 0.0, 1.0 / max(frame_info.fade.y, 1e-6));
+  // v_circle.z: one for a circle, plus its blur.
+  v_circle = vec4(corner, circle ? 1.0 + along : 0.0, 1.0 / max(frame_info.fade.y, 1e-6));
   v_clip = vec3(pos.x, at_pole(pos) ? clamp(pos.y, 0.0, 4096.0) : pos.y, globe && !circle && !heat ? 1.0 : 0.0);
   if (heat) {
     v_circle = vec4(corner * heat_reach, 0.0, 0.0);
