@@ -12,7 +12,9 @@ sdf_frame;
 
 // The flat map's view of the ground, for text laid on it.
 uniform SdfGround {
-  // z: the world's width in pixels; w: the tilt's pull, the pitch's sine
+  // x, y: how far the camera has moved from the centre labels' places are
+  // given from, in fractions of the world; z: the world's width in pixels;
+  // w: the tilt's pull, the pitch's sine
   // over the camera's distance from the centre.
   vec4 origin;
   // x, y: the bearing's cosine and sine; z: the pitch's cosine.
@@ -27,11 +29,13 @@ sdf_ground;
 // a glyph names its label's first entry and a label its look's.
 //
 // A label: x, y where it stands, z how far it has faded in, w its look plus
-// 256 for text kept on the ground or 512 for an icon; then the screen vectors
-// of a glyph pixel along the text and down it, the text placed about x, y. On
-// the ground x, y are the anchor from the camera's centre in fractions of the
-// world, and the second entry is the world a glyph pixel covers and the size
-// the text was laid out at over its size at the centre.
+// 256 for one lying on the ground, 512 for an icon and 1024 for one standing
+// on the ground. Then the screen vectors of a glyph pixel along the text and
+// down it, the text placed about x, y. On the ground x, y are the anchor in
+// fractions of the world: for one lying there the second entry is the world
+// a glyph pixel covers and the size the text was laid out at over its size at
+// the centre; for a standing one, at the centre's scale, a glyph pixel across
+// and down in screen pixels and how far the middle is moved.
 //
 // A look: the ink; the halo; the halo's width and blur, the logical pixels a
 // glyph pixel covers, 0 to take the label's own, and how much the edge
@@ -74,6 +78,12 @@ vec2 turned(vec2 d) {
     -sdf_ground.turn.y * d.x + sdf_ground.turn.x * d.y);
 }
 
+vec2 rolled(vec2 d) {
+  return vec2(
+    d.x * sdf_ground.roll.x + d.y * sdf_ground.roll.y,
+    -d.x * sdf_ground.roll.y + d.y * sdf_ground.roll.x) + sdf_ground.roll.zw;
+}
+
 // How far a ground point at turned place uv, w deep, moves on the screen
 // when it moves by d: the difference of two projections, worked out
 // without subtracting them.
@@ -95,9 +105,12 @@ void main() {
   vec4 place = sdf_labels.entry[at];
   vec4 basis = sdf_labels.entry[at + 1];
   float look_word = place.w;
+  bool standing = look_word > 1023.5;
+  look_word -= standing ? 1024.0 : 0.0;
   bool icon = look_word > 511.5;
-  bool ground = !icon && look_word > 255.5;
-  int look = int(look_word - (icon ? 512.0 : ground ? 256.0 : 0.0) + 0.5);
+  look_word -= icon ? 512.0 : 0.0;
+  bool ground = look_word > 255.5;
+  int look = int(look_word - (ground ? 256.0 : 0.0) + 0.5);
   vec4 ink = sdf_labels.entry[look];
   vec4 halo = sdf_labels.entry[look + 1];
   vec4 params = sdf_labels.entry[look + 2];
@@ -121,7 +134,7 @@ void main() {
     // depth and a half, its edge softened by the depth over the pitch's
     // cosine.
     float world = sdf_ground.origin.z;
-    vec2 centre = turned(place.xy * world);
+    vec2 centre = turned((place.xy + sdf_ground.origin.xy) * world);
     float depth = 1.0 - sdf_ground.origin.w * centre.y;
     float grown = (0.5 + 0.5 * depth) / basis.y;
     float pixel = basis.x * grown * world;
@@ -131,12 +144,19 @@ void main() {
     vec2 down = moved(uv, w, turned(vec2(-along.y, along.x)) * pixel);
     vec2 flat_at = vec2(uv.x, sdf_ground.turn.z * uv.y) / w +
         local.x * across + local.y * down;
-    position = vec2(
-      flat_at.x * sdf_ground.roll.x + flat_at.y * sdf_ground.roll.y,
-      -flat_at.x * sdf_ground.roll.y + flat_at.y * sdf_ground.roll.x) +
-        sdf_ground.roll.zw;
+    position = rolled(flat_at);
     params.z = pixel;
     params.w = depth / sdf_ground.turn.z;
+  } else if (standing) {
+    vec2 centre = turned((place.xy + sdf_ground.origin.xy) * sdf_ground.origin.z);
+    float depth = 1.0 - sdf_ground.origin.w * centre.y;
+    float ratio = 0.5 + 0.5 / depth;
+    vec2 p = pen + local.x * along + local.y * vec2(-along.y, along.x);
+    position = rolled(vec2(centre.x, sdf_ground.turn.z * centre.y) / depth) +
+        ratio * (basis.zw + p * basis.xy);
+    if (params.z <= 0.0) {
+      params.z = basis.x * ratio;
+    }
   } else {
     vec2 p = pen + local.x * along + local.y * vec2(-along.y, along.x);
     position = place.xy + p.x * basis.xy + p.y * basis.zw;

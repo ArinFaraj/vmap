@@ -245,6 +245,13 @@ class LabelState {
   /// `text-rotation-alignment: viewport-glyph` asks.
   bool glyphsUpright = false;
 
+  /// Whether the last finished placement shows it.
+  bool shows = false;
+
+  /// The numbers its text and icon were queued under in the frame the
+  /// renderer keeps, -1 for none.
+  int textNumber = -1, iconNumber = -1;
+
   /// Hidden by a building, as last found.
   bool occluded = false;
 

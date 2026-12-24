@@ -49,13 +49,12 @@ class GroundTextPainter {
       if (kept == null) return false;
     }
     st.groundFits = true;
-    final view = _view.tilted;
     sdf.groundLabel(
       kept.text,
       look,
       layer,
-      st.worldX - view.centerX,
-      st.worldY - view.centerY,
+      st.worldX,
+      st.worldY,
       kept.unit / GlyphPbf.em,
       kept.unit / atCentre,
       st.opacity,

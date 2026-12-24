@@ -39,9 +39,71 @@ abstract class SdfText {
     double opacity,
   );
 
-  /// Queues [text] lying on the flat map's ground, its label anchored [x],
-  /// [y] from the camera's centre and a glyph pixel [pixel], both in
-  /// fractions of the world. [size] is the size it was laid out at over the
+  /// Queues [text] facing the viewer over the point [x], [y] of the flat
+  /// map's ground, in fractions of the world. At the scale of the view's
+  /// centre a glyph pixel is [pixel] wide and the text's middle [dx], [dy]
+  /// from the point: the renderer shrinks both with the point's distance.
+  void standingLabel(
+    KeptText text,
+    SdfLook look,
+    int layer,
+    double x,
+    double y,
+    double pixel,
+    double dx,
+    double dy,
+    double opacity,
+  );
+
+  /// Queues a plain picture as [icon] does, standing over the ground as
+  /// [standingLabel] does: a texel of [source] is [kx] by [ky], its corner
+  /// [dx], [dy] from the point. False when the sheet is not on the GPU yet.
+  bool standingIcon(
+    ui.Rect source,
+    ui.Rect clip,
+    int layer,
+    double x,
+    double y,
+    double kx,
+    double ky,
+    double dx,
+    double dy,
+    double opacity,
+  );
+
+  /// Queues a plain picture lying on the ground: a texel of [source] is
+  /// [pixel] wide in fractions of the world at the scale of the view's
+  /// centre, its corner [dx], [dy] texels from the point before it is turned
+  /// by [angle]. False when it cannot be kept, or the sheet is not on the
+  /// GPU yet.
+  bool groundIcon(
+    ui.Rect source,
+    ui.Rect clip,
+    int layer,
+    double x,
+    double y,
+    double pixel,
+    double dx,
+    double dy,
+    double angle,
+    double opacity,
+  );
+
+  /// How many labels and icons were queued since [begin]: the next one's
+  /// number.
+  int get queued;
+
+  /// Fades number [label] of the last frame that queued any to [opacity],
+  /// for [again].
+  void fade(int label, double opacity);
+
+  /// Has [end] draw what the last frame drew, seen through this frame's
+  /// view, with nothing queued. False when not all of it lay or stood on
+  /// the ground, and the labels are to be queued.
+  bool again();
+
+  /// Queues [text] lying on the flat map's ground, its label anchored at
+  /// [x], [y] and a glyph pixel [pixel], both in fractions of the world. [size] is the size it was laid out at over the
   /// label's size at the centre of the view now: the renderer sizes the
   /// label by its anchor's distance from that.
   void groundLabel(

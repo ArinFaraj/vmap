@@ -429,6 +429,25 @@ class LabelTextPainter {
     _view.project(st.worldX, st.worldY);
     final x = _view.x + st.dx, y = _view.y + st.dy;
     final turn = _geometry.turnOf(st), u = em / GlyphPbf.em;
+    if (turn == 0 &&
+        !_view.still &&
+        _view.onFlatGround &&
+        st.moveX == 0 &&
+        st.moveY == 0) {
+      final k = _view.ratio;
+      sdf.standingLabel(
+        kept,
+        look,
+        layer,
+        st.worldX,
+        st.worldY,
+        u / k,
+        st.dx / k,
+        st.dy / k,
+        st.opacity,
+      );
+      return true;
+    }
     final c = turn == 0 ? u : math.cos(turn) * u;
     final s = turn == 0 ? 0.0 : math.sin(turn) * u;
     sdf.label(kept, look, layer, x, y, c, s, -s, c, st.opacity);
