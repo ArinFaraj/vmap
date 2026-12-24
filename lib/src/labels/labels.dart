@@ -689,7 +689,8 @@ class LabelEngine {
         st.sprite = _sprites[_style.spriteKey(st)];
       }
       if (!placing) {
-        final shows = st.placed && (st.sprite != null || !_wantsText(st));
+        final shows =
+            st.placed && !st.guessed && (st.sprite != null || !_wantsText(st));
         if (shows != st.shows) st.changedAt = _nowMs;
         st.shows = shows;
       }
@@ -885,16 +886,13 @@ class LabelEngine {
   ) {
     final sprite = cached ?? _rasterize(st, zoom, background);
     if (sprite == null) return false;
+    if (st.sprite == null && st.opacity == 0) {
+      st.guessed = _style.symbolOf(st.candidate)?.anchors.isNotEmpty ?? false;
+    }
     st
       ..sprite = sprite
       ..spriteKey = key;
-    // On a map at rest the placement at its real size comes next, and may
-    // choose another anchor than the one it would be seen at.
-    if (st.placed &&
-        !_view.still &&
-        (_style.symbolOf(st.candidate)?.anchors.isEmpty ?? true)) {
-      _enliven(st);
-    }
+    if (st.placed && !st.guessed && !_view.still) _enliven(st);
     _placeAgain = true;
     _held = false;
     _untargeted = true;
@@ -1089,6 +1087,7 @@ class LabelEngine {
       st
         ..placeOrder = order
         ..weighed = false
+        ..guessed = false
         ..perspective = st.seenPerspective;
       // One that went a moment ago does not come straight back.
       if (_lately(st, shown: false)) {
