@@ -10,10 +10,10 @@
     ]
   },
   "others": [
-    ["UI thread, p99 build of a frame, ms", "2.4 to 3.8", "**0.3 to 0.5**"],
-    ["Memory footprint of the app, MB", "604", "**544**"],
-    ["Graphics memory in that, MB", "255", "**213**"],
-    ["Frames drawn at rest", "none", "none"],
-    ["Kurdish text", "**joined**", "letters left unjoined"]
+    ["UI thread, p99 build of a frame, ms", "3.2 to 4.0", "2.4 to 3.8", "**0.3 to 0.5**"],
+    ["Memory footprint of the app, MB", "574", "604", "**544**"],
+    ["Graphics memory in that, MB", "not recorded", "255", "**213**"],
+    ["Frames drawn at rest", "none", "none", "none"],
+    ["Kurdish text", "**joined**", "**joined**", "letters left unjoined"]
   ]
 }

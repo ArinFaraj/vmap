@@ -116,10 +116,12 @@ table(['', ...processor.builds], processor.moves.map(([move, ...values]) => {
 }));
 lines.push('No gap between vmap and `maplibre` here is clearly larger than the spread of',
   'single runs, so more runs are needed to call one sure. New York is a tie.', '',
-  'The rest. Which of the two vmap builds these came from was not recorded:', '');
-table(['', 'vmap', 'maplibre'], others);
+  'The rest:', '');
+table(['', ...processor.builds], others);
 lines.push('- vmap loses on the UI thread, as `maplibre` works on threads of its own, and',
-  '  on memory. The Dart heap holds about 155 MB of vmap\'s footprint.',
+  '  on memory. With the labels experiment the Dart heap holds about 155 MB.',
+  '- Footprints of single runs of vmap were 511 to 608 MB, so the 30 MB between its',
+  '  two builds are not certain.',
   '- Less is better in every row with a number.', '',
   'The app that measured this is `tool/duel` on the branch `overhaul/duel`. Its',
   'numbers are kept in `tool/versus/flutter_package.json`.', '');
