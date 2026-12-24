@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'look.dart';
 import 'palette.dart';
 
@@ -259,29 +257,13 @@ Map<String, Object?> builtInStyle(
     null,
   );
 
-  if (night) {
-    for (final (id, filter, width, minZoom, _, inner) in roads) {
-      final strong = id != 'service' && id != 'minor';
-      if (id == 'service') continue;
-      line(
-        '$id-glow',
-        'transportation',
-        inner,
-        _scaled(width as List<Object>, strong ? 5.5 : 4),
-        minZoom: math.max(minZoom ?? 0, strong ? 9 : 14),
-        blur: _scaled(width, strong ? 4 : 3),
-        opacity: strong ? 0.42 : 0.3,
-        filter: filter,
-      );
-    }
-  }
   for (final (suffix, level) in [('', ground), ('-bridge', bridge)]) {
     for (final (id, filter, width, minZoom, casing, _) in roads) {
       line(
         '$id$suffix-casing',
         'transportation',
         casing,
-        ['+', width, _casingExtra],
+        ['+', width, night ? _nightEdge : _casingExtra],
         minZoom: minZoom,
         filter: ['all', filter, level],
       );
@@ -415,11 +397,11 @@ Map<String, Object?> builtInStyle(
         ['linear'],
         ['get', 'render_height'],
         0,
-        night ? '#8d93a8' : '#f3ece1',
+        '#f3ece1',
         60,
-        night ? '#8a94b0' : '#eeeae4',
+        '#eeeae4',
         200,
-        night ? '#8c9cc0' : '#e6ebf1',
+        '#e6ebf1',
       ],
       'fill-extrusion-height': ['get', 'render_height'],
       'fill-extrusion-base': ['get', 'render_min_height'],
@@ -605,8 +587,8 @@ Map<String, Object?> builtInStyle(
     'sky': night
         ? {
             'sky-color': '#060a1a',
-            'horizon-color': _fromSpace('#443f63'),
-            'fog-color': '#2c3055',
+            'horizon-color': _fromSpace('#39435c'),
+            'fog-color': '#232c42',
             'sky-horizon-blend': 0.45,
             'horizon-fog-blend': 0.6,
             'fog-ground-blend': 0.4,
@@ -652,6 +634,7 @@ const _day = <String, Object?>{
   'sun': [1.08, 0.94, 0.74],
   'sky': [0.33, 0.39, 0.51],
   'bounce': [0.26, 0.26, 0.27],
+  'tint': [1, 1, 1],
   'shade': '#1c2a4a',
   'window': [0, 0, 0],
   'shadow': 0.46,
@@ -667,14 +650,15 @@ const _day = <String, Object?>{
 };
 
 const _night = <String, Object?>{
-  'sun': [0.10, 0.13, 0.22],
-  'sky': [0.055, 0.075, 0.15],
-  'bounce': [0.05, 0.05, 0.08],
+  'sun': [0.031, 0.042, 0.066],
+  'sky': [0.018, 0.024, 0.038],
+  'bounce': [0.016, 0.018, 0.022],
+  'tint': [0.52, 0.57, 0.64],
   'shade': '#02040c',
-  'window': [1.0, 0.72, 0.38],
+  'window': [1.0, 0.74, 0.44],
   'shadow': 0.3,
   'occlusion': 0.25,
-  'windows': 0.3,
+  'windows': 0.12,
   'haze': 1,
   'haze-from': 1.3,
   'haze-to': 3.8,
@@ -683,12 +667,6 @@ const _night = <String, Object?>{
   'building-zooms': [14.2, 15.2],
   'building-pitches': [12, 35],
 };
-
-List<Object> _scaled(List<Object> stops, double by) => [
-  ...stops.take(3),
-  for (var i = 3; i < stops.length; i++)
-    i.isEven ? (stops[i] as num) * by : stops[i],
-];
 
 /// A width that grows evenly through a pinch: geometric between stops.
 List<Object> _stops(List<num> zooms, List<num> values) => [
@@ -714,4 +692,5 @@ final _minor = _stops([11, 13, 14, 16, 18, 20], [0.4, 1.0, 2.2, 6, 13, 26]);
 final _service = _stops([12, 14, 16, 18, 20], [0.3, 1.0, 3.2, 7, 14]);
 final _path = _stops([13, 15, 17, 20], [0.5, 1.0, 2.2, 6]);
 final _rail = _stops([8, 13, 16, 20], [0.4, 0.9, 1.8, 4]);
+final _nightEdge = _stops([6, 12, 15, 18], [1.0, 2.6, 4.5, 7]);
 final _casingExtra = _stops([6, 12, 15, 18], [1.0, 1.6, 2.2, 3.2]);

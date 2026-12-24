@@ -122,6 +122,7 @@ void main() {
   v_place = vec4(place_info.place.xy + position.xy * place_info.place.z,
       position.z, gl_Position.w);
   float seed = fract(sin(dot(floor(middle / 4.0 + 0.5), vec2(12.9898, 78.233))) * 43758.5453);
+  seed = floor(seed * 255.0);
   v_wall = vec4(dot(position.xy, vec2(-sin(angle), cos(angle))) * place_info.place.w,
       position.z, seed, 1e4);
   v_normal = vec4(normal, 0.0);

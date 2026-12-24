@@ -124,7 +124,8 @@ void main() {
   vec3 lit = albedo * light;
   float height = v_wall.w;
   if (!roof) {
-    vec2 cell = vec2(v_wall.x / 3.4, v_wall.y / 3.3);
+    float seed = floor(v_wall.z + 0.5);
+    vec2 cell = vec2(v_wall.x / mix(2.9, 4.6, hash(vec3(seed, 11.0, 2.0))), v_wall.y / 3.3);
     vec2 wide = fwidth(cell);
     float blur = max(wide.x, wide.y);
     float sharp = 1.0 - smoothstep(0.25, 0.7, blur);
@@ -134,17 +135,21 @@ void main() {
         (1.0 - smoothstep(vec2(0.80, 0.80) - soft, vec2(0.80, 0.80) + soft, at));
     float glass = pane.x * pane.y;
     float top = step(v_wall.y, height - 0.6);
-    float seed = floor(v_wall.z * 255.0 + 0.5);
-    float share = look_info.window.a * (0.35 + 1.3 * hash(vec3(seed, 7.0, 3.0)));
-    float roll = hash(vec3(id + 200.0, seed));
+    // Some buildings are dark and few are busy, and rooms next to each
+    // other, one to three windows wide, are lit together.
+    float busy = hash(vec3(seed, 7.0, 3.0));
+    float share = look_info.window.a * 3.0 * busy * busy;
+    float row = hash(vec3(id.y + 40.0, seed, 9.0));
+    float room = floor(id.x / (1.0 + floor(row * 3.0)) + row * 7.0);
+    float roll = hash(vec3(room + 200.0, id.y + 200.0, seed)) * (0.5 + row);
     float on = step(roll, share);
     float warm = hash(vec3(id.yx + 90.0, seed + 5.0));
     if (look_info.window.a > 0.0) {
       vec3 tone = mix(look_info.window.rgb, vec3(0.75, 0.85, 1.0), step(0.93, warm));
-      float bright = mix(0.36 * share * 0.6, glass * on * (0.35 + 0.65 * warm), sharp) * top;
+      float bright = mix(0.36 * share * 0.6, glass * on * (0.2 + 0.7 * warm * warm), sharp) * top;
       lit += tone * bright * 1.1;
       // Street light on the lowest floors.
-      lit += look_info.window.rgb * vec3(0.9, 0.72, 0.5) * albedo * 1.5 * exp(-z / 11.0);
+      lit += look_info.window.rgb * vec3(0.9, 0.72, 0.5) * albedo * 0.3 * exp(-z / 9.0);
     } else {
       lit *= mix(vec3(1.0), vec3(0.80, 0.87, 0.95), mix(0.36, glass, sharp) * top * 0.75);
     }
