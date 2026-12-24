@@ -132,5 +132,11 @@ void main() {
     deepest = 3;
     final deeper = open();
     await _until(() => deeper.maxZoom == 3);
+    // And it is what the next start without the network goes by.
+    await _until(
+      () => cache.listSync().whereType<File>().any(
+        (file) => file.path.endsWith('.txt') && file.readAsStringSync() == '3',
+      ),
+    );
   });
 }

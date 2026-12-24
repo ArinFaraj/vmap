@@ -503,7 +503,9 @@ It also takes `bearing`, `pitch`, the map's `width` and `height` when it
 does not fill the window, and `workers` when `VmapNetworkOptions` asks for
 other than two. `style` is an address or a style document, the same the map
 is given; the built in styles gain nothing from it yet. When the map opens
-on another view or style it loads as it does without the script.
+on another view or style it loads as it does without the script. Its workers
+run while Flutter starts, so on a device with few cores it can cost time:
+measure your page with and without it.
 
 ## flutter_map
 
