@@ -409,6 +409,9 @@ class TileSource {
   /// Tiles this frame wanted that are not here, the most needed first.
   final List<(TileId, double)> missing = [];
 
+  /// The tiles not here that only stand buildings past the ground's own.
+  List<TileId> farMissing = const [];
+
   /// The tiles asked for this frame: those the view needs now or within
   /// the time a tile takes to come, and those for later.
   final Set<TileId> wantedNow = {}, wantedLater = {};
@@ -575,6 +578,7 @@ class TileSource {
     final far = farBuildings == null
         ? null
         : layFarBuildings(layout, camera, farBuildings);
+    farMissing = far?.missing ?? const [];
     missing
       ..clear()
       ..addAll(ground.missing)
@@ -582,7 +586,7 @@ class TileSource {
     TileAsks(this, frame: frame, nowMs: nowMs, prepare: prepare).ask(
       camera,
       [for (final (id, _) in missing) id],
-      far: far?.missing ?? const [],
+      far: farMissing,
       variableZoom: variableZoom,
     );
     for (final t in picked) {

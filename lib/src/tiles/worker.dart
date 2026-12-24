@@ -549,7 +549,7 @@ class TilePool {
       var free = loadingFrom[key];
       if (free != null && free.busy >= 2 * _perWorker) continue;
       if (free == null && _ahead && _workers.every((w) => w.link.ahead)) {
-        free = _workers[aheadOwner(id, _workers.length)];
+        free = _workers[aheadOwner(id, maxZoom, _workers.length)];
       }
       if (free == null) {
         for (final w in _workers) {
