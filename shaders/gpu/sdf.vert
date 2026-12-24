@@ -78,6 +78,11 @@ vec2 turned(vec2 d) {
     -sdf_ground.turn.y * d.x + sdf_ground.turn.x * d.y);
 }
 
+// Ground nearer the camera than this, over its distance from the centre, is
+// far below the screen. Text kept while the map
+// moves can come to lie there, or behind the camera, where it has no size.
+const float NEAREST = 0.05;
+
 vec2 rolled(vec2 d) {
   return vec2(
     d.x * sdf_ground.roll.x + d.y * sdf_ground.roll.y,
@@ -129,6 +134,7 @@ void main() {
   }
   vec2 local = corner * size;
   vec2 position;
+  float nearest = 1.0;
   if (ground) {
     // As MapLibre sizes text pitched with the map: by half its anchor's
     // depth and a half, its edge softened by the depth over the pitch's
@@ -140,6 +146,7 @@ void main() {
     float pixel = basis.x * grown * world;
     vec2 uv = centre + turned(pen * pixel);
     float w = 1.0 - sdf_ground.origin.w * uv.y;
+    nearest = min(depth, w);
     vec2 across = moved(uv, w, turned(along) * pixel);
     vec2 down = moved(uv, w, turned(vec2(-along.y, along.x)) * pixel);
     vec2 flat_at = vec2(uv.x, sdf_ground.turn.z * uv.y) / w +
@@ -150,6 +157,7 @@ void main() {
   } else if (standing) {
     vec2 centre = turned((place.xy + sdf_ground.origin.xy) * sdf_ground.origin.z);
     float depth = 1.0 - sdf_ground.origin.w * centre.y;
+    nearest = depth;
     float ratio = 0.5 + 0.5 / depth;
     vec2 p = pen + local.x * along + local.y * vec2(-along.y, along.x);
     position = rolled(vec2(centre.x, sdf_ground.turn.z * centre.y) / depth) +
@@ -177,7 +185,8 @@ void main() {
     1.0 - position.y / sdf_frame.screen.y * 2.0,
     0.0,
     1.0);
-  if (sdf_frame.screen.w < 1.5 && (v_halo.a <= 0.0 || kind.x > 1.5)) {
+  if (nearest < NEAREST ||
+      sdf_frame.screen.w < 1.5 && (v_halo.a <= 0.0 || kind.x > 1.5)) {
     gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
   }
 }
