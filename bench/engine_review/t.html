@@ -1,0 +1,28 @@
+<!DOCTYPE html><meta charset=utf-8><style>html,body{margin:0;height:100%}iframe{border:0;width:100%;height:100%;display:block}</style>
+<iframe id=map></iframe><script>
+const f=document.getElementById('map'),marks=[];
+addEventListener('message',e=>{if(e.data?.type)marks.push({type:e.data.type,at:performance.now(),d:e.data})});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const until=async(t,ms)=>{const e=performance.now()+ms;while(performance.now()<e){const h=t();if(h)return h;await wait(20)}return null};
+window.V={
+ flat14:{lat:47.3769,lng:8.5417,zoom:14,pitch:0,style:'sky'},
+ tilt165:{lat:47.3769,lng:8.5417,zoom:16.5,pitch:60,style:'sky'},
+ far157:{lat:47.3769,lng:8.5417,zoom:15.7,pitch:72,style:'sky'},
+ terrain:{lat:47.36,lng:8.50,zoom:13,pitch:60,style:'terrain'},
+ empty:{lat:47.3769,lng:8.5417,zoom:14,pitch:0,style:'empty'},
+ globe:{lat:30,lng:8.54,zoom:1.6,pitch:0,style:'globe',globe:1}};
+let T,C;
+const cam=t=>{const s=Math.pow(2,C.zoom-10);return{lat:C.lat+t*.02/s,lng:C.lng+t*.03/s,zoom:C.zoom,pitch:C.pitch,bearing:20+4*t}};
+const move=t=>{const c=cam(t);if(T=='vmap')f.contentWindow.postMessage({type:'camera',...c},'*');else f.contentWindow.__mlmap.jumpTo({center:[c.lng,c.lat],zoom:c.zoom,pitch:c.pitch,bearing:c.bearing})};
+window.stats=async reset=>{const n=marks.length;f.contentWindow.postMessage({type:'stats?',reset},'*');return(await until(()=>marks.slice(n).find(m=>m.type=='stats'),3000))?.d};
+window.go=async(t,v,xs='')=>{T=t;C=V[v];const c=cam(0);const s=location.origin+'/style/liberty/'+C.style+xs;const t0=performance.now();
+ f.src=(t=='vmap'?'index.html':'maplibre.html')+`?style=${encodeURIComponent(s)}&lat=${c.lat}&lng=${c.lng}&zoom=${c.zoom}&pitch=${c.pitch}&bearing=${c.bearing}`+(C.globe?'&globe=1':'');
+ await until(()=>marks.find(m=>m.type=='idle'),12000);const idle=performance.now()-t0;await wait(1500);return Math.round(idle)};
+window.fly=async(n)=>{const w=f.contentWindow;if(T=='maplibre'){const m=w.__mlmap;if(!m.__h){m.__h=1;const r=m._render.bind(m);m._render=(...a)=>{const t=performance.now();const o=r(...a);w.__ms=(w.__ms||0)+performance.now()-t;w.__fr=(w.__fr||0)+1;return o}}w.__ms=w.__fr=0}else await stats(true);
+ w.__gl&&(w.__gl.n={});const t0=performance.now();
+ for(let i=1;i<=n;i++){await new Promise(r=>requestAnimationFrame(r));move(i/n)}
+ await new Promise(r=>requestAnimationFrame(r));
+ const ms=performance.now()-t0;let o={wallMs:ms/n,gl:{...w.__gl?.n}};
+ if(T=='maplibre'){o.frames=w.__fr;o.workMs=w.__ms/w.__fr}else{const s=await stats(false);o.frames=s.frames;o.workMs=s.paintMicros/s.frames/1000;o.labelMs=s.labelMicros/s.frames/1000;o.placeMs=s.placeMicros/s.frames/1000;o.reused=s.gpuFramesReused}
+ return o};
+</script>
