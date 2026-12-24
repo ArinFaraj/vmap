@@ -106,28 +106,13 @@ class GpuPipelines {
           strideInBytes: BuildingGpu.stride,
           attributes: [
             gpu.VertexAttribute(
-              name: 'position',
-              format: gpu.VertexFormat.float32x3,
+              name: 'words',
+              format: gpu.VertexFormat.float32x4,
             ),
             gpu.VertexAttribute(
-              name: 'color_data',
+              name: 'last_words',
               format: gpu.VertexFormat.float32x2,
-              offsetInBytes: 12,
-            ),
-            gpu.VertexAttribute(
-              name: 'normal_data',
-              format: gpu.VertexFormat.float32x3,
-              offsetInBytes: 20,
-            ),
-            gpu.VertexAttribute(
-              name: 'pattern_data',
-              format: gpu.VertexFormat.float32x3,
-              offsetInBytes: 32,
-            ),
-            gpu.VertexAttribute(
-              name: 'middle',
-              format: gpu.VertexFormat.float32x2,
-              offsetInBytes: 44,
+              offsetInBytes: 16,
             ),
           ],
         ),

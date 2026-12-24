@@ -46,7 +46,28 @@ class BuiltExtrusion extends GpuGeometry {
   /// The buildings by where they stand, for what hides labels.
   final BuildingIndex index;
 
-  int get vertexCount => vertexBytes ~/ (floatsPerVertex * 4);
+  int get vertexCount => vertexBytes ~/ (packedWords * 4);
+
+  static const packedWords = 6;
+
+  static Float32List packed(Float32List f) {
+    final n = f.length ~/ floatsPerVertex;
+    final out = Float32List(n * packedWords);
+    double q(double v, double scale, int bias, int top) =>
+        ((v * scale).roundToDouble() + bias).clamp(0, top).toDouble();
+    for (var i = 0, a = 0, o = 0; i < n; i++, a += floatsPerVertex) {
+      out[o++] = q(f[a], 4, 24576, 65535) + q(f[a + 5], 127, 127, 254) * 65536;
+      out[o++] =
+          q(f[a + 1], 4, 24576, 65535) + q(f[a + 6], 127, 127, 254) * 65536;
+      out[o++] =
+          q(f[a + 2], 20, 0, 65535) + q(f[a + 7], 255, 0, 255) * 65536;
+      out[o++] = f[a + 3];
+      out[o++] =
+          q(f[a + 11], .5, 1024, 4095) + q(f[a + 12], .5, 1024, 4095) * 4096;
+      out[o++] = f[a + 4] + f[a + 10] * 256;
+    }
+    return out;
+  }
 
   static const floatsPerVertex = 13;
 
@@ -449,7 +470,7 @@ class ExtrusionBuilder {
       _roof.toFloat32List(),
       _indices.toFloat32List(),
       info,
-      built,
+      BuiltExtrusion.packed(built),
       builtOrder,
       BuildingIndex.of(walls, info),
       List.of(_patterns),

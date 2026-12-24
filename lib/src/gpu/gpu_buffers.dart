@@ -412,7 +412,7 @@ class BuildingGpu {
 
   int get indexCount => extrusion.indexCount;
 
-  static const stride = BuiltExtrusion.floatsPerVertex * 4;
+  static const stride = BuiltExtrusion.packedWords * 4;
 
   int get vertexCount => extrusion.vertexCount;
 }

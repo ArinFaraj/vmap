@@ -57,17 +57,14 @@ uniform PatternInfo {
 }
 pattern_info;
 
-in vec3 position;
-in vec2 color_data;
-// A wall's outward normal across the ground, none on a roof, and how much
-// its vertical gradient keeps of the light.
-in vec3 normal_data;
-// Where the vertex is on its pattern, in tile units, and one more than its
-// pattern's index, zero for none.
-in vec3 pattern_data;
-// The middle of the vertex's polygon, in tile units: as MapLibre, raised
-// ground lifts a building whole by its height there, its roof flat.
-in vec2 middle;
+in vec4 words;
+in vec2 last_words;
+
+vec2 halves(float v, float unit) {
+  float high = floor(v / unit);
+  return vec2(v - high * unit, high);
+}
+
 out vec4 v_color;
 out vec2 v_uv;
 out vec4 v_rect;
@@ -112,6 +109,16 @@ float facing(vec3 normal, vec3 s) {
 }
 
 void main() {
+  vec2 px = halves(words.x, 65536.0);
+  vec2 py = halves(words.y, 65536.0);
+  vec2 pz = halves(words.z, 65536.0);
+  vec2 mid = halves(last_words.x, 4096.0);
+  vec2 more = halves(last_words.y, 256.0);
+  vec3 position = vec3((px.x - 24576.0) / 4.0, (py.x - 24576.0) / 4.0, pz.x / 20.0);
+  vec3 normal_data = vec3((px.y - 127.0) / 127.0, (py.y - 127.0) / 127.0, pz.y / 255.0);
+  vec2 color_data = vec2(words.w, more.x);
+  vec2 middle = (mid - 1024.0) * 2.0;
+  vec3 pattern_data = vec3(position.xy, more.y);
   vec3 s = tile_info.tile.z > 0.0
       ? to_sphere(position.xy + tile_info.shift.xy)
       : vec3(0.0);
