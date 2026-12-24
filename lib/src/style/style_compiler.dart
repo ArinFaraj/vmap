@@ -266,6 +266,7 @@ class StyleCompiler {
           method: '${paint['hillshade-method'] ?? 'standard'}',
           directions: numbersOf(paint['hillshade-illumination-direction'], 335),
           altitudes: numbersOf(paint['hillshade-illumination-altitude'], 45),
+          turnsWithScreen: paint['hillshade-illumination-anchor'] != 'map',
         ),
       ),
       ('color-relief', 'raster-dem') => _colorRelief(
