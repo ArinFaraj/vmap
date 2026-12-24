@@ -30,25 +30,19 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
 
   <title>vmap_bench</title>
+  <script src="assets/packages/vmap/assets/vmap_start.js"></script>
   <script>
-    // Starts the map's workers on the first view while Flutter loads. The
-    // page takes the view from its address; an app would write its own.
+    // The page takes the first view from its address; `early=0` leaves the
+    // map to start with Flutter.
     (() => {
       const q = new URLSearchParams(location.search);
       if (!q.has('style') || q.get('early') === '0') return;
       const number = (name, fallback) => Number(q.get(name) ?? fallback);
-      const style = q.get('style'), of = number('workers', 2);
-      window.vmapFetched = {[style]: fetch(style)};
-      window.vmapWorkers = Array.from({length: of}, (_, index) => {
-        const worker = new Worker('assets/packages/vmap/assets/vmap_worker.js');
-        worker.postMessage({
-          style, index, of,
-          lat: number('lat', 0), lng: number('lng', 0),
-          zoom: number('zoom', 14), pitch: number('pitch', 0),
-          bearing: number('bearing', 0),
-          width: innerWidth, height: innerHeight,
-        });
-        return worker;
+      vmapStart({
+        style: q.get('style'),
+        lat: number('lat', 36.1912), lng: number('lng', 44.0092),
+        zoom: number('zoom', 14), pitch: number('pitch', 0),
+        bearing: number('bearing', 0), workers: number('workers', 2),
       });
     })();
   </script>

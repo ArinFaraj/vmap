@@ -73,3 +73,6 @@ flutter:
     - path: assets/vmap_worker.js
       platforms:
         - web
+    - path: assets/vmap_start.js
+      platforms:
+        - web
