@@ -43,14 +43,14 @@ const bool geometryInOwnBuffers = false;
 /// with: here its memory goes when it is no longer referenced.
 void releaseGeometryBuffer(DeviceBuffer buffer) {}
 
-/// Writes rows [top] to [top] + [rows] of [texels], a whole single-plane
-/// texture's bytes, into [texture]; here the whole texture goes over.
+/// Writes [texels], [rows] whole rows at one byte a texel, into [texture]
+/// from row [top].
 void overwriteTextureRows(
   Texture texture,
   ByteData texels, {
   required int top,
   required int rows,
-}) => texture.overwrite(texels);
+}) => throw UnimplementedError();
 
 /// Makes sure [pipeline] was built, throwing an [Exception] when it could
 /// not be: here [GpuContext.createRenderPipeline] already did.

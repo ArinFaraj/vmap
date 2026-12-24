@@ -536,6 +536,14 @@ class LabelEngine {
         pending = true;
       }
     }
+    if (_unasked.isNotEmpty && _placing == _pass && !_placeAgain) {
+      if (!_view.still) {
+        _placeAgain = true;
+      } else if (lastPlaceMicros == 0) {
+        _askOn();
+      }
+      pending = true;
+    }
 
     var rasterized = 0;
     final rasterStart = _clock.elapsedMicroseconds;
@@ -993,7 +1001,8 @@ class LabelEngine {
     ui.Size size,
   ) {
     _placing = _pass + 1;
-    _placeAgain = false;
+    _placeAgain = _answered = false;
+    _unasked.clear();
     occlusion.startPass(scale: _view.still ? _stillScale : 1);
     _passView = _view.held();
     _moving = !_view.still;
@@ -1254,7 +1263,7 @@ class LabelEngine {
           ? occlusion.hidesName(_road.alongName(st))
           : occlusion.hides(c.worldX, c.worldY, st.roof);
       if (hidden == null) {
-        _placeAgain = true;
+        _unasked.add(st);
       } else {
         st
           ..occluded = hidden
@@ -1263,6 +1272,36 @@ class LabelEngine {
     }
     return st.occluded;
   }
+
+  /// The labels the last placement ran out of time to ask buildings about.
+  final List<LabelState> _unasked = [];
+  static const _askMicros = 3000;
+
+  /// Asks about [_unasked] on a map at rest, for up to [_askMicros] a
+  /// frame. Labels are placed again only once all are answered, and only if
+  /// an answer is not what its label was placed by.
+  void _askOn() {
+    occlusion.askOn(_askMicros);
+    while (_unasked.isNotEmpty) {
+      final st = _unasked.last;
+      if (st.gone || st.occludedFor == occlusion.view) {
+        _unasked.removeLast();
+        continue;
+      }
+      final before = st.occluded, count = _unasked.length;
+      _behindBuilding(st);
+      final timeUp = _unasked.length > count;
+      _unasked.removeLast();
+      if (timeUp) return;
+      if (st.occluded != before) _answered = true;
+    }
+    if (!_answered) return;
+    _answered = false;
+    _placeAgain = true;
+    _placedAtMs = _nowMs - _placementIntervalMs;
+  }
+
+  bool _answered = false;
 
   /// Places [st] in its writing mode; true when it shows.
   bool _placeIn(

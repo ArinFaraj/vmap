@@ -38,6 +38,12 @@ class BuildingOcclusion {
     _budget = budgetMicros * scale;
   }
 
+  /// Gives the placement last started another [micros] to ask in.
+  void askOn(int micros) {
+    _spent = 0;
+    _budget = micros;
+  }
+
   /// Takes this frame's [view] and the [tiles] on screen. Buildings count
   /// once the zoom is in their layer's range, [standing] times as tall as
   /// their tiles say, and not at all at 0.

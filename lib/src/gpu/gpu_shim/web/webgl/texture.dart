@@ -389,8 +389,8 @@ final class WebGlTexture extends Texture {
     );
   }
 
-  /// Writes rows [top] to [top] + [rows] of [texels], the whole base level
-  /// at one byte a texel.
+  /// Writes [texels], [rows] whole rows at one byte a texel, into the base
+  /// level from row [top].
   void _overwriteRows(ByteData texels, int top, int rows) {
     if (rows <= 0) return;
     _gpuContext._bindTextureForSetup(glTarget, _texture);
@@ -403,9 +403,7 @@ final class WebGlTexture extends Texture {
       rows.toJS,
       _glFormat.format.toJS,
       _glFormat.type,
-      texels.buffer
-          .asUint8List(texels.offsetInBytes + top * width, rows * width)
-          .toJS,
+      texels.buffer.asUint8List(texels.offsetInBytes, rows * width).toJS,
     );
   }
 

@@ -323,9 +323,8 @@ DeviceBuffer createUniformBuffer(int sizeInBytes) =>
 /// reads a buffer before writing any part of it.
 const bool geometryInOwnBuffers = true;
 
-/// Writes rows [top] to [top] + [rows] of [texels], a whole texture's
-/// bytes at one byte a texel, into [texture], and only those: crossing
-/// to WebGL copies every byte sent.
+/// Writes [texels], [rows] whole rows at one byte a texel, into [texture]
+/// from row [top].
 void overwriteTextureRows(
   Texture texture,
   ByteData texels, {
