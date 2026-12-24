@@ -90,6 +90,21 @@ void main() {
     expect(BuiltTile.fromMessage(sent.toMessage()).lacksBuildings, isTrue);
   });
 
+  test(
+    'a tile sent ahead of its names counts as unlabelled until they come',
+    () {
+      final sent = BuiltTile(const [], const [])..labelsFollow = true;
+      expect(BuiltTile.fromMessage(sent.toMessage()).labelsFollow, isTrue);
+
+      final tile = LoadedTile(const TileId(0, 0, 0), sent, _sheet);
+      expect(tile.labelsFollow, isTrue);
+      final names = _build(TileParts.labels).labels;
+      tile.replaceLabels(names);
+      expect(tile.labelsFollow, isFalse);
+      expect(tile.labels, hasLength(names.length));
+    },
+  );
+
   test('a tile takes the buildings it came without, and lets them go', () {
     final tile = LoadedTile(
       const TileId(0, 0, 0),

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:vmap/src/style/style_model.dart';
@@ -34,7 +35,7 @@ Uint8List tile(
 ) {
   final keys = <String>[];
   final values = <String>[];
-  final body = <int>[..._field(1, layer.codeUnits)];
+  final body = <int>[..._field(1, utf8.encode(layer))];
   for (final (type, props, rings) in features) {
     final tags = <int>[];
     for (final e in props.entries) {
@@ -70,10 +71,10 @@ Uint8List tile(
     );
   }
   for (final k in keys) {
-    body.addAll(_field(3, k.codeUnits));
+    body.addAll(_field(3, utf8.encode(k)));
   }
   for (final v in values) {
-    body.addAll(_field(4, _field(1, v.codeUnits)));
+    body.addAll(_field(4, _field(1, utf8.encode(v))));
   }
   body
     ..addAll(_varint(5 << 3))
