@@ -81,7 +81,8 @@ class CityLight {
     _perMetre = perMetreAt(view);
 
     final span = 1000 / _world;
-    final half = math.pow(2, (math.log(span) / math.ln2 * 2).ceil() / 2) as double;
+    final half =
+        math.pow(2, (math.log(span) / math.ln2 * 2).ceil() / 2) as double;
     double snap(double v, [double step = 0.25]) =>
         (v / step / half).roundToDouble() * step * half;
     final turn = view.bearing * math.pi / 180;
@@ -189,16 +190,17 @@ class CityLight {
       final cx = far ? _farX : _nearX, cy = far ? _farY : _nearY;
       final x = far ? quarter : 0, y = low ? quarter : 0;
       pass
-        ..setViewport(
-          gpu.Viewport(x: x, y: y, width: quarter, height: quarter),
-        )
+        ..setViewport(gpu.Viewport(x: x, y: y, width: quarter, height: quarter))
         ..setScissor(gpu.Scissor(x: x, y: y, width: quarter, height: quarter));
       for (final d in tiles) {
         final unit = d.size / tileExtent / _world / span;
         final left = ((d.left + _originX) / _world - cx) / span;
         final top = ((d.top + _originY) / _world - cy) / span;
         final size = d.size / _world / span;
-        if (left > 1.6 || top > 1.6 || left + size < -1.6 || top + size < -1.6) {
+        if (left > 1.6 ||
+            top > 1.6 ||
+            left + size < -1.6 ||
+            top + size < -1.6) {
           continue;
         }
         _info
@@ -269,9 +271,7 @@ class CityLight {
         ..[6] = 0.5
         ..[7] = 0.5;
       pass
-        ..setViewport(
-          gpu.Viewport(x: x, y: y, width: quarter, height: quarter),
-        )
+        ..setViewport(gpu.Viewport(x: x, y: y, width: quarter, height: quarter))
         ..setScissor(gpu.Scissor(x: x, y: y, width: quarter, height: quarter))
         ..bindUniform(p.softenInfo, host.emplace(_infoBytes))
         ..draw(6);
