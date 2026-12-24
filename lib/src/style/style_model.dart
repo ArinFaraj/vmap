@@ -712,6 +712,18 @@ class StyleSheet {
     for (final e in extrusions) buckets[e.bucket].source,
   };
 
+  /// Whether [source]'s buildings stand at style zoom [zoom] on a map tilted
+  /// [pitch] degrees, so that its tiles are wanted with them: always, but
+  /// for the layer a [look] raises.
+  bool raises(int source, double zoom, double pitch) {
+    final look = this.look;
+    return look == null ||
+        look.standing(zoom, pitch) > 0 ||
+        extrusions.any(
+          (e) => e.id != look.buildings && buckets[e.bucket].source == source,
+        );
+  }
+
   /// The sources whose buildings are built from `feature-state`.
   late final Set<int> stateBuiltSources = {
     for (final b in buckets)
