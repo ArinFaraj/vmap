@@ -310,6 +310,7 @@ class MapPass {
           ..setColorBlendEnable(true)
           ..setColorBlendEquation(adding ? addBlend : overBlend);
         _device.sprites.bind(renderPass, _device.pipelines, _device.host);
+        _wide = false;
         bound = true;
       }
       // As MapLibre, a circle is kept by the one tile its centre is in and
@@ -457,6 +458,9 @@ class MapPass {
     }
   }
 
+  /// Whether the flat pipeline bound is the one for wide streams.
+  bool _wide = false;
+
   /// Draws [run]'s layers of tile [d].
   void _drawFlat(TileDraw d, StyleRun run) {
     final data = _device.drawn(d);
@@ -466,16 +470,21 @@ class MapPass {
     final to = stream.layerFirst[run.end];
     if (from == to) return;
     final scale = d.size / tileExtent;
+    final pipelines = _device.pipelines;
+    if (stream.wide != _wide) {
+      _wide = stream.wide;
+      // On the web a pipeline starts with none of the last one's uniforms.
+      renderPass.bindPipeline(_wide ? pipelines.flatWide : pipelines.flat);
+      _device.sprites.bind(renderPass, pipelines, _device.host);
+    }
     _device.heights.bind(
       renderPass,
-      _device.pipelines,
+      pipelines,
       _device.host,
       raise ? _frame.terrain : null,
       d.tile.id,
       flat: true,
     );
-    final pipelines = _device.pipelines;
-    if (stream.wide) renderPass.bindPipeline(pipelines.flatWide);
     renderPass.bindUniform(pipelines.flatFrame, _tileFrame(d));
     final segments = stream.segments;
     var boundBase = -1;
@@ -538,7 +547,6 @@ class MapPass {
         ..bindUniform(_device.pipelines.flatFrame, _tileFrame(d));
     }
     if (to > done) drawRange(done, to);
-    if (stream.wide) renderPass.bindPipeline(pipelines.flat);
   }
 
   /// Draws [layer]'s buildings at [opacity], standing and depth tested,
