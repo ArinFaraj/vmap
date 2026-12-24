@@ -21,12 +21,21 @@ import 'typed_buffer.dart';
 /// heights and colours, in tile units.
 ///
 /// Every wall and roof is in [vertices], ready for the GPU,
-/// [floatsPerVertex] floats a vertex: x and y in tile units, height in
-/// metres, the colour as red plus 256 green plus 65536 blue, from 0 to 255
-/// each, alpha from 0 to 255, the wall's outward normal and its gradient,
-/// where its pattern is, in tile units, and which pattern, then the middle
-/// of its polygon, in tile units, which raised ground lifts it from. Every
-/// one exact, so OpenGL ES 2 shaders, which have no integers, unpack them.
+/// [floatsPerVertex] floats a vertex, every one exact, so OpenGL ES 2
+/// shaders, which have no integers, unpack them:
+/// - x, as [GpuGeometry.packPosition] codes it, and above it the wall's
+///   gradient in 127ths;
+/// - y the same way, and above it one more than the index of the building's
+///   pattern, zero for none;
+/// - the height in metres;
+/// - the colour as red plus 256 green plus 65536 blue, from 0 to 255 each,
+///   or for a patterned building how far round it the wall's end is, in
+///   tile units;
+/// - the middle of its polygon, which raised ground lifts it from, x and y
+///   in twos of a tile unit plus 1024, the second times 4096;
+/// - the wall's outward normal, x and y in 2047ths plus 2047, the second
+///   times 4096, zero on a roof.
+///
 /// [indices] are their triangles, three each: a wall is two triangles over
 /// its four corners, a roof shares its points. Both are empty for a
 /// renderer that draws buildings from [walls].
@@ -37,25 +46,28 @@ class BuiltExtrusion extends GpuGeometry {
     this.roof,
     this.roofIndices,
     this.info,
-    Float32List vertices,
-    Uint32List indices,
+    super.vertices,
+    super.indices,
+    this.parts,
     this.index, [
     this.patterns = const [],
-  ]) : super(vertices, indices);
+  ]);
+
+  /// Per draw, [partLength] numbers: first index, index count and the vertex
+  /// its indices count from.
+  final Int32List parts;
+
+  static const partLength = 3;
 
   /// The buildings by where they stand, for what hides labels.
   final BuildingIndex index;
 
   int get vertexCount => vertexBytes ~/ (floatsPerVertex * 4);
 
-  static const floatsPerVertex = 13;
+  static const floatsPerVertex = 6;
 
-  /// The sprite images the buildings are covered in; a vertex's last float
-  /// is one more than the index of its building's, zero for none.
+  /// The sprite images the buildings are covered in.
   final List<String> patterns;
-
-  /// Vertices per piece the GPU takes at once, whole triangles.
-  static const chunk = 8190;
 
   final int bucket;
 
@@ -84,18 +96,16 @@ class BuiltExtrusion extends GpuGeometry {
     pack(roofIndices),
     pack(info),
     pack(vertices),
-    pack(
-      Float32List.view(indices.buffer, indices.offsetInBytes, indices.length),
-    ),
+    pack(indices),
     pack(index.bounds),
     pack(index.cellStart),
     pack(index.cellItems),
     pack(index.cellTallest),
     patterns,
+    parts,
   ];
 
   static BuiltExtrusion fromMessage(List<Object?> m) {
-    final words = unpackFloats(m[6]!);
     return BuiltExtrusion(
       m[0]! as int,
       ownFloats(unpackFloats(m[1]!)),
@@ -103,7 +113,8 @@ class BuiltExtrusion extends GpuGeometry {
       unpackFloats(m[3]!),
       ownFloats(unpackFloats(m[4]!)),
       unpackFloats(m[5]!),
-      words.buffer.asUint32List(words.offsetInBytes, words.length),
+      unpackShorts(m[6]!),
+      ownInts(m[12]! as Int32List),
       BuildingIndex(
         ownFloats(unpackFloats(m[7]!)),
         ownFloats(unpackFloats(m[8]!)),
@@ -121,7 +132,6 @@ class ExtrusionBuilder {
     this.bucket, {
     this.light = const ExtrusionLight(),
     this.gradient = true,
-    this.patternPerMetre = 0,
   });
 
   final int bucket;
@@ -131,9 +141,6 @@ class ExtrusionBuilder {
   final ExtrusionLight light;
   final bool gradient;
 
-  /// How far up a wall a metre moves its pattern, in tile units, as
-  /// MapLibre's `u_height_factor`: negative, so the pattern runs up.
-  final double patternPerMetre;
   final _walls = DoubleBuffer();
   final _roof = DoubleBuffer();
   final _indices = DoubleBuffer();
@@ -309,151 +316,276 @@ class ExtrusionBuilder {
       ..add4(color.r * color.a, color.g * color.a, color.b * color.a, 1);
   }
 
-  /// With [cells], the triangles are cut along a grid that many cells
-  /// across the tile, as MapLibre subdivides buildings for the globe.
-  static (Float32List, Uint32List) _subdivided(
-    Float32List vertices,
-    Uint32List indices,
-    int cells,
-  ) {
-    final cut = Subdivider(BuiltExtrusion.floatsPerVertex, tileExtent / cells);
-    for (var t = 0; t + 2 < indices.length; t += 3) {
-      cut.add(vertices, indices[t], indices[t + 1], indices[t + 2]);
-    }
-    return (
-      Float32List.fromList(cut.vertices),
-      Uint32List.fromList(cut.indices),
-    );
-  }
-
   /// The buildings collected. Without [vertices] they carry no vertices
-  /// for the GPU, for a renderer that draws them from their walls.
+  /// for the GPU, for a renderer that draws them from their walls. With
+  /// [cells], the triangles are cut along a grid that many cells across the
+  /// tile, as MapLibre subdivides buildings for the globe.
   BuiltExtrusion? finish({int cells = 0, bool vertices = true}) {
     if (_info.isEmpty) return null;
     final walls = _walls.toFloat32List(), info = _info.toFloat32List();
-    if (!vertices) {
-      return BuiltExtrusion(
-        bucket,
-        walls,
-        _roof.toFloat32List(),
-        _indices.toFloat32List(),
-        info,
-        Float32List(0),
-        Uint32List(0),
-        BuildingIndex.of(walls, info),
-        List.of(_patterns),
-      );
-    }
-    var most = 0, triangles = 0;
-    for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
-      most += _info[i + 5].toInt() * 4 + _info[i + 7].toInt();
-      triangles += _info[i + 5].toInt() * 6 + _info[i + 7].toInt();
-    }
-    final out = Float32List(most * BuiltExtrusion.floatsPerVertex);
-    final order = Uint32List(triangles);
-    final roofVertex = Int32List(_roof.length ~/ 2)
-      ..fillRange(0, _roof.length ~/ 2, -1);
-    var o = 0, n = 0;
-    for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
-      final top = _info[i], bottom = _info[i + 1];
-      final r = _info[i + 8], g = _info[i + 9], b = _info[i + 10];
-      final a = (_info[i + 11] * 255).roundToDouble().clamp(0.0, 255.0);
-      final rgb =
-          ((r * 255).round() +
-                  (g * 255).round() * 256 +
-                  (b * 255).round() * 65536)
-              .toDouble();
-      // A vertex: where it is, its colour unlit, the outward normal of its
-      // wall (none on a roof) and how much the wall's gradient darkens it,
-      // for the renderer to light it as the map turns.
-      final patternIndex = _patternOf[i ~/ BuiltExtrusion.stride] + 1.0;
-      void vertex(
-        double x,
-        double y,
-        double z,
-        double nx,
-        double ny,
-        double t,
-        double u,
-        double v,
-        double mx,
-        double my,
-      ) {
-        out[o++] = x;
-        out[o++] = y;
-        out[o++] = z;
-        out[o++] = rgb;
-        out[o++] = a;
-        out[o++] = nx;
-        out[o++] = ny;
-        out[o++] = nx == 0 && ny == 0
-            ? 1
-            : light.gradient(t: t, base: bottom, height: top, on: gradient);
-        out[o++] = u;
-        out[o++] = v;
-        out[o++] = patternIndex;
-        out[o++] = mx;
-        out[o++] = my;
-      }
-
-      final firstWall = _info[i + 4].toInt(), walls = _info[i + 5].toInt();
-      for (var j = firstWall; j < firstWall + walls; j++) {
-        final x0 = _walls[j * 4], y0 = _walls[j * 4 + 1];
-        final x1 = _walls[j * 4 + 2], y1 = _walls[j * 4 + 3];
-        if (x0 == x1 && y0 == y1) continue;
-        final nx0 = _normals[j * 4], ny0 = _normals[j * 4 + 1];
-        final nx1 = _normals[j * 4 + 2], ny1 = _normals[j * 4 + 3];
-        final e0 = _edges[j * 2], e1 = _edges[j * 2 + 1];
-        final v0 = bottom * patternPerMetre, v1 = top * patternPerMetre;
-        final mx = _wallMiddles[j * 2], my = _wallMiddles[j * 2 + 1];
-        final first = o ~/ BuiltExtrusion.floatsPerVertex;
-        vertex(x0, y0, bottom, nx0, ny0, 0, e0, v0, mx, my);
-        vertex(x1, y1, bottom, nx1, ny1, 0, e1, v0, mx, my);
-        vertex(x1, y1, top, nx1, ny1, 1, e1, v1, mx, my);
-        vertex(x0, y0, top, nx0, ny0, 1, e0, v1, mx, my);
-        order
-          ..[n++] = first
-          ..[n++] = first + 1
-          ..[n++] = first + 2
-          ..[n++] = first
-          ..[n++] = first + 2
-          ..[n++] = first + 3;
-      }
-      final firstRoof = _info[i + 6].toInt(), roofs = _info[i + 7].toInt();
-      for (var j = firstRoof; j < firstRoof + roofs; j++) {
-        final v = _indices[j].toInt();
-        if (roofVertex[v] < 0) {
-          roofVertex[v] = o ~/ BuiltExtrusion.floatsPerVertex;
-          final x = _roof[v * 2], y = _roof[v * 2 + 1];
-          vertex(
-            x,
-            y,
-            top,
-            0,
-            0,
-            1,
-            x,
-            y,
-            _roofMiddles[v * 2],
-            _roofMiddles[v * 2 + 1],
-          );
-        }
-        order[n++] = roofVertex[v];
-      }
-    }
-    var (built, builtOrder) = (out.sublist(0, o), order.sublist(0, n));
-    if (cells > 0) (built, builtOrder) = _subdivided(built, builtOrder, cells);
+    final writer = !vertices
+        ? _BuildingWriter(0, 0)
+        : cells > 0
+        ? _cut(cells)
+        : _write();
     return BuiltExtrusion(
       bucket,
       walls,
       _roof.toFloat32List(),
       _indices.toFloat32List(),
       info,
-      built,
-      builtOrder,
+      writer.out.takeVertices(),
+      writer.out.takeIndices(),
+      writer.finish(),
       BuildingIndex.of(walls, info),
       List.of(_patterns),
     );
+  }
+
+  _BuildingWriter _write() {
+    var triangles = 0;
+    for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
+      triangles += _info[i + 5].toInt() * 6 + _info[i + 7].toInt();
+    }
+    final writer = _BuildingWriter(
+      _walls.length + _roof.length ~/ 2,
+      triangles,
+    );
+    final roofVertex = Int32List(_roof.length ~/ 2)
+      ..fillRange(0, _roof.length ~/ 2, -1);
+    for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
+      final top = _info[i], bottom = _info[i + 1];
+      final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1;
+      final rgb = pattern > 0 ? 0.0 : _rgb(i);
+      double shade(double t) =>
+          light.gradient(t: t, base: bottom, height: top, on: gradient);
+      final low = shade(0), high = shade(1);
+      final firstWall = _info[i + 4].toInt(), walls = _info[i + 5].toInt();
+      for (var j = firstWall; j < firstWall + walls; j++) {
+        final x0 = _walls[j * 4], y0 = _walls[j * 4 + 1];
+        final x1 = _walls[j * 4 + 2], y1 = _walls[j * 4 + 3];
+        if (x0 == x1 && y0 == y1) continue;
+        final n0 = _BuildingWriter.normal(_normals[j * 4], _normals[j * 4 + 1]);
+        final n1 = _BuildingWriter.normal(
+          _normals[j * 4 + 2],
+          _normals[j * 4 + 3],
+        );
+        final e0 = pattern > 0 ? _edges[j * 2] : rgb;
+        final e1 = pattern > 0 ? _edges[j * 2 + 1] : rgb;
+        final middle = _BuildingWriter.middle(
+          _wallMiddles[j * 2],
+          _wallMiddles[j * 2 + 1],
+        );
+        writer.reserve(4);
+        final a = writer.vertex(x0, y0, bottom, low, pattern, e0, middle, n0);
+        final b = writer.vertex(x1, y1, bottom, low, pattern, e1, middle, n1);
+        final c = writer.vertex(x1, y1, top, high, pattern, e1, middle, n1);
+        final d = writer.vertex(x0, y0, top, high, pattern, e0, middle, n0);
+        writer
+          ..triangle(a, b, c)
+          ..triangle(a, c, d);
+      }
+      final firstRoof = _info[i + 6].toInt(), roofs = _info[i + 7].toInt();
+      int corner(int j) {
+        final v = _indices[j].toInt();
+        if (roofVertex[v] < writer.base) {
+          roofVertex[v] = writer.vertex(
+            _roof[v * 2],
+            _roof[v * 2 + 1],
+            top,
+            1,
+            pattern,
+            rgb,
+            _BuildingWriter.middle(
+              _roofMiddles[v * 2],
+              _roofMiddles[v * 2 + 1],
+            ),
+            _BuildingWriter.up,
+          );
+        }
+        return roofVertex[v];
+      }
+
+      for (var j = firstRoof; j < firstRoof + roofs; j += 3) {
+        writer.reserve(3);
+        writer.triangle(corner(j), corner(j + 1), corner(j + 2));
+      }
+    }
+    return writer;
+  }
+
+  double _rgb(int info) =>
+      ((_info[info + 8] * 255).round() +
+              (_info[info + 9] * 255).round() * 256 +
+              (_info[info + 10] * 255).round() * 65536)
+          .toDouble();
+
+  static const _loose = 10;
+
+  _BuildingWriter _cut(int cells) {
+    final cut = Subdivider(_loose, tileExtent / cells);
+    final corners = Float32List(4 * _loose);
+    for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
+      final top = _info[i], bottom = _info[i + 1];
+      final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1.0;
+      final rgb = pattern > 0 ? 0.0 : _rgb(i);
+      void put(
+        int at,
+        double x,
+        double y,
+        double z,
+        double shade,
+        double fourth,
+        double nx,
+        double ny,
+        double mx,
+        double my,
+      ) => corners.setAll(at * _loose, [
+        x,
+        y,
+        z,
+        shade,
+        pattern,
+        fourth,
+        nx,
+        ny,
+        mx,
+        my,
+      ]);
+
+      double shade(double t) =>
+          light.gradient(t: t, base: bottom, height: top, on: gradient);
+      final low = shade(0), high = shade(1);
+      final firstWall = _info[i + 4].toInt(), walls = _info[i + 5].toInt();
+      for (var j = firstWall; j < firstWall + walls; j++) {
+        final x0 = _walls[j * 4], y0 = _walls[j * 4 + 1];
+        final x1 = _walls[j * 4 + 2], y1 = _walls[j * 4 + 3];
+        if (x0 == x1 && y0 == y1) continue;
+        final e0 = pattern > 0 ? _edges[j * 2] : rgb;
+        final e1 = pattern > 0 ? _edges[j * 2 + 1] : rgb;
+        final n = j * 4, mx = _wallMiddles[j * 2], my = _wallMiddles[j * 2 + 1];
+        final nx0 = _normals[n], ny0 = _normals[n + 1];
+        final nx1 = _normals[n + 2], ny1 = _normals[n + 3];
+        put(0, x0, y0, bottom, low, e0, nx0, ny0, mx, my);
+        put(1, x1, y1, bottom, low, e1, nx1, ny1, mx, my);
+        put(2, x1, y1, top, high, e1, nx1, ny1, mx, my);
+        put(3, x0, y0, top, high, e0, nx0, ny0, mx, my);
+        cut
+          ..add(corners, 0, 1, 2)
+          ..add(corners, 0, 2, 3);
+      }
+      final firstRoof = _info[i + 6].toInt(), roofs = _info[i + 7].toInt();
+      for (var j = firstRoof; j < firstRoof + roofs; j += 3) {
+        for (var k = 0; k < 3; k++) {
+          final v = _indices[j + k].toInt() * 2;
+          final mx = _roofMiddles[v], my = _roofMiddles[v + 1];
+          put(k, _roof[v], _roof[v + 1], top, 1, rgb, 0, 0, mx, my);
+        }
+        cut.add(corners, 0, 1, 2);
+      }
+    }
+    final v = cut.vertices, order = cut.indices;
+    final writer = _BuildingWriter(cut.vertexCount, order.length);
+    for (final (from, to, lowest, end) in indexRuns(order)) {
+      writer.reserve(end - lowest);
+      final base = writer.count - lowest;
+      for (var o = lowest * _loose; o < end * _loose; o += _loose) {
+        writer.vertex(
+          v[o],
+          v[o + 1],
+          v[o + 2],
+          v[o + 3],
+          v[o + 4].round(),
+          v[o + 5],
+          _BuildingWriter.middle(v[o + 8], v[o + 9]),
+          _BuildingWriter.normal(v[o + 6], v[o + 7]),
+        );
+      }
+      for (var i = from; i < to; i += 3) {
+        writer.triangle(
+          base + order[i],
+          base + order[i + 1],
+          base + order[i + 2],
+        );
+      }
+    }
+    return writer;
+  }
+}
+
+/// Writes a [BuiltExtrusion]'s packed vertices and its indices, starting a
+/// part where the vertices one draw can name run out.
+class _BuildingWriter {
+  _BuildingWriter(int vertices, int indices)
+    : out = GeometryWriter(vertices * BuiltExtrusion.floatsPerVertex, indices);
+
+  final GeometryWriter out;
+  final List<int> _parts = [];
+  int count = 0;
+
+  /// The vertex the part being written counts from.
+  int base = 0;
+  int _from = 0;
+
+  /// A roof's [normal].
+  static final double up = normal(0, 0);
+
+  static double normal(double x, double y) {
+    int q(double v) => (v * 2047).round().clamp(-2047, 2047) + 2047;
+    return (q(x) + q(y) * 4096).toDouble();
+  }
+
+  static double middle(double x, double y) {
+    int q(double v) => (v / 2).round().clamp(-1024, 3071) + 1024;
+    return (q(x) + q(y) * 4096).toDouble();
+  }
+
+  /// Makes room in one part for [vertices] more.
+  void reserve(int vertices) {
+    if (count - base + vertices > GpuGeometry.maxVertices) _end();
+  }
+
+  int vertex(
+    double x,
+    double y,
+    double z,
+    double shade,
+    int pattern,
+    double fourth,
+    double middle,
+    double normal,
+  ) {
+    const codes = GpuGeometry.positionCodes;
+    final gradient = (shade * 127).round().clamp(0, 127);
+    out
+      ..add4(
+        (GpuGeometry.packPosition(x) + gradient * codes).toDouble(),
+        (GpuGeometry.packPosition(y) + math.min(pattern, 127) * codes)
+            .toDouble(),
+        z,
+        fourth,
+      )
+      ..add(middle)
+      ..add(normal);
+    return count++;
+  }
+
+  void triangle(int a, int b, int c) => out
+    ..index(a - base)
+    ..index(b - base)
+    ..index(c - base);
+
+  void _end() {
+    if (out.indexCount > _from) {
+      _parts.addAll([_from, out.indexCount - _from, base]);
+    }
+    _from = out.indexCount;
+    base = count;
+  }
+
+  Int32List finish() {
+    _end();
+    return Int32List.fromList(_parts);
   }
 }
 

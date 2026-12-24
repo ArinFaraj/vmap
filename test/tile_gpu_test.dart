@@ -25,9 +25,9 @@ void main() {
       });
       final stream = GpuStream(
         Float32List(3 * GpuStream.floatsPerVertex),
-        Uint32List.fromList([0, 1, 2]),
+        Uint16List.fromList([0, 1, 2]),
         [(0, null)],
-        Int32List.fromList([0, 3, 0]),
+        Int32List.fromList([0, 3, 0, 0]),
         Int32List.fromList([0, 3]),
       );
       final tile = LoadedTile(

@@ -57,23 +57,26 @@ uniform PatternInfo {
 }
 pattern_info;
 
-in vec3 position;
-in vec2 color_data;
-// A wall's outward normal across the ground, none on a roof, and how much
-// its vertical gradient keeps of the light.
-in vec3 normal_data;
-// Where the vertex is on its pattern, in tile units, and one more than its
-// pattern's index, zero for none.
-in vec3 pattern_data;
-// The middle of the vertex's polygon, in tile units: as MapLibre, raised
-// ground lifts a building whole by its height there, its roof flat.
-in vec2 middle;
+// x and how much a wall's vertical gradient keeps of the light; y and one
+// more than the pattern's index, zero for none; the height in metres; and
+// the colour, or on a patterned wall how far round the building it is.
+in vec4 words;
+// The middle of the vertex's polygon, as MapLibre raised ground lifts a
+// building whole by its height there, its roof flat; then a wall's outward
+// normal across the ground, none on a roof.
+in vec2 more;
 out vec4 v_color;
 out vec2 v_uv;
 out vec4 v_rect;
 // On the globe, the vertex on the unit sphere's scale and, in w, 1.
 out vec4 v_sphere;
 out vec3 v_camera;
+
+// The two numbers packed in v, the second in units of [unit].
+vec2 halves(float v, float unit) {
+  float high = floor(v / unit);
+  return vec2(v - high * unit, high);
+}
 
 float height_at(vec2 p) {
   float size = dem_info.place.w;
@@ -112,23 +115,30 @@ float facing(vec3 normal, vec3 s) {
 }
 
 void main() {
+  vec2 px = halves(words.x, 131072.0);
+  vec2 py = halves(words.y, 131072.0);
+  vec3 position = vec3(vec2(px.x, py.x) / 8.0 - 8192.0, words.z);
+  float gradient = px.y / 127.0;
+  vec2 middle = (halves(more.x, 4096.0) - 1024.0) * 2.0;
+  vec2 outward = (halves(more.y, 4096.0) - 2047.0) / 2047.0;
+  bool patterned = py.y > 0.5;
   vec3 s = tile_info.tile.z > 0.0
       ? to_sphere(position.xy + tile_info.shift.xy)
       : vec3(0.0);
-  float rgb = color_data.x;
+  float rgb = words.w;
   float b = floor(rgb / 65536.0);
   float g = floor((rgb - b * 65536.0) / 256.0);
   float r = rgb - b * 65536.0 - g * 256.0;
   vec3 color = vec3(r, g, b) / 255.0;
   // MapLibre's fill-extrusion lighting.
   float value = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  bool roof = normal_data.x == 0.0 && normal_data.y == 0.0;
-  vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(normal_data.xy, 0.0);
+  bool roof = outward.x == 0.0 && outward.y == 0.0;
+  vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(outward, 0.0);
   float intensity = frame_info.light.w;
   float directional = facing(normal, s);
   directional = mix(1.0 - intensity, max(1.0 - value + intensity, 1.0), directional);
   if (!roof) {
-    directional *= normal_data.z;
+    directional *= gradient;
   }
   vec3 tint = frame_info.light_color.rgb;
   vec3 lit = clamp((color + 0.03) * directional * tint, 0.3 * (1.0 - tint), vec3(1.0));
@@ -142,18 +152,19 @@ void main() {
   }
   v_rect = vec4(0.0);
   v_uv = vec2(0.0);
-  if (pattern_data.z > 0.5) {
+  if (patterned) {
     // MapLibre's fill_extrusion_pattern lighting, which does not weigh the
     // colour, the pattern being the colour.
-    int i = int(pattern_data.z - 0.5);
+    int i = int(py.y - 0.5);
     float d = facing(normal, s);
     d = mix(1.0 - intensity, max(0.5 + intensity, 1.0), d);
     if (!roof) {
-      d *= normal_data.z;
+      d *= gradient;
     }
     lit = clamp(d * tint, mix(vec3(0.0), vec3(0.3), 1.0 - tint), vec3(1.0));
     v_rect = pattern_info.rect[i];
-    v_uv = pattern_data.xy * pattern_info.ratio[i].x + pattern_info.ratio[i].yz;
+    vec2 at = roof ? position.xy : vec2(words.w, position.z * pattern_info.ratio[i].w);
+    v_uv = at * pattern_info.ratio[i].x + pattern_info.ratio[i].yz;
     if (!roof) {
       // As MapLibre, a wall's pattern is laid up from sea level: the
       // height raised ground lifts the wall by moves it too.
@@ -161,8 +172,7 @@ void main() {
           pattern_info.ratio[i].x;
     }
   }
-  v_color = vec4(lit, color_data.y / 255.0);
-  v_color.a *= frame_info.fade.x;
+  v_color = vec4(lit, frame_info.fade.x);
   float risen = 1.0 - tile_info.shift.z;
   if (tile_info.eye.w > 0.0) {
     float away = length(vec3(middle - tile_info.eye.xy, tile_info.eye.z));
