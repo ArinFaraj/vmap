@@ -60,6 +60,7 @@ class LabelEngine {
   SpriteSheet? get sheet => _style.sheet;
   set sheet(SpriteSheet? value) {
     _style.sheet = value;
+    _held = false;
     for (final st in _allStates) {
       st.icon = null;
     }
@@ -71,6 +72,7 @@ class LabelEngine {
   set pins(VmapPins? value) {
     if (value == _points.pins) return;
     _points.pins = value;
+    _held = false;
     _painter.dropPins();
     _placeAgain = true;
   }
@@ -380,6 +382,7 @@ class LabelEngine {
     _gathering = false;
     _gathered.clear();
     _drawn.clear();
+    _held = false;
     _undressed = _unordered = true;
     _placing = _pass;
     _placeAgain = true;
@@ -526,6 +529,7 @@ class LabelEngine {
     final step = dt / _fadeSeconds;
     work.statesWalked += _live.length;
     var kept = 0;
+    _faded.clear();
     for (var i = 0; i < _live.length; i++) {
       final st = _live[i];
       final seen = st.seenPass >= _pass;
@@ -534,11 +538,12 @@ class LabelEngine {
       }
       final sprite = st.sprite;
       final inRange = _style.inRange(st.candidate, styleZoom);
-      final wantsText = st.candidate.hasText && st.showText;
-      final target =
-          seen && inRange && st.placed && (sprite != null || !wantsText)
-          ? 1.0
-          : 0.0;
+      if (_placing == _pass) {
+        final wantsText = st.candidate.hasText && st.showText;
+        st.shows = st.placed && (sprite != null || !wantsText);
+      }
+      final target = seen && inRange && st.shows ? 1.0 : 0.0;
+      final before = st.opacity;
       if (st.opacity < target) {
         st.opacity = math.min(1, st.opacity + step);
       } else if (st.opacity > target) {
@@ -548,6 +553,7 @@ class LabelEngine {
         );
       }
       if (st.opacity != target) animating = true;
+      if (st.opacity != before) _faded.add(st);
       if (st.opacity == 0 && target == 0) {
         st.live = false;
         if (st.drawn) _unordered = true;
@@ -563,7 +569,7 @@ class LabelEngine {
     _live.length = kept;
     if (tilt != _orderedTilt && (still || _drawn.isEmpty)) _unordered = true;
     if (_unordered) {
-      _unordered = false;
+      _unordered = _held = false;
       _orderedTilt = tilt;
       _drawn.clear();
       for (final st in _live) {
@@ -573,7 +579,28 @@ class LabelEngine {
     }
     final pages = glyphs.pages;
     var textLayer = -1 << 30;
-    for (final st in _drawn) {
+    final turned = (view.bearing - _heldBearing).abs();
+    final again =
+        _held &&
+        !still &&
+        zoom == _heldZoom &&
+        turned < _heldTurn &&
+        _view.onFlatGround &&
+        sdfText != null &&
+        identical(sdfText, _heldBy) &&
+        sdfText.again();
+    if (again) {
+      for (final st in _faded) {
+        if (st.textNumber >= 0) sdfText.fade(st.textNumber, st.opacity);
+        if (st.iconNumber >= 0) {
+          sdfText.fade(st.iconNumber, st.opacity * st.iconOpacity);
+        }
+      }
+    }
+    var whole = !still && sdfText != null && pages != null;
+    for (final st in again ? const <LabelState>[] : _drawn) {
+      final first = sdfText?.queued ?? 0;
+      st.textNumber = st.iconNumber = -1;
       _style.stand(st.candidate);
       _grow(st, styleZoom);
       final layer = LabelOrder.layerOf(st.candidate);
@@ -585,6 +612,7 @@ class LabelEngine {
       final pins = _points.pins;
       if (pin != null && pins != null && st.showIcon) {
         _painter.paintPin(canvas, st, pin, pins);
+        whole = false;
       } else if (icon != null && st.showIcon && sheet != null) {
         if (pages != null && textLayer != layer) pages.flush(canvas);
         final symbol = _style.symbolOf(st.candidate);
@@ -598,10 +626,27 @@ class LabelEngine {
               ? _style.bound(st.candidate, styleZoom)
               : null,
         );
+        if (whole && sdfText!.queued == first + 1) {
+          st.iconNumber = first;
+        } else {
+          whole = false;
+        }
       }
       if (sprite == null || !wantsText) continue;
+      final own = sdfText?.queued ?? 0;
       _text.paintText(canvas, st, sprite);
+      if (whole && sdfText!.queued == own + 1) {
+        st.textNumber = own;
+      } else {
+        whole = false;
+      }
       textLayer = layer;
+    }
+    if (!again) {
+      _held = whole && _drawn.isNotEmpty;
+      _heldBy = sdfText;
+      _heldZoom = zoom;
+      _heldBearing = view.bearing;
     }
     _view.standAt(0);
     if (sdfText != null) {
@@ -629,6 +674,18 @@ class LabelEngine {
   final List<LabelState> _drawn = [];
   double _orderedTilt = double.nan;
 
+  /// Those whose opacity changed this frame.
+  final List<LabelState> _faded = [];
+
+  /// Whether the renderer keeps all that is drawn, placed in the world, so
+  /// a frame that only moves the camera queues nothing: what it was queued
+  /// with, and how many degrees the map may turn before names that then
+  /// read backwards are looked for again.
+  bool _held = false;
+  SdfText? _heldBy;
+  double _heldZoom = -1, _heldBearing = 0;
+  static const double _heldTurn = 3;
+
   /// Gives [st] the sprite [cached], else one drawn now for [key] at
   /// [zoom]; false while its glyph ranges are on their way, whose arrival
   /// repaints. A label given its sprite is placed again at its real size,
@@ -646,6 +703,7 @@ class LabelEngine {
       ..sprite = sprite
       ..spriteKey = key;
     _placeAgain = true;
+    _held = false;
     return true;
   }
 
@@ -914,6 +972,11 @@ class LabelEngine {
       ..clear()
       ..addAll(_gathered);
     _gathered.clear();
+    for (final st in _frameStates) {
+      if (!st.placed || st.live) continue;
+      st.live = true;
+      _live.add(st);
+    }
     _passView = null;
     _undressed = _unordered = true;
     _pass = _placing;
@@ -1000,13 +1063,9 @@ class LabelEngine {
     return placed;
   }
 
-  /// Marks [st] placed in this pass, and keeps it and its image in use.
+  /// Marks [st] placed in this pass, and keeps its image in use.
   void _showPlaced(LabelState st, LabelSprite? sprite) {
     st.placed = true;
-    if (!st.live) {
-      st.live = true;
-      _live.add(st);
-    }
     sprite?.usedPass = _placing;
   }
 

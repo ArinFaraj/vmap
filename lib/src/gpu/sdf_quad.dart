@@ -45,7 +45,7 @@ class SdfBlock {
   static const entries = 240;
   static const bytes = entries * 16;
   static const labelEntries = 2;
-  static const onGround = 256, isIcon = 512;
+  static const onGround = 256, isIcon = 512, stands = 1024;
 
   final Float32List floats = Float32List(entries * 4);
   int used = 0;

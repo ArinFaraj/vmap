@@ -167,17 +167,32 @@ class LabelPainter {
         _view.still ||
         icon.sdf ||
         symbol.textFit ||
-        st.iconOnGround ||
-        c is! TileLabel ||
-        c.tile.line != null ||
-        c.tile.turns ||
-        c.tile.angle != 0) {
+        c is! TileLabel) {
+      return false;
+    }
+    if (st.iconOnGround) return _plainGroundIcon(gpu, st, icon, symbol, c);
+    if (c.tile.line != null || c.tile.turns || c.tile.angle != 0) {
       return false;
     }
     _view.project(st.worldX, st.worldY);
     final from = icon.source;
     final kx = st.iconW / from.width, ky = st.iconH / from.height;
     if (!(kx > 0) || !(ky > 0)) return false;
+    if (_view.onFlatGround && st.iconMoveX == 0 && st.iconMoveY == 0) {
+      final k = _view.ratio;
+      return gpu.standingIcon(
+        _padded[icon] ??= from.inflate(1),
+        from,
+        c.tile.layer,
+        st.worldX,
+        st.worldY,
+        kx / k,
+        ky / k,
+        (st.iconDx - st.iconW / 2 - kx) / k,
+        (st.iconDy - st.iconH / 2 - ky) / k,
+        st.opacity * st.iconOpacity,
+      );
+    }
     _faded.ink[3] = st.opacity * st.iconOpacity;
     return gpu.icon(
       _padded[icon] ??= from.inflate(1),
@@ -192,6 +207,44 @@ class LabelPainter {
       linear: true,
       look: _faded,
       layer: c.tile.layer,
+    );
+  }
+
+  /// Queues one lying on the flat ground, at an angle of the map's.
+  bool _plainGroundIcon(
+    SdfText gpu,
+    LabelState st,
+    SpriteImage icon,
+    SymbolLayer symbol,
+    TileLabel c,
+  ) {
+    final double angle;
+    if (c.tile.line != null) {
+      angle = st.angle;
+    } else if (c.tile.turns || symbol.iconAlongMap) {
+      angle = c.tile.angle;
+    } else {
+      return false;
+    }
+    final from = icon.source, k = st.iconW / from.width;
+    if (!(k > 0) ||
+        (st.iconH / from.height / k - 1).abs() > 1e-3 ||
+        !_view.onFlatGround ||
+        st.iconMoveX != 0 ||
+        st.iconMoveY != 0) {
+      return false;
+    }
+    return gpu.groundIcon(
+      _padded[icon] ??= from.inflate(1),
+      from,
+      c.tile.layer,
+      st.worldX,
+      st.worldY,
+      k / math.max(st.perspective, 1e-6) / _view.world,
+      st.iconDx / k - from.width / 2 - 1,
+      st.iconDy / k - from.height / 2 - 1,
+      angle,
+      st.opacity * st.iconOpacity,
     );
   }
 
