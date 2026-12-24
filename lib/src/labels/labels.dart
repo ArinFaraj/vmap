@@ -558,8 +558,12 @@ class LabelEngine {
       _dressedZoom = layoutZoom.floorToDouble();
       _undressed = true;
     }
-    final dressing = _undressed;
-    _undressed = false;
+    // The frame that ends a placement on the move already works out and lays
+    // down what shows, so new labels are drawn in the one after it.
+    final dressing =
+        _undressed && (still || lastPlaceMicros == 0 || _placing != _pass);
+    if (_undressed && !dressing) pending = true;
+    if (dressing) _undressed = false;
     for (final st in dressing ? _frameStates : const <LabelState>[]) {
       if (st.sprite?.dropped ?? false) {
         st.sprite = _sprites[_style.spriteKey(st)];
