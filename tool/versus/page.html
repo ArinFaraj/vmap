@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>One map, measured by tool/versus.sh</title>
+  <style>
+    html, body { margin: 0; height: 100%; }
+    iframe { display: block; border: 0; width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <iframe id="map" title="map"></iframe>
+  <script>
+    const frame = document.getElementById('map');
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+    let kind, idleAt = 0, styled = false, stats = () => {};
+    addEventListener('message', ({source, data}) => {
+      if (source !== frame.contentWindow) return;
+      if (data?.type === 'style') styled = true;
+      if (data?.type === 'idle' && styled) idleAt = performance.now();
+      if (data?.type === 'stats') stats(data);
+    });
+
+    // When the map next says it drew everything, or null after [ms].
+    const idle = async (since, ms) => {
+      while (performance.now() < since + ms) {
+        if (idleAt > since) return idleAt;
+        await wait(10);
+      }
+      return null;
+    };
+    const load = async (map, address, ms) => {
+      kind = map;
+      styled = false;
+      const start = performance.now();
+      frame.src = address;
+      const at = await idle(start, ms);
+      return at && at - start;
+    };
+    const camera = (view, t) => {
+      const scale = 2 ** (view.zoom - 10);
+      return {
+        lat: view.lat + t * .02 / scale, lng: view.lng + t * .03 / scale,
+        zoom: view.zoom, bearing: view.bearing + t * 4, pitch: view.pitch,
+      };
+    };
+    const move = (c) => {
+      if (kind === 'vmap') {
+        frame.contentWindow.postMessage({type: 'camera', ...c}, '*');
+      } else {
+        frame.contentWindow.__mlmap.jumpTo({...c, center: [c.lng, c.lat]});
+      }
+    };
+    // Loads the tiles of the whole path, so none arrives while counting.
+    const visit = async (view, ms) => {
+      let all = true;
+      for (const t of [1, 0]) {
+        const since = performance.now();
+        move(camera(view, t));
+        all = await idle(since, ms) !== null && all;
+        await drawn();
+        do await wait(500);
+        while ((await drawn()).frames && performance.now() < since + ms);
+      }
+      return all;
+    };
+    const fly = async (view, frames) => {
+      for (let i = 1; i <= frames; i++) {
+        await new Promise(requestAnimationFrame);
+        move(camera(view, i / frames));
+      }
+      await new Promise(requestAnimationFrame);
+    };
+
+    // The frames drawn since the last call and the time the map's own code
+    // took for them: vmap's engine paint, MapLibre's _render.
+    // A frame vmap shows again, as the GPU is busy, is not one drawn.
+    const own = {frames: 0, ms: 0};
+    let reusedBefore = 0;
+    const watch = () => {
+      if (kind === 'vmap') return;
+      const map = frame.contentWindow.__mlmap, render = map._render;
+      map._render = function (...args) {
+        const start = performance.now();
+        const result = render.apply(this, args);
+        own.ms += performance.now() - start;
+        own.frames++;
+        return result;
+      };
+    };
+    const drawn = async () => {
+      if (kind === 'vmap') {
+        const data = await new Promise((done) => {
+          stats = done;
+          frame.contentWindow.postMessage({type: 'stats?', reset: true}, '*');
+        });
+        const reused = data.gpuFramesReused - reusedBefore;
+        reusedBefore = data.gpuFramesReused;
+        return {frames: data.frames - reused, reused, ms: data.paintMicros / 1000};
+      }
+      const result = {...own};
+      own.frames = own.ms = 0;
+      return result;
+    };
+    window.versus = {load, visit, fly, watch, drawn, wait};
+  </script>
+</body>
+</html>
