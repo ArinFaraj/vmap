@@ -127,11 +127,7 @@ class CityLight {
     };
     _mapped = casts && width > 0 && tiles.isNotEmpty;
     _idle = _mapped ? 0 : _idle + 1;
-    if (_cast != null && (!casts || _idle > 60)) {
-      _cast = _soft = null;
-      _place0 = null;
-      _held = const {};
-    }
+    if (!casts || _idle > 60) _letGo();
     if (_mapped) {
       final place = Object.hash(_half, _nearX, _nearY, _farX, _farY, sun);
       final held = {for (final d in tiles) d.tile};
@@ -153,6 +149,23 @@ class CityLight {
     _write(look, sun, f, clip);
     return _mapped && !_held.containsAll({for (final d in tiles) d.tile});
   }
+
+  /// Lets go of the light map for a frame it does not light: one on the
+  /// globe, or of a style without a look.
+  void rest() {
+    _mapped = false;
+    _letGo();
+  }
+
+  void _letGo() {
+    if (_cast == null) return;
+    _cast = _soft = null;
+    _place0 = null;
+    _held = const {};
+  }
+
+  /// Whether the light map's textures are there.
+  bool get hasMaps => _cast != null;
 
   /// Whether [d]'s buildings or their shadows reach into the far map.
   bool _reaches(TileDraw d) {

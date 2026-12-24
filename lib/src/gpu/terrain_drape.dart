@@ -31,6 +31,9 @@ class Drape {
   /// The atlas's width and tallest height, and the sizes a slot may take in
   /// device pixels, largest first.
   static const _width = 4096, _maxHeight = 4096;
+
+  /// The tallest the atlas gets for this frame.
+  int _limit = _maxHeight;
   static const _sizes = [1024, 512, 256];
 
   PassTarget? _atlas;
@@ -62,9 +65,10 @@ class Drape {
   /// they had a frame or two longer.
   static const _staleBudget = 4;
 
-  /// The grid every tile of ground is drawn with, raised in the vertex
-  /// shader from its tile of heights.
-  gpu.DeviceBuffer? _corners, _indices;
+  /// The grids tiles of ground are drawn with, raised in the vertex shader
+  /// from their tiles of heights, by their cells; one cell for flat ones.
+  final Map<int, GroundGrid> _grids = {};
+  GroundGrid _grid(int cells) => _grids[cells] ??= GroundGrid(cells);
 
   /// Each raster tile's picture on the GPU, with the colour filter it was
   /// drawn through.
@@ -74,35 +78,75 @@ class Drape {
   /// Whether a picture the last atlas wanted is still on its way.
   bool sending = false;
 
+  /// The atlas's height for a built in style's ground: three pixels for
+  /// each of the screen's, which keeps far roads as sharp as the tallest does.
+  static int _tonedHeight(MapView view, double dpr) {
+    final rows = 3 * view.width * view.height * dpr * dpr / _width / _sizes[0];
+    return rows.ceil().clamp(2, _maxHeight ~/ _sizes[0]) * _sizes[0];
+  }
+
+  static const _mostCells = 128;
+
+  /// The cells on a side of a built in style's tile of ground [size] device
+  /// pixels wide, [across] heights in it: none smaller than eight pixels,
+  /// or than a height.
+  @visibleForTesting
+  static int cellsFor(double across, int size) {
+    final most = math.min(across, size / 8);
+    var cells = 8;
+    while (cells * 2 <= most && cells < _mostCells) {
+      cells *= 2;
+    }
+    return cells;
+  }
+
   /// The size in [_sizes] each of [tiles] gets: as many device pixels on
   /// a side as it covers on the screen, rounded up, so the map laid over
   /// the ground is as sharp as the flat map; when they do not all fit, the
   /// farthest tiles take smaller slots, and the farthest of all none.
-  List<int> _sizesFor(List<CoverTile> tiles, MapView view, double dpr) {
-    final want = [
+  List<int> _sizesFor(
+    List<CoverTile> tiles,
+    MapView view,
+    double dpr, {
+    required bool toned,
+  }) {
+    final widths = [
       for (final t in tiles)
-        () {
-          final span = view.worldSize / (1 << t.z);
-          final onScreen =
-              span * view.cameraToCenterDistance / t.distance * dpr;
-          final size = _sizes.lastIndexWhere((s) => s >= onScreen * 0.85);
-          return size < 0 ? 0 : size;
-        }(),
+        view.worldSize /
+            (1 << t.z) *
+            view.cameraToCenterDistance /
+            t.distance *
+            dpr,
     ];
-    int area() {
-      var total = 0;
-      for (final k in want) {
-        total += _sizes[k] * _sizes[k];
-      }
-      return total;
+    final want = [
+      for (final width in widths)
+        math.max(0, _sizes.lastIndexWhere((s) => s >= width * 0.85)),
+    ];
+    var area = 0;
+    for (final k in want) {
+      area += _sizes[k] * _sizes[k];
     }
-
-    while (want.isNotEmpty && area() > _width * _maxHeight) {
-      final larger = want.lastIndexWhere((w) => w < _sizes.length - 1);
+    while (want.isNotEmpty && area > _width * _limit) {
+      var larger = -1;
+      if (toned) {
+        // The one that stays the sharpest at half its size.
+        var most = 0.0;
+        for (final (i, k) in want.indexed) {
+          final sharp = _sizes[k] / widths[i];
+          if (k < _sizes.length - 1 && sharp >= most) {
+            most = sharp;
+            larger = i;
+          }
+        }
+      } else {
+        larger = want.lastIndexWhere((w) => w < _sizes.length - 1);
+      }
       if (larger < 0) {
+        area -= _sizes[want.last] * _sizes[want.last];
         want.removeLast();
       } else {
-        want[larger]++;
+        final size = _sizes[want[larger]++];
+        area -= size * size * 3 ~/ 4;
       }
     }
     return want;
@@ -118,13 +162,9 @@ class Drape {
       return corner;
     }
     if (k == 0) {
-      if (_height + _sizes[0] > _maxHeight) return null;
-      final y = _height;
-      _grow(_height + _sizes[0]);
-      for (var x = _width - _sizes[0]; x > 0; x -= _sizes[0]) {
-        free.add((x, y));
-      }
-      return (0, y);
+      if (_height >= _limit) return null;
+      _grow(math.min(_limit, math.max(_sizes[0], _height * 2)));
+      return _take(0);
     }
     final whole = _take(k - 1);
     if (whole == null) return null;
@@ -190,6 +230,11 @@ class Drape {
   /// Grows the atlas to [height]; what was drawn in it is gone, so every
   /// slot is drawn again.
   void _grow(int height) {
+    for (var y = _height; y < height; y += _sizes[0]) {
+      for (var x = 0; x < _width; x += _sizes[0]) {
+        _free[0].add((x, y));
+      }
+    }
     _height = height;
     final depth = _device.scratch(
       _width,
@@ -213,6 +258,10 @@ class Drape {
   /// ground to flat ground does not hold it.
   void rest() {
     if (_atlas == null || ++_unused < _lingers) return;
+    _letGo();
+  }
+
+  void _letGo() {
     _atlas = _layerAtlas = null;
     _height = 0;
     _kept.clear();
@@ -234,6 +283,10 @@ class Drape {
   @visibleForTesting
   bool get hasLayerAtlas => _layerAtlas != null;
 
+  /// The atlas's height, 0 while there is none.
+  @visibleForTesting
+  int get atlasHeight => _height;
+
   /// Draws the flat layers of every tile of ground under [view] into its
   /// slot, in a command buffer added to [buffers] ahead of the frame's.
   void drawAtlas(List<gpu.CommandBuffer> buffers, RenderFrame frame) {
@@ -251,7 +304,19 @@ class Drape {
     _unused = 0;
     final dpr = _device.blocks.frame[26];
     final chosen = <(CoverTile, _Slot)>[];
-    final sizes = _sizesFor(all, view, dpr);
+    _limit = sheet.look == null ? _maxHeight : _tonedHeight(view, dpr);
+    if (_height > _limit) _letGo();
+    final sizes = _sizesFor(all, view, dpr, toned: sheet.look != null);
+    // As tall as this frame needs at once: growing it draws every slot
+    // again, with both textures there meanwhile.
+    var room = 0;
+    for (final k in sizes) {
+      room += _sizes[k] * _sizes[k];
+    }
+    while (_height < _limit && _width * _height < room) {
+      final rows = (room / _width / _sizes[0]).ceil();
+      _grow(math.min(_limit, _sizes[0] << (rows - 1).bitLength));
+    }
     // Slots of the size their tile no longer wants are let go first, so
     // their room goes to the tiles that need it.
     for (final (i, k) in sizes.indexed) {
@@ -674,7 +739,7 @@ class Drape {
         _device.pipelines.groundDem,
         _device.host.emplace(_device.heights.bytes),
       )
-      ..drawIndexed(gridIndexCount);
+      ..drawIndexed(_grid(1).flatCount);
     _device.blocks.frame[27] = 1;
   }
 
@@ -746,7 +811,7 @@ class Drape {
           _device.pipelines.groundDem,
           _device.host.emplace(_device.heights.bytes),
         )
-        ..drawIndexed(gridIndexCount);
+        ..drawIndexed(_grid(1).flatCount);
     }
     _device.blocks.frame[27] = 1;
   }
@@ -754,8 +819,6 @@ class Drape {
   /// Binds the ground pipeline drawing flat into a slot, for pictures and
   /// background colours.
   void _bindFlatGround(gpu.RenderPass pass) {
-    final corners = _corners ??= gridCorners();
-    final indices = _indices ??= gridIndices();
     pass
       ..clearBindings()
       ..bindPipeline(_device.pipelines.ground)
@@ -765,21 +828,6 @@ class Drape {
       ..setStencilConfig(gpu.StencilConfig())
       ..setDepthWriteEnable(false)
       ..setDepthCompareOperation(gpu.CompareFunction.always)
-      ..bindVertexBuffer(
-        gpu.BufferView(
-          corners,
-          offsetInBytes: 0,
-          lengthInBytes: corners.sizeInBytes,
-        ),
-      )
-      ..bindIndexBuffer(
-        gpu.BufferView(
-          indices,
-          offsetInBytes: 0,
-          lengthInBytes: indices.sizeInBytes,
-        ),
-        gpu.IndexType.int16,
-      )
       ..bindTexture(
         _device.pipelines.groundHeights,
         _device.heights.flat(0, 0),
@@ -788,6 +836,7 @@ class Drape {
           magFilter: gpu.MinMagFilter.nearest,
         ),
       );
+    _grid(1).bind(pass);
     _device.heights.setDrapeBounds(0, 0, 1, 1);
   }
 
@@ -884,7 +933,7 @@ class Drape {
           _device.pipelines.groundDem,
           _device.host.emplace(_device.heights.bytes),
         )
-        ..drawIndexed(gridIndexCount);
+        ..drawIndexed(_grid(1).flatCount);
       return;
     }
     final color = layer.colorAt(context);
@@ -930,7 +979,7 @@ class Drape {
         _device.pipelines.groundDem,
         _device.host.emplace(_device.heights.bytes),
       )
-      ..drawIndexed(gridIndexCount);
+      ..drawIndexed(_grid(1).flatCount);
   }
 
   /// [piece]'s picture on the GPU, sent there when it is not yet; until it
@@ -987,13 +1036,12 @@ class Drape {
     Terrain terrain,
     MapView view,
     ui.Offset origin,
-    Float64List clip,
-  ) {
+    Float64List clip, {
+    bool toned = false,
+  }) {
     final pipeline = _device.pipelines.ground;
     final atlas = _atlas?.texture;
     if (atlas == null || _tiles.isEmpty) return;
-    final corners = _corners ??= gridCorners();
-    final indices = _indices ??= gridIndices();
     final perMetre = perMetreAt(view);
     final nearest = gpu.SamplerOptions(
       minFilter: gpu.MinMagFilter.nearest,
@@ -1007,21 +1055,6 @@ class Drape {
       ..setStencilConfig(gpu.StencilConfig())
       ..setDepthWriteEnable(true)
       ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
-      ..bindVertexBuffer(
-        gpu.BufferView(
-          corners,
-          offsetInBytes: 0,
-          lengthInBytes: corners.sizeInBytes,
-        ),
-      )
-      ..bindIndexBuffer(
-        gpu.BufferView(
-          indices,
-          offsetInBytes: 0,
-          lengthInBytes: indices.sizeInBytes,
-        ),
-        gpu.IndexType.int16,
-      )
       ..bindTexture(
         _device.pipelines.groundDrape,
         atlas,
@@ -1031,6 +1064,7 @@ class Drape {
         ),
       );
     final height = _height.toDouble();
+    GroundGrid? bound;
     for (final (i, t) in _tiles.indexed) {
       final (x, y, size) = _reads[i];
       final span = view.worldSize / (1 << t.z);
@@ -1048,6 +1082,10 @@ class Drape {
         ..[18] = size / _width
         ..[19] = size / height;
       final heights = _device.heights.heightsFor(t.z, t.x, t.y, terrain, 0);
+      final grid = _grid(
+        toned ? cellsFor(_device.heights.across, _slots[i].$3) : _mostCells,
+      );
+      if (!identical(grid, bound)) (bound = grid).bind(pass);
       _device.heights.setDrapeBounds(
         (x + 0.5) / _width,
         (y + 0.5) / height,
@@ -1068,7 +1106,7 @@ class Drape {
           _device.pipelines.groundDem,
           _device.host.emplace(_device.heights.bytes),
         )
-        ..drawIndexed(gridIndexCount);
+        ..drawIndexed(grid.count);
     }
   }
 
