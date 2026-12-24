@@ -121,12 +121,11 @@ class _Run {
     };
     await _save(view.name);
     if (view.measured && frames > 0) {
+      await _visitEnd();
       result['still'] = await _count(10, (_) => 0);
       result['moving'] = await _count(frames, (i) => (i + 1) / frames);
       result['heapBytes'] = await _heapPerFrame();
     }
-    _at = 1;
-    if (!await _settle()) _errors.add('not settled at the end of the path');
     _sent();
     result['tiles'] = _engine.stats.tilesCached;
     result['tileBytes'] = _tileBytes;
@@ -134,6 +133,15 @@ class _Run {
     _last?.dispose();
     _engine.dispose();
     return result;
+  }
+
+  /// Loads the tiles of the whole path, so that no count depends on when one
+  /// arrives.
+  Future<void> _visitEnd() async {
+    for (final t in [1.0, 0.0]) {
+      _at = t;
+      if (!await _settle()) _errors.add('not settled at $t of the path');
+    }
   }
 
   /// Starts the counts again, keeping the bytes of tiles sent so far: tiles

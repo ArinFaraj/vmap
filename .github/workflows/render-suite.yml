@@ -49,6 +49,9 @@ jobs:
           floor=$(cat tool/render_suite_floor.txt)
           echo "must pass: $passed, floor: $floor"
           test -n "$passed" && test "$passed" -ge "$floor"
+      - name: The score, beside the run
+        if: always()
+        run: sed -E 's/^(flutter: )?/::notice::/; /::notice::report/d' "$RUNNER_TEMP/summary.txt"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

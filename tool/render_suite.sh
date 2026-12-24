@@ -88,5 +88,5 @@ else
   run=("$app/Contents/MacOS/$(basename "$app" .app)")
 fi
 VMAP_BACKGROUND=1 "${run[@]}" >"$out/run.log" 2>&1 || true
-grep -E '^(flutter: )?(render suite|in scope|must pass):' "$out/run.log" || tail -20 "$out/run.log"
+grep -E '^(flutter: )?(render suite|in scope|must pass|must pass but failed):' "$out/run.log" || tail -20 "$out/run.log"
 echo "report: $out/index.html"
