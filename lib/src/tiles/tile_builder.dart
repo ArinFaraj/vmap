@@ -13,6 +13,7 @@ import 'extrusion.dart';
 import '../style/format.dart';
 import 'mvt.dart';
 import 'pole.dart';
+import 'protocol.dart' show TileParts;
 import 'round_corners.dart';
 import '../style/style_model.dart';
 import '../camera/subdivide.dart';
@@ -148,7 +149,7 @@ class TileBuilder {
     int y = 0,
     int maxZoom = 14,
     int? over,
-    bool labelsOnly = false,
+    TileParts parts = TileParts.whole,
   }) {
     final plain = List<TileShapes?>.filled(sheet.buckets.length, null);
     final varied = <String, TileShapes>{};
@@ -573,15 +574,18 @@ class TileBuilder {
     context.lonLats = lonLats;
     for (final layer in tileLayers) {
       final buckets = [
-        for (final b
-            in labelsOnly
-                ? const <int>[]
-                : _buckets[layer.name] ?? const <int>[])
-          if (drawnAt(sheet.buckets[b].minZoom, sheet.buckets[b].maxZoom)) b,
+        for (final b in _buckets[layer.name] ?? const <int>[])
+          if ((sheet.buckets[b].extrude == null
+                  ? parts.hasGround
+                  : parts.hasBuildings) &&
+              drawnAt(sheet.buckets[b].minZoom, sheet.buckets[b].maxZoom))
+            b,
       ];
       final symbols = [
         for (final s in _symbols[layer.name] ?? const <int>[])
-          if (drawnAt(sheet.symbols[s].minZoom, sheet.symbols[s].maxZoom)) s,
+          if (parts.hasLabels &&
+              drawnAt(sheet.symbols[s].minZoom, sheet.symbols[s].maxZoom))
+            s,
       ];
       if (buckets.isEmpty && symbols.isEmpty) continue;
       final scale = tileExtent / layer.extent;

@@ -250,104 +250,55 @@ class _Slab {
   }
 }
 
-/// A tile on the GPU in two ranges of a [GpuHeap]: its flat layers'
-/// vertices and then each building layer's vertices in one, the flat
-/// layers' indices in the other. Filled over as many frames as the engine's
-/// budget needs; drawn once [ready].
-class TileGpu implements RendererTileData {
-  factory TileGpu(LoadedTile tile, GpuHeap heap) {
-    final parts = <(TypedData, int)>[];
-    var at = 0;
-    int part(TypedData data) {
-      final start = at;
-      parts.add((data, at));
-      at =
-          (at + data.lengthInBytes + GpuHeap.align - 1) ~/
-          GpuHeap.align *
-          GpuHeap.align;
-      return start;
-    }
+/// Geometry on its way to a [GpuHeap]: its vertices in one range, its
+/// indices in another, filled over as many frames as the engine's budget
+/// needs.
+class _Sending {
+  _Sending(this._heap);
 
-    final stream = tile.gpu;
-    if (stream != null) part(stream.vertices);
-    final buildingsAt = [
-      for (final e in tile.extrusions) (e, part(e.vertices)),
-    ];
-    // The flat layers' indices first, then each building layer's.
-    final indexParts = <(TypedData, int)>[];
-    var indexAt = 0;
-    int indexPart(TypedDataList<int> data) {
-      final start = indexAt;
-      if (data.isNotEmpty) indexParts.add((data, start));
-      indexAt += (data.lengthInBytes + 3) ~/ 4 * 4;
-      return start;
-    }
-
-    if (stream != null) indexPart(stream.indices);
-    final buildingIndicesAt = [
-      for (final e in tile.extrusions) indexPart(e.indices),
-    ];
-    final range = at > 0 ? heap.take(at) : null;
-    final indices = indexAt > 0 ? heap.take(indexAt, indices: true) : null;
-    final base = range?.offset ?? 0;
-    final indexBase = indices?.offset ?? 0;
-    return TileGpu._(
-      tile,
-      heap,
-      stream,
-      range,
-      indices,
-      [
-        for (final (k, (e, offset)) in buildingsAt.indexed)
-          BuildingGpu(e, base + offset, indexBase + buildingIndicesAt[k]),
-      ],
-      [
-        for (final (data, offset) in parts)
-          (data, range!.buffer, base + offset),
-        for (final (data, offset) in indexParts)
-          (data, indices!.buffer, indexBase + offset),
-      ],
-    );
-  }
-
-  TileGpu._(
-    this.tile,
-    this._heap,
-    this.stream,
-    this._range,
-    this._indices,
-    this.buildings,
-    this._parts,
-  ) : drawnFrame = _heap.frame {
-    _heap.tiles.add(this);
-  }
-
-  final LoadedTile tile;
   final GpuHeap _heap;
-  final GpuStream? stream;
-
-  /// The renderer's frame this tile was last drawn in, or sent in when it
-  /// has not been drawn yet.
-  int drawnFrame;
-  GpuRange? _range, _indices;
-  final List<BuildingGpu> buildings;
-
-  /// Where the flat layers' vertices start in [buffer].
-  int get vertexOffset => _range?.offset ?? 0;
-
-  gpu.DeviceBuffer? get buffer => _range?.buffer;
-
-  /// Where the flat layers' indices start in [indexBuffer].
-  int get indexOffset => _indices?.offset ?? 0;
-
-  gpu.DeviceBuffer? get indexBuffer => _indices?.buffer;
+  final List<(TypedData, int)> _vertices = [], _indices = [];
+  int _vertexBytes = 0, _indexBytes = 0;
+  GpuRange? range, indexRange;
 
   /// What is left to copy, each with the buffer and offset it goes to, in
   /// order, and how much of the first has gone.
-  final List<(TypedData, gpu.DeviceBuffer, int)> _parts;
+  final List<(TypedData, gpu.DeviceBuffer, int)> _parts = [];
   int _sent = 0;
 
   static const _piece = 256 * 1024;
+
+  int addVertices(TypedData data) {
+    final start = _vertexBytes;
+    _vertices.add((data, start));
+    _vertexBytes =
+        (start + data.lengthInBytes + GpuHeap.align - 1) ~/
+        GpuHeap.align *
+        GpuHeap.align;
+    return start;
+  }
+
+  int addIndices(TypedDataList<int> data) {
+    final start = _indexBytes;
+    if (data.isNotEmpty) _indices.add((data, start));
+    _indexBytes += (data.lengthInBytes + 3) ~/ 4 * 4;
+    return start;
+  }
+
+  void begin() {
+    range = _vertexBytes > 0 ? _heap.take(_vertexBytes) : null;
+    indexRange = _indexBytes > 0
+        ? _heap.take(_indexBytes, indices: true)
+        : null;
+    _parts.addAll([
+      for (final (data, offset) in _vertices)
+        (data, range!.buffer, range!.offset + offset),
+      for (final (data, offset) in _indices)
+        (data, indexRange!.buffer, indexRange!.offset + offset),
+    ]);
+    _vertices.clear();
+    _indices.clear();
+  }
 
   /// Bytes [from] to [to] of [data], as a list of its own element type:
   /// under dart2wasm a byte view over float storage crosses to WebGL a byte
@@ -359,13 +310,12 @@ class TileGpu implements RendererTileData {
     _ => Uint8List.sublistView(data, from, to),
   };
 
-  bool get ready => _parts.isEmpty;
+  bool get done => _parts.isEmpty;
 
   /// Copies pieces until [clock] passes [deadline], at least one, and
-  /// returns [ready]. Once all of it is copied the tile's own copy is let
-  /// go, so its geometry is held once, on the GPU.
+  /// returns [done].
   bool send(Stopwatch clock, int deadline) {
-    while (!ready) {
+    while (!done) {
       final (source, buffer, at) = _parts.first;
       final n = math.min(_piece, source.lengthInBytes - _sent);
       gpu.writeGeometryData(
@@ -378,37 +328,171 @@ class TileGpu implements RendererTileData {
       if (_sent >= source.lengthInBytes) {
         _parts.removeAt(0);
         _sent = 0;
-        if (ready) _letSourceGo();
       }
       if (clock.elapsedMicroseconds >= deadline) break;
     }
-    return ready;
+    return done;
   }
 
-  void _letSourceGo() {
+  void dispose() {
+    if (range case final range?) _heap.give(range);
+    if (indexRange case final range?) _heap.give(range);
+    range = indexRange = null;
+    _parts.clear();
+  }
+}
+
+/// A tile on the GPU: its flat layers in ranges of a [GpuHeap], and its
+/// buildings in ranges of their own, which come and go apart from them.
+/// Drawn once [ready].
+class TileGpu implements RendererTileData {
+  TileGpu(this.tile, this._heap)
+    : stream = tile.gpu,
+      drawnFrame = _heap.frame,
+      _flat = _Sending(_heap) {
+    if (stream case final stream?) {
+      _flat
+        ..addVertices(stream.vertices)
+        ..addIndices(stream.indices)
+        ..begin();
+    }
+    if (tile.extrusions.isNotEmpty) _hold(tile.extrusions);
+    _heap.tiles.add(this);
+  }
+
+  final LoadedTile tile;
+  final GpuHeap _heap;
+  final GpuStream? stream;
+
+  /// The renderer's frame this tile was last drawn in, or sent in when it
+  /// has not been drawn yet.
+  int drawnFrame;
+  final _Sending _flat;
+  _Sending? _standing;
+  List<BuildingGpu> _held = const [];
+
+  /// The buildings ready to be drawn.
+  List<BuildingGpu> get buildings =>
+      _standing?.done ?? false ? _held : const [];
+
+  /// Where the flat layers' vertices start in [buffer].
+  int get vertexOffset => _flat.range?.offset ?? 0;
+
+  gpu.DeviceBuffer? get buffer => _flat.range?.buffer;
+
+  /// Where the flat layers' indices start in [indexBuffer].
+  int get indexOffset => _flat.indexRange?.offset ?? 0;
+
+  gpu.DeviceBuffer? get indexBuffer => _flat.indexRange?.buffer;
+
+  /// The buffers [buildings] are in.
+  gpu.DeviceBuffer? get buildingBuffer => _standing?.range?.buffer;
+  gpu.DeviceBuffer? get buildingIndexBuffer => _standing?.indexRange?.buffer;
+
+  bool get ready => groundReady && (_standing?.done ?? true);
+
+  /// Whether the flat layers can be drawn, with [buildings] or without.
+  bool get groundReady => _flat.done;
+
+  void _hold(List<BuiltExtrusion> extrusions) {
+    final sending = _standing = _Sending(_heap);
+    final at = [
+      for (final e in extrusions)
+        (e, sending.addVertices(e.vertices), sending.addIndices(e.indices)),
+    ];
+    sending.begin();
+    final base = sending.range?.offset ?? 0;
+    final indexBase = sending.indexRange?.offset ?? 0;
+    _held = [
+      for (final (e, vertices, indices) in at)
+        BuildingGpu(e, base + vertices, indexBase + indices),
+    ];
+  }
+
+  /// Copies pieces until [clock] passes [deadline], at least one, and
+  /// returns [ready]. Once all of it is copied the tile's own copy is let
+  /// go, so its geometry is held once, on the GPU.
+  bool send(Stopwatch clock, int deadline) {
+    if (!_flat.done) {
+      if (!_flat.send(clock, deadline)) return false;
+      if (_standing != null && clock.elapsedMicroseconds >= deadline) {
+        return false;
+      }
+    }
+    if (!_sendStanding(clock, deadline)) return false;
     stream?.letGo();
-    for (final building in buildings) {
+    return true;
+  }
+
+  bool _sendStanding(Stopwatch clock, int deadline) {
+    final standing = _standing;
+    if (standing == null || standing.done) return true;
+    if (!standing.send(clock, deadline)) return false;
+    for (final building in _held) {
       building.extrusion.letGo();
     }
+    return true;
+  }
+
+  /// Sends [extrusions], the buildings of a tile that came without them, as
+  /// [send] does.
+  bool sendBuildings(
+    List<BuiltExtrusion> extrusions,
+    Stopwatch clock,
+    int deadline,
+  ) {
+    if (_standing == null) _hold(extrusions);
+    return _sendStanding(clock, deadline);
+  }
+
+  @override
+  bool dropBuildings() {
+    _standing?.dispose();
+    _standing = null;
+    _held = const [];
+    return true;
   }
 
   @override
   void dispose() {
-    final range = _range, indices = _indices;
-    if (range != null) _heap.give(range);
-    if (indices != null) _heap.give(indices);
-    _range = _indices = null;
+    _flat.dispose();
+    dropBuildings();
     _heap.tiles.remove(this);
   }
 }
 
-/// One building layer's vertices in a [TileGpu]'s buffer, from [offset],
-/// and its indices in the tile's index buffer, from [indexOffset].
+/// One building layer's vertices in a [TileGpu.buildingBuffer], from
+/// [offset], and its indices in its index buffer, from [indexOffset].
 class BuildingGpu {
   BuildingGpu(this.extrusion, this.offset, this.indexOffset);
 
   final BuiltExtrusion extrusion;
   final int offset, indexOffset;
+
+  /// Draws every piece of the buildings of [data] in [pass].
+  void draw(gpu.RenderPass pass, TileGpu data) {
+    final pieces = extrusion.pieces;
+    for (var p = 0; p < pieces.length; p += 3) {
+      final skipped = pieces[p] * stride;
+      pass
+        ..bindVertexBuffer(
+          gpu.BufferView(
+            data.buildingBuffer!,
+            offsetInBytes: offset + skipped,
+            lengthInBytes: extrusion.vertexBytes - skipped,
+          ),
+        )
+        ..bindIndexBuffer(
+          gpu.BufferView(
+            data.buildingIndexBuffer!,
+            offsetInBytes: indexOffset + pieces[p + 1] * extrusion.indexSize,
+            lengthInBytes: pieces[p + 2] * extrusion.indexSize,
+          ),
+          extrusion.indexSize == 2 ? gpu.IndexType.int16 : gpu.IndexType.int32,
+        )
+        ..drawIndexed(pieces[p + 2]);
+    }
+  }
 
   static const stride = BuiltExtrusion.floatsPerVertex * 4;
 

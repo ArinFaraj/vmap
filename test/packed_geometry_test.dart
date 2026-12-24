@@ -243,9 +243,12 @@ void main() {
     }
 
     double area(BuiltExtrusion b) {
-      var sum = 0.0;
+      var sum = 0.0, piece = 0;
       for (var i = 0; i < b.indexCount; i += 3) {
-        final at = b.indices.sublist(i, i + 3);
+        if (i >= b.pieces[piece + 1] + b.pieces[piece + 2]) piece += 3;
+        final at = [
+          for (final v in b.indices.sublist(i, i + 3)) v + b.pieces[piece],
+        ];
         if (at.any((v) => turn(b, v) != 0)) continue;
         final [ax, bx, cx] = [
           for (final v in at) _place(b.vertices[v * floats]),
@@ -294,18 +297,28 @@ void main() {
       );
     });
 
-    for (final cells in [0, 128]) {
-      test('any number are one draw, $cells cells', () {
-        const n = 7000;
-        final b = houses(n).finish(cells: cells)!;
-        expect(b.indexSize, 4);
-        expect(b.indices.reduce(math.max), b.vertexCount - 1);
-        expect(area(b), closeTo(n * 64, 1));
-        final back = BuiltExtrusion.fromMessage(b.toMessage());
-        expect(back.indexSize, 4);
-        expect(back.indices, b.indices);
-      });
-    }
+    test('any number of them cut for the globe are one draw', () {
+      const n = 7000;
+      final b = houses(n).finish(cells: 128)!;
+      expect(b.indexSize, 4);
+      expect(b.pieces, [0, 0, b.indexCount]);
+      expect(b.indices.reduce(math.max), b.vertexCount - 1);
+      expect(area(b), closeTo(n * 64, 1));
+      final back = BuiltExtrusion.fromMessage(b.toMessage());
+      expect(back.indexSize, 4);
+      expect(back.indices, b.indices);
+    });
+
+    test('too many for 16 bit indices are drawn in pieces', () {
+      const n = 7000;
+      final b = houses(n).finish()!;
+      expect(b.indexSize, 2);
+      expect(b.pieces, hasLength(3 * 3));
+      expect(area(b), closeTo(n * 64, 1));
+      final back = BuiltExtrusion.fromMessage(b.toMessage());
+      expect(back.indices, b.indices);
+      expect(back.pieces, b.pieces);
+    });
 
     test('few of them take 16 bit indices', () {
       expect(houses(100).finish()!.indexSize, 2);

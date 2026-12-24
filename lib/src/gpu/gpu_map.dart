@@ -9,6 +9,7 @@ import '../style/expr.dart';
 import '../labels/sdf_text.dart';
 import '../render/map_renderer.dart';
 import '../style/style_model.dart';
+import '../tiles/extrusion.dart' show BuiltExtrusion;
 import '../tiles/tiles.dart';
 import '../trace.dart';
 
@@ -134,6 +135,21 @@ class GpuMap extends MapRenderer {
     }
     final sending = data;
     return traced('vmap.gpu.upload', () => sending.send(clock, deadline));
+  }
+
+  @override
+  bool makeBuildingsReady(
+    LoadedTile tile,
+    List<BuiltExtrusion> buildings,
+    Stopwatch clock,
+    int deadline,
+  ) {
+    final data = tile.rendererData as TileGpu?;
+    if (data == null) return false;
+    return traced(
+      'vmap.gpu.upload',
+      () => data.sendBuildings(buildings, clock, deadline),
+    );
   }
 
   /// Frames a tile goes undrawn before [_trim] may take its memory: ten
