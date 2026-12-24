@@ -25,6 +25,7 @@ export 'src/options.dart'
         VmapGlyphs,
         VmapLabelOptions,
         VmapNetworkOptions,
+        VmapEffects,
         VmapRenderOptions,
         VmapRenderer;
 export 'src/style/palette.dart' show VmapPalette;

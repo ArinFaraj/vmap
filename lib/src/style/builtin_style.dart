@@ -661,6 +661,9 @@ const _day = <String, Object?>{
   'haze-from': 1.5,
   'haze-to': 3.8,
   'thin-rim': true,
+  'buildings': 'building-3d',
+  'building-zooms': [14.2, 15.2],
+  'building-pitches': [12, 35],
 };
 
 const _night = <String, Object?>{
@@ -676,6 +679,9 @@ const _night = <String, Object?>{
   'haze-from': 1.3,
   'haze-to': 3.8,
   'thin-rim': true,
+  'buildings': 'building-3d',
+  'building-zooms': [14.2, 15.2],
+  'building-pitches': [12, 35],
 };
 
 List<Object> _scaled(List<Object> stops, double by) => [

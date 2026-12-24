@@ -272,6 +272,7 @@ class FramePainter {
       dataZoom: dataZoom,
       styleZoom: styleZoom,
       variableZoom: variableZoom,
+      standing: sheet.look?.standing(styleZoom, view.pitch) ?? 1,
       buildingReach: threeD && _farBuildings
           ? view.buildingReach(variableZoom: variableZoom)
           : null,
@@ -303,11 +304,27 @@ class FramePainter {
       fades: f.renderer.fadesTiles && f.terrain == null,
       pressed: _sources.any((s) => s.shown.held),
     );
+    final look = f.sheet.look;
+    final ahead = f.camera.ahead;
+    final stands =
+        look == null ||
+        f.standing > 0 ||
+        (ahead != null &&
+            look.standing(ahead.zoom + f.styleZoom - f.dataZoom, ahead.pitch) >
+                0);
     for (final s in _sources) {
+      s.raises =
+          stands ||
+          f.sheet.extrusions.any(
+            (e) =>
+                e.id != look.buildings &&
+                f.sheet.buckets[e.bucket].source == s.pool.source,
+          );
       // Before the view asks for its tiles, so one the renderer let go of
       // is asked for again and not made ready from what it no longer has.
       s.dropSpent(current.canBuild);
-      final buildings = f.sheet.buildingSources.contains(s.pool.source);
+      final buildings =
+          s.raises && f.sheet.buildingSources.contains(s.pool.source);
       final preparing = s.cover(
         f.camera,
         f.dataZoom,
@@ -320,7 +337,7 @@ class FramePainter {
         newest: _fade.newest,
       );
       if (preparing) f.waiting = true;
-      if (s.retrying) _host.requestFrameLater();
+      if (s.retrying || s.lowering) _host.requestFrameLater();
     }
     final (:before, :rising) = _fade.settle(
       _sources,
@@ -417,6 +434,7 @@ class FramePainter {
         stats: _stats,
         planes: f.planes,
         labelsVisible: f.labelsVisible,
+        standing: f.standing,
         farBuildings: switch (f.buildingReach) {
           null => null,
           final reach => FarBuildings(reach, [
@@ -793,6 +811,7 @@ class _Frame {
     required this.styleZoom,
     required this.variableZoom,
     required this.buildingReach,
+    required this.standing,
     required this.now,
     required this.dt,
     required this.drape,
@@ -824,6 +843,9 @@ class _Frame {
   /// How far buildings stand past the ground tiles that carry them, or
   /// null where none do.
   final BuildingReach? buildingReach;
+
+  /// How much of their height the look's buildings have.
+  final double standing;
 
   /// When the frame began, in microseconds of the engine's clock.
   final int now;

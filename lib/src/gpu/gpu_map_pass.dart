@@ -599,9 +599,16 @@ class MapPass {
   /// Whether [d] has buildings of [layer] to stand, at the zoom its layers
   /// are shown by.
   bool _stands(ExtrusionLayer layer, TileDraw d) =>
-      d.tile.extrusions.isNotEmpty && layer.showsAt(d.gate(_styleZoom));
+      (_frame.standing > 0 || !_frame.looksAfter(layer)) &&
+      d.tile.extrusions.isNotEmpty &&
+      layer.showsAt(d.gate(_styleZoom));
+
+  /// The style's own light for [layer], where the style lights it.
+  CityLight? _cityOf(ExtrusionLayer layer) =>
+      _frame.looksAfter(layer) ? city : null;
 
   void _drawBuildings(ExtrusionLayer layer, _Walls walls, double opacity) {
+    final city = _cityOf(layer);
     List<TileDraw> standing(List<TileDraw> tiles) => [
       for (final d in tiles)
         if (_stands(layer, d)) d,
@@ -664,7 +671,7 @@ class MapPass {
               ),
             );
       }
-      if (city case final city?) {
+      if (city != null) {
         city.bindBuildings(_device, renderPass);
       } else {
         _device.sprites.bindBuildings(
@@ -766,8 +773,10 @@ class MapPass {
     double opacity,
   ) {
     final view = _view;
+    final city = _cityOf(layer);
     final perMetre = perMetreAt(view);
     final host = _device.host;
+    final standing = _frame.looksAfter(layer) ? _frame.standing : 1.0;
     final (mx, my) = layer.moved(_context, view.bearing);
     final eye = view.eye, origin = _frame.origin;
     final reach = _frame.farBuildings?.reach;
@@ -800,7 +809,7 @@ class MapPass {
             eyeY: (eye.y - origin.dy - d.top - my) / unit,
             eyeHeight: eye.height / unit,
             reach: reach == null ? 0 : reach.distance / unit,
-            sunk: d.sunk,
+            sunk: 1 - (1 - d.sunk) * standing,
           ),
         ),
       );
