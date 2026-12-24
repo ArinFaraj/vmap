@@ -15,8 +15,8 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
   tests of MapLibre GL JS 6.23.1 in scope (80%; 1,423 of all 1,873,
   including ones out of scope). Earlier versions of this page gave 92%,
   which left the tests listed as exceptions out of the count; the 6.14.0
-  suite counted this way stood at 86%. On 2026-11-10, over the 21 views of the OpenFreeMap liberty,
-  bright and positron styles, 19 differed from MapLibre GL JS by 4.1% of
+  suite counted this way stood at 86%. On 2026-11-10, over the 21 views of
+  the OpenFreeMap liberty, bright and positron styles, 19 differed from MapLibre GL JS by 4.1% of
   pixels or less and two of those not at all. The two Tokyo views differed
   by 6.4% and 8.8% because the harness took their pictures before any label
   was drawn (see "Labels arrive late over Tokyo" in

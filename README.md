@@ -503,9 +503,9 @@ sources.
 ## How it is tested
 
 - **MapLibre's own render tests.** CI draws them on the GPU on Linux and
-  macOS against a pinned MapLibre GL JS release, and fails when fewer pass than the floor
-  in `tool/render_suite_floor.txt`. The [roadmap](ROADMAP.md) lists the
-  kinds that still fail.
+  macOS against a pinned MapLibre GL JS release, and fails when fewer pass
+  than the floor in `tool/render_suite_floor.txt`. The [roadmap](ROADMAP.md)
+  lists the kinds that still fail.
 - **Real styles over real places.** OpenFreeMap's Liberty, Bright and
   Positron are drawn next to MapLibre GL JS and compared pixel by pixel.
 - **Text.** The shaper and the bidirectional algorithm are held to HarfBuzz
