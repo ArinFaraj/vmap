@@ -151,19 +151,21 @@ class ExtrusionBuilder {
   final ExtrusionLight light;
   final bool gradient;
 
-  final _walls = DoubleBuffer();
-  final _roof = DoubleBuffer();
-  final _indices = DoubleBuffer();
-  final _info = DoubleBuffer();
+  final _walls = DoubleBuffer(4096);
+  final _roof = DoubleBuffer(4096);
+  final _indices = DoubleBuffer(4096);
+  final _info = DoubleBuffer(4096);
   final _ring = DoubleBuffer();
-  final _normals = DoubleBuffer();
-  final _edges = DoubleBuffer();
+  late final _ringList = DoubleBufferList(_ring);
+  final _normals = DoubleBuffer(4096);
+  final _edges = DoubleBuffer(4096);
+  Float64List _perps = Float64List(256);
 
   /// The middle of the polygon each wall, and each roof corner, belongs
   /// to, as MapLibre's `a_centroid`: the mean of its rings' corners in
   /// whole tile units, where raised ground lifts the building from.
-  final _wallMiddles = DoubleBuffer();
-  final _roofMiddles = DoubleBuffer();
+  final _wallMiddles = DoubleBuffer(4096);
+  final _roofMiddles = DoubleBuffer(4096);
   final List<int> _patternOf = [];
   final List<String> _patterns = [];
 
@@ -213,8 +215,7 @@ class ExtrusionBuilder {
         polygonStart = -1;
         return;
       }
-      final flat = ring.toFloat64List();
-      final tris = Earcut.triangulateRaw(flat, holeIndices: holes);
+      final tris = Earcut.triangulateRaw(_ringList, holeIndices: holes);
       final at = _roof.length ~/ 2;
       _roof.addBuffer(ring);
       for (final t in tris) {
@@ -233,15 +234,21 @@ class ExtrusionBuilder {
           coords[start * 2 + 1] == coords[(end - 1) * 2 + 1]) {
         count--;
       }
-      var pts = Float64List.sublistView(coords, start * 2, (start + count) * 2);
+      var pts = coords, o = start * 2;
       if (rounding > 0) {
-        pts = roundRing(pts, rounding);
+        pts = roundRing(
+          Float64List.sublistView(coords, o, o + count * 2),
+          rounding,
+        );
+        o = 0;
         count = pts.length ~/ 2;
       }
       var a = 0.0;
       for (var i = 0; i < count; i++) {
-        final j = (i + 1) % count;
-        a += pts[i * 2] * pts[j * 2 + 1] - pts[j * 2] * pts[i * 2 + 1];
+        final j = i + 1 == count ? 0 : i + 1;
+        a +=
+            pts[o + i * 2] * pts[o + j * 2 + 1] -
+            pts[o + j * 2] * pts[o + i * 2 + 1];
       }
       if (a.abs() < 1) continue;
       final outer = a > 0;
@@ -250,8 +257,8 @@ class ExtrusionBuilder {
         polygonStart = 0;
         area += a;
         for (var i = 0; i < count; i++) {
-          sx += pts[i * 2] * a / count;
-          sy += pts[i * 2 + 1] * a / count;
+          sx += pts[o + i * 2] * a / count;
+          sy += pts[o + i * 2 + 1] * a / count;
         }
       } else if (polygonStart >= 0) {
         holes.add(ring.length ~/ 2);
@@ -259,21 +266,24 @@ class ExtrusionBuilder {
         continue;
       }
       for (var i = 0; i < count; i++) {
-        middleX += pts[i * 2];
-        middleY += pts[i * 2 + 1];
+        middleX += pts[o + i * 2];
+        middleY += pts[o + i * 2 + 1];
       }
       corners += count;
-      final perps = Float64List(count * 2);
+      if (_perps.length < count * 2) _perps = Float64List(count * 4);
+      final perps = _perps..fillRange(0, count * 2, 0);
       for (var i = 0; i < count; i++) {
-        final x = pts[i * 2], y = pts[i * 2 + 1];
+        final x = pts[o + i * 2], y = pts[o + i * 2 + 1];
         ring.add2(x, y);
-        final j = (i + 1) % count;
-        final x1 = pts[j * 2], y1 = pts[j * 2 + 1];
+        final j = i + 1 == count ? 0 : i + 1;
+        final x1 = pts[o + j * 2], y1 = pts[o + j * 2 + 1];
         if (isBoundaryEdge(x, y, x1, y1)) continue;
         perps[i * 2] = y1 - y;
         perps[i * 2 + 1] = x - x1;
       }
-      final normals = rounding > 0 ? smoothNormals(perps) : null;
+      final normals = rounding > 0
+          ? smoothNormals(Float64List.sublistView(perps, 0, count * 2))
+          : null;
       // As MapLibre's side faces: how far along the ring each wall's ends
       // are, which a pattern wraps around the walls by, counted from the
       // end of a wall back to its start and started over past 16384.
@@ -281,8 +291,13 @@ class ExtrusionBuilder {
       for (var i = 0; i < count; i++) {
         final nx = perps[i * 2], ny = perps[i * 2 + 1];
         if (nx == 0 && ny == 0) continue;
-        final j = (i + 1) % count;
-        _walls.add4(pts[i * 2], pts[i * 2 + 1], pts[j * 2], pts[j * 2 + 1]);
+        final j = i + 1 == count ? 0 : i + 1;
+        _walls.add4(
+          pts[o + i * 2],
+          pts[o + i * 2 + 1],
+          pts[o + j * 2],
+          pts[o + j * 2 + 1],
+        );
         final length = math.sqrt(nx * nx + ny * ny);
         if (along + length > 16384) along = 0;
         final end = (along * 2).roundToDouble() / 2;
@@ -574,7 +589,8 @@ class _BuildingWriter {
   static int turn(double x, double y) {
     if (x == 0 && y == 0) return 0;
     const turns = BuiltExtrusion.turns;
-    return (math.atan2(y, x) / (2 * math.pi) * turns).round() % turns + 1;
+    final at = (math.atan2(y, x) / (2 * math.pi) * turns).round();
+    return (at < 0 ? at + turns : at) + 1;
   }
 
   static int middle(double x, double y) {
@@ -597,7 +613,7 @@ class _BuildingWriter {
   ) {
     const codes = GpuGeometry.positionCodes;
     final gradient = (shade * 127).round().clamp(0, 127);
-    final row = GpuGeometry.packPosition(y) + turn % 128 * codes;
+    final row = GpuGeometry.packPosition(y) + (turn & 127) * codes;
     out
       ..add4(
         (GpuGeometry.packPosition(x) + gradient * codes).toDouble(),
@@ -609,7 +625,7 @@ class _BuildingWriter {
                   (fourth * 8).round() -
                   (math.min(pattern, 63) - 1) * 262144,
       )
-      ..add((middle + turn ~/ 128 % 4 * 4194304).toDouble());
+      ..add((middle + (turn >> 7 & 3) * 4194304).toDouble());
     return out.vertexCount - 1;
   }
 }
