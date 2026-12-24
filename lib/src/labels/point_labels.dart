@@ -27,6 +27,10 @@ class PointLabels {
   /// bottom and whether it was placed (1 or 0).
   List<double>? debugBoxes;
 
+  /// Asked of a label that would show, before it takes any room: whether
+  /// something hides it.
+  bool Function(LabelState st)? hidden;
+
   /// The text anchor of the label being placed.
   String _anchor = 'center';
 
@@ -245,6 +249,7 @@ class PointLabels {
       showText = textFits;
       showIcon = iconFits;
     }
+    if ((showText || showIcon) && (hidden?.call(st) ?? false)) return false;
     final debug = debugBoxes;
     if (debug != null) {
       if (c.hasText) {

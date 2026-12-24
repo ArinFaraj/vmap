@@ -20,8 +20,7 @@ class GlyphGeometry {
   /// Whether [st]'s text reads backwards along its line on the screen and
   /// is turned over to stay upright.
   bool flipped(LabelState st) =>
-      st.keepUpright &&
-      math.cos(_view.screenAngle(st.worldX, st.worldY, st.angle)) < 0;
+      st.keepUpright && _view.runsLeft(st.worldX, st.worldY, st.angle);
 
   /// Calls [glyph] for each glyph of [st]'s text bent along its road on the
   /// screen, [em] pixels an em: the glyph's middle on the line at [cx],

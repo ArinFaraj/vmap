@@ -42,11 +42,13 @@ class GroundTextPainter {
     var kept = st.ground;
     if (kept == null ||
         !identical(kept.text.by, sdf) ||
-        !kept.fits(st, sprite, flip) ||
+        flip != kept.flip ||
+        (!st.groundFits && !kept.fits(st, sprite, flip)) ||
         (st.curve != null && (unit / kept.unit - 1).abs() > _bendDrift)) {
       kept = st.ground = _layOut(sdf, st, sprite, unit, flip);
       if (kept == null) return false;
     }
+    st.groundFits = true;
     final view = _view.tilted;
     sdf.groundLabel(
       kept.text,

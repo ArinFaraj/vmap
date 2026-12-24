@@ -39,6 +39,9 @@ sealed class LabelCandidate {
   /// This label when it is a map label at a point, not along a road.
   TileLabel? get point => null;
 
+  /// The state it was last given.
+  LabelState? state;
+
   /// The colours the text was last asked for in, when they come from the
   /// feature. One picture is kept for each.
   int ink = 0;
@@ -99,6 +102,20 @@ final class TileLabel extends LabelCandidate {
   /// the name is centred. A road named every `symbol-spacing` has one
   /// label per anchor.
   late final double anchorAlong = _along(tile.line, tile.x, tile.y);
+
+  /// The road's direction there on the flat map.
+  late final double anchorAngle = _angleAt(tile.line, anchorAlong);
+
+  static double _angleAt(Float32List? line, double along) {
+    if (line == null) return 0;
+    var walked = 0.0;
+    for (var i = 2; i < line.length; i += 2) {
+      final dx = line[i] - line[i - 2], dy = line[i + 1] - line[i - 1];
+      walked += math.sqrt(dx * dx + dy * dy);
+      if (walked >= along || i + 2 >= line.length) return math.atan2(dy, dx);
+    }
+    return 0;
+  }
 
   static double _along(Float32List? line, double x, double y) {
     if (line == null) return 0;
@@ -210,6 +227,15 @@ class LabelState {
 
   /// Its text laid on the ground, kept while it fits.
   GroundText? ground;
+
+  /// Whether [ground] was found to fit since the label was last placed.
+  bool groundFits = false;
+
+  /// No longer among the engine's states.
+  bool gone = false;
+
+  /// Where it comes among labels of one rank, as one number.
+  double placeKey = 0;
 
   /// How far across its road a road name drawn as an image is moved, in
   /// pixels: its `text-offset` at its size, as placement weighed it.
