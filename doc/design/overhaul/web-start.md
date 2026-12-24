@@ -25,6 +25,49 @@ each, taken in turns, with the labels and look steps joined [M]:
 - The last picture is the same in three views (flat Paris, tilted Paris, tilted
   New York): no channel of a pixel differs by more than 2 of 255 [M].
 
+## Tilted views, hills, and the script again
+
+After the three steps were joined, three views were looked at again. Full picture
+in ms, median of 5 loads each, in turns [M]:
+
+| Draw calls left out | Erbil | Zermatt | New York |
+| --- | --- | --- | --- |
+| Joined steps | 2,016 | 2,423 | 2,109 |
+| The same, with the script | 2,023 | 2,490 | 2,297 |
+| Now | 1,945 | 1,578 | 2,381 |
+| Now, with the script | 1,839 | 1,596 | 2,348 |
+
+| Drawn on the software GPU | Erbil | Zermatt | New York |
+| --- | --- | --- | --- |
+| Joined steps | 3,495 | 13,533 | 7,464 |
+| The same, with the script | 4,005 | 14,503 | 6,597 |
+| Now | 3,475 | 5,103 | 7,031 |
+| Now, with the script | 4,052 | 5,508 | 6,714 |
+| MapLibre GL JS 6.23.1 | 1,686 | 5,750 | 2,354 |
+
+- **New York told idle too early.** Buildings past the ground tiles were still
+  loading and were not counted, so it drew up to 34 more frames after idle. They
+  count now: 0 to 2 frames follow. The time before was that of an unfinished
+  picture, so the later one is not a loss. With drawing it swings between 4.0
+  and 7.8 seconds from load to load, before and now, and no gain is claimed.
+- **The script built tiles twice.** Tiles cut from one tile of data went to
+  different workers than the map asks. In Erbil 5 of 14 were built twice. Over
+  hills it planned the view without what the map adds for raised ground. Both are
+  fixed.
+- **Hills rose slowly.** The map eased up to their height over about 50 frames and
+  asked for other tiles on the way. Until the first whole picture it now stands
+  there at once, on every platform. Drawn natively, Zermatt settles in 4.9
+  seconds against 22.8, the Matterhorn in 6.4 against 28.6 [M].
+- **The script still loses here when frames are drawn:** about 600 ms in Erbil and
+  400 in Zermatt. Its two workers, Flutter's start and a software GPU share four
+  cores, and Flutter's first frame comes 150 to 400 ms later [M]. That this is
+  the reason is judged: without the drawing the loss is gone. A real GPU has to
+  show whether the script pays there in these views.
+- Six of nine native pictures are the same to the pixel. Zermatt, its shaded views
+  and the Matterhorn differ in 0.02 to 0.32% of the pixels: the map stands at the
+  exact height, not within half a metre of it, and a few names are chosen
+  otherwise [M]. The new pictures repeat exactly.
+
 ## A correction
 
 The report of the experiment said that MapLibre fades its labels in for 300 ms
@@ -79,6 +122,10 @@ glyph ranges asked for as soon as the style is there.
 
 - MapLibre suite with `--gpu`: 1,418 of 1,778 in scope with the labels step,
   1,417 with the look step too, floor 1,410 [M].
+- After the changes to tilted views and hills: suite 1,418, GPU tests 37 pass.
+  `symbol-z-order/pitched` passed in the full run before them and not in the one
+  after; run alone it fails three times of three on both builds [M].
+  `terrain/below-sea-level-high-zoom` passes now and did not before.
 - GPU tests: 34 pass. Package tests: all pass but "clearing the cache goes past a
   folder it cannot delete", which cannot pass as the root user [M].
 - New York (40.7075, -74.0095, zoom 15.7, pitch 68, bearing 20) with the built in
