@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import '../tiles/extrusion.dart';
 import '../terrain/terrain.dart' show perMetreAt;
@@ -101,7 +102,24 @@ class BuildingOcclusion {
     return hidden;
   }
 
-  bool _hides(MapView view, double wx, double wy, RoofUnder on) {
+  /// Whether buildings hide enough of a name on the ground to leave it out:
+  /// two of [points], x and y in turn in fractions of the world. Null once
+  /// this placement's budget is spent.
+  bool? hidesName(Float64List points) {
+    final view = _view;
+    if (view == null || _buildings.isEmpty) return false;
+    if (_spent > _budget) return null;
+    final started = _clock.elapsedMicroseconds;
+    var hidden = 0;
+    for (var i = 0; i < points.length && hidden < 2; i += 2) {
+      if (_hides(view, points[i], points[i + 1], null)) hidden++;
+    }
+    _spent += _clock.elapsedMicroseconds - started;
+    return hidden > 1;
+  }
+
+  /// [on] is null for what lies on the ground, also under a roof.
+  bool _hides(MapView view, double wx, double wy, RoofUnder? on) {
     final px = wx * view.worldSize, py = wy * view.worldSize;
     final eye = view.eye;
     final dx = eye.x - px, dy = eye.y - py;
@@ -109,12 +127,12 @@ class BuildingOcclusion {
     if (ground < 1) return false;
     final slope = eye.height / ground;
     final ux = dx / ground, uy = dy / ground;
-    if (on.buildings != _standing) {
+    if (on != null && on.buildings != _standing) {
       on
         ..buildings = _standing
         ..metres = _roofAt(view, px, py);
     }
-    final standing = on.metres * _perMetre;
+    final standing = (on?.metres ?? 0) * _perMetre;
     for (final (d, e) in _buildings) {
       final grid = e.index;
       final reach = math.min(

@@ -86,6 +86,10 @@ class RoadPlacement {
     if (_roads.nearSame(st, mapLibre ? 1 : null, mapLibre)) {
       return false;
     }
+    if (layer != null && layer.hiddenByBuildings) {
+      st.nameLength = textW;
+      if (_points.hidden?.call(st) ?? false) return false;
+    }
     final overlaps = mapLibre && layer.textOverlaps;
     final ignored = mapLibre && layer.textIgnored;
     final room = mapLibre
@@ -194,6 +198,38 @@ class RoadPlacement {
     _roads.placed(st);
     return true;
   }
+
+  /// Five points of the ground the name [st] lies on, its middle first, x
+  /// and y in turn in fractions of the world.
+  Float64List alongName(LabelState st) {
+    _view.project(st.worldX, st.worldY);
+    final half =
+        st.nameLength /
+        2 *
+        (0.5 + 0.5 * _view.depth) /
+        math.max(st.perspective, 1e-6) /
+        _view.world *
+        _view.groundScale(st.worldY);
+    final curve = st.curve;
+    final line = curve == null ? null : OffsetLine(curve, st.curveMid);
+    final c = math.cos(st.angle), sn = math.sin(st.angle);
+    final at = Float64List(3);
+    for (var i = 0; i < 5; i++) {
+      final along = _spots[i] * half;
+      if (line != null) {
+        line.at(along, at);
+        _ground[i * 2] = at[0];
+        _ground[i * 2 + 1] = at[1];
+      } else {
+        _ground[i * 2] = st.worldX + c * along;
+        _ground[i * 2 + 1] = st.worldY + sn * along;
+      }
+    }
+    return _ground;
+  }
+
+  static const _spots = [0.0, -0.45, 0.45, -0.9, 0.9];
+  final Float64List _ground = Float64List(10);
 
   /// Whether a name along a line clears what is placed, weighed as
   /// MapLibre's `placeCollisionCircles` weighs it, and with [add] takes the
