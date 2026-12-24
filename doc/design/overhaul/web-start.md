@@ -77,8 +77,8 @@ glyph ranges asked for as soon as the style is there.
 
 ## Checks
 
-- MapLibre suite with `--gpu`, the three steps joined: 1,417 of 1,778 in scope,
-  floor 1,410 [M].
+- MapLibre suite with `--gpu`: 1,418 of 1,778 in scope with the labels step,
+  1,417 with the look step too, floor 1,410 [M].
 - GPU tests: 34 pass. Package tests: all pass but "clearing the cache goes past a
   folder it cannot delete", which cannot pass as the root user [M].
 - New York (40.7075, -74.0095, zoom 15.7, pitch 68, bearing 20) with the built in
