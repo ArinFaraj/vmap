@@ -181,6 +181,36 @@ class LabelEngine {
     return _leaned = true;
   }
 
+  /// The names that went on a moving map, where and when. A tile that takes
+  /// another's place has its own copy of a name, which is another label.
+  final Map<(int, String), ({double x, double y, int at})> _went = {};
+  static const double _copyPx = 24;
+
+  void _wentNow(LabelState st) {
+    final c = st.candidate;
+    if (!c.hasText) return;
+    if (_went.length > 200) {
+      _went.removeWhere((_, name) => _nowMs - name.at >= _settleMs);
+    }
+    _went[(LabelOrder.layerOf(c), c.text)] = (
+      x: st.worldX,
+      y: st.worldY,
+      at: _nowMs,
+    );
+  }
+
+  /// Whether a copy of [st], which does not show, went a moment ago.
+  bool _copyWent(LabelState st) {
+    if (!_moving || st.shows || _went.isEmpty) return false;
+    final c = st.candidate;
+    final name = _went[(LabelOrder.layerOf(c), c.text)];
+    if (name == null || _nowMs - name.at >= _settleMs) return false;
+    final near = _copyPx / _view.world;
+    if ((name.x - st.worldX).abs() > near) return false;
+    if ((name.y - st.worldY).abs() > near) return false;
+    return _leaned = true;
+  }
+
   /// Whether the last placement kept a label as it was for that alone, which
   /// a map at rest does not.
   bool _leaned = false;
@@ -409,6 +439,7 @@ class LabelEngine {
       st.gone = true;
     }
     _states.clear();
+    _went.clear();
     _stateCount = 0;
     _frameStates.clear();
     _live.clear();
@@ -693,8 +724,14 @@ class LabelEngine {
       }
       if (!placing) {
         final shows =
-            st.placed && !st.guessed && (st.sprite != null || !_wantsText(st));
-        if (shows != st.shows) st.changedAt = _nowMs;
+            seen &&
+            st.placed &&
+            !st.guessed &&
+            (st.sprite != null || !_wantsText(st));
+        if (shows != st.shows) {
+          st.changedAt = _nowMs;
+          if (!shows && !_view.still) _wentNow(st);
+        }
         st.shows = shows;
       }
       st.leaving = !seen || !_style.inRange(st.candidate, styleZoom);
@@ -1093,7 +1130,7 @@ class LabelEngine {
         ..guessed = false
         ..perspective = st.seenPerspective;
       // One that went a moment ago does not come straight back.
-      if (_lately(st, shown: false)) {
+      if (_lately(st, shown: false) || _copyWent(st)) {
         st.placed = false;
         continue;
       }
