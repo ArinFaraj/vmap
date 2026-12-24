@@ -1,7 +1,9 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'mvt.dart';
 import 'tile_id.dart';
+import 'typed_buffer.dart';
 
 /// The zoom down to which a vector source's tiles past its own deepest
 /// zoom are cut from that deepest tile rather than drawn from it scaled:
@@ -28,30 +30,18 @@ List<TileLayer> sliceLayers(
     for (final feature in layer.features) {
       sink.clear();
       feature.readGeometry(sink);
-      var rings = <List<double>>[
-        for (var r = 0; r < sink.ringCount; r++)
-          [
-            for (var i = sink.ringStart(r); i < sink.ringEnd(r); i++) ...[
-              sink.coords[i * 2] * scale - offsetX,
-              sink.coords[i * 2 + 1] * scale - offsetY,
-            ],
-          ],
-      ];
       final type = feature.type;
-      // A ring read from a tile leaves out its closing point, which the
-      // clipping expects.
-      if (type == mvtPolygon) {
-        rings = [
-          for (final r in rings)
-            if (r.length >= 2) [...r, r[0], r[1]],
-        ];
-      }
-      rings = _clip(rings, type, -buffer, extent + buffer, 0);
-      rings = _clip(rings, type, -buffer, extent + buffer, 1);
-      if (rings.isEmpty) continue;
-      features.add(
-        _SlicedFeature(type, feature.allTags(layer), _encoded(rings, type)),
+      final rings = _cut(
+        sink,
+        type,
+        scale,
+        offsetX,
+        offsetY,
+        -buffer,
+        extent + buffer,
       );
+      if (rings.isEmpty) continue;
+      features.add(_SlicedFeature(type, feature.allTags(layer), rings));
     }
     if (features.isNotEmpty) {
       out.add(_SlicedLayer(layer.name, extent, features));
@@ -60,39 +50,97 @@ List<TileLayer> sliceLayers(
   return out;
 }
 
-/// [rings] as the reader gives them, polygons without their closing point.
-/// The points stay as cut: MapLibre lays out the cut tile from them, not
-/// from its encoding.
-List<List<double>> _encoded(List<List<double>> rings, int type) => [
-  for (final ring in rings)
-    type == mvtPolygon ? ring.sublist(0, ring.length - 2) : ring,
-];
+/// The rings in [sink], scaled and moved, within [start] to [end] on both
+/// axes, polygons without their closing point. The points stay as cut:
+/// MapLibre lays out the cut tile from them, not from its encoding.
+///
+/// Most of a tile lies wholly in or wholly out of one deeper tile, so only
+/// a ring that crosses the edge is clipped.
+List<List<double>> _cut(
+  GeometrySink sink,
+  int type,
+  int scale,
+  double offsetX,
+  double offsetY,
+  double start,
+  double end,
+) {
+  final out = <List<double>>[];
+  if (type != mvtPoint && type != mvtLine && type != mvtPolygon) return out;
+  final coords = sink.coords;
+  for (var r = 0; r < sink.ringCount; r++) {
+    final from = sink.ringStart(r) * 2, to = sink.ringEnd(r) * 2;
+    if (from == to) continue;
+    var minX = double.infinity, minY = double.infinity;
+    var maxX = -double.infinity, maxY = -double.infinity;
+    for (var i = from; i < to; i += 2) {
+      final x = coords[i], y = coords[i + 1];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    minX = minX * scale - offsetX;
+    maxX = maxX * scale - offsetX;
+    minY = minY * scale - offsetY;
+    maxY = maxY * scale - offsetY;
+    if (maxX < start || minX > end || maxY < start || minY > end) continue;
+    final inside = minX >= start && maxX <= end && minY >= start && maxY <= end;
+    final close = type == mvtPolygon && !inside;
+    final ring = Float64List(to - from + (close ? 2 : 0));
+    for (var i = from; i < to; i += 2) {
+      ring[i - from] = coords[i] * scale - offsetX;
+      ring[i - from + 1] = coords[i + 1] * scale - offsetY;
+    }
+    if (inside) {
+      out.add(ring);
+      continue;
+    }
+    if (close) {
+      ring[to - from] = ring[0];
+      ring[to - from + 1] = ring[1];
+    }
+    final cut = _clip(_clip([ring], type, start, end, 0), type, start, end, 1);
+    for (final c in cut) {
+      out.add(
+        type == mvtPolygon ? Float64List.sublistView(c, 0, c.length - 2) : c,
+      );
+    }
+  }
+  return out;
+}
 
 /// [rings] clipped to [start] to [end] along [axis], 0 for x and 1 for y,
 /// as MapLibre's clipGeometryOnAxis.
-List<List<double>> _clip(
-  List<List<double>> rings,
+List<Float64List> _clip(
+  List<Float64List> rings,
   int type,
   double start,
   double end,
   int axis,
 ) {
-  final out = <List<double>>[];
+  final out = <Float64List>[];
   if (type == mvtPoint) {
     for (final ring in rings) {
       for (var i = 0; i < ring.length; i += 2) {
         final a = ring[i + axis];
-        if (a >= start && a <= end) out.add([ring[i], ring[i + 1]]);
+        if (a >= start && a <= end) {
+          out.add(
+            Float64List(2)
+              ..[0] = ring[i]
+              ..[1] = ring[i + 1],
+          );
+        }
       }
     }
     return out;
   }
-  if (type != mvtLine && type != mvtPolygon) return out;
   final polygon = type == mvtPolygon;
+  final slice = DoubleBuffer();
   for (final line in rings) {
     final n = line.length ~/ 2;
     if (n == 0) continue;
-    var slice = <double>[];
+    slice.clear();
     void cut(int i, int j, double at) {
       final t =
           (at - line[i * 2 + axis]) / (line[j * 2 + axis] - line[i * 2 + axis]);
@@ -100,9 +148,9 @@ List<List<double>> _clip(
       final o =
           line[i * 2 + other] + (line[j * 2 + other] - line[i * 2 + other]) * t;
       if (axis == 0) {
-        slice.addAll([at, o]);
+        slice.add2(at, o);
       } else {
-        slice.addAll([o, at]);
+        slice.add2(o, at);
       }
     }
 
@@ -114,7 +162,7 @@ List<List<double>> _clip(
       } else if (pos1 > end) {
         if (pos2 < end) cut(i, i + 1, end);
       } else {
-        slice.addAll([line[i * 2], line[i * 2 + 1]]);
+        slice.add2(line[i * 2], line[i * 2 + 1]);
       }
       if (pos2 < start && pos1 >= start) {
         cut(i, i + 1, start);
@@ -125,21 +173,21 @@ List<List<double>> _clip(
         exited = true;
       }
       if (!polygon && exited) {
-        out.add(slice);
-        slice = [];
+        out.add(slice.toFloat64List());
+        slice.clear();
       }
     }
     final lastPos = line[(n - 1) * 2 + axis];
     if (lastPos >= start && lastPos <= end) {
-      slice.addAll([line[(n - 1) * 2], line[(n - 1) * 2 + 1]]);
+      slice.add2(line[(n - 1) * 2], line[(n - 1) * 2 + 1]);
     }
     if (polygon &&
-        slice.isNotEmpty &&
+        !slice.isEmpty &&
         (slice[0] != slice[slice.length - 2] ||
             slice[1] != slice[slice.length - 1])) {
-      slice.addAll([slice[0], slice[1]]);
+      slice.add2(slice[0], slice[1]);
     }
-    if (slice.isNotEmpty) out.add(slice);
+    if (!slice.isEmpty) out.add(slice.toFloat64List());
   }
   return out;
 }

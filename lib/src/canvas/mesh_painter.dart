@@ -16,9 +16,14 @@ import '../render/zoom_history.dart';
 /// What one frame may still spend on the UI thread preparing tiles and
 /// widening lines before the rest waits for the next frame.
 class FrameBudget {
-  static const int micros = 1500;
+  static const int _atRest = 1500, _onTheMove = 800;
 
   int spent = 0;
+
+  /// The camera is moving, so a frame that takes long shows.
+  bool moving = false;
+
+  int get micros => moving ? _onTheMove : _atRest;
 
   /// Something was left for a later frame, which should follow soon.
   bool stale = false;
@@ -29,8 +34,9 @@ class FrameBudget {
 
   bool get spentUp => spent >= micros;
 
-  void start({required bool zooming}) {
+  void start({required bool zooming, required bool moving}) {
     spent = 0;
+    this.moving = moving;
     stale = false;
     this.zooming = zooming;
   }

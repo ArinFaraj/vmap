@@ -211,7 +211,7 @@ void main() {
         device.blocks.frame
           ..[26] = 1
           ..[27] = 1;
-        device.paints.begin(frame.states, frame.dashFade);
+        device.paints.begin(frame);
         final drape = Drape(device);
         final buffers = <gpu.CommandBuffer>[];
         drape.drawAtlas(buffers, frame);

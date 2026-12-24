@@ -46,6 +46,13 @@ faster start on the web, and tiles half the size.
   the densest fills and lines. Ten zoom 14 tiles of Paris go from 134 to 68 MB.
 - Geometry further than two tiles from its own is cut off there, as MapLibre
   does.
+- Frames are drawn into two textures in turn instead of three, and what a fade
+  or a translucent layer needs is let go a second after its last use. In Chrome
+  at 2560 by 1600 pixels a tilted Erbil holds 72 MB of textures, down from 203.
+- A tilted city takes fewer draw calls: 124 a frame instead of 317 over New
+  York. A layer's paint is worked out again only when something it depends on
+  changes.
+- Tiles cut from a deeper zoom's ancestor are cut 2.6 times as fast.
 
 **Terrain**
 
