@@ -44,20 +44,32 @@ class GroundHeights {
     Terrain? terrain,
     TileId? id, {
     bool flat = false,
+    bool city = false,
   }) {
     final heights = terrain == null || id == null
         ? this.flat(0, 0)
         : heightsFor(id.z, id.x, id.y, terrain, 10);
     pass
       ..bindTexture(
-        flat ? p.flatHeightsSlot : p.buildingHeights,
+        city
+            ? p.cityHeights
+            : flat
+            ? p.flatHeightsSlot
+            : p.buildingHeights,
         heights,
         sampler: gpu.SamplerOptions(
           minFilter: gpu.MinMagFilter.nearest,
           magFilter: gpu.MinMagFilter.nearest,
         ),
       )
-      ..bindUniform(flat ? p.flatDem : p.buildingDem, host.emplace(bytes));
+      ..bindUniform(
+        city
+            ? p.cityDem
+            : flat
+            ? p.flatDem
+            : p.buildingDem,
+        host.emplace(bytes),
+      );
   }
 
   /// Ground standing [centre] metres up everywhere, a building's foot

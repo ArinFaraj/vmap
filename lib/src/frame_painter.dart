@@ -240,14 +240,21 @@ class FramePainter {
     _lastZoom = camera.zoom;
     if (threeD) {
       final view = camera.view;
-      final (view: raised, :easing) = _ground.raise(view);
+      final (view: raised, :easing) = _ground.raise(
+        view,
+        rise: sheet.look?.raised(view.pitch) ?? 1,
+      );
       if (easing) {
         waiting = true;
         _host.requestFrame();
       }
       if (!identical(raised, view)) {
         camera = camera.mapViews(
-          (v) => v.withGround(raised.groundElevation, raised.groundLowest),
+          (v) => v.withGround(
+            raised.groundElevation,
+            raised.groundLowest,
+            raised.groundHighest,
+          ),
         );
       }
     }
@@ -260,7 +267,7 @@ class FramePainter {
     // GPU's layers past 60 degrees, as buildings near the far plane stand
     // above that edge; only what the canvas draws is cut at it.
     final farCut = threeD && !drape && view.pitch > 60;
-    final variableZoom = threeD && _ground.tiles != null;
+    final variableZoom = terrain != null;
     return _Frame(
       canvas: canvas,
       planes: planes,
@@ -272,6 +279,7 @@ class FramePainter {
       dataZoom: dataZoom,
       styleZoom: styleZoom,
       variableZoom: variableZoom,
+      standing: sheet.look?.standing(styleZoom, view.pitch) ?? 1,
       buildingReach: threeD && _farBuildings
           ? view.buildingReach(variableZoom: variableZoom)
           : null,
@@ -300,14 +308,25 @@ class FramePainter {
     final nowMs = _clock.elapsedMilliseconds;
     _fade.advance(
       nowMs,
-      fades: f.renderer.fadesTiles && f.terrain == null,
+      fades: _settled && f.renderer.fadesTiles && f.terrain == null,
       pressed: _sources.any((s) => s.shown.held),
     );
+    final ahead = f.camera.ahead;
     for (final s in _sources) {
+      final source = s.pool.source;
+      s.raises =
+          f.sheet.raises(source, f.styleZoom, f.view.pitch) ||
+          (ahead != null &&
+              f.sheet.raises(
+                source,
+                ahead.zoom + f.styleZoom - f.dataZoom,
+                ahead.pitch,
+              ));
       // Before the view asks for its tiles, so one the renderer let go of
       // is asked for again and not made ready from what it no longer has.
       s.dropSpent(current.canBuild);
-      final buildings = f.sheet.buildingSources.contains(s.pool.source);
+      final buildings =
+          s.raises && f.sheet.buildingSources.contains(s.pool.source);
       final preparing = s.cover(
         f.camera,
         f.dataZoom,
@@ -320,7 +339,7 @@ class FramePainter {
         newest: _fade.newest,
       );
       if (preparing) f.waiting = true;
-      if (s.retrying) _host.requestFrameLater();
+      if (s.retrying || s.lowering) _host.requestFrameLater();
     }
     final (:before, :rising) = _fade.settle(
       _sources,
@@ -360,6 +379,13 @@ class FramePainter {
       );
       canvas.restore();
       return;
+    }
+    if (f.sheet.look != null) {
+      canvas.drawRect(
+        ui.Offset.zero & size,
+        ui.Paint()
+          ..color = ui.Color.fromRGBO(6, 10, 26, view.globeness.clamp(0, 1)),
+      );
     }
     _unroll(canvas, view);
     final top = Rgba.of(sky.skyColor(_context)) ?? Rgba.transparent;
@@ -410,6 +436,7 @@ class FramePainter {
         stats: _stats,
         planes: f.planes,
         labelsVisible: f.labelsVisible,
+        standing: f.standing,
         farBuildings: switch (f.buildingReach) {
           null => null,
           final reach => FarBuildings(reach, [
@@ -563,12 +590,19 @@ class FramePainter {
     final shown = [
       for (final s in _sources) ...[...s.shown.ideal, ...s.shown.fallback],
     ];
-    _labels.occlusion.update(view, shown, sheet, f.styleZoom);
+    _labels.occlusion.update(
+      view,
+      shown,
+      sheet,
+      f.styleZoom,
+      standing: f.standing,
+    );
     if (_transitions.isNotEmpty &&
         _transitions.touches({for (final s in sheet.symbols) s.id})) {
       _labels.placeNow();
     }
     final recorder = f.textInMap ? ui.PictureRecorder() : null;
+    _labels.first = !_settled;
     final moving = _labels.paint(
       recorder == null ? f.canvas : ui.Canvas(recorder),
       camera,
@@ -631,6 +665,7 @@ class FramePainter {
       globe,
       blend,
       f.sheet.light,
+      thin: f.sheet.look?.thinRim ?? false,
     )) {
       f.waiting = true;
     }
@@ -653,6 +688,7 @@ class FramePainter {
       for (final (id, _) in s.missing) {
         if (!s.retries.resting(id, _clock.elapsedMilliseconds)) loading++;
       }
+      loading += s.unlabelled;
       unpack = math.max(unpack, s.pool.takeMaxUnpackMicros());
     }
     final timings = _stats.timings
@@ -700,6 +736,11 @@ class FramePainter {
           ) +
           (_ground.tiles?.waiting ?? 0)
       ..resourcesLoading = _resources.loading + _labels.glyphs.rangesPending;
+    if (!_stats.busy &&
+        _stats.tilesLoading == 0 &&
+        _stats.resourcesLoading == 0) {
+      _settled = true;
+    }
     final nowMs = _clock.elapsedMilliseconds;
     for (final s in _sources) {
       s.evictBeyondScreens(_maxCachedTiles, frame, nowMs);
@@ -725,13 +766,20 @@ class FramePainter {
     }
   }
 
+  /// Whether the map has shown a whole picture. Before that nothing fades
+  /// and a frame prepares more, as there is no picture to keep smooth.
+  bool _settled = false;
+
+  static const int _firstMicros = 12000;
+
   void _prepare(LoadedTile tile, double scale) {
-    if (_budget.spentUp) return;
+    final micros = _settled ? FrameBudget.micros : _firstMicros;
+    if (_budget.spent >= micros) return;
     final started = _clock.elapsedMicroseconds;
     tile.prepare(
       scale,
       _clock,
-      started + FrameBudget.micros - _budget.spent,
+      started + micros - _budget.spent,
       renderer: current,
     );
     final spent = _clock.elapsedMicroseconds - started;
@@ -785,6 +833,7 @@ class _Frame {
     required this.styleZoom,
     required this.variableZoom,
     required this.buildingReach,
+    required this.standing,
     required this.now,
     required this.dt,
     required this.drape,
@@ -816,6 +865,9 @@ class _Frame {
   /// How far buildings stand past the ground tiles that carry them, or
   /// null where none do.
   final BuildingReach? buildingReach;
+
+  /// How much of their height the look's buildings have.
+  final double standing;
 
   /// When the frame began, in microseconds of the engine's clock.
   final int now;

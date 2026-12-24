@@ -76,6 +76,22 @@ enum VmapGlyphs {
   fonts,
 }
 
+/// How much of the built in style's light the map draws: the shadows its
+/// buildings cast and the darkening between them, which take a second look
+/// at every building and about 40 MB of the GPU's memory. A style of the
+/// app's own is drawn without them either way.
+enum VmapEffects {
+  /// All of it, until the GPU falls behind while the map moves; from then
+  /// on as [reduced].
+  auto,
+
+  /// All of it, however long it takes.
+  full,
+
+  /// Buildings lit by the sun and the sky, casting no shadows.
+  reduced,
+}
+
 /// How the map is drawn.
 @immutable
 class VmapRenderOptions {
@@ -83,6 +99,7 @@ class VmapRenderOptions {
   const VmapRenderOptions({
     this.renderer = VmapRenderer.gpu,
     this.antialias = true,
+    this.effects = VmapEffects.auto,
     this.glyphs = VmapGlyphs.style,
     this.maxCachedTiles = 56,
     this.farBuildings = true,
@@ -96,6 +113,9 @@ class VmapRenderOptions {
   /// GPU. Off, edges are cut at pixel centres, as MapLibre draws without its
   /// `antialias` option. The web never smooths them this way.
   final bool antialias;
+
+  /// How much of the built in style's light is drawn on the GPU.
+  final VmapEffects effects;
 
   /// Where the letters of labels come from.
   final VmapGlyphs glyphs;
@@ -120,6 +140,7 @@ class VmapRenderOptions {
       other is VmapRenderOptions &&
       other.renderer == renderer &&
       other.antialias == antialias &&
+      other.effects == effects &&
       other.glyphs == glyphs &&
       other.maxCachedTiles == maxCachedTiles &&
       other.farBuildings == farBuildings &&
@@ -129,6 +150,7 @@ class VmapRenderOptions {
   int get hashCode => Object.hash(
     renderer,
     antialias,
+    effects,
     glyphs,
     maxCachedTiles,
     farBuildings,

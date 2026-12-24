@@ -54,7 +54,8 @@ Future<void> main() async {
 class _View {
   _View(Map<String, Object?> json)
     : name = json['name']! as String,
-      changes = (json['style']! as List).join(','),
+      builtIn = json['builtIn'] as String?,
+      changes = (json['style'] as List? ?? const []).join(','),
       zoom = (json['zoom']! as num).toDouble(),
       pitch = (json['pitch']! as num).toDouble(),
       bearing = (json['bearing']! as num).toDouble(),
@@ -63,6 +64,9 @@ class _View {
       measured = json['measured'] != false;
 
   final String name, changes;
+
+  /// The built in style, `light` or `dark`, instead of one by address.
+  final String? builtIn;
   final double zoom, pitch, bearing, lat, lng;
 
   /// False for a view that is only there for its picture.
@@ -99,8 +103,20 @@ class _Run {
   static const _heapFrames = 15;
 
   late final VmapEngine _engine = VmapEngine(
-    style: VmapStyle.url('$server/style/liberty/${view.changes}'),
-    rendering: const VmapRenderOptions(),
+    style: switch (view.builtIn) {
+      null => VmapStyle.url('$server/style/liberty/${view.changes}'),
+      final name => VmapStyle.builtIn(
+        palette: name == 'dark' ? VmapPalette.dark : VmapPalette.light,
+        tileJsonUrl: '$server/planet',
+        hills: view.changes.contains('hills')
+            ? VmapHills(
+                tiles: '$server/dem/{z}/{x}/{y}.png',
+                raised: !view.changes.contains('shaded'),
+              )
+            : null,
+      ),
+    },
+    rendering: const VmapRenderOptions(effects: VmapEffects.full),
   )..onError = (error) => _errors.add('$error');
   final List<String> _errors = [];
   ui.Image? _last;
@@ -111,9 +127,16 @@ class _Run {
     gpuCounts.clear();
     final clock = Stopwatch()..start();
     final settled = await _settle();
-    if (!settled) _errors.add('not settled after 90 seconds');
+    if (!settled) {
+      final s = _engine.stats;
+      _errors.add(
+        'not settled after 200 seconds: ${s.tilesLoading} tiles and '
+        '${s.resourcesLoading} resources loading, busy ${s.busy}, '
+        'preparing ${s.preparing}',
+      );
+    }
     if (_engine.drawingWith != VmapRenderer.gpu) {
-      throw StateError('Flutter GPU is not on');
+      throw StateError('Flutter GPU is not on: $_errors');
     }
     final result = <String, Object?>{
       'settledMs': clock.elapsedMilliseconds,
@@ -179,7 +202,7 @@ class _Run {
     final clock = Stopwatch()..start();
     var calm = 0;
     while (calm < 6) {
-      if (clock.elapsed > const Duration(seconds: 90)) return false;
+      if (clock.elapsed > const Duration(seconds: 200)) return false;
       _paint();
       await _finish();
       await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -211,7 +234,7 @@ class _Run {
     }
     final stats = _engine.stats..resetTimers();
     final reused = stats.gpuFramesReused;
-    final paints = <int>[];
+    final paints = <int>[], whole = <int>[];
     _sent();
     for (var i = 0; i < frames; i++) {
       _at = at(i);
@@ -219,7 +242,9 @@ class _Run {
       _paint();
       paints.add(clock.elapsedMicroseconds);
       await _finish();
+      whole.add(clock.elapsedMicroseconds);
     }
+    whole.sort();
     paints.sort();
     final timings = stats.timings;
     return {
@@ -229,6 +254,7 @@ class _Run {
           key: value / frames,
       },
       'paintMs': timings.paintMicros / 1000 / math.max(1, timings.frames),
+      'wholeMedianMs': whole[frames ~/ 2] / 1000,
       'paintMedianMs': paints[frames ~/ 2] / 1000,
       'paint95Ms': paints[(frames * .95).floor()] / 1000,
       'labelMs': timings.labelMicros / 1000 / math.max(1, timings.frames),

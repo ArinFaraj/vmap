@@ -196,7 +196,8 @@ class FrameBlocks {
     final sky = sheet.sky;
     final opacity = sky == null
         ? 0.0
-        : ((view.pitch - 60) / 10).clamp(0.0, 1.0);
+        : (sheet.look == null ? (view.pitch - 60) / 10 : (view.pitch - 25) / 20)
+              .clamp(0.0, 1.0);
     out[31] = opacity;
     if (sky == null || opacity == 0) return;
     final fog = Rgba.of(sky.fogColor(context)) ?? const Rgba(1, 1, 1, 1);
