@@ -290,6 +290,9 @@ class LabelState {
   int occludedFor = 0;
   final RoofUnder roof = RoofUnder();
 
+  /// How long the name of a road is on the screen, in logical pixels.
+  double nameLength = 0;
+
   LabelCandidate candidate;
   LabelSprite? sprite;
 

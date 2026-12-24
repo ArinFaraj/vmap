@@ -885,6 +885,9 @@ class LabelEngine {
     _live.add(st);
   }
 
+  bool _namesHide(LabelCandidate c) =>
+      c.road != null && (_style.symbolOf(c)?.hiddenByBuildings ?? false);
+
   static bool _marker(LabelCandidate c) =>
       c.point?.tile.icon.isNotEmpty ?? false;
 
@@ -1091,7 +1094,7 @@ class LabelEngine {
       // up over the roofs, as on Apple's and Google's maps.
       if (_view.ground != null) {
         st.occluded = _view.behindHill(c.worldX, c.worldY);
-      } else if (!_marker(c)) {
+      } else if (!_marker(c) && !_namesHide(c)) {
         st.occluded = false;
       }
       if (st.occluded && _view.ground != null) {
@@ -1177,10 +1180,14 @@ class LabelEngine {
   /// again asks the rest, until every label has its answer for this camera.
   bool _behindBuilding(LabelState st) {
     if (st.fresh) return false;
-    if (_view.ground != null || !_marker(st.candidate)) return false;
+    if (_view.ground != null) return false;
+    final name = _namesHide(st.candidate);
+    if (!name && !_marker(st.candidate)) return false;
     if (st.occludedFor != occlusion.view) {
       final c = st.candidate;
-      final hidden = occlusion.hides(c.worldX, c.worldY, st.roof);
+      final hidden = name
+          ? occlusion.hidesName(_road.alongName(st))
+          : occlusion.hides(c.worldX, c.worldY, st.roof);
       if (hidden == null) {
         _placeAgain = true;
       } else {
