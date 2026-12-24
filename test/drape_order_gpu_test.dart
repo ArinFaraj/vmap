@@ -1,0 +1,228 @@
+@Tags(['gpu'])
+library;
+
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/src/camera/view.dart';
+import 'package:vmap/src/gpu/gpu_buffers.dart';
+import 'package:vmap/src/gpu/gpu_map.dart';
+import 'package:vmap/src/gpu/gpu_shim/gpu.dart' as gpu;
+import 'package:vmap/src/gpu/terrain_drape.dart';
+import 'package:vmap/src/render/map_renderer.dart';
+import 'package:vmap/src/stats.dart';
+import 'package:vmap/src/style/expr.dart';
+import 'package:vmap/src/style/style_model.dart';
+import 'package:vmap/src/terrain/dem_tile.dart';
+import 'package:vmap/src/terrain/terrain.dart';
+import 'package:vmap/src/tiles/tile_builder.dart';
+import 'package:vmap/src/tiles/tile_id.dart';
+import 'package:vmap/src/tiles/tiles.dart';
+
+import 'support/gpu.dart';
+import 'support/mvt_fixture.dart' show polygon, tile;
+
+const _red = 0xFFFF0000, _green = 0xFF00FF00, _blue = 0xFF0000FF;
+
+const _side = 64.0;
+
+Map<String, Object?> _fill(String id, String color, [Object? whole]) => {
+  'id': id,
+  'type': 'fill',
+  'source': 'mine',
+  'source-layer': 'land',
+  'paint': {
+    'fill-color': color,
+    'fill-antialias': false,
+    'fill-layer-opacity': ?whole,
+  },
+};
+
+const _shade = {'id': 'shade', 'type': 'hillshade', 'source': 'dem'};
+
+StyleSheet _sheet(List<Map<String, Object?>> layers) => StyleSheet.compile({
+  'version': 8,
+  'sources': {
+    'mine': {
+      'type': 'vector',
+      'tiles': ['http://127.0.0.1:1/{z}/{x}/{y}'],
+    },
+    'dem': {
+      'type': 'raster-dem',
+      'tiles': ['http://127.0.0.1:1/{z}/{x}/{y}.png'],
+    },
+  },
+  'layers': layers,
+});
+
+/// Flat ground under [sheet]'s layers, each covering the view, its raster
+/// layers all [picture].
+RenderFrame _frame(StyleSheet sheet, ui.Image picture) {
+  final view = MapView(
+    centerX: 0.4,
+    centerY: 0.4,
+    zoom: 1,
+    width: _side,
+    height: _side,
+    pitch: 20,
+  );
+  final world = view.worldSize;
+  final origin = ui.Offset(0.4 * world - _side / 2, 0.4 * world - _side / 2);
+  final land = tile('land', [
+    (
+      polygon,
+      const {},
+      [
+        [0, 0, 4096, 0, 4096, 4096, 0, 4096],
+      ],
+    ),
+  ]);
+  final loaded = LoadedTile(
+    const TileId(0, 0, 0),
+    TileBuilder(sheet, gpu: true).build(land, 0),
+    sheet,
+  );
+  final heights = DemTiles()
+    ..add(
+      const TileId(0, 0, 0),
+      DemTile.decode(
+        Uint8List(64 * 64 * 4)..fillRange(0, 64 * 64 * 4, 128),
+        64,
+        terrarium: true,
+      ),
+    );
+  return RenderFrame(
+    view: view,
+    origin: origin,
+    sheet: sheet,
+    fallback: const [[]],
+    ideal: [
+      [TileDraw(loaded, -origin.dx, -origin.dy, world)],
+    ],
+    context: EvalContext()..zoom = 1,
+    styleZoom: 1,
+    devicePixelRatio: 1,
+    stats: VmapStats(),
+    terrain: Terrain(heights, 1, 0, 32896),
+    states: const [null],
+    rasters: [
+      for (final _ in sheet.rasters)
+        [
+          (
+            image: picture,
+            source: const ui.Rect.fromLTWH(0, 0, 4, 4),
+            target: ui.Rect.fromLTWH(-origin.dx, -origin.dy, world, world),
+            opacity: 1,
+            filter: null,
+            smooth: true,
+            meanwhile: null,
+          ),
+        ],
+    ],
+    labelsVisible: false,
+  );
+}
+
+Future<ui.Image> _picture() {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawColor(const ui.Color(_blue), ui.BlendMode.src);
+  return recorder.endRecording().toImage(4, 4);
+}
+
+/// The colour in the middle of raised ground wearing [layers].
+Future<int> _drawn(List<Map<String, Object?>> layers) async {
+  final (library, _) = await gpuDevice();
+  final heap = GpuHeap();
+  final map = GpuMap.withShaders(library, heap);
+  addTearDown(map.dispose);
+  final frame = _frame(_sheet(layers), await _picture());
+  final clock = Stopwatch()..start();
+  for (final d in frame.ideal.single) {
+    while (!map.makeReady(d.tile, 1, clock, 1 << 40)) {}
+  }
+  late ui.PictureRecorder recorder;
+  for (var i = 0; i < 40; i++) {
+    recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    final again = await paintAfterGpu(map, heap, canvas, frame);
+    map.presentUntil(canvas, frame.sheet.runs.length);
+    if (!again) break;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  final image = await recorder.endRecording().toImage(
+    _side.toInt(),
+    _side.toInt(),
+  );
+  final pixels = (await image.toByteData())!;
+  final at = (_side.toInt() * _side ~/ 2 + _side ~/ 2) * 4;
+  return pixels.getUint8(at + 3) << 24 |
+      pixels.getUint8(at) << 16 |
+      pixels.getUint8(at + 1) << 8 |
+      pixels.getUint8(at + 2);
+}
+
+void main() {
+  test(
+    'over raised ground a raster layer keeps its place among the fills',
+    skip: gpuSkip,
+    () async {
+      expect(await _drawn([_fill('a', '#f00'), _shade]), _blue);
+      expect(await _drawn([_shade, _fill('a', '#f00')]), _red);
+      expect(
+        await _drawn([_fill('a', '#f00'), _shade, _fill('b', '#0f0')]),
+        _green,
+      );
+    },
+  );
+
+  test(
+    'over raised ground a background keeps its place above a fill',
+    skip: gpuSkip,
+    () async {
+      const background = {
+        'id': 'ground',
+        'type': 'background',
+        'paint': {'background-color': '#00f'},
+      };
+      expect(await _drawn([_fill('a', '#f00'), background]), _blue);
+    },
+  );
+
+  test(
+    'a layer drawn whole at an opacity keeps its place too',
+    skip: gpuSkip,
+    () async {
+      final mixed = await _drawn([_shade, _fill('a', '#f00', 0.5)]);
+      expect(mixed >> 16 & 255, closeTo(128, 2));
+      expect(mixed & 255, closeTo(128, 2));
+      expect(await _drawn([_fill('a', '#f00', 0.5), _shade]), _blue);
+    },
+  );
+
+  test(
+    'the second atlas is made only for a layer drawn whole at an opacity',
+    skip: gpuSkip,
+    () async {
+      final picture = await _picture();
+      Future<bool> second(Object? whole) async {
+        final (_, device) = await gpuDevice();
+        final frame = _frame(_sheet([_fill('a', '#f00', whole)]), picture);
+        device.blocks.frame
+          ..[26] = 1
+          ..[27] = 1;
+        device.paints.begin(frame.states, frame.dashFade);
+        final drape = Drape(device);
+        final buffers = <gpu.CommandBuffer>[];
+        drape.drawAtlas(buffers, frame);
+        expect(buffers, isNotEmpty);
+        return drape.hasLayerAtlas;
+      }
+
+      expect(await second(null), isFalse);
+      expect(await second(1), isFalse);
+      expect(await second(0), isFalse);
+      expect(await second(0.5), isTrue);
+    },
+  );
+}
