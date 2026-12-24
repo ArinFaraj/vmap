@@ -243,6 +243,7 @@ class FramePainter {
       final (view: raised, :easing) = _ground.raise(
         view,
         rise: sheet.look?.raised(view.pitch) ?? 1,
+        ease: _settled,
       );
       if (easing) {
         waiting = true;
@@ -685,7 +686,7 @@ class FramePainter {
       ideal += s.shown.ideal.length;
       fallback += s.shown.fallback.length;
       cached += s.tiles.length;
-      for (final (id, _) in s.missing) {
+      for (final id in s.missing.map((m) => m.$1).followedBy(s.farMissing)) {
         if (!s.retries.resting(id, _clock.elapsedMilliseconds)) loading++;
       }
       loading += s.unlabelled;
