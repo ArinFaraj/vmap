@@ -42,7 +42,6 @@ fill-extrusion-roof-height	missing	roofs other than flat
 fill-extrusion-roof-direction	missing	roofs other than flat
 fill-extrusion-roof-color	missing	a roof's own colour
 heatmap-geometry-mode	missing	heatmaps of lines and polygons
-hillshade-illumination-anchor	missing	the light stays with the map when the view turns
 icon-keep-upright	missing	icons along a line are never turned upright
 symbol-avoid-edges	unused	labels are placed across tiles, so no tile edge cuts one
 interpolate-oklab	missing	colours mixed in OKLab
