@@ -165,7 +165,7 @@ class TileBuilder {
     final lineTolerance = deepest ? 0.75 : 2.0;
     // On the globe a line is cut along a grid before it is stroked, so the
     // sphere bends it between its own joins.
-    final cells = sheet.projection.isGlobe ? lineCells(z) : 0;
+    final cells = sheet.projection.bendsAt(z) ? lineCells(z) : 0;
     final lineCell = cells > 0 ? tileExtent / cells : 0.0;
     final ringTolerance = deepest ? 0.0 : 2.0;
     final laidOut = over != null && over > z ? over : z;
@@ -673,7 +673,7 @@ class TileBuilder {
       [
         for (final e in extruders.values)
           ?e.finish(
-            cells: sheet.projection.isGlobe ? fillCells(z) : 0,
+            cells: sheet.projection.bendsAt(z) ? fillCells(z) : 0,
             vertices: gpu,
           ),
       ],
@@ -682,7 +682,7 @@ class TileBuilder {
               sheet,
               groups,
               zoom: styleZoom,
-              fillCells: sheet.projection.isGlobe ? fillCells(z) : 0,
+              fillCells: sheet.projection.bendsAt(z) ? fillCells(z) : 0,
               north: north,
               south: south,
             )
