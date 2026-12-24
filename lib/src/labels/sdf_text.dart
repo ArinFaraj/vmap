@@ -93,19 +93,41 @@ abstract class SdfText {
   /// number.
   int get queued;
 
-  /// Fades number [label] of the last frame that queued any to [opacity],
-  /// for [again].
-  void fade(int label, double opacity);
-
   /// Has [end] draw what the last frame drew, seen through this frame's
-  /// view, with nothing queued. False when not all of it lay or stood on
-  /// the ground, and the labels are to be queued.
+  /// view: what lies or stands on the ground follows the camera, and the
+  /// rest is given again through [replace]. False when it is not kept, and
+  /// every label is to be queued.
   bool again();
 
+  /// After [again], fades number [label] of what is kept to [opacity].
+  void fade(int label, double opacity);
+
+  /// After [again], draws number [label], which follows the ground, [size]
+  /// times as large on a world [world] times as wide. An icon keeps its
+  /// size.
+  void grow(int label, double size, double world);
+
+  /// After [again], has what is queued next take the place of what is kept
+  /// from number [label] on, [queued] counting on from there; below zero
+  /// there is nothing for it to replace.
+  void replace(int label);
+
+  /// Whether something queued after [again] was unlike what it replaced, a
+  /// different picture or a longer text, so every label is to be queued
+  /// after [restart].
+  bool get unlike;
+
+  /// Lets go of what is kept, for this frame to queue every label.
+  void restart();
+
+  /// Whether number [label] lies or stands on the ground.
+  bool follows(int label);
+
   /// Queues [text] lying on the flat map's ground, its label anchored at
-  /// [x], [y] and a glyph pixel [pixel], both in fractions of the world. [size] is the size it was laid out at over the
-  /// label's size at the centre of the view now: the renderer sizes the
-  /// label by its anchor's distance from that.
+  /// [x], [y] and a glyph pixel [pixel], both in fractions of the world.
+  /// [size] is the size it was laid out at over the label's size at the
+  /// centre of the view now: the renderer sizes the label by its anchor's
+  /// distance from that.
   void groundLabel(
     KeptText text,
     SdfLook look,
@@ -120,7 +142,8 @@ abstract class SdfText {
   /// Queues glyph [codePoint] of [face] with its pen origin on the shaped
   /// line, MapLibre's positioned glyph, at [ox], [oy] logical pixels; one
   /// glyph pixel along the line is [ax], [ay] and one down it [bx], [by].
-  /// [look] is how it is drawn, [layer] the style layer it belongs to.
+  /// [look] is how it is drawn, faded to [opacity], and [layer] the style
+  /// layer it belongs to.
   void glyph(
     int face,
     int codePoint,
@@ -132,14 +155,15 @@ abstract class SdfText {
     double by,
     SdfLook look,
     int layer,
+    double opacity,
   );
 
   /// Queues an icon from the style's sprite sheet: the sheet's texels in
   /// [source] drawn on the quad from [ox], [oy], one texel across it [ax],
   /// [ay] and one down it [bx], [by], in logical pixels. Past [clip], the
   /// icon's own place in the sheet, it is clear, as MapLibre pads its
-  /// icons. A distance field icon takes [look]'s colours; any other is
-  /// drawn faded by [look]'s ink alpha. [linear] samples between texels.
+  /// icons. A distance field icon takes [look]'s colours, null for any
+  /// other. [linear] samples between texels.
   /// False when the sheet is not on the GPU yet, and the caller draws it.
   bool icon(
     ui.Rect source,
@@ -152,8 +176,9 @@ abstract class SdfText {
     double by, {
     required bool sdf,
     required bool linear,
-    required SdfLook look,
+    required SdfLook? look,
     required int layer,
+    required double opacity,
   });
 
   /// Lays what was queued since [begin] on [canvas]: each layer's icons,
@@ -188,7 +213,8 @@ abstract interface class KeptText {
 
 /// How a run of glyphs is drawn: colours premultiplied and faded, halo
 /// width and blur in logical pixels, [fontScale] logical pixels a glyph
-/// pixel, and [gammaScale] how much its edge softens: 1 for text upright
+/// pixel, zero or less for the label's own times what is under zero or 1,
+/// and [gammaScale] how much its edge softens: 1 for text upright
 /// on the screen, more for text laid on a tilted map, as MapLibre's clip w
 /// over its u_gamma_scale.
 class SdfLook {
@@ -200,7 +226,26 @@ class SdfLook {
     this.fontScale, {
     this.gammaScale = 1,
     this.icon,
+    this.shared = false,
   });
+
+  /// Whether every label that looks so has this object, in every frame, and
+  /// is faded on its own.
+  final bool shared;
+
+  /// This look for an icon at [place] in the sprite sheet, made once.
+  SdfLook at(Object key, Float32List Function() place) =>
+      (_at ??= {})[key] ??= SdfLook(
+        ink,
+        halo,
+        haloWidth,
+        haloBlur,
+        fontScale,
+        gammaScale: gammaScale,
+        icon: place(),
+        shared: shared,
+      );
+  Map<Object, SdfLook>? _at;
 
   /// An icon's place in the sprite sheet: its corner and size, the part of
   /// the sheet it may show, and its kind and sampling, as sdf.vert reads

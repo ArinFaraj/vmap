@@ -21,6 +21,9 @@ class GroundTextPainter {
   /// in between, its ends leave the road by under half a pixel.
   static const _bendDrift = 0.02;
 
+  /// As [_bendDrift] while the map zooms, when nobody measures.
+  static const zoomingDrift = 0.04;
+
   /// Queues [st]'s text, [em] logical pixels an em. False when it is to be
   /// queued glyph by glyph instead: off the flat ground, moved on the
   /// screen, holding an image, or waiting for a glyph.
@@ -44,11 +47,15 @@ class GroundTextPainter {
         !identical(kept.text.by, sdf) ||
         flip != kept.flip ||
         (!st.groundFits && !kept.fits(st, sprite, flip)) ||
-        (st.curve != null && (unit / kept.unit - 1).abs() > _bendDrift)) {
+        (st.curve != null &&
+            (unit / kept.unit - 1).abs() >
+                (_view.moving ? zoomingDrift : _bendDrift))) {
       kept = st.ground = _layOut(sdf, st, sprite, unit, flip);
       if (kept == null) return false;
     }
-    st.groundFits = true;
+    st
+      ..groundFits = true
+      ..drift = unit / kept.unit;
     sdf.groundLabel(
       kept.text,
       look,

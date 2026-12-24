@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show listEquals;
 
 import 'label_sprites.dart';
+import 'occlusion.dart' show RoofUnder;
 import 'sdf_text.dart';
 import '../style/pins.dart';
 import '../style/sprites.dart';
@@ -233,6 +234,9 @@ class LabelState {
   /// Its text laid on the ground, kept while it fits.
   GroundText? ground;
 
+  /// The size its text is drawn at over the size [ground] was laid out at.
+  double drift = 1;
+
   /// Whether [ground] was found to fit since the label was last placed.
   bool groundFits = false;
 
@@ -250,18 +254,41 @@ class LabelState {
   /// `text-rotation-alignment: viewport-glyph` asks.
   bool glyphsUpright = false;
 
-  /// Whether the last finished placement shows it.
+  /// Whether the last finished placement shows it, and when that last
+  /// changed, in the engine's milliseconds.
   bool shows = false;
+  int changedAt = -1 << 30;
 
-  /// The numbers its text and icon were queued under in the frame the
-  /// renderer keeps, -1 for none.
-  int textNumber = -1, iconNumber = -1;
+  /// Whether it came so lately that, on a moving map, it is placed ahead of
+  /// what it would make way for: a label that goes as it comes only blinks.
+  bool fresh = false;
+
+  /// How far it is to fade, set as a placement ends and as the zoom passes
+  /// an edge of its layer's, and whether it is on its way there.
+  double target = 0;
+  bool fading = false;
+
+  /// Whether it goes at once, out of its layer's zooms or no longer listed.
+  bool leaving = false;
+
+  /// What the renderer keeps of its text and of its icon: the number of the
+  /// first piece, below zero for none, and how many.
+  int textNumber = -1, textPieces = 0;
+  int iconNumber = -1, iconPieces = 0;
+
+  /// Whether any of that does not lie or stand on the flat ground, and is
+  /// given again in every frame.
+  bool loose = false;
+
+  /// Its text size before the distance's, when last given or grown.
+  double heldSize = 0;
 
   /// Hidden by a building, as last found.
   bool occluded = false;
 
   /// The [BuildingOcclusion.view] [occluded] was found for.
   int occludedFor = 0;
+  final RoofUnder roof = RoofUnder();
 
   LabelCandidate candidate;
   LabelSprite? sprite;
@@ -294,6 +321,10 @@ class LabelState {
 
   int compareListed(LabelState other) =>
       rank != other.rank ? rank - other.rank : listed - other.listed;
+
+  /// As [compareListed], the [fresh] ones first.
+  int compareToPlace(LabelState other) =>
+      fresh != other.fresh ? (fresh ? -1 : 1) : compareListed(other);
 
   /// Where it falls in its layer's drawing order by screen y.
   double drawY = 0;

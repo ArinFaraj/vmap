@@ -148,17 +148,9 @@ final class GlyphSprite extends LabelSprite {
   /// distance fields.
   int face(int font) => _fieldLook.face(font);
 
-  /// Its glyphs about its middle as the renderer keeps them, and how they
-  /// look unfaded.
+  /// Its glyphs about its middle as the renderer keeps them.
   KeptText? kept;
   late final bool keepable = GroundTextPainter.keepable(shaped);
-  late final SdfLook ink = SdfLook(
-    SdfLook.rgba(look.color, 1),
-    SdfLook.haloOf(look.halo, look.haloWidth, 1),
-    look.haloWidth,
-    look.haloBlur,
-    0,
-  );
 
   /// Whether its glyphs can be drawn from [fields], which is asked for
   /// those it lacks.

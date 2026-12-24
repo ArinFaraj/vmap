@@ -49,34 +49,20 @@ class LabelPainter {
     required bool linear,
   }) {
     final (ux, uy, vx, vy) = basis;
-    final opacity = st.opacity * st.iconOpacity;
     final layer = switch (st.candidate) {
       TileLabel(:final tile) => tile.layer,
       _ => -1,
     };
-    final SdfLook look;
-    if (icon.sdf && symbol != null && tint != null) {
-      final haloWidth = (asNumber(symbol.iconHaloWidth?.call(tint)) ?? 0)
-          .toDouble();
-      final haloColor = Rgba.of(symbol.iconHaloColor?.call(tint));
-      final color = Rgba.of(symbol.iconColor(tint)) ?? Rgba.black;
-      look = SdfLook(
-        SdfLook.rgba(color.toArgb(), opacity),
-        haloWidth > 0 && haloColor != null
-            ? SdfLook.rgba(haloColor.toArgb(), opacity)
-            : null,
-        haloWidth,
-        (asNumber(symbol.iconHaloBlur?.call(tint)) ?? 0).toDouble(),
-        st.iconScale,
-      );
-    } else {
-      look = SdfLook(
-        Float32List.fromList([opacity, opacity, opacity, opacity]),
-        null,
-        0,
-        0,
-        1,
-      );
+    final tinted = icon.sdf && symbol != null && tint != null;
+    var color = 0xFFFFFFFF, haloWidth = 0.0, haloBlur = 0.0;
+    int? halo;
+    if (tinted) {
+      haloWidth = (asNumber(symbol.iconHaloWidth?.call(tint)) ?? 0).toDouble();
+      halo = haloWidth > 0
+          ? Rgba.of(symbol.iconHaloColor?.call(tint))?.toArgb()
+          : null;
+      haloBlur = (asNumber(symbol.iconHaloBlur?.call(tint)) ?? 0).toDouble();
+      color = (Rgba.of(symbol.iconColor(tint)) ?? Rgba.black).toArgb();
     }
     final single = pieces.length == 1;
     for (final (from, to) in pieces) {
@@ -102,8 +88,19 @@ class LabelPainter {
         by,
         sdf: icon.sdf,
         linear: icon.sdf || linear,
-        look: look,
+        look: !icon.sdf
+            ? null
+            : st.iconOnGround
+            ? SdfLook(
+                SdfLook.rgba(color, 1),
+                halo == null ? null : SdfLook.rgba(halo, 1),
+                haloWidth,
+                haloBlur,
+                st.iconScale,
+              )
+            : _tinted(color, halo, haloWidth, haloBlur, st.iconScale / kx),
         layer: layer,
+        opacity: st.opacity * st.iconOpacity,
       )) {
         return false;
       }
@@ -156,7 +153,28 @@ class LabelPainter {
   }
 
   final Expando<ui.Rect> _padded = Expando();
-  final SdfLook _faded = SdfLook(Float32List(4), null, 0, 0, 1);
+  final Map<(int, int?, double, double, double), SdfLook> _tints = {};
+
+  /// How a distance field icon looks, one object for all that look the same.
+  /// A texel of it is drawn [grown] times smaller than its field's pixel.
+  SdfLook _tinted(
+    int color,
+    int? halo,
+    double haloWidth,
+    double haloBlur,
+    double grown,
+  ) {
+    final by = (grown * 1024).roundToDouble() / 1024;
+    if (_tints.length > 512) _tints.clear();
+    return _tints[(color, halo, haloWidth, haloBlur, by)] ??= SdfLook(
+      SdfLook.rgba(color, 1),
+      halo == null ? null : SdfLook.rgba(halo, 1),
+      haloWidth,
+      haloBlur,
+      by == 1 ? 0 : -by,
+      shared: true,
+    );
+  }
 
   /// Queues [st]'s [icon] when it is a plain picture upright on a moving
   /// map, as most are, which needs none of what [paintIcon] weighs.
@@ -193,7 +211,6 @@ class LabelPainter {
         st.opacity * st.iconOpacity,
       );
     }
-    _faded.ink[3] = st.opacity * st.iconOpacity;
     return gpu.icon(
       _padded[icon] ??= from.inflate(1),
       from,
@@ -205,8 +222,9 @@ class LabelPainter {
       ky,
       sdf: false,
       linear: true,
-      look: _faded,
+      look: null,
       layer: c.tile.layer,
+      opacity: st.opacity * st.iconOpacity,
     );
   }
 
