@@ -1,8 +1,11 @@
 name: MapLibre render tests
 
+# Pull requests are drawn on Linux, whose runners are quicker to come by;
+# main on macOS too.
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -11,19 +14,29 @@ concurrency:
 
 jobs:
   render-suite:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
         with:
           repository: maplibre/maplibre-gl-js
-          ref: a49fea4eb8987c4ef4eb735730645913f2ed2400
+          ref: 4598385389ccba024dff049ff39e7925ae555e29 # v6.23.1
           path: maplibre-gl-js
           sparse-checkout: test/integration
       - name: MapLibre's vector tile fixtures
         working-directory: maplibre-gl-js
         run: npm install --no-save --ignore-scripts @mapbox/mvt-fixtures@4.0.0
+      - name: What a Linux build needs, a display and a software GPU
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev xvfb libegl1 libgl1-mesa-dri
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -39,5 +52,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: render-suite-report
+          name: render-suite-report-${{ runner.os }}
           path: ${{ runner.temp }}/suite
