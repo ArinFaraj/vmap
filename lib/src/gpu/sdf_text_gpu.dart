@@ -30,7 +30,7 @@ class SdfTextGpu implements SdfText {
   final gpu.ShaderLibrary _library;
   gpu.RenderPipeline? _pipeline;
   gpu.UniformSlot? _frameSlot, _fragmentFrameSlot, _glyphSlot, _spriteSlot;
-  gpu.UniformSlot? _groundSlot;
+  gpu.UniformSlot? _groundSlot, _labelSlot;
   bool _failed = false;
 
   final SdfAtlas _atlas = SdfAtlas();
@@ -41,16 +41,21 @@ class SdfTextGpu implements SdfText {
   ui.Size _size = ui.Size.zero;
   double _dpr = 1;
 
-  /// One [SdfQuad] an instance, drawn over the six corners of [_corners].
-  static const _quadFloats = SdfQuad.floats;
+  /// The six corners each glyph is drawn over.
   gpu.DeviceBuffer? _corners;
-  Float32List _vertices = Float32List(_quadFloats * 256);
-  Float32List _ordered = Float32List(_quadFloats * 256);
-  int _count = 0;
 
-  /// Each quad's style layer and whether it is an icon.
+  /// The labels queued this frame: the glyphs of each, or the one glyph in
+  /// [_singles] when null, how it looks, its style layer, whether it is an
+  /// icon, and its place as [SdfBlock.add] takes it.
+  int _count = 0;
+  List<_KeptGlyphs?> _texts = List.filled(256, null);
+  List<SdfLook?> _looks = List.filled(256, null);
   Int32List _layers = Int32List(256);
   Uint8List _icons = Uint8List(256);
+  Float32List _places = Float32List(256 * 8);
+  Float32List _singles = Float32List(256 * SdfWords.floats);
+
+  final SdfGlyphStream _stream = SdfGlyphStream();
 
   /// What text is drawn into when it does not go in the map's pass, a
   /// ring for the frames the GPU may still be drawing, and their images.
@@ -94,47 +99,12 @@ class SdfTextGpu implements SdfText {
           ],
         ),
         gpu.VertexBuffer(
-          strideInBytes: SdfQuad.bytes,
+          strideInBytes: SdfWords.bytes,
           stepMode: gpu.VertexStepMode.instance,
           attributes: [
             gpu.VertexAttribute(
-              name: 'placement',
+              name: 'words',
               format: gpu.VertexFormat.float32x4,
-            ),
-            gpu.VertexAttribute(
-              name: 'axes',
-              format: gpu.VertexFormat.float32x4,
-              offsetInBytes: SdfQuad.axes * 4,
-            ),
-            gpu.VertexAttribute(
-              name: 'extent',
-              format: gpu.VertexFormat.float32x4,
-              offsetInBytes: SdfQuad.extent * 4,
-            ),
-            gpu.VertexAttribute(
-              name: 'ink',
-              format: gpu.VertexFormat.float32x4,
-              offsetInBytes: SdfQuad.ink * 4,
-            ),
-            gpu.VertexAttribute(
-              name: 'halo',
-              format: gpu.VertexFormat.float32x4,
-              offsetInBytes: SdfQuad.halo * 4,
-            ),
-            gpu.VertexAttribute(
-              name: 'params',
-              format: gpu.VertexFormat.float32x4,
-              offsetInBytes: SdfQuad.params * 4,
-            ),
-            gpu.VertexAttribute(
-              name: 'clip',
-              format: gpu.VertexFormat.float32x4,
-              offsetInBytes: SdfQuad.clip * 4,
-            ),
-            gpu.VertexAttribute(
-              name: 'anchor',
-              format: gpu.VertexFormat.float32x4,
-              offsetInBytes: SdfQuad.anchor * 4,
             ),
           ],
         ),
@@ -174,6 +144,7 @@ class SdfTextGpu implements SdfText {
       );
       _frameSlot = vertex.getUniformSlot('SdfFrame');
       _groundSlot = vertex.getUniformSlot('SdfGround');
+      _labelSlot = vertex.getUniformSlot('SdfLabels');
       _spriteSlot = fragment.getUniformSlot('sprites');
       _fragmentFrameSlot = fragment.getUniformSlot('SdfFrame');
       _glyphSlot = fragment.getUniformSlot('glyphs');
@@ -196,54 +167,382 @@ class SdfTextGpu implements SdfText {
     _dpr = devicePixelRatio;
     _glyphs = glyphs;
     _count = 0;
+    _again = _unlike = false;
+    _centreX = view.centerX;
+    _centreY = view.centerY;
     view.flatProjection(_groundInfo);
   }
 
   @override
-  KeptText keep(int glyphs) => _KeptQuads(this, glyphs);
+  KeptText keep(int glyphs) => _KeptGlyphs(this, glyphs);
 
-  /// Queues [kept]'s quads, placed by [SdfQuad.atAnchor].
-  void _queueKept(
-    _KeptQuads kept,
+  @override
+  void label(
+    KeptText text,
+    SdfLook look,
+    int layer,
     double x,
     double y,
+    double ax,
+    double ay,
+    double bx,
+    double by,
+    double opacity,
+  ) {
+    final kept = text as _KeptGlyphs;
+    if (kept._count == 0) return;
+    _queue(kept, look, layer, false, x, y, opacity, 0, ax, ay, bx, by);
+  }
+
+  @override
+  void groundLabel(
+    KeptText text,
+    SdfLook look,
+    int layer,
+    double x,
+    double y,
+    double pixel,
     double size,
     double opacity,
-    int layer,
   ) {
-    final count = kept._count;
-    if (count == 0) return;
-    _reserve(count);
-    final from = _count * _quadFloats;
-    _vertices.setRange(from, from + count * _quadFloats, kept._quads);
-    for (var q = 0; q < count; q++) {
-      final at = _queue(layer, false);
-      SdfQuad.atAnchor(_vertices, at, x, y, size, opacity);
+    final kept = text as _KeptGlyphs;
+    if (kept._count == 0) return;
+    const onGround = SdfBlock.onGround;
+    _queue(
+      kept,
+      look,
+      layer,
+      false,
+      x,
+      y,
+      opacity,
+      onGround,
+      pixel,
+      size,
+      0,
+      0,
+    );
+  }
+
+  /// Queues a label and returns its number, or writes it over the one that
+  /// is to be replaced.
+  ///
+  /// One on the ground is placed from where the camera's centre was when
+  /// the frame's first was queued, so it can be drawn again from elsewhere.
+  int _queue(
+    _KeptGlyphs? text,
+    SdfLook look,
+    int layer,
+    bool icon,
+    double x,
+    double y,
+    double opacity,
+    int kind,
+    double ax,
+    double ay,
+    double bx,
+    double by,
+  ) {
+    final int n;
+    if (_again) {
+      n = _at++;
+      if (_unlike ||
+          n < 0 ||
+          n >= _count ||
+          _layers[n] != layer ||
+          _icons[n] != (icon ? 1 : 0) ||
+          !identical(_looks[n], look)) {
+        _unlike = true;
+        return 0;
+      }
+      if (!identical(_texts[n], text) && !_reletter(n, text)) {
+        _unlike = true;
+        return 0;
+      }
+    } else {
+      if (_count == _texts.length) _grow();
+      if (_count == 0) {
+        _laid = false;
+        _shared = true;
+        _fromX = _centreX;
+        _fromY = _centreY;
+      }
+      n = _count++;
+      _texts[n] = text;
+      _looks[n] = look;
+      _layers[n] = layer;
+      _icons[n] = icon ? 1 : 0;
+      _shared = _shared && look.shared;
+    }
+    final placed = kind & (SdfBlock.onGround | SdfBlock.stands) != 0;
+    final Float32List to;
+    final int o;
+    if (_again) {
+      final block = _blocks[_blockOf[n]]..stale = true;
+      to = block.data.floats;
+      o = _entryOf[n] * 4;
+      kind += to[o + 3].toInt() & 255;
+    } else {
+      to = _places;
+      o = n * 8;
+    }
+    _follows[n] = placed ? 1 : 0;
+    to
+      ..[o] = placed ? x - _fromX : x
+      ..[o + 1] = placed ? y - _fromY : y
+      ..[o + 2] = opacity
+      ..[o + 3] = kind.toDouble()
+      ..[o + 4] = ax
+      ..[o + 5] = ay
+      ..[o + 6] = bx
+      ..[o + 7] = by;
+    return n;
+  }
+
+  /// Gives kept label [n] the glyphs of [text]; false when it does not have
+  /// as many.
+  bool _reletter(int n, _KeptGlyphs? text) {
+    final before = _texts[n];
+    if (text == null || before == null || text._count != before._count) {
+      return false;
+    }
+    _texts[n] = text;
+    _stream.replace(_runOf[n], text, text._words, text._count, _entryOf[n]);
+    return true;
+  }
+
+  /// Packs label [n]'s one glyph, in the stream too when it is kept.
+  bool _single(
+    int n,
+    int tx,
+    int ty,
+    int tw,
+    int th,
+    double x,
+    double y,
+    double angle,
+  ) {
+    final o = n * SdfWords.floats;
+    if (_unlike) return true;
+    if (!SdfWords.pack(_singles, o, tx, ty, tw, th, x, y, angle)) return false;
+    if (_again) _stream.replaceOne(_startOf[n], _singles, o, _entryOf[n]);
+    return true;
+  }
+
+  /// Lets go of the label queued last, which cannot be drawn.
+  void _drop() {
+    if (_again) {
+      _unlike = true;
+    } else {
+      _count--;
     }
   }
 
-  /// Makes the next quad queued one of [layer]'s and returns where its
-  /// floats go in [_vertices], which it may have replaced with a longer
-  /// list.
-  int _queue(int layer, bool icon) {
-    _reserve(1);
-    _layers[_count] = layer;
-    _icons[_count] = icon ? 1 : 0;
-    return _count++ * _quadFloats;
+  /// The camera's centre now, and where the labels laid down are placed
+  /// from.
+  double _centreX = 0, _centreY = 0, _fromX = 0, _fromY = 0;
+
+  /// Whether the last labels queued were laid down, whether their looks are
+  /// all shared, whether this frame draws them again, the next of them to be
+  /// replaced and whether one could not be.
+  bool _laid = false, _shared = false, _again = false, _unlike = false;
+  int _at = 0;
+  gpu.Texture? _laidSheet;
+
+  /// Each label's block and entry there, its place among the stream's labels
+  /// and the first of its glyphs there, and whether it is on the ground.
+  Int32List _blockOf = Int32List(256), _entryOf = Int32List(256);
+  Int32List _runOf = Int32List(256), _startOf = Int32List(256);
+  Uint8List _follows = Uint8List(256);
+
+  @override
+  int get queued => _again ? _at : _count;
+
+  @override
+  void fade(int label, double opacity) {
+    final block = _blocks[_blockOf[label]];
+    block.data.floats[_entryOf[label] * 4 + 2] = opacity;
+    block.stale = true;
   }
 
-  /// Makes room for [more] quads after the ones queued.
-  void _reserve(int more) {
-    if ((_count + more) * _quadFloats <= _vertices.length) return;
-    var quads = _layers.length;
-    while (quads < _count + more) {
-      quads *= 2;
+  @override
+  void grow(int label, double size, double world) {
+    final block = _blocks[_blockOf[label]];
+    final to = block.data.floats, o = _entryOf[label] * 4 + 4;
+    final icon = _icons[label] == 1;
+    if (to[o - 1].toInt() & SdfBlock.onGround != 0) {
+      icon ? to[o] /= world : to[o + 1] *= world / size;
+    } else if (icon) {
+      return;
+    } else {
+      to
+        ..[o] *= size
+        ..[o + 1] *= size
+        ..[o + 2] *= size
+        ..[o + 3] *= size;
     }
-    _vertices = Float32List(quads * _quadFloats)
-      ..setRange(0, _count * _quadFloats, _vertices);
-    _ordered = Float32List(_vertices.length);
-    _layers = Int32List(quads)..setRange(0, _count, _layers);
-    _icons = Uint8List(quads)..setRange(0, _count, _icons);
+    block.stale = true;
+  }
+
+  @override
+  bool again() {
+    if (!_laid ||
+        !_shared ||
+        _count > 0 ||
+        !identical(_laidSheet, _device.sprites.texture)) {
+      return false;
+    }
+    _count = _laidCount;
+    return _again = true;
+  }
+
+  int _laidCount = 0;
+
+  @override
+  void replace(int label) => _at = label < 0 ? -1 << 30 : label;
+
+  @override
+  bool get unlike => _unlike;
+
+  @override
+  void restart() {
+    _again = _unlike = _laid = false;
+    _count = 0;
+  }
+
+  @override
+  bool follows(int label) => _follows[label] == 1;
+
+  @override
+  void standingLabel(
+    KeptText text,
+    SdfLook look,
+    int layer,
+    double x,
+    double y,
+    double pixel,
+    double dx,
+    double dy,
+    double opacity,
+  ) {
+    final kept = text as _KeptGlyphs;
+    if (kept._count == 0) return;
+    const stands = SdfBlock.stands;
+    _queue(
+      kept,
+      look,
+      layer,
+      false,
+      x,
+      y,
+      opacity,
+      stands,
+      pixel,
+      pixel,
+      dx,
+      dy,
+    );
+  }
+
+  @override
+  bool standingIcon(
+    ui.Rect source,
+    ui.Rect clip,
+    int layer,
+    double x,
+    double y,
+    double kx,
+    double ky,
+    double dx,
+    double dy,
+    double opacity,
+  ) {
+    final sprites = _device.sprites;
+    if (sprites.texture == null || sprites.image == null) return false;
+    const kind = SdfBlock.stands + SdfBlock.isIcon;
+    final look = _iconLook(source, clip, true);
+    final n = _queue(
+      null,
+      look,
+      layer,
+      true,
+      x,
+      y,
+      opacity,
+      kind,
+      kx,
+      ky,
+      dx,
+      dy,
+    );
+    _single(n, 0, 0, 0, 0, 0, 0, 0);
+    return true;
+  }
+
+  @override
+  bool groundIcon(
+    ui.Rect source,
+    ui.Rect clip,
+    int layer,
+    double x,
+    double y,
+    double pixel,
+    double dx,
+    double dy,
+    double angle,
+    double opacity,
+  ) {
+    final sprites = _device.sprites;
+    if (sprites.texture == null || sprites.image == null) return false;
+    const kind = SdfBlock.onGround + SdfBlock.isIcon;
+    final look = _iconLook(source, clip, true);
+    final n = _queue(
+      null,
+      look,
+      layer,
+      true,
+      x,
+      y,
+      opacity,
+      kind,
+      pixel,
+      1,
+      0,
+      0,
+    );
+    final c = math.cos(angle), s = math.sin(angle);
+    if (_single(n, 0, 0, 0, 0, dx * c - dy * s, dx * s + dy * c, angle)) {
+      return true;
+    }
+    _drop();
+    return false;
+  }
+
+  SdfLook _iconLook(ui.Rect source, ui.Rect clip, bool linear) =>
+      _iconLooks[(source, clip, linear)] ??= SdfLook(
+        SdfLook.rgba(0xFFFFFFFF, 1),
+        null,
+        0,
+        0,
+        1,
+        icon: _iconPlace(source, clip, 2, linear),
+        shared: true,
+      );
+
+  void _grow() {
+    final n = _count, more = n * 2;
+    _texts = List.filled(more, null)..setRange(0, n, _texts);
+    _looks = List.filled(more, null)..setRange(0, n, _looks);
+    _layers = Int32List(more)..setRange(0, n, _layers);
+    _icons = Uint8List(more)..setRange(0, n, _icons);
+    _places = Float32List(more * 8)..setRange(0, n * 8, _places);
+    _blockOf = Int32List(more)..setRange(0, n, _blockOf);
+    _entryOf = Int32List(more)..setRange(0, n, _entryOf);
+    _runOf = Int32List(more)..setRange(0, n, _runOf);
+    _startOf = Int32List(more)..setRange(0, n, _startOf);
+    _follows = Uint8List(more)..setRange(0, n, _follows);
+    _singles = Float32List(more * SdfWords.floats)
+      ..setRange(0, n * SdfWords.floats, _singles);
   }
 
   /// As MapLibre's getGlyphQuads: a glyph's quad covers its field and its
@@ -268,28 +567,39 @@ class SdfTextGpu implements SdfText {
     double by,
     SdfLook look,
     int layer,
+    double opacity,
   ) {
     final g = _glyphs?.glyph(face, codePoint);
     if (g == null) return;
     final corner = _atlas.corner(face, codePoint, g);
     if (corner < 0) return;
     final u0 = _quadLeft(g), v0 = _quadTop(g);
-    final at = _queue(layer, false);
-    SdfQuad.onScreen(
-      _vertices,
-      at,
+    final n = _queue(
+      null,
+      look,
+      layer,
+      false,
       ox + u0 * ax + v0 * bx,
       oy + u0 * ay + v0 * by,
+      opacity,
+      0,
       ax,
       ay,
       bx,
       by,
-      (corner % SdfAtlas.side).toDouble(),
-      (corner ~/ SdfAtlas.side).toDouble(),
-      _quadWidth(g),
-      _quadHeight(g),
-      look,
     );
+    if (!_single(
+      n,
+      corner % SdfAtlas.side,
+      corner ~/ SdfAtlas.side,
+      _quadWidth(g).toInt(),
+      _quadHeight(g).toInt(),
+      0,
+      0,
+      0,
+    )) {
+      _drop();
+    }
   }
 
   @override
@@ -304,72 +614,59 @@ class SdfTextGpu implements SdfText {
     double by, {
     required bool sdf,
     required bool linear,
-    required SdfLook look,
+    required SdfLook? look,
     required int layer,
+    required double opacity,
   }) {
     final sprites = _device.sprites;
     if (sprites.texture == null || sprites.image == null) return false;
-    final at = _queue(layer, true);
-    SdfQuad.onScreen(
-      _vertices,
-      at,
+    final shown = look == null
+        ? _iconLook(source, clip, linear)
+        : look.at((
+            source,
+            clip,
+            linear,
+          ), () => _iconPlace(source, clip, 1, linear));
+    final n = _queue(
+      null,
+      shown,
+      layer,
+      true,
       ox,
       oy,
+      opacity,
+      SdfBlock.isIcon,
       ax,
       ay,
       bx,
       by,
-      source.left,
-      source.top,
-      source.width,
-      source.height,
-      look,
-      kind: sdf ? 1 : 2,
-      linear: linear,
-      within: clip,
     );
+    _single(n, 0, 0, 0, 0, 0, 0, 0);
     return true;
   }
+
+  /// The looks of plain icons, one for each place in the sheet.
+  final Map<(ui.Rect, ui.Rect, bool), SdfLook> _iconLooks = {};
+
+  static Float32List _iconPlace(
+    ui.Rect source,
+    ui.Rect clip,
+    double kind,
+    bool linear,
+  ) => Float32List(12)
+    ..[0] = source.left
+    ..[1] = source.top
+    ..[2] = source.width
+    ..[3] = source.height
+    ..[4] = clip.left
+    ..[5] = clip.top
+    ..[6] = clip.right
+    ..[7] = clip.bottom
+    ..[8] = kind
+    ..[9] = linear ? 1 : 0;
 
   @override
   bool get loading => false;
-
-  /// Whether no layer's run of quads holds an icon after a glyph, so the
-  /// quads are drawn in the order they were queued.
-  bool _inDrawOrder() {
-    for (var q = 1; q < _count; q++) {
-      if (_icons[q] == 1 &&
-          _icons[q - 1] == 0 &&
-          _layers[q] == _layers[q - 1]) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /// The quads' buffers, one for each frame the GPU may still be drawing,
-  /// grown as text needs, so a frame's quads are written into one rather
-  /// than a buffer made for them.
-  final List<(gpu.DeviceBuffer, int)?> _quadBuffers = List.filled(
-    framesInFlight,
-    null,
-  );
-  int _nextQuadBuffer = 0;
-
-  gpu.DeviceBuffer _quadBuffer(Float32List quads) {
-    final i = _nextQuadBuffer;
-    _nextQuadBuffer = (i + 1) % framesInFlight;
-    var held = _quadBuffers[i];
-    if (held == null || held.$2 < quads.lengthInBytes) {
-      final size = math.max(quads.lengthInBytes, (held?.$2 ?? 1 << 15) * 2);
-      held = _quadBuffers[i] = (
-        gpu.createGeometryBuffers(size, 0).vertex,
-        size,
-      );
-    }
-    gpu.writeGeometryData(held.$1, quads, destinationOffsetInBytes: 0);
-    return held.$1;
-  }
 
   /// Where text drawn apart from the map goes on the web, as a page
   /// element of its own; null to lay it on the canvas.
@@ -514,59 +811,91 @@ class SdfTextGpu implements SdfText {
     _webCopy = null;
   }
 
-  /// The quads in the order they are drawn, and each run of one layer's
-  /// quads in them: its icons, then its text, as MapLibre draws a symbol
-  /// layer. Quads are moved only when a layer queued an icon after its
-  /// text.
-  (Float32List, List<(int, int)>) _inRuns() {
-    final runs = <(int, int)>[];
-    if (_inDrawOrder()) {
-      var start = 0;
-      for (var q = 1; q <= _count; q++) {
-        if (q < _count &&
-            _layers[q] == _layers[start] &&
-            _icons[q] == _icons[start]) {
-          continue;
-        }
-        runs.add((start, q));
-        start = q;
-      }
-      return (_vertices, runs);
-    }
-    var at = 0;
+  final List<_Segment> _segments = [];
+
+  /// Fills [_stream] and the blocks of labels in the order they are drawn,
+  /// each layer's icons and then its text, as MapLibre draws a symbol
+  /// layer, and [_segments] with the stretches that share a block.
+  void _layDown() {
+    _segments.clear();
+    _stream.begin();
+    _filling = -1;
+    _nextBlock();
+    var run = 0;
     for (var from = 0; from < _count;) {
-      var to = from + 1;
+      var to = from + 1, icons = _icons[from] == 1 ? 1 : 0;
       while (to < _count && _layers[to] == _layers[from]) {
-        to++;
+        icons += _icons[to++];
       }
-      for (final icons in const [1, 0]) {
-        final start = at;
-        for (var q = from; q < to; q++) {
-          if (_icons[q] != icons) continue;
-          _ordered.setRange(
-            at * _quadFloats,
-            (at + 1) * _quadFloats,
-            _vertices,
-            q * _quadFloats,
-          );
-          at++;
-        }
-        if (at > start) runs.add((start, at));
-      }
+      if (icons > 0) _layRun(run++, from, to, 1);
+      if (icons < to - from) _layRun(run++, from, to, 0);
       from = to;
     }
-    return (_ordered, runs);
+    _texts.fillRange(_count, _texts.length, null);
+    _looks.fillRange(_count, _looks.length, null);
+    _laid = true;
+    _laidCount = _count;
+    _laidSheet = _device.sprites.texture;
   }
 
-  /// Draws the quads queued in [pass]: each run's halos, then its ink.
+  /// The blocks of labels, kept from frame to frame, and which one is being
+  /// filled.
+  final List<_KeptBlock> _blocks = [];
+  int _filling = 0;
+
+  void _nextBlock() {
+    if (++_filling == _blocks.length) _blocks.add(_KeptBlock());
+    _blocks[_filling]
+      ..data.clear()
+      ..stale = true;
+  }
+
+  void _layRun(int run, int from, int to, int icons) {
+    var start = _stream.count;
+    var halo = false;
+    void end() {
+      if (_stream.count > start) {
+        _segments.add(
+          _Segment(run, start, _stream.count, halo, _blocks[_filling]),
+        );
+        start = _stream.count;
+        halo = false;
+      }
+    }
+
+    for (var n = from; n < to; n++) {
+      if (_icons[n] != icons) continue;
+      final look = _looks[n]!;
+      if (!_blocks[_filling].data.fits(look)) {
+        end();
+        _nextBlock();
+      }
+      final entry = _blocks[_filling].data.add(_places, n * 8, look);
+      _blockOf[n] = _filling;
+      _entryOf[n] = entry;
+      _startOf[n] = _stream.count;
+      _runOf[n] = _stream.labels;
+      halo = halo || look.halo != null;
+      final text = _texts[n];
+      if (text == null) {
+        _stream.addOne(_singles, n * SdfWords.floats, entry);
+      } else {
+        _stream.add(text, text._words, text._count, entry);
+      }
+    }
+    end();
+  }
+
+  /// Draws the labels queued in [pass]: each run's halos, then its ink.
   void _draw(gpu.RenderPass pass) {
     final atlas = _atlasTexture!;
     _atlas.send(atlas);
-    final (quads, runs) = _inRuns();
+    if (!_again) _layDown();
+    _groundInfo
+      ..[0] = _fromX - _centreX
+      ..[1] = _fromY - _centreY;
     final host = _device.host;
-    final buffer = _quadBuffer(
-      Float32List.sublistView(quads, 0, _count * _quadFloats),
-    );
+    final glyphs = _stream.send();
     final sheet = _device.sprites.texture ?? _device.sprites.blank;
     final sheetImage = _device.sprites.image;
     pass
@@ -603,31 +932,266 @@ class SdfTextGpu implements SdfText {
       ..[6] = (sheetImage?.width ?? 1).toDouble()
       ..[7] = (sheetImage?.height ?? 1).toDouble();
     final ground = host.emplace(_groundBytes);
-    void draw(int from, int to, double mode) {
-      _frameInfo[3] = mode;
-      final frame = host.emplace(_frameBytes);
+    _frameInfo[3] = 1;
+    final halos = host.emplace(_frameBytes);
+    _frameInfo[3] = 2;
+    final inks = host.emplace(_frameBytes);
+    pass
+      ..bindUniform(_groundSlot!, ground)
+      ..bindVertexBuffer(
+        gpu.BufferView(_corners!, offsetInBytes: 0, lengthInBytes: 48),
+      );
+    void draw(_Segment s, gpu.BufferView frame) {
       pass
         ..bindUniform(_frameSlot!, frame)
-        ..bindUniform(_groundSlot!, ground)
         ..bindUniform(_fragmentFrameSlot!, frame)
-        ..bindVertexBuffer(
-          gpu.BufferView(_corners!, offsetInBytes: 0, lengthInBytes: 48),
-        )
+        ..bindUniform(_labelSlot!, s.block.send())
         ..bindVertexBuffer(
           gpu.BufferView(
-            buffer,
-            offsetInBytes: from * SdfQuad.bytes,
-            lengthInBytes: (to - from) * SdfQuad.bytes,
+            glyphs,
+            offsetInBytes: s.from * SdfWords.bytes,
+            lengthInBytes: (s.to - s.from) * SdfWords.bytes,
           ),
           slot: 1,
         )
-        ..draw(6, instanceCount: to - from);
+        ..draw(6, instanceCount: s.to - s.from);
     }
 
-    for (final (from, to) in runs) {
-      draw(from, to, 1);
-      draw(from, to, 2);
+    for (var from = 0; from < _segments.length;) {
+      var to = from + 1;
+      while (to < _segments.length &&
+          _segments[to].run == _segments[from].run) {
+        to++;
+      }
+      for (var i = from; i < to; i++) {
+        if (_segments[i].halo) draw(_segments[i], halos);
+      }
+      for (var i = from; i < to; i++) {
+        draw(_segments[i], inks);
+      }
+      from = to;
     }
+  }
+}
+
+/// Glyphs [from] to [to] of the stream, drawn at once: part of [run], one
+/// layer's icons or its text, whose labels are in one block.
+class _Segment {
+  _Segment(this.run, this.from, this.to, this.halo, this.block);
+
+  final int run, from, to;
+
+  /// Whether any of them has a halo.
+  final bool halo;
+  final _KeptBlock block;
+}
+
+/// A block of labels in a buffer for each frame the GPU may still be
+/// drawing, sent again only when a label in it changed.
+class _KeptBlock {
+  final SdfBlock data = SdfBlock();
+  bool stale = true;
+  final List<gpu.DeviceBuffer?> _buffers = List.filled(framesInFlight, null);
+  int _at = 0;
+
+  gpu.BufferView send() {
+    if (stale) {
+      stale = false;
+      _at = (_at + 1) % framesInFlight;
+      gpu.writeGeometryData(
+        _buffers[_at] ??= gpu.createUniformBuffer(SdfBlock.bytes),
+        Float32List.sublistView(data.floats, 0, data.used * 4),
+        destinationOffsetInBytes: 0,
+      );
+    }
+    return gpu.BufferView(
+      _buffers[_at]!,
+      offsetInBytes: 0,
+      lengthInBytes: SdfBlock.bytes,
+    );
+  }
+}
+
+/// The glyphs a frame draws, kept on the GPU from frame to frame: only what
+/// changed since a buffer was last written is sent, and a frame that draws
+/// the same labels in the same order sends nothing.
+class SdfGlyphStream {
+  static const _floats = SdfWords.floats;
+
+  Float32List _words = Float32List(_floats * 1024);
+  int count = 0;
+
+  /// What the last frame laid down: each label's glyphs, where they start
+  /// and the entry they name.
+  final List<Object?> _of = [];
+  final List<int> _at = [], _entry = [];
+  int _label = 0;
+
+  /// How many labels were laid down since [begin].
+  int get labels => _label;
+
+  /// The buffers, one for each frame the GPU may still be drawing, how many
+  /// floats each holds, and which of them are out of date in it.
+  final List<gpu.DeviceBuffer?> _buffers = List.filled(framesInFlight, null);
+  final List<int> _room = List.filled(framesInFlight, 0);
+  final List<int> _staleFrom = List.filled(framesInFlight, 1 << 40);
+  final List<int> _staleTo = List.filled(framesInFlight, 0);
+
+  /// Which stretches of [_stretch] floats are out of date in which buffer,
+  /// a bit for each, so two labels far apart do not send all between them.
+  Uint8List _stale = Uint8List(_floats * 1024 ~/ _stretch);
+  static const _stretch = 256;
+  static const _everywhere = (1 << framesInFlight) - 1;
+  int _next = 0;
+
+  void begin() {
+    count = 0;
+    _label = 0;
+  }
+
+  bool _same(Object? text, int entry) {
+    final n = _label++;
+    if (n == _of.length) {
+      _of.add(text);
+      _at.add(count);
+      _entry.add(entry);
+      return false;
+    }
+    if (text != null &&
+        identical(_of[n], text) &&
+        _at[n] == count &&
+        _entry[n] == entry) {
+      return true;
+    }
+    _of[n] = text;
+    _at[n] = count;
+    _entry[n] = entry;
+    return false;
+  }
+
+  void _reserve(int more) {
+    final need = (count + more) * _floats;
+    if (need <= _words.length) return;
+    _words = Float32List(math.max(need, _words.length * 2))
+      ..setRange(0, count * _floats, _words);
+    _of.length = _at.length = _entry.length = _label;
+  }
+
+  void _changed(int from, int to) {
+    if (to > _stale.length * _stretch) {
+      _stale = Uint8List(_words.length ~/ _stretch + 1)
+        ..setRange(0, _stale.length, _stale);
+    }
+    for (var i = from ~/ _stretch; i * _stretch < to; i++) {
+      _stale[i] = _everywhere;
+    }
+    for (var i = 0; i < framesInFlight; i++) {
+      _staleFrom[i] = math.min(_staleFrom[i], from);
+      _staleTo[i] = math.max(_staleTo[i], to);
+    }
+  }
+
+  /// Adds the [glyphs] glyphs of [text], packed in [words], for the label
+  /// at [entry].
+  void add(Object text, Float32List words, int glyphs, int entry) {
+    _reserve(glyphs);
+    final same = _same(text, entry);
+    final o = count * _floats, length = glyphs * _floats;
+    count += glyphs;
+    if (same) return;
+    _words.setRange(o, o + length, words);
+    final named = entry * 65536.0;
+    for (var i = o + 1; i < o + length; i += _floats) {
+      _words[i] += named;
+    }
+    _changed(o, o + length);
+  }
+
+  /// Adds the one glyph packed at [from] of [words].
+  void addOne(Float32List words, int from, int entry) {
+    _reserve(1);
+    _same(null, entry);
+    _write(count++ * _floats, words, from, entry);
+  }
+
+  void _write(int o, Float32List words, int from, int entry) {
+    final named = words[from + 1] + entry * 65536.0;
+    if (_words[o] == words[from] &&
+        _words[o + 1] == named &&
+        _words[o + 2] == words[from + 2] &&
+        _words[o + 3] == words[from + 3]) {
+      return;
+    }
+    _words
+      ..[o] = words[from]
+      ..[o + 1] = named
+      ..[o + 2] = words[from + 2]
+      ..[o + 3] = words[from + 3];
+    _changed(o, o + _floats);
+  }
+
+  /// Puts the glyphs of [text] in place of as many laid down as number
+  /// [label].
+  void replace(
+    int label,
+    Object text,
+    Float32List words,
+    int glyphs,
+    int entry,
+  ) {
+    _of[label] = text;
+    final o = _at[label] * _floats, length = glyphs * _floats;
+    _words.setRange(o, o + length, words);
+    final named = entry * 65536.0;
+    for (var i = o + 1; i < o + length; i += _floats) {
+      _words[i] += named;
+    }
+    _changed(o, o + length);
+  }
+
+  /// Puts the one glyph packed at [from] of [words] at [at].
+  void replaceOne(int at, Float32List words, int from, int entry) =>
+      _write(at * _floats, words, from, entry);
+
+  /// The buffer that holds this frame's glyphs.
+  gpu.DeviceBuffer send() {
+    _of.length = _at.length = _entry.length = _label;
+    final last = _buffers[_next];
+    if (last != null && _staleFrom[_next] >= _staleTo[_next]) return last;
+    final i = _next = (_next + 1) % framesInFlight;
+    var buffer = _buffers[i];
+    if (buffer == null || _room[i] < _words.length) {
+      _room[i] = _words.length;
+      buffer = _buffers[i] = gpu
+          .createGeometryBuffers(_words.length * 4, 0)
+          .vertex;
+      _staleFrom[i] = 0;
+      _staleTo[i] = count * _floats;
+      if (_stale.length * _stretch < _words.length) {
+        _stale = Uint8List(_words.length ~/ _stretch + 1)
+          ..setRange(0, _stale.length, _stale);
+      }
+      for (var at = 0; at * _stretch < _staleTo[i]; at++) {
+        _stale[at] |= 1 << i;
+      }
+    }
+    final from = _staleFrom[i], to = _staleTo[i], bit = 1 << i;
+    for (var at = from ~/ _stretch; at * _stretch < to; at++) {
+      final start = at;
+      while (at * _stretch < to && _stale[at] & bit != 0) {
+        _stale[at++] &= ~bit;
+      }
+      if (at == start) continue;
+      final first = math.max(from, start * _stretch);
+      gpu.writeGeometryData(
+        buffer,
+        Float32List.sublistView(_words, first, math.min(to, at * _stretch)),
+        destinationOffsetInBytes: first * 4,
+      );
+    }
+    _staleFrom[i] = 1 << 40;
+    _staleTo[i] = 0;
+    return buffer;
   }
 }
 
@@ -650,50 +1214,43 @@ enum _TextGoes {
   inPageAfterMap,
 }
 
-/// Glyph quads laid on the ground, as [SdfTextGpu] queues them.
-class _KeptQuads implements KeptText {
-  _KeptQuads(this._text, int glyphs)
-    : _quads = Float32List(glyphs * SdfQuad.floats);
+/// Glyphs packed as [SdfWords], as [SdfTextGpu] queues them.
+class _KeptGlyphs implements KeptText {
+  _KeptGlyphs(this.by, int glyphs)
+    : _words = Float32List(glyphs * SdfWords.floats);
 
-  final SdfTextGpu _text;
-  final Float32List _quads;
+  @override
+  final SdfTextGpu by;
+  final Float32List _words;
   int _count = 0;
 
   @override
-  bool add(
-    int face,
-    int codePoint,
-    double x,
-    double y,
-    double tx,
-    double ty,
-    double pixel,
-    SdfLook look,
-  ) {
-    final g = _text._glyphs?.glyph(face, codePoint);
+  bool add(int face, int codePoint, double x, double y, double angle) {
+    final g = by._glyphs?.glyph(face, codePoint);
     if (g == null) return false;
-    final corner = _text._atlas.corner(face, codePoint, g);
+    final corner = by._atlas.corner(face, codePoint, g);
     if (corner < 0) return g.bitmap.isEmpty;
-    SdfQuad.onGround(
-      _quads,
-      _count++ * SdfQuad.floats,
-      x,
-      y,
-      tx,
-      ty,
-      pixel,
-      SdfTextGpu._quadLeft(g),
-      SdfTextGpu._quadTop(g),
-      (corner % SdfAtlas.side).toDouble(),
-      (corner ~/ SdfAtlas.side).toDouble(),
-      SdfTextGpu._quadWidth(g),
-      SdfTextGpu._quadHeight(g),
-      look,
-    );
+    final u = SdfTextGpu._quadLeft(g), v = SdfTextGpu._quadTop(g);
+    var cx = x + u, cy = y + v;
+    if (angle != 0) {
+      final c = math.cos(angle), s = math.sin(angle);
+      cx = x + u * c - v * s;
+      cy = y + u * s + v * c;
+    }
+    if (!SdfWords.pack(
+      _words,
+      _count * SdfWords.floats,
+      corner % SdfAtlas.side,
+      corner ~/ SdfAtlas.side,
+      SdfTextGpu._quadWidth(g).toInt(),
+      SdfTextGpu._quadHeight(g).toInt(),
+      cx,
+      cy,
+      angle,
+    )) {
+      return false;
+    }
+    _count++;
     return true;
   }
-
-  @override
-  void draw(double x, double y, double size, double opacity, int layer) =>
-      _text._queueKept(this, x, y, size, opacity, layer);
 }

@@ -29,7 +29,7 @@ class LabelOrder {
   }) {
     _keepPlaced = keepPlaced;
     if (!byTile) {
-      states.sort((a, b) => a.compareListed(b));
+      states.sort((a, b) => a.compareToPlace(b));
       return;
     }
     final bearing = -_view.mapTurn;
@@ -42,7 +42,66 @@ class LabelOrder {
         st.drawY = ((-ts * x + tc * y) * _sortExtent).roundToDouble();
       }
     }
+    if (_packed(states)) return;
     states.sort(_placementOrder);
+  }
+
+  /// Sorts [states] as [_placementOrder] does by one number each, for
+  /// layers that do not place by screen y: whether it was placed, its
+  /// tile's turn and its own among those listed. False when one does.
+  bool _packed(List<LabelState> states) {
+    final turns = <(double, double, double), int>{};
+    final tiles = <TileLabel>[];
+    final of = List<int>.filled(states.length, 0);
+    var turn = 0;
+    TileLabel? last;
+    for (var i = 0; i < states.length; i++) {
+      final c = states[i].candidate;
+      if (c is! TileLabel || (_style.symbolOf(c)?.placedByScreenY ?? false)) {
+        return false;
+      }
+      if (last == null ||
+          last.tileX != c.tileX ||
+          last.tileY != c.tileY ||
+          last.tileSpan != c.tileSpan) {
+        last = c;
+        turn = turns.putIfAbsent((c.tileX, c.tileY, c.tileSpan), () {
+          tiles.add(c);
+          return tiles.length - 1;
+        });
+      }
+      of[i] = turn;
+    }
+    final order = [for (var i = 0; i < tiles.length; i++) i]
+      ..sort((a, b) => _tileOrder(tiles[a], tiles[b]));
+    final place = List<int>.filled(tiles.length, 0);
+    for (var i = 0; i < order.length; i++) {
+      place[order[i]] = i;
+    }
+    for (var i = 0; i < states.length; i++) {
+      final st = states[i];
+      final late = _keepPlaced && !st.placed ? 1 : 0;
+      st.placeKey =
+          (late * 65536.0 + place[of[i]]) * 16777216.0 + st.listed.toDouble();
+    }
+    states.sort((a, b) {
+      if (a.fresh != b.fresh) return a.fresh ? -1 : 1;
+      final byRank = a.rank - b.rank;
+      if (byRank != 0) return byRank;
+      return a.placeKey < b.placeKey ? -1 : 1;
+    });
+    return true;
+  }
+
+  static int _tileOrder(TileLabel a, TileLabel b) {
+    if (a.tileSpan != b.tileSpan) return a.tileSpan.compareTo(b.tileSpan);
+    final ax = (a.tileX / a.tileSpan).round();
+    final bx = (b.tileX / b.tileSpan).round();
+    final n = (1 / a.tileSpan).round();
+    final aw = (ax / n).floor(), bw = (bx / n).floor();
+    if (aw != bw) return aw - bw;
+    if (ax != bx) return ax - bx;
+    return (a.tileY / a.tileSpan).round() - (b.tileY / b.tileSpan).round();
   }
 
   /// Puts [drawn] in MapLibre's drawing order: layer by layer, and within
@@ -108,21 +167,14 @@ class LabelOrder {
   /// `Style._updatePlacement` sorts them in), then the order the tile lists
   /// its symbols in.
   int _placementOrder(LabelState a, LabelState b) {
+    if (a.fresh != b.fresh) return a.fresh ? -1 : 1;
     final byRank = a.rank - b.rank;
     if (byRank != 0) return byRank;
     if (_keepPlaced && a.placed != b.placed) return a.placed ? -1 : 1;
     final ca = a.candidate, cb = b.candidate;
     if (ca is TileLabel && cb is TileLabel) {
-      if (ca.tileSpan != cb.tileSpan) return ca.tileSpan.compareTo(cb.tileSpan);
-      final ax = (ca.tileX / ca.tileSpan).round();
-      final bx = (cb.tileX / cb.tileSpan).round();
-      final n = (1 / ca.tileSpan).round();
-      final aw = (ax / n).floor(), bw = (bx / n).floor();
-      if (aw != bw) return aw - bw;
-      if (ax != bx) return ax - bx;
-      final ay = (ca.tileY / ca.tileSpan).round();
-      final by = (cb.tileY / cb.tileSpan).round();
-      if (ay != by) return ay - by;
+      final byTile = _tileOrder(ca, cb);
+      if (byTile != 0) return byTile;
       // As MapLibre's placeLayerBucketPart for symbol-z-order viewport-y:
       // the lowest on the screen first, then the earlier feature.
       if (ca.tile.layer == cb.tile.layer &&

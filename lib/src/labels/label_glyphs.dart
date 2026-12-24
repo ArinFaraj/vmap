@@ -16,6 +16,10 @@ class LabelGlyphs {
   /// drawn from [pages], the rest is drawn as before.
   GlyphFonts? get fonts => _pages?.fonts;
 
+  /// Whether vmap's fonts are on their way: until they are here no label is
+  /// drawn, as Flutter's own text would only stand in for a moment.
+  bool fontsComing = false;
+
   /// The style's glyph ranges, which labels are laid out and drawn with
   /// instead of [fonts] when set.
   GlyphRanges? get ranges => _ranges;

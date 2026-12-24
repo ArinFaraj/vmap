@@ -1,3 +1,4 @@
+import 'dart:collection' show MapBase;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -46,8 +47,51 @@ class LabelStyle {
     final symbol = symbolOf(c);
     if (symbol == null) return text.markerSize * text.scale;
     context.zoom = styleZoom;
-    return finiteOr(symbol.size(context), 16) * text.scale;
+    if (_layerSize(symbol, styleZoom) case final size?) {
+      return size * text.scale;
+    }
+    if (c.sizeZoom != styleZoom || !identical(c.sizeLayer, symbol)) {
+      bind(c);
+      c
+        ..sizeRead = finiteOr(symbol.size(context), 16)
+        ..sizeZoom = styleZoom
+        ..sizeLayer = symbol;
+    }
+    return c.sizeRead * text.scale;
   }
+
+  /// What [size] gives for each of [symbol]'s labels, null when it reads
+  /// their features.
+  double? sharedSize(SymbolLayer symbol, double styleZoom) {
+    final size = _layerSize(symbol, styleZoom);
+    return size == null ? null : size * text.scale;
+  }
+
+  /// The text size of all of [symbol]'s labels at [styleZoom], read once a
+  /// zoom; null when it reads their features.
+  double? _layerSize(SymbolLayer symbol, double styleZoom) {
+    if (styleZoom != _sizesZoom) {
+      _sizesZoom = styleZoom;
+      _sizes.clear();
+    }
+    final known = _sizes[symbol];
+    if (known != null) return known.isNaN ? null : known;
+    final (props, state) = (context.props, context.state);
+    final watch = _Watched();
+    context
+      ..zoom = styleZoom
+      ..props = watch
+      ..state = watch;
+    final size = finiteOr(symbol.size(context), 16);
+    context
+      ..props = props
+      ..state = state;
+    _sizes[symbol] = watch.read ? double.nan : size;
+    return watch.read ? null : size;
+  }
+
+  final Map<SymbolLayer, double> _sizes = Map.identity();
+  double _sizesZoom = -1;
 
   bool inRange(LabelCandidate c, double styleZoom) => switch (symbolOf(c)) {
     null => true,
@@ -247,4 +291,31 @@ class LabelStyle {
     }();
     _view.standAt(metres, fromSea: layer!.heightFromSea);
   }
+}
+
+/// No properties, that tells whether any was asked for.
+class _Watched extends MapBase<String, Object?> {
+  bool read = false;
+
+  @override
+  Object? operator [](Object? key) {
+    read = true;
+    return null;
+  }
+
+  @override
+  Iterable<String> get keys {
+    read = true;
+    return const [];
+  }
+
+  @override
+  void operator []=(String key, Object? value) =>
+      throw UnsupportedError('read only');
+
+  @override
+  void clear() => throw UnsupportedError('read only');
+
+  @override
+  Object? remove(Object? key) => throw UnsupportedError('read only');
 }
