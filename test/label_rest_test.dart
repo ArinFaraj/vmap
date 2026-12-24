@@ -35,21 +35,26 @@ final _sheet = StyleSheet.compile({
   ],
 });
 
-LabelCandidate _place(String key, double x, double y, {int rank = 5}) =>
-    TileLabel(
-      key,
-      BuiltLabel(
-        0,
-        rank,
-        key,
-        x / _world / _span * tileExtent,
-        y / _world / _span * tileExtent,
-        null,
-      ),
-      0,
-      0,
-      _span,
-    );
+LabelCandidate _place(
+  String key,
+  double x,
+  double y, {
+  int rank = 5,
+  String? text,
+}) => TileLabel(
+  key,
+  BuiltLabel(
+    0,
+    rank,
+    text ?? key,
+    x / _world / _span * tileExtent,
+    y / _world / _span * tileExtent,
+    null,
+  ),
+  0,
+  0,
+  _span,
+);
 
 LabelEngine _engine() => LabelEngine(const VmapTextStyle())
   ..symbols = _sheet.symbols
@@ -163,4 +168,31 @@ void main() {
     expect(engine.shownKeys, {'low'});
     expect(low.state!.opacity, 1);
   });
+
+  test('a copy from another tile waits as the name that went does', () async {
+    final engine = _engine();
+    final high = _place('high', 200, 205, rank: 1);
+    final copy = _place('other tile', 201, 200, text: 'low', rank: 100000);
+    final clock = Stopwatch()..start();
+    var bearing = 0.0;
+    Duration? went, back;
+    while (back == null && clock.elapsedMilliseconds < 8000) {
+      final sources = went != null
+          ? [copy]
+          : clock.elapsedMilliseconds > 1500
+          ? [high]
+          : [_low];
+      _paint(engine, sources, bearing: bearing += 0.01, key: sources.length);
+      if (went == null && engine.shownKeys.contains('high')) {
+        went = clock.elapsed;
+      } else if (went != null && engine.placedKeys.contains('other tile')) {
+        back = clock.elapsed - went;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(back, isNotNull);
+    expect(back!.inMilliseconds, greaterThan(700));
+  });
 }
+
+final _low = _place('low', 200, 200, rank: 100000);

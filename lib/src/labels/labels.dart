@@ -181,6 +181,36 @@ class LabelEngine {
     return _leaned = true;
   }
 
+  /// The names that went on a moving map, where and when. A tile that takes
+  /// another's place has its own copy of a name, which is another label.
+  final Map<(int, String), ({double x, double y, int at})> _went = {};
+  static const double _copyPx = 24;
+
+  void _wentNow(LabelState st) {
+    final c = st.candidate;
+    if (!c.hasText) return;
+    if (_went.length > 200) {
+      _went.removeWhere((_, name) => _nowMs - name.at >= _settleMs);
+    }
+    _went[(LabelOrder.layerOf(c), c.text)] = (
+      x: st.worldX,
+      y: st.worldY,
+      at: _nowMs,
+    );
+  }
+
+  /// Whether a copy of [st], which does not show, went a moment ago.
+  bool _copyWent(LabelState st) {
+    if (!_moving || st.shows || _went.isEmpty) return false;
+    final c = st.candidate;
+    final name = _went[(LabelOrder.layerOf(c), c.text)];
+    if (name == null || _nowMs - name.at >= _settleMs) return false;
+    final near = _copyPx / _view.world;
+    if ((name.x - st.worldX).abs() > near) return false;
+    if ((name.y - st.worldY).abs() > near) return false;
+    return _leaned = true;
+  }
+
   /// Whether the last placement kept a label as it was for that alone, which
   /// a map at rest does not.
   bool _leaned = false;
@@ -262,7 +292,8 @@ class LabelEngine {
   /// it is drawn again, and sharpened once the zoom rests.
   bool _zooming = false;
   int lastRasterMicros = 0;
-  int get stateCount => _allStates.length;
+  int get stateCount => _stateCount;
+  int _stateCount = 0;
 
   /// Every map label as last placed, for tools that compare placement with
   /// another renderer: its layer, text, icon, point as fractions of the
@@ -331,6 +362,7 @@ class LabelEngine {
     }
     final made = LabelState(c, this);
     same.add(made);
+    _stateCount++;
     return made;
   }
 
@@ -407,6 +439,8 @@ class LabelEngine {
       st.gone = true;
     }
     _states.clear();
+    _went.clear();
+    _stateCount = 0;
     _frameStates.clear();
     _live.clear();
     _fading.clear();
@@ -690,8 +724,14 @@ class LabelEngine {
       }
       if (!placing) {
         final shows =
-            st.placed && !st.guessed && (st.sprite != null || !_wantsText(st));
-        if (shows != st.shows) st.changedAt = _nowMs;
+            seen &&
+            st.placed &&
+            !st.guessed &&
+            (st.sprite != null || !_wantsText(st));
+        if (shows != st.shows) {
+          st.changedAt = _nowMs;
+          if (!shows && !_view.still) _wentNow(st);
+        }
         st.shows = shows;
       }
       st.leaving = !seen || !_style.inRange(st.candidate, styleZoom);
@@ -1090,7 +1130,7 @@ class LabelEngine {
         ..guessed = false
         ..perspective = st.seenPerspective;
       // One that went a moment ago does not come straight back.
-      if (_lately(st, shown: false)) {
+      if (_lately(st, shown: false) || _copyWent(st)) {
         st.placed = false;
         continue;
       }
@@ -1191,8 +1231,10 @@ class LabelEngine {
     _passView = null;
     _undressed = _unordered = _untargeted = true;
     _pass = _placing;
+    _stateCount = 0;
     _states.removeWhere((_, same) {
       same.removeWhere((st) => st.gone = st.seenPass != _pass && !st.live);
+      _stateCount += same.length;
       return same.isEmpty;
     });
     _sprites.trim(_pass);
