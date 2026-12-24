@@ -23,6 +23,7 @@ class LoadedTile {
     : _built = built,
       _extrusions = built.extrusions,
       _lacksBuildings = built.lacksBuildings,
+      _labelsFollow = built.labelsFollow,
       gpu = built.gpu;
 
   /// The buildings to stand up on a tilted map.
@@ -32,6 +33,10 @@ class LoadedTile {
   /// Whether the tile was built without its buildings, or let them go.
   bool get lacksBuildings => _lacksBuildings;
   bool _lacksBuildings;
+
+  /// Whether it came without its labels, which are on their way.
+  bool get labelsFollow => _labelsFollow;
+  bool _labelsFollow;
 
   /// Buildings that came after the tile, until its renderer has them.
   List<BuiltExtrusion>? _coming;
@@ -205,6 +210,7 @@ class LoadedTile {
   /// Puts [built] in place of the tile's labels, which come late when the
   /// glyph ranges they are measured with did.
   void replaceLabels(List<BuiltLabel> built) {
+    _labelsFollow = false;
     final span = 1 / (1 << id.z);
     labels
       ..clear()
@@ -502,6 +508,15 @@ class TileSource {
     if (asked.isEmpty) return waiting;
     pool.wantBuildings(asked);
     return true;
+  }
+
+  /// The shown tiles whose labels are still on their way.
+  int get unlabelled {
+    var count = 0;
+    for (final d in shown.ideal) {
+      if (d.tile.labelsFollow) count++;
+    }
+    return count;
   }
 
   /// The tiles this frame draws buildings of that have yet to get them.
