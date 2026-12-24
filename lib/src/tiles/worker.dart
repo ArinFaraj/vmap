@@ -222,7 +222,6 @@ class TilePool {
   /// Starts the source. One that fails closes the workers it spawned and
   /// starts again after a rest.
   Future<void> _start() async {
-    startError = null;
     try {
       final def = _def;
       final tileJsonUrl = def is TiledSource ? def.tileJsonUrl : null;
@@ -239,6 +238,7 @@ class TilePool {
       } else {
         throw StateError('The source ${def.name} has no tiles');
       }
+      startError = null;
     } catch (e) {
       startError = e;
       _closeWorkers();
