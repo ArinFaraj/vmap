@@ -791,7 +791,7 @@ class VmapEngine extends ChangeNotifier {
     if (_disposed) return;
     _frameLater ??= Timer(const Duration(seconds: 3), () {
       _frameLater = null;
-      notifyListeners();
+      if (_sources.any((s) => s.retrying || s.lowering)) notifyListeners();
     });
   }
 
