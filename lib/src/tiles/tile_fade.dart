@@ -171,6 +171,11 @@ class TileFade {
     for (final picture in [source.shown, source.before]) {
       for (final d in picture.ideal.followedBy(picture.fallback)) {
         if (d.tile.extrusions.isEmpty) continue;
+        if (d.tile.risesNow) {
+          d.tile
+            ..risesNow = false
+            ..stoodSinceMs = nowMs;
+        }
         d.sunk = d.tile.sunkAt(nowMs);
         if (d.sunk > 0) rising = true;
       }

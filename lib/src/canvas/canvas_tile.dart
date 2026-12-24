@@ -178,6 +178,9 @@ class CanvasTile implements RendererTileData {
   }
 
   @override
+  bool dropBuildings() => true;
+
+  @override
   void dispose() {
     for (final g in groups) {
       if (g == null) continue;
