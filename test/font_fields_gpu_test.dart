@@ -122,6 +122,7 @@ void main() {
         scale,
         look,
         0,
+        1,
       );
     }
     final recorder = ui.PictureRecorder();

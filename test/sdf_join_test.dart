@@ -131,7 +131,19 @@ void main() {
     );
     for (var i = 0; i < count; i++) {
       final pen = _penX + i * advance * scale;
-      text.glyph(_face, codePoint, pen, _baseline, scale, 0, 0, scale, look, 0);
+      text.glyph(
+        _face,
+        codePoint,
+        pen,
+        _baseline,
+        scale,
+        0,
+        0,
+        scale,
+        look,
+        0,
+        1,
+      );
     }
     final recorder = ui.PictureRecorder();
     text.end(ui.Canvas(recorder)..scale(dpr));

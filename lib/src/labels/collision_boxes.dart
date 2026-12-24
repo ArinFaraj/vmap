@@ -327,6 +327,12 @@ class CollisionBoxes {
     final g = grid;
     if (g == null) return [Float64List.fromList(path)];
     final (x1, y1, x2, y2) = g;
+    var within = path is Float64List;
+    for (var q = 0; within && q < path.length; q += 2) {
+      final x = path[q], y = path[q + 1];
+      within = x > x1 && x < x2 && y > y1 && y < y2;
+    }
+    if (within) return [path as Float64List];
     final pieces = <Float64List>[];
     var piece = <double>[];
     void flush() {

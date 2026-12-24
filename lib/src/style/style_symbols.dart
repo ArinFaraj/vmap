@@ -156,6 +156,7 @@ class SymbolLayer {
     this.iconHaloBlur,
     this.heightOffset,
     this.heightFromSea = false,
+    this.hiddenByBuildings = false,
   });
 
   final String id;
@@ -381,6 +382,12 @@ class SymbolLayer {
   /// (`symbol-height-anchor: absolute`). Null for none.
   final Expr? heightOffset;
   final bool heightFromSea;
+
+  /// Names along lines give way to the buildings that stand in front of
+  /// their line, which a layer asks for under [hiddenByBuildingsKey] in its
+  /// `metadata`. MapLibre draws them across the buildings.
+  final bool hiddenByBuildings;
+  static const hiddenByBuildingsKey = 'vmap:hidden-by-buildings';
 
   /// `text-max-angle` in radians: the sharpest turn a name bent along a
   /// line takes. Null for the package's own.
