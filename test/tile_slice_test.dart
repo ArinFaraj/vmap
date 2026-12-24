@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/tiles/geojson.dart';
 import 'package:vmap/src/tiles/mvt.dart';
@@ -56,5 +58,42 @@ void main() {
       sliceLayers(parent, const TileId(0, 0, 0), const TileId(2, 3, 3)),
       isEmpty,
     );
+  });
+
+  test('a polygon is cut at the edge, and kept whole inside it', () {
+    Map<String, Object?> square(double west, double east) => {
+      'type': 'Feature',
+      'properties': <String, Object?>{},
+      'geometry': {
+        'type': 'Polygon',
+        'coordinates': [
+          [
+            [west, 10.0],
+            [east, 10.0],
+            [east, 40.0],
+            [west, 40.0],
+            [west, 10.0],
+          ],
+        ],
+      },
+    };
+    final parent = GeoJsonTiles({
+      'type': 'FeatureCollection',
+      'features': [square(-80, -10), square(-170, -10), square(100, 170)],
+    }).tile(0, 0, 0);
+    final sliced = sliceLayers(
+      parent,
+      const TileId(0, 0, 0),
+      const TileId(2, 1, 1),
+    );
+    final [whole, cut] = sliced.single.features;
+    final [inside] = _rings(whole);
+    final [edge] = _rings(cut);
+    expect(inside, hasLength(10));
+    expect(edge, hasLength(10));
+    double west(List<double> ring) =>
+        [for (var i = 0; i < ring.length; i += 2) ring[i]].reduce(math.min);
+    expect(west(inside), greaterThan(0));
+    expect(west(edge), -128);
   });
 }
