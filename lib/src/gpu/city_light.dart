@@ -32,7 +32,9 @@ class CityLight {
 
   PassTarget? _cast, _soft;
   double _nearX = 0, _nearY = 0, _farX = 0, _farY = 0, _half = 0;
-  Object? _key;
+  Object? _place0;
+  Set<LoadedTile> _held = const {};
+  final Stopwatch _clock = Stopwatch();
   bool _mapped = false;
 
   /// Times the light map was made, for the bench.
@@ -63,7 +65,8 @@ class CityLight {
   );
 
   /// Readies the light for frame [f], drawing the light map into [buffers]
-  /// when it has to be made again. Always true.
+  /// when it has to be made again. True when it is behind the tiles and
+  /// waits its turn.
   bool update(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -79,16 +82,16 @@ class CityLight {
 
     final span = 1000 / _world;
     final half = math.pow(2, (math.log(span) / math.ln2 * 2).ceil() / 2) as double;
-    final step = half / 4;
-    double snap(double v) => (v / step).roundToDouble() * step;
+    double snap(double v, [double step = 0.25]) =>
+        (v / step / half).roundToDouble() * step * half;
     final turn = view.bearing * math.pi / 180;
     final ahead = math.sin(view.pitch * math.pi / 180);
     final fx = math.sin(turn) * ahead, fy = -math.cos(turn) * ahead;
     _half = half;
     _nearX = snap(view.centerX + fx * half * 0.35);
     _nearY = snap(view.centerY + fy * half * 0.35);
-    _farX = snap(view.centerX + fx * half * _farther * 0.75);
-    _farY = snap(view.centerY + fy * half * _farther * 0.75);
+    _farX = snap(view.centerX + fx * half * _farther * 0.75, 1);
+    _farY = snap(view.centerY + fy * half * _farther * 0.75, 1);
 
     final (sx, sy, sz) = sheet.light.direction(view.bearing);
     final length = math.sqrt(sx * sx + sy * sy + sz * sz);
@@ -103,29 +106,41 @@ class CityLight {
         for (final source in [f.ideal, f.fallback, f.farBuildings?.tiles])
           if (source != null)
             for (final d in source[sheet.buckets[e.bucket].source])
-              if (d.tile.extrusions.isNotEmpty && device.drawn(d) != null) d,
+              if (d.tile.extrusions.isNotEmpty &&
+                  _reaches(d) &&
+                  device.drawn(d) != null)
+                d,
     };
     _mapped = width > 0 && tiles.isNotEmpty;
     if (_mapped) {
-      final key = Object.hash(
-        _half,
-        _nearX,
-        _nearY,
-        _farX,
-        _farY,
-        sun,
-        Object.hashAllUnordered(
-          tiles.map((d) => identityHashCode(d.tile)),
-        ),
-      );
-      if (key != _key) {
-        _key = key;
+      final place = Object.hash(_half, _nearX, _nearY, _farX, _farY, sun);
+      final held = {for (final d in tiles) d.tile};
+      if (place != _place0 ||
+          (!_held.containsAll(held) && _clock.elapsedMilliseconds > 250)) {
+        _place0 = place;
+        _held = held;
+        _clock
+          ..reset()
+          ..start();
+        if (const bool.fromEnvironment('VMAP_LIGHT_LOG')) {
+          // ignore: avoid_print
+          print('light map ${made + 1} from ${tiles.length} tiles');
+        }
         made++;
         _make(device, buffers, layers, tiles, sun);
       }
     }
     _write(look, sun, f, clip);
-    return true;
+    return _mapped && !_held.containsAll({for (final d in tiles) d.tile});
+  }
+
+  /// Whether [d]'s buildings or their shadows reach into the far map.
+  bool _reaches(TileDraw d) {
+    final span = _half * _farther;
+    final left = ((d.left + _originX) / _world - _farX) / span;
+    final top = ((d.top + _originY) / _world - _farY) / span;
+    final size = d.size / _world / span;
+    return left < 1.1 && top < 1.1 && left + size > -1.1 && top + size > -1.1;
   }
 
   void _targets(GpuDevice device) {
