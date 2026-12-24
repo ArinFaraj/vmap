@@ -240,14 +240,21 @@ class FramePainter {
     _lastZoom = camera.zoom;
     if (threeD) {
       final view = camera.view;
-      final (view: raised, :easing) = _ground.raise(view);
+      final (view: raised, :easing) = _ground.raise(
+        view,
+        rise: sheet.look?.raised(view.pitch) ?? 1,
+      );
       if (easing) {
         waiting = true;
         _host.requestFrame();
       }
       if (!identical(raised, view)) {
         camera = camera.mapViews(
-          (v) => v.withGround(raised.groundElevation, raised.groundLowest),
+          (v) => v.withGround(
+            raised.groundElevation,
+            raised.groundLowest,
+            raised.groundHighest,
+          ),
         );
       }
     }
@@ -260,7 +267,7 @@ class FramePainter {
     // GPU's layers past 60 degrees, as buildings near the far plane stand
     // above that edge; only what the canvas draws is cut at it.
     final farCut = threeD && !drape && view.pitch > 60;
-    final variableZoom = threeD && _ground.tiles != null;
+    final variableZoom = terrain != null;
     return _Frame(
       canvas: canvas,
       planes: planes,

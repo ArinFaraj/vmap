@@ -309,6 +309,8 @@ class GpuMap extends MapRenderer {
     // The drape is drawn before the frame's own pass, which samples it.
     if (raised) {
       traced('vmap.gpu.drape', () => drape.drawAtlas(buffers, f));
+    } else {
+      drape.rest();
     }
     final lit = sheet.look != null && globe == null;
     city.casts = switch (_effects) {

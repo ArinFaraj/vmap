@@ -21,6 +21,7 @@ class MapLook {
     required this.buildings,
     required this.zooms,
     required this.pitches,
+    required this.hills,
   });
 
   static const key = 'vmap:look';
@@ -57,6 +58,7 @@ class MapLook {
       buildings: json['buildings']! as String,
       zooms: pair('building-zooms'),
       pitches: pair('building-pitches'),
+      hills: pair('hill-pitches'),
     );
   }
 
@@ -90,6 +92,14 @@ class MapLook {
   /// map tilted [pitch] degrees, from 0 to 1.
   double standing(double zoom, double pitch) =>
       _ease(zooms, zoom) * _ease(pitches, pitch);
+
+  /// The ground rises as the map tilts over these degrees of pitch: from
+  /// above, raised ground looks as shaded flat ground does and costs more.
+  final (double, double) hills;
+
+  /// How much of its height the ground has on a map tilted [pitch] degrees,
+  /// from 0 to 1.
+  double raised(double pitch) => _ease(hills, pitch);
 
   static double _ease((double, double) over, double v) {
     final (from, to) = over;

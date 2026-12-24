@@ -86,6 +86,7 @@ class MapView {
     this.globeness = 0,
     this.groundElevation = 0,
     this.groundLowest = 0,
+    this.groundHighest = 0,
     this.latitude,
   }) : pitch = pitch.clamp(0, maxPitch) {
     final b = bearing * math.pi / 180;
@@ -158,9 +159,10 @@ class MapView {
 
   /// Over raised ground, the height in metres of the ground under the
   /// centre, as MapLibre's center elevation, and the lowest height in the
-  /// tile of heights there, as its `minElevationForCurrentTile`. Both 0
-  /// over flat ground.
-  final double groundElevation, groundLowest;
+  /// tile of heights there, as its `minElevationForCurrentTile`, and the
+  /// highest in those between the camera and the centre. All 0 over flat
+  /// ground.
+  final double groundElevation, groundLowest, groundHighest;
 
   /// The centre's latitude when the camera was given one: past the flat
   /// map's edge, the globe can still be centred nearer the pole.
@@ -186,27 +188,31 @@ class MapView {
     globeness: amount,
     groundElevation: groundElevation,
     groundLowest: groundLowest,
+    groundHighest: groundHighest,
     latitude: latitude,
   );
 
   /// The same view over raised ground, the centre [elevation] metres high
-  /// and the tile of heights under it reaching down to [lowest].
-  MapView withGround(double elevation, double lowest) => MapView(
-    centerX: centerX,
-    centerY: centerY,
-    zoom: zoom,
-    width: width,
-    height: height,
-    bearing: bearing,
-    pitch: pitch,
-    roll: roll,
-    fov: fov,
-    pad: pad,
-    globeness: globeness,
-    groundElevation: elevation,
-    groundLowest: lowest,
-    latitude: latitude,
-  );
+  /// the tile of heights under it reaching down to [lowest], and the ground
+  /// from there to the camera up to [highest].
+  MapView withGround(double elevation, double lowest, double highest) =>
+      MapView(
+        centerX: centerX,
+        centerY: centerY,
+        zoom: zoom,
+        width: width,
+        height: height,
+        bearing: bearing,
+        pitch: pitch,
+        roll: roll,
+        fov: fov,
+        pad: pad,
+        globeness: globeness,
+        groundElevation: elevation,
+        groundLowest: lowest,
+        groundHighest: highest,
+        latitude: latitude,
+      );
 
   late final double worldSize;
   late final double cameraToCenterDistance;
@@ -265,6 +271,7 @@ class MapView {
     globeness: globeness,
     groundElevation: groundElevation,
     groundLowest: groundLowest,
+    groundHighest: groundHighest,
     latitude: latitude,
   );
 
@@ -660,10 +667,12 @@ class MapView {
         more.add((x: ex + dx * k, y: ey + dy * k));
       }
     }
-    final above = standing * _pixelsPerMeter;
+    final above =
+        math.max(standing, groundHighest - groundElevation) * _pixelsPerMeter;
     if (above > 0) {
-      // A building stands into view from ground below the screen's bottom
-      // where each corner's line of sight passes its top.
+      // A building, or a slope beside the camera, stands into view from
+      // ground below the screen's bottom where each corner's line of sight
+      // passes its top.
       final k = math.max(0.0, (eh - above) / eh);
       for (final c in corners) {
         more.add((x: ex + (c.x - ex) * k, y: ey + (c.y - ey) * k));

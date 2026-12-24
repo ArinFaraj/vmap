@@ -108,38 +108,14 @@ class _Run {
       final name => VmapStyle.builtIn(
         palette: name == 'dark' ? VmapPalette.dark : VmapPalette.light,
         tileJsonUrl: '$server/planet',
+        hills: view.changes.contains('hills')
+            ? VmapHills(
+                tiles: '$server/dem/{z}/{x}/{y}.png',
+                raised: !view.changes.contains('shaded'),
+              )
+            : null,
       ),
     },
-    overlay: view.changes.contains('terrain')
-        ? VmapOverlay(
-            sources: {
-              'heights': {
-                'type': 'raster-dem',
-                'tiles': ['$server/dem/{z}/{x}/{y}.png'],
-                'encoding': 'terrarium',
-                'tileSize': 256,
-                'maxzoom': 13,
-              },
-            },
-            layers: const [
-              {
-                'id': 'hills',
-                'before': 'water',
-                'type': 'hillshade',
-                'source': 'heights',
-                'paint': {
-                  'hillshade-illumination-anchor': 'map',
-                  'hillshade-illumination-direction': 300,
-                  'hillshade-exaggeration': 0.55,
-                  'hillshade-shadow-color': '#4a5a78',
-                  'hillshade-highlight-color': '#fffaf0',
-                  'hillshade-accent-color': '#6b7a86',
-                },
-              },
-            ],
-            terrain: const {'source': 'heights', 'exaggeration': 1.2},
-          )
-        : const VmapOverlay(),
     rendering: const VmapRenderOptions(effects: VmapEffects.full),
   )..onError = (error) => _errors.add('$error');
   final List<String> _errors = [];
