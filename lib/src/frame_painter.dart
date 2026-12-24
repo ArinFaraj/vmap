@@ -243,6 +243,7 @@ class FramePainter {
       final (view: raised, :easing) = _ground.raise(
         view,
         rise: sheet.look?.raised(view.pitch) ?? 1,
+        ease: _settled,
       );
       if (easing) {
         waiting = true;
