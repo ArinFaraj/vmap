@@ -32,6 +32,10 @@ class FramePlanes {
   /// the bitmap is shown.
   void Function(int index, GpuPlane plane)? onHand;
 
+  /// Whether the page takes a frame of this many GPU images. One it does
+  /// not take is dropped whole, and the page keeps the one it shows.
+  bool Function(int images)? takes;
+
   /// The ground the frame is cut to above the horizon, in logical pixels,
   /// which a GPU plane handed now is cut to too.
   List<ui.Offset>? clip;

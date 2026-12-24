@@ -95,7 +95,9 @@ class FrameShow {
     final images = all.getRange(frame.presented, until);
     final warp = warps ? frame.warp : null;
     if (planes != null) {
-      _hand(planes, images, warp, whole: all.length == 1);
+      if (planes.takes?.call(all.length) ?? true) {
+        _hand(planes, images, warp, whole: all.length == 1);
+      }
     } else {
       if (frame.copies) _copy(frame, images);
       _lay(canvas, images, frame.view, warp);

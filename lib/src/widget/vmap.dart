@@ -327,8 +327,16 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
           stats.busy || stats.tilesLoading > 0 || stats.resourcesLoading > 0;
       if (_busy && !busy && _engine.styleLoaded) widget.onIdle?.call();
       _busy = busy;
-      if (_showingNow != _showing) setState(() {});
+      _show();
     });
+  }
+
+  void _missed() => SchedulerBinding.instance.addPostFrameCallback((_) {
+    if (mounted) _show();
+  });
+
+  void _show() {
+    if (_showingNow != _showing) setState(() {});
   }
 
   /// Where the map's frames are shown. [build] decides it, and each frame
@@ -394,6 +402,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
                         devicePixelRatio: dpr,
                         showing: showing,
                         painted: _painted,
+                        missed: _missed,
                       ),
               ),
               if (widget.markers.isNotEmpty)

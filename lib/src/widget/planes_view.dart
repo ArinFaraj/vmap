@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -20,6 +22,7 @@ class PlanesView extends StatefulWidget {
     required this.devicePixelRatio,
     required this.showing,
     required this.painted,
+    required this.missed,
     super.key,
   });
 
@@ -33,6 +36,9 @@ class PlanesView extends StatefulWidget {
   /// Told after each frame the map drew.
   final VoidCallback painted;
 
+  /// Told after each frame the page could not show.
+  final VoidCallback missed;
+
   @override
   State<PlanesView> createState() => _PlanesViewState();
 }
@@ -40,12 +46,26 @@ class PlanesView extends StatefulWidget {
 class _PlanesViewState extends State<PlanesView> {
   final Map<int, PagePlane> _pages = {};
   late final _planes = FramePlanes()
+    ..takes = _takes
     ..onHand = (index, plane) => showPlane(
       _pages,
       index,
       plane,
       held: widget.showing == MapShowing.pageWithCanvas,
     );
+
+  /// The pictures of the frame the page shows.
+  List<ui.Picture> _pictures = const [];
+
+  /// How many images the frame drawn now has, when the page has too few
+  /// elements for them. It keeps the last frame then, whole.
+  int? _refused;
+
+  bool _takes(int images) {
+    if (_pictures.isEmpty || images <= _pages.length) return true;
+    _refused = images;
+    return false;
+  }
 
   /// Whether the last frame had an image whose page element was not there
   /// yet. It is drawn again once the element is, and only then counts.
@@ -80,16 +100,26 @@ class _PlanesViewState extends State<PlanesView> {
 
   void _drawn() {
     final gpu = _planes.gpu;
-    if (gpu.length != _places) {
-      final places = gpu.length;
+    final refused = _refused;
+    _refused = null;
+    if (refused == null) {
+      _pictures = [..._planes.pictures];
+      for (var i = gpu.length; i < _places; i++) {
+        _planes.onHand!(i, const GpuPlane([]));
+      }
+    }
+    final places = refused ?? gpu.length;
+    if (places != _places) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         setState(() => _places = places);
         _pages.removeWhere((i, _) => i >= places);
       });
     }
-    _missed = gpu.indexed.any((plane) => !_pages.containsKey(plane.$1));
-    if (!_missed) widget.painted();
+    _missed =
+        refused != null ||
+        gpu.indexed.any((plane) => !_pages.containsKey(plane.$1));
+    _missed ? widget.missed() : widget.painted();
   }
 
   @override
@@ -107,6 +137,7 @@ class _PlanesViewState extends State<PlanesView> {
             ),
             _planes,
             _drawn,
+            () => _pictures,
             () => _onCanvasMeanwhile,
             _again,
           ),
@@ -118,7 +149,7 @@ class _PlanesViewState extends State<PlanesView> {
           ),
           CustomPaint(
             key: ValueKey(('picture', i)),
-            painter: _PicturePainter(_planes, i + 1),
+            painter: _PicturePainter(() => _pictures, i + 1),
           ),
         ],
       ],
@@ -132,6 +163,7 @@ class _FramePainter extends CustomPainter {
     this.whole,
     this.planes,
     this.drawn,
+    this.pictures,
     this.onCanvas,
     Listenable again,
   ) : super(repaint: Listenable.merge([whole.engine, whole.controller, again]));
@@ -140,6 +172,7 @@ class _FramePainter extends CustomPainter {
   final MapPainter whole;
   final FramePlanes planes;
   final VoidCallback drawn;
+  final List<ui.Picture> Function() pictures;
   final bool Function() onCanvas;
 
   @override
@@ -152,10 +185,10 @@ class _FramePainter extends CustomPainter {
       devicePixelRatio: whole.devicePixelRatio,
       ahead: whole.controller.destination,
     );
+    drawn();
     canvas
       ..clipRect(Offset.zero & size)
-      ..drawPicture(planes.pictures.first);
-    drawn();
+      ..drawPicture(pictures().first);
   }
 
   @override
@@ -164,17 +197,18 @@ class _FramePainter extends CustomPainter {
 
 /// Paints the frame's picture [index], over the GPU's images before it.
 class _PicturePainter extends CustomPainter {
-  _PicturePainter(this.planes, this.index);
+  _PicturePainter(this.pictures, this.index);
 
-  final FramePlanes planes;
+  final List<ui.Picture> Function() pictures;
   final int index;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (index >= planes.pictures.length) return;
+    final all = pictures();
+    if (index >= all.length) return;
     canvas
       ..clipRect(Offset.zero & size)
-      ..drawPicture(planes.pictures[index]);
+      ..drawPicture(all[index]);
   }
 
   @override
