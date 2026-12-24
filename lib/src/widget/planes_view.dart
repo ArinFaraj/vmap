@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/scheduler.dart';
+import 'raf_none.dart' if (dart.library.js_interop) 'raf_web.dart';
 import 'package:flutter/widgets.dart';
 
 import '../engine.dart';
@@ -38,6 +41,39 @@ class PlanesView extends StatefulWidget {
 }
 
 class _PlanesViewState extends State<PlanesView> {
+  static const _direct = bool.fromEnvironment('DIRECT');
+  late final _moved = Listenable.merge([widget.engine, widget.controller]);
+  bool _asked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_direct) _moved.addListener(_ask);
+  }
+
+  @override
+  void dispose() {
+    _moved.removeListener(_ask);
+    super.dispose();
+  }
+
+  void _ask() {
+    if (_asked) return;
+    _asked = true;
+    nextFrame(() {
+      _asked = false;
+      if (!mounted) return;
+      widget.engine.paintPlanes(
+        _planes,
+        context.size!,
+        widget.controller.camera,
+        devicePixelRatio: widget.devicePixelRatio,
+        ahead: widget.controller.destination,
+      );
+      scheduleMicrotask(widget.painted);
+    });
+  }
+
   final Map<int, PagePlane> _pages = {};
   late final _planes = FramePlanes()
     ..onHand = (index, plane) => showPlane(
@@ -107,7 +143,11 @@ class _PlanesViewState extends State<PlanesView> {
 /// Draws the frame into the planes and paints the first picture.
 class _FramePainter extends CustomPainter {
   _FramePainter(this.whole, this.planes, this.drawn, this.onCanvas)
-    : super(repaint: Listenable.merge([whole.engine, whole.controller]));
+    : super(
+        repaint: const bool.fromEnvironment('DIRECT')
+            ? null
+            : Listenable.merge([whole.engine, whole.controller]),
+      );
 
   /// Paints the frame when it goes on Flutter's canvas, as [onCanvas] says.
   final MapPainter whole;
