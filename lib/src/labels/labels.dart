@@ -175,7 +175,15 @@ class LabelEngine {
   /// How long a label on a moving map stays as it is once it came or went.
   static const int _settleMs = 1000;
 
-  bool _settling(LabelState st) => _nowMs - st.changedAt < _settleMs;
+  bool _lately(LabelState st, {required bool shown}) {
+    if (!_moving || st.shows != shown) return false;
+    if (_nowMs - st.changedAt >= _settleMs) return false;
+    return _leaned = true;
+  }
+
+  /// Whether the last placement kept a label as it was for that alone, which
+  /// a map at rest does not.
+  bool _leaned = false;
 
   /// How long the last placement took, over the frames it was spread on.
   int _placedInMs = 0;
@@ -447,6 +455,10 @@ class LabelEngine {
         sourcesKey != _placedSourcesKey;
     // A frame after the camera stops puts the labels back on the pixels.
     var pending = !_view.still;
+    if (_leaned && _view.still && _placing == _pass) {
+      _leaned = false;
+      _placeAgain = true;
+    }
     if (_placing != _pass) {
       final t0 = _clock.elapsedMicroseconds;
       _placeSome(size);
@@ -852,10 +864,17 @@ class LabelEngine {
     st
       ..sprite = sprite
       ..spriteKey = key;
+    if (st.placed) _enliven(st);
     _placeAgain = true;
     _held = false;
     _untargeted = true;
     return true;
+  }
+
+  void _enliven(LabelState st) {
+    if (st.live) return;
+    st.live = true;
+    _live.add(st);
   }
 
   static bool _marker(LabelCandidate c) =>
@@ -907,6 +926,7 @@ class LabelEngine {
     occlusion.startPass(scale: _view.still ? _stillScale : 1);
     _passView = _view.held();
     _moving = !_view.still;
+    _leaned = false;
     _toGather = [...sources];
     _gatherList = _gatherAt = 0;
     _gathered.clear();
@@ -969,7 +989,7 @@ class LabelEngine {
         st
           ..seenPass = _placing
           ..seenPerspective = _view.ratio
-          ..fresh = _moving && st.shows && _settling(st)
+          ..fresh = _lately(st, shown: true)
           ..iconOnGround = _style.symbolOf(c)?.iconOnGround ?? false
           ..candidate = c
           // Ties keep the order the tiles list them in, as MapLibre
@@ -1036,7 +1056,7 @@ class LabelEngine {
         ..weighed = false
         ..perspective = st.seenPerspective;
       // One that went a moment ago does not come straight back.
-      if (_moving && !st.shows && _settling(st)) {
+      if (_lately(st, shown: false)) {
         st.placed = false;
         continue;
       }
@@ -1132,9 +1152,7 @@ class LabelEngine {
       ..addAll(_gathered);
     _gathered.clear();
     for (final st in _frameStates) {
-      if (!st.placed || st.live) continue;
-      st.live = true;
-      _live.add(st);
+      if (st.placed) _enliven(st);
     }
     _passView = null;
     _undressed = _unordered = _untargeted = true;
