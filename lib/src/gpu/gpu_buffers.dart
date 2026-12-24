@@ -20,7 +20,7 @@ const framesInFlight = 4;
 /// added (flutter/flutter#186526, #192392). The blocks are typed buffers,
 /// so on the web each write reaches WebGL as the floats it is.
 class UniformArena {
-  UniformArena({int blockBytes = 1 << 20})
+  UniformArena({int blockBytes = 256 << 10})
     : _blockBytes = kIsWeb ? _webBlockBytes : blockBytes;
 
   final int _blockBytes;

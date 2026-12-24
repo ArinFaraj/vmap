@@ -13,8 +13,10 @@ import 'gpu_shim/gpu.dart' as gpu;
 import 'pass_target.dart';
 
 /// The textures frames are drawn into and the screen's size: a ring of
-/// three, so the GPU draws one while the canvas shows another, which
-/// [shown] lays down. On the web a frame leaves its texture as it is laid
+/// two, so one is drawn while the canvas shows the other, which [shown]
+/// lays down. Flutter starts no frame before it has handed the GPU the one
+/// before the last, and the GPU finishes reading a texture before it draws
+/// into it again. On the web a frame leaves its texture as it is laid
 /// down, so one is enough there.
 class GpuFrames {
   GpuFrames({required this._multisample});
@@ -126,7 +128,7 @@ class GpuFrames {
     _depth = null;
     _multisampled = null;
     _ring = [
-      for (var i = 0; i < (kIsWeb ? 1 : 3); i++)
+      for (var i = 0; i < (kIsWeb ? 1 : 2); i++)
         _FrameTarget(
           _shown(device),
           () => _shown(device),
