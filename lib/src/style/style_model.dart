@@ -608,6 +608,10 @@ class StyleProjection {
   /// Whether the style asks for the globe at some zoom.
   bool get isGlobe => _stops.isNotEmpty;
 
+  /// Whether a tile of zoom [z] can be drawn on the globe: at its own zoom,
+  /// or standing in for coarser ones while the map zooms out.
+  bool bendsAt(int z) => globeAt(z - 4.0) > 0 || globeAt(z + 1.0) > 0;
+
   /// How much globe at [zoom]: 0 is the flat map, 1 the globe.
   double globeAt(double zoom) {
     final stops = _stops;
