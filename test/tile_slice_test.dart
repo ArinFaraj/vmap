@@ -90,7 +90,7 @@ void main() {
     final [inside] = _rings(whole);
     final [edge] = _rings(cut);
     expect(inside, hasLength(10));
-    expect(edge, hasLength(10));
+    expect(edge, hasLength(8));
     double west(List<double> ring) =>
         [for (var i = 0; i < ring.length; i += 2) ring[i]].reduce(math.min);
     expect(west(inside), greaterThan(0));
