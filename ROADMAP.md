@@ -63,15 +63,13 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 - **Windows and Linux** run on real machines.
 - **Impeller's OpenGL ES backend.** Force it on an Android phone with
   `io.flutter.embedding.android.ImpellerBackend=opengles` and run everything:
-  32 bit indices, depth and stencil, multisampling, buildings, terrain, globe.
+  depth and stencil, multisampling, buildings, terrain, globe.
   Fix or work around what it lacks, and write down the limits.
 - **Old phones.** An Android 9 phone and a cheap Android 10+ phone, forced to
   OpenGL ES and not.
 - **Phone benchmark.** The tour on a phone with peak memory and the count of
   frames reused because the GPU fell behind (both already reported), and at
   120 Hz.
-- **Building memory.** Pack the 13 floats of a building vertex tighter; a
-  dense tile still holds about 9 MB of building vertices.
 - **`flutter test`.** Find out whether the tester can run Flutter GPU. If it
   can, golden tests draw the real renderer; if not, the canvas stays for tests.
 - **The flutter_map adapter** published on pub.dev, after vmap.

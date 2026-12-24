@@ -427,7 +427,8 @@ were written with are kept between runs, and the next start draws from disk
 at once while it checks the server for the style and its sprites.
 `downloadRegion` fetches every tile the style draws for an area ahead of
 time; the count grows fourfold with each zoom, so check the terms of your
-tile server first.
+tile server first. An area over the 180th meridian has a west greater than
+its east.
 
 A source whose address starts with `pmtiles://` is read from a
 [PMTiles](https://docs.protomaps.com/pmtiles/) archive, on a server that
@@ -449,7 +450,8 @@ Vmap(
 
 The loading builder covers the map until it first draws tiles. `onError`
 hears every style, tile, sprite, font or GPU failure; the map keeps retrying
-where that can help.
+where that can help. GeoJSON named by an address is the exception: when it
+cannot be read it draws nothing, and `onError` does not hear of it.
 
 ## The web
 

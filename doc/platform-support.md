@@ -87,8 +87,7 @@ a Mac, in a browser or in the emulator.
 
 - Forcing `ImpellerBackend=opengles` on a phone that would pick Vulkan
   (see the roadmap). OpenGL ES 2.0 hardware may lack what the renderer
-  leans on: 32 bit index buffers, depth and stencil formats,
-  multisampling.
+  leans on: depth and stencil formats, multisampling.
 - Windows and Linux.
 - Firefox and Safari on a screen at release versions, an iPhone's Safari,
   and Edge. Firefox and WebKit were run headless, through Playwright.

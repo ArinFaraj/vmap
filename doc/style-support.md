@@ -20,7 +20,7 @@ does not read. CI fails when the spec has a name that is in neither.
 | Lines | colour, opacity, width, gap width, `line-offset`, round caps, `line-join` round, bevel and miter, `line-dasharray` with butt, round and square dash caps, `line-blur`, `line-pattern`, `line-gradient` on a GeoJSON source, `line-translate` with `line-translate-anchor` |
 | Color relief | `color-relief-color` over `['elevation']`, `color-relief-opacity`, `resampling`, and a source's `custom` encoding |
 | Buildings | `fill-extrusion` height, base, colour, opacity and `fill-extrusion-vertical-gradient`, lit by the style's root `light` (anchor, position, colour, intensity) as MapLibre lights them |
-| Hillshade | Mapbox and Terrarium heights, exaggeration, shadow and highlight colours, `hillshade-accent-color` when the style names one, light direction |
+| Hillshade | Mapbox and Terrarium heights, exaggeration, shadow and highlight colours, `hillshade-accent-color` when the style names one, light direction, and `hillshade-illumination-anchor` as a plain value |
 | Heatmap | radius, weight, intensity, opacity and `heatmap-color` |
 | Circles | radius, colour, opacity, the stroke's width, colour and opacity, `circle-translate` with `circle-translate-anchor` |
 | Text | field, size, font weight and slant, colour, halo and `text-halo-blur`, letter spacing, line height, justify, max width, transform, anchor, offset, `text-rotate`, `text-variable-anchor` with `text-radial-offset`, `text-optional`, `text-allow-overlap`, `text-ignore-placement`, `text-padding`, `text-max-angle`, `text-translate` and `text-translate-anchor` for a point's text |
@@ -37,8 +37,8 @@ and halo and an icon's size, colour and opacity, and all of them may read
 
 - HTML `canvas` and `video` sources, and custom layers drawn by JavaScript.
 - Blend modes: `fill-layer-blend`, `line-layer-blend`, `raster-layer-blend`.
-- `fill-rounded-corner-distance`, `heatmap-geometry-mode`,
-  `hillshade-illumination-anchor` and `icon-keep-upright`.
+- `fill-rounded-corner-distance`, `heatmap-geometry-mode` and
+  `icon-keep-upright`.
 - Ambient light and shadows: `ambient-color`, `ambient-intensity` and
   `shadow-intensity` of the `light`, and
   `fill-extrusion-ambient-occlusion-*`. Roofs: `fill-extrusion-roof-*`.
