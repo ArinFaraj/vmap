@@ -16,6 +16,9 @@ class GroundHeights {
   /// The DemInfo of the tile last asked for: [heightsFor], or [flat].
   late final ByteData bytes = ByteData.sublistView(_info);
 
+  /// How many heights lie across the tile last asked for.
+  double get across => _info[2];
+
   /// Each tile of heights on the GPU, sent again when a neighbour has
   /// filled its border since.
   final Expando<(gpu.Texture, int)> _uploaded = Expando();
