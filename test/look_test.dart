@@ -23,6 +23,19 @@ void main() {
     expect(StyleSheet.compile(document).raises(0, 14, 0), isTrue);
   });
 
+  test('street names of the built in styles hide behind buildings', () {
+    for (final style in [VmapStyle.light, VmapStyle.dark]) {
+      final sheet = StyleSheet.compile(style.document!);
+      expect(
+        {
+          for (final s in sheet.symbols)
+            if (s.hiddenByBuildings) s.id,
+        },
+        {'road-minor', 'road-secondary', 'road-primary', 'road-highway'},
+      );
+    }
+  });
+
   test('a style of the app has no look', () {
     final document = {...VmapStyle.light.document!}..remove('metadata');
     expect(StyleSheet.compile(document).look, isNull);
