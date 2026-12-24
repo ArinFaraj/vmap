@@ -149,7 +149,7 @@ class LabelEngine {
   /// milliseconds, which done at once would make every placement's frame
   /// late, so it is spread over frames as MapLibre's pausable placement is.
   static const int _placeSliceMicros = 1000;
-  static const int _movingSliceMicros = 300;
+  static const int _movingSliceMicros = 200;
 
   /// The view the placement under way is worked out through, the labels it
   /// has yet to gather, and those it has.
@@ -291,7 +291,10 @@ class LabelEngine {
   /// Null when another tile's copy of the same label came first this pass.
   LabelState? _stateFor(LabelCandidate c, double world) {
     final last = c.state;
-    if (last != null && !last.gone && identical(last.candidate, c)) {
+    if (last != null &&
+        !last.gone &&
+        identical(last.by, this) &&
+        identical(last.candidate, c)) {
       return last.seenPass == _placing ? null : last;
     }
     const near = _sameLabelPx * _sameLabelPx;
@@ -303,7 +306,7 @@ class LabelEngine {
       if (dx * dx + dy * dy > near) continue;
       return st.seenPass == _placing ? null : st;
     }
-    final made = LabelState(c);
+    final made = LabelState(c, this);
     same.add(made);
     return made;
   }

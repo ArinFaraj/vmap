@@ -223,7 +223,12 @@ class GroundText {
 /// What one label is across frames: whether it is placed, how far it has
 /// faded, and where it sits.
 class LabelState {
-  LabelState(this.candidate);
+  LabelState(this.candidate, this.by)
+    : worldX = candidate.worldX,
+      worldY = candidate.worldY;
+
+  /// The engine whose label it is: two maps may show one candidate.
+  final Object by;
 
   /// Its text laid on the ground, kept while it fits.
   GroundText? ground;
@@ -299,8 +304,8 @@ class LabelState {
   double tileWidth = -1;
   double tileRow = 0;
   double tileColumn = 0;
-  double worldX = 0;
-  double worldY = 0;
+  double worldX;
+  double worldY;
 
   /// The angle of the road the text runs along, on the map and on the
   /// screen. The second follows the map's rotation and never reads upside
