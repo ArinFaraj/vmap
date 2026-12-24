@@ -132,7 +132,9 @@ void main() {
   vec3 color = vec3(r, g, b) / 255.0;
   // MapLibre's fill-extrusion lighting.
   float value = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  bool roof = outward.x == 0.0 && outward.y == 0.0;
+  // A wall's normal is one long. Not a test for zero: some phone GPUs
+  // round the unpacking.
+  bool roof = dot(outward, outward) < 0.25;
   vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(outward, 0.0);
   float intensity = frame_info.light.w;
   float directional = facing(normal, s);
