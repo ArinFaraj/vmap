@@ -478,17 +478,21 @@ class MapPass {
     if (stream.wide) renderPass.bindPipeline(pipelines.flatWide);
     renderPass.bindUniform(pipelines.flatFrame, _tileFrame(d));
     final segments = stream.segments;
+    var boundBase = -1;
     void bindSegment(int s) {
-      final skipped = segments[s + 3] * stream.stride;
-      renderPass
-        ..bindVertexBuffer(
+      final base = segments[s + 3];
+      if (base != boundBase) {
+        boundBase = base;
+        final skipped = base * stream.stride;
+        renderPass.bindVertexBuffer(
           gpu.BufferView(
             data.buffer!,
             offsetInBytes: data.vertexOffset + skipped,
             lengthInBytes: stream.vertexBytes - skipped,
           ),
-        )
-        ..bindUniform(pipelines.flatSlots, _slotsOf(d, data, s, scale));
+        );
+      }
+      renderPass.bindUniform(pipelines.flatSlots, _slotsOf(d, data, s, scale));
     }
 
     void drawIndices(int first, int count) => renderPass
