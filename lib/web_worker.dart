@@ -15,6 +15,7 @@ import 'src/platform/web_codec.dart';
 import 'src/raster/raster_dem.dart' show ShadeWorker, shadeWorkerMain;
 import 'src/text/glyphs/glyph_worker.dart'
     show GlyphRasterWorker, glyphWorkerMain;
+import 'src/tiles/ahead.dart';
 import 'src/tiles/worker.dart' show tileWorkerMain;
 
 /// Builds tiles, draws label glyphs or shades heights for the page that
@@ -22,23 +23,35 @@ import 'src/tiles/worker.dart' show tileWorkerMain;
 void runVmapWorker() {
   final scope = globalContext as web.DedicatedWorkerGlobalScope;
   StreamController<Object?>? inbox;
+  AheadTiles? ahead;
+  void send(Object? answer) {
+    final moved = <JSObject>[];
+    scope.postMessage(encodeMessage(answer, moved), moved.toJS);
+  }
+
   scope.onmessage = ((web.MessageEvent event) {
+    if (!event.data.isA<JSArray>()) {
+      ahead = AheadTiles(event.data.dartify()! as Map, send);
+      return;
+    }
     final message = decodeMessage(event.data);
     final open = inbox;
     if (open != null) return open.add(message);
     final box = inbox = StreamController<Object?>();
     scope.postMessage(null);
     final init = message! as List<Object?>;
+    if (ahead case final ahead?) {
+      unawaited(() async {
+        if (await ahead.adopt(init)) return box.stream.forEach(ahead.ask);
+        return tileWorkerMain(init, send, box.stream);
+      }());
+      return;
+    }
     final main = switch (init.isEmpty ? null : init[0]) {
       GlyphRasterWorker.glyphWorkerTag => glyphWorkerMain,
       ShadeWorker.tag => shadeWorkerMain,
       _ => tileWorkerMain,
     };
-    unawaited(
-      main(init, (answer) {
-        final moved = <JSObject>[];
-        scope.postMessage(encodeMessage(answer, moved), moved.toJS);
-      }, box.stream),
-    );
+    unawaited(main(init, send, box.stream));
   }).toJS;
 }

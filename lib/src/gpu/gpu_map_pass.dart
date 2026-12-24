@@ -835,16 +835,7 @@ class MapPass {
             ),
           );
         }
-        final extrusion = b.extrusion;
-        if (extrusion.indexCount == 0) continue;
-        renderPass.bindVertexBuffer(
-          gpu.BufferView(
-            data.buffer!,
-            offsetInBytes: b.offset,
-            lengthInBytes: extrusion.vertexBytes,
-          ),
-        );
-        _drawIndices(extrusion, data, b.indexOffset, 0, extrusion.indexCount);
+        b.draw(renderPass, data);
       }
     }
   }
