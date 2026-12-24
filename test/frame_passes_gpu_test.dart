@@ -39,7 +39,19 @@ void main() {
         text.begin(const ui.Size(_side, _side), 1, glyphs, view);
         final look = SdfLook(SdfLook.rgba(0xFF000000, 1), null, 0, 0, 1);
         text
-          ..glyph(GlyphPbf.firstFace, 0x6C, x, _baseline, 1, 0, 0, 1, look, 0)
+          ..glyph(
+            GlyphPbf.firstFace,
+            0x6C,
+            x,
+            _baseline,
+            1,
+            0,
+            0,
+            1,
+            look,
+            0,
+            1,
+          )
           ..drawInto(pass)
           ..end(canvas);
       }
@@ -103,7 +115,19 @@ void main() {
           text.begin(const ui.Size(_side, _side), 1, glyphs, view);
           final look = SdfLook(SdfLook.rgba(0xFF000000, 1), null, 0, 0, 1);
           text
-            ..glyph(GlyphPbf.firstFace, 0x6C, x, _baseline, 1, 0, 0, 1, look, 0)
+            ..glyph(
+              GlyphPbf.firstFace,
+              0x6C,
+              x,
+              _baseline,
+              1,
+              0,
+              0,
+              1,
+              look,
+              0,
+              1,
+            )
             ..drawInto(TextPass.on(pass.renderPass))
             ..end(canvas);
         }
