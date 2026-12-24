@@ -323,7 +323,8 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
               (stats.tilesLoading == 0 && !stats.preparing))) {
         _settled();
       }
-      final busy = stats.busy || stats.tilesLoading > 0;
+      final busy =
+          stats.busy || stats.tilesLoading > 0 || stats.resourcesLoading > 0;
       if (_busy && !busy && _engine.styleLoaded) widget.onIdle?.call();
       _busy = busy;
       if (_showingNow != _showing) setState(() {});

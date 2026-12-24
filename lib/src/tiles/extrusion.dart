@@ -53,7 +53,17 @@ class BuiltExtrusion extends GpuGeometry {
     super.indices,
     this.index, [
     this.patterns = const [],
-  ]);
+    Int32List? pieces,
+  ]) : pieces =
+           pieces ??
+           (indices.isEmpty
+               ? Int32List(0)
+               : Int32List.fromList([0, 0, indices.length]));
+
+  /// The triangles in as many draws as it takes for 16 bit indices to name
+  /// their vertices: for each its first vertex, which its indices count
+  /// from, its first index and how many indices it has.
+  final Int32List pieces;
 
   /// The buildings by where they stand, for what hides labels.
   final BuildingIndex index;
@@ -102,6 +112,7 @@ class BuiltExtrusion extends GpuGeometry {
     pack(index.cellTallest),
     patterns,
     indexSize,
+    pieces,
   ];
 
   static BuiltExtrusion fromMessage(List<Object?> m) {
@@ -120,6 +131,7 @@ class BuiltExtrusion extends GpuGeometry {
         ownFloats(unpackFloats(m[10]!)),
       ),
       (m[11]! as List).cast<String>(),
+      ownInts(m[13]! as Int32List),
     );
   }
 }
@@ -333,9 +345,10 @@ class ExtrusionBuilder {
       _indices.toFloat32List(),
       info,
       writer.out.takeVertices(),
-      writer.out.takeIndices(),
+      writer.takeIndices(),
       BuildingIndex.of(walls, info),
       List.of(_patterns),
+      writer.pieces(),
     );
   }
 
@@ -347,6 +360,7 @@ class ExtrusionBuilder {
     final writer = _BuildingWriter(
       _walls.length + _roof.length ~/ 2,
       triangles,
+      pieced: true,
     );
     final roofVertex = Int32List(_roof.length ~/ 2)
       ..fillRange(0, _roof.length ~/ 2, -1);
@@ -362,6 +376,10 @@ class ExtrusionBuilder {
         final x0 = _walls[j * 4], y0 = _walls[j * 4 + 1];
         final x1 = _walls[j * 4 + 2], y1 = _walls[j * 4 + 3];
         if (x0 == x1 && y0 == y1) continue;
+        if (writer.full) {
+          writer.startPiece();
+          roofVertex.fillRange(0, roofVertex.length, -1);
+        }
         final n = j * 4;
         final n0 = _BuildingWriter.turn(_normals[n], _normals[n + 1]);
         final n1 =
@@ -378,7 +396,7 @@ class ExtrusionBuilder {
         final b = writer.vertex(x1, y1, bottom, low, pattern, e1, middle, n1);
         final c = writer.vertex(x1, y1, top, high, pattern, e1, middle, n1);
         final d = writer.vertex(x0, y0, top, high, pattern, e0, middle, n0);
-        writer.out
+        writer
           ..triangle(a, b, c)
           ..triangle(a, c, d);
       }
@@ -404,7 +422,11 @@ class ExtrusionBuilder {
       }
 
       for (var j = firstRoof; j < firstRoof + roofs; j += 3) {
-        writer.out.triangle(corner(j), corner(j + 1), corner(j + 2));
+        if (writer.full) {
+          writer.startPiece();
+          roofVertex.fillRange(0, roofVertex.length, -1);
+        }
+        writer.triangle(corner(j), corner(j + 1), corner(j + 2));
       }
     }
     return writer;
@@ -503,10 +525,50 @@ class ExtrusionBuilder {
 
 /// Writes a [BuiltExtrusion]'s packed vertices and its indices.
 class _BuildingWriter {
-  _BuildingWriter(int vertices, int indices)
-    : out = GeometryWriter(BuiltExtrusion.floatsPerVertex, vertices, indices);
+  _BuildingWriter(int vertices, int indices, {bool pieced = false})
+    : out = GeometryWriter(
+        BuiltExtrusion.floatsPerVertex,
+        vertices,
+        pieced ? 0 : indices,
+      ),
+      _shorts = pieced ? Uint16List(indices) : null;
 
   final GeometryWriter out;
+
+  /// The indices of a tile drawn in pieces, each counted from its piece's
+  /// first vertex.
+  final Uint16List? _shorts;
+  int _shortCount = 0, _pieceVertex = 0, _pieceIndex = 0;
+  final List<int> _pieces = [];
+
+  /// Whether the piece has no room for one more wall.
+  bool get full =>
+      out.vertexCount - _pieceVertex > GpuGeometry.shortVertices - 4;
+
+  void startPiece() {
+    _pieces.addAll([_pieceVertex, _pieceIndex, _shortCount - _pieceIndex]);
+    _pieceVertex = out.vertexCount;
+    _pieceIndex = _shortCount;
+  }
+
+  void triangle(int a, int b, int c) {
+    final shorts = _shorts!;
+    shorts[_shortCount++] = a - _pieceVertex;
+    shorts[_shortCount++] = b - _pieceVertex;
+    shorts[_shortCount++] = c - _pieceVertex;
+  }
+
+  Int32List? pieces() {
+    if (_shorts == null) return null;
+    if (_shortCount > _pieceIndex) startPiece();
+    return Int32List.fromList(_pieces);
+  }
+
+  TypedDataList<int> takeIndices() => _shorts == null
+      ? out.takeIndices()
+      : _shortCount == _shorts.length
+      ? _shorts
+      : _shorts.sublist(0, _shortCount);
 
   /// The way the normal ([x], [y]) faces, zero for a roof's.
   static int turn(double x, double y) {

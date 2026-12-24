@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:typed_data';
 
 /// A growable list of doubles kept in one typed array. A `List<double>`
@@ -39,7 +40,15 @@ class DoubleBuffer {
   void addRange(Float64List source, int start, int end) {
     final n = end - start;
     if (length + n > _data.length) _grow(length + n);
-    _data.setRange(length, length + n, source, start);
+    // A short range costs less copied here than handed to the browser.
+    if (n > 64) {
+      _data.setRange(length, length + n, source, start);
+    } else {
+      final to = _data, at = length - start;
+      for (var i = start; i < end; i++) {
+        to[at + i] = source[i];
+      }
+    }
     length += n;
   }
 
@@ -61,6 +70,25 @@ class DoubleBuffer {
       Float32List.fromList(Float64List.sublistView(_data, 0, length));
 
   Float64List toFloat64List() => _data.sublist(0, length);
+}
+
+/// What a [DoubleBuffer] holds, read as a list with no copy made.
+class DoubleBufferList with ListMixin<double> {
+  DoubleBufferList(this._buffer);
+
+  final DoubleBuffer _buffer;
+
+  @override
+  int get length => _buffer.length;
+
+  @override
+  set length(int length) => throw UnsupportedError('fixed');
+
+  @override
+  double operator [](int i) => _buffer._data[i];
+
+  @override
+  void operator []=(int i, double v) => _buffer._data[i] = v;
 }
 
 /// A growable list of unsigned 32 bit indices kept in one typed array.

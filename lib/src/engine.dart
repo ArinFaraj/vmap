@@ -85,6 +85,7 @@ class VmapEngine extends ChangeNotifier {
       _gpuFailed(_gpuOff);
     }
     _renderer?.onFailure = _gpuFailed;
+    prepareWorkers(network.workers, workerScript);
     _fontsLoaded = _resources.loadFonts(fonts, shapeInWorkers: !_styleGlyphs);
     _loadStyle();
   }
@@ -348,7 +349,7 @@ class VmapEngine extends ChangeNotifier {
     Future<void> load() => loadStyle(
       wanted,
       network,
-      ready: _fontsLoaded,
+      ready: _styleGlyphs ? Future<void>.value() : _fontsLoaded,
       cancel: cancel,
       use: (document) {
         _styleError = null;
@@ -487,6 +488,7 @@ class VmapEngine extends ChangeNotifier {
           source: i,
           onLoaded: (id, built) => _onLoaded(made, id, built),
           onRelabeled: (id, built) => _onRelabeled(made, id, built),
+          onBuildings: (id, built) => _onBuildings(made, id, built),
           onFailed: (id, failure) {
             made.retries.fail(
               id,
@@ -625,7 +627,7 @@ class VmapEngine extends ChangeNotifier {
   /// Draws every label again. Call it when a font has finished loading: a
   /// label drawn before that keeps the boxes it was drawn with.
   void fontsChanged() {
-    _labels.clear();
+    _labels.fontsChanged();
     notifyListeners();
   }
 
@@ -643,6 +645,12 @@ class VmapEngine extends ChangeNotifier {
     if (_disposed || !_sources.contains(from)) return;
     from.put(LoadedTile(id, built, _sheet!)..usedFrame = _painter.frame);
     from.retries.loaded(id);
+    notifyListeners();
+  }
+
+  void _onBuildings(TileSource from, TileId id, BuiltTile built) {
+    if (_disposed || !_sources.contains(from)) return;
+    from.raise(id, built.extrusions);
     notifyListeners();
   }
 

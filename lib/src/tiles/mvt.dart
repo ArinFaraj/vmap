@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -55,16 +56,45 @@ class MvtTile {
 }
 
 class MvtLayer implements TileLayer {
-  MvtLayer._(this.name, this.extent, this.keys, this.values, this.features);
+  MvtLayer._(
+    this._bytes,
+    this.name,
+    this.extent,
+    this.keys,
+    this._ends,
+    this.features,
+  ) : _values = List.filled(_ends.length ~/ 2, _unread),
+      _places = {for (final (i, key) in keys.indexed) key: i};
+
+  final Uint8List _bytes;
 
   @override
   final String name;
   @override
   final int extent;
   final List<String> keys;
-  final List<Object?> values;
   @override
   final List<MvtFeature> features;
+
+  /// Where each value starts and ends in the tile, and those read so far:
+  /// most are names in languages the style never asks for.
+  final List<int> _ends;
+  final List<Object?> _values;
+  static const _unread = Object();
+
+  Object? value(int i) {
+    final value = _values[i];
+    if (!identical(value, _unread)) return value;
+    return _values[i] = _decodeValue(_bytes, _ends[i * 2], _ends[i * 2 + 1]);
+  }
+
+  /// Each key's place in [keys].
+  final Map<String, int> _places;
+
+  /// Whether a key can be looked up by its place: it is there once, and is
+  /// not the name a feature's id goes by.
+  late final bool _plain =
+      _places.length == keys.length && !_places.containsKey(r'$id');
 
   int keyIndex(String key) => keys.indexOf(key);
 
@@ -72,7 +102,7 @@ class MvtLayer implements TileLayer {
     var name = '';
     var extent = 4096;
     final keys = <String>[];
-    final values = <Object?>[];
+    final ends = <int>[];
     final features = <MvtFeature>[];
     final r = _Reader(bytes, start, end);
     while (r.hasMore) {
@@ -88,7 +118,9 @@ class MvtLayer implements TileLayer {
           keys.add(r.string());
         case 34:
           final len = r.length();
-          values.add(_decodeValue(bytes, r.pos, r.pos + len));
+          ends
+            ..add(r.pos)
+            ..add(r.pos + len);
           r.pos += len;
         case 40:
           extent = r.varint();
@@ -96,7 +128,7 @@ class MvtLayer implements TileLayer {
           r.skip(tag & 7);
       }
     }
-    return MvtLayer._(name, extent, keys, values, features);
+    return MvtLayer._(bytes, name, extent, keys, ends, features);
   }
 
   static Object? _decodeValue(Uint8List bytes, int start, int end) {
@@ -125,6 +157,67 @@ class MvtLayer implements TileLayer {
     }
     return value;
   }
+}
+
+/// A feature's properties, each read from the tile when it is asked for.
+class _Tags extends MapBase<String, Object?> {
+  _Tags(this._layer, this._id);
+
+  final MvtLayer _layer;
+  Object? _id;
+
+  /// The places of each property's key and value in the layer.
+  final List<int> _pairs = [];
+
+  /// Every property, once something needs them all.
+  Map<String, Object?>? _all;
+
+  Map<String, Object?> _read() => _all ??= {
+    r'$id': ?_id,
+    for (var i = 0; i < _pairs.length; i += 2)
+      _layer.keys[_pairs[i]]: _layer.value(_pairs[i + 1]),
+  };
+
+  int _find(Object? key) {
+    final place = _layer._places[key];
+    if (place == null) return -1;
+    for (var i = _pairs.length - 2; i >= 0; i -= 2) {
+      if (_pairs[i] == place) return _pairs[i + 1];
+    }
+    return -1;
+  }
+
+  @override
+  Object? operator [](Object? key) {
+    if (_all case final all?) return all[key];
+    if (key == r'$id') return _id;
+    final at = _find(key);
+    return at < 0 ? null : _layer.value(at);
+  }
+
+  @override
+  bool containsKey(Object? key) {
+    if (_all case final all?) return all.containsKey(key);
+    return key == r'$id' ? _id != null : _find(key) >= 0;
+  }
+
+  @override
+  void operator []=(String key, Object? value) {
+    if (_all == null && key == r'$id' && value != null) {
+      _id = value;
+    } else {
+      _read()[key] = value;
+    }
+  }
+
+  @override
+  Iterable<String> get keys => _read().keys;
+
+  @override
+  Object? remove(Object? key) => _read().remove(key);
+
+  @override
+  void clear() => _read().clear();
 }
 
 class MvtFeature implements TileFeature {
@@ -196,7 +289,7 @@ class MvtFeature implements TileFeature {
     while (r.hasMore) {
       final k = r.varint();
       final v = r.varint();
-      if (k == keyIndex) return layer.values[v];
+      if (k == keyIndex) return layer.value(v);
     }
     return null;
   }
@@ -204,14 +297,15 @@ class MvtFeature implements TileFeature {
   @override
   Map<String, Object?> allTags(TileLayer layer) {
     layer as MvtLayer;
-    final out = <String, Object?>{r'$id': ?id};
+    final tags = _Tags(layer, id);
     final r = _Reader(_bytes, _tagsStart, _tagsEnd);
     while (r.hasMore) {
-      final k = r.varint();
-      final v = r.varint();
-      out[layer.keys[k]] = layer.values[v];
+      tags._pairs
+        ..add(r.varint())
+        ..add(r.varint());
     }
-    return out;
+    if (!layer._plain) tags._read();
+    return tags;
   }
 
   @override
@@ -325,9 +419,15 @@ class _Reader {
 
   String string() {
     final len = length();
-    final s = utf8.decode(Uint8List.sublistView(bytes, pos, pos + len));
-    pos += len;
-    return s;
+    final from = pos, to = pos + len;
+    pos = to;
+    var plain = len < 64;
+    for (var i = from; plain && i < to; i++) {
+      plain = bytes[i] < 0x80;
+    }
+    return plain
+        ? String.fromCharCodes(bytes, from, to)
+        : utf8.decode(Uint8List.sublistView(bytes, from, to));
   }
 
   double float32() {

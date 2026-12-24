@@ -38,8 +38,18 @@ abstract class GpuGeometry {
   /// A tile coordinate in 17 bits, in eighths of a tile unit from
   /// [_least]: two tiles either way of the tile's corner, where MapLibre
   /// cuts geometry off too. The lowest and highest codes are left free.
-  static int packPosition(double v) =>
-      ((v - _least) * 8).round().clamp(1, positionCodes - 2);
+  static int packPosition(double v) {
+    final code = nearest((v - _least) * 8);
+    return code < 1
+        ? 1
+        : code > positionCodes - 2
+        ? positionCodes - 2
+        : code;
+  }
+
+  /// [v] rounded as `round` rounds it, which is a slow call in JavaScript.
+  static int nearest(double v) =>
+      v < 0 ? -(0.5 - v).toInt() : (v + 0.5).toInt();
 
   /// What a coordinate's code in the low bits of a float leaves is counted
   /// in.
