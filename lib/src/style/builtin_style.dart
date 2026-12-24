@@ -1,3 +1,4 @@
+import 'hills.dart';
 import 'look.dart';
 import 'palette.dart';
 
@@ -7,6 +8,7 @@ Map<String, Object?> builtInStyle(
   VmapPalette palette, {
   required String tileJsonUrl,
   required List<String> nameKeys,
+  VmapHills? hills,
 }) {
   final tones = palette.tones;
   final night = palette.background.computeLuminance() < 0.2;
@@ -129,6 +131,21 @@ Map<String, Object?> builtInStyle(
     minZoom: 12,
     filter: ['in', 'class', 'pitch', 'stadium', 'playground', 'track'],
   );
+  if (hills != null) {
+    layers.add({
+      'id': 'hills',
+      'type': 'hillshade',
+      'source': 'heights',
+      'paint': {
+        'hillshade-illumination-anchor': 'map',
+        'hillshade-illumination-direction': 300,
+        'hillshade-exaggeration': 0.6,
+        'hillshade-shadow-color': night ? '#03060e' : '#46557a',
+        'hillshade-highlight-color': night ? '#5f7394' : '#fffdf4',
+        'hillshade-accent-color': night ? '#070b16' : '#6d7a80',
+      },
+    });
+  }
   fill('water', 'water', Tone.water);
   line(
     'waterway',
@@ -605,7 +622,18 @@ Map<String, Object?> builtInStyle(
           },
     'sources': {
       'openmaptiles': {'type': 'vector', 'url': tileJsonUrl},
+      if (hills != null)
+        'heights': {
+          'type': 'raster-dem',
+          'tiles': [hills.tiles],
+          'encoding': hills.heights.name,
+          'tileSize': hills.tileSize,
+          'maxzoom': hills.maxZoom,
+          'attribution': ?hills.attribution,
+        },
     },
+    if (hills != null && hills.raised)
+      'terrain': {'source': 'heights', 'exaggeration': 1.25},
     'layers': layers,
   };
 }
@@ -647,6 +675,7 @@ const _day = <String, Object?>{
   'buildings': 'building-3d',
   'building-zooms': [14.2, 15.2],
   'building-pitches': [12, 35],
+  'hill-pitches': [8, 30],
 };
 
 const _night = <String, Object?>{
@@ -666,6 +695,7 @@ const _night = <String, Object?>{
   'buildings': 'building-3d',
   'building-zooms': [14.2, 15.2],
   'building-pitches': [12, 35],
+  'hill-pitches': [8, 30],
 };
 
 /// A width that grows evenly through a pinch: geometric between stops.

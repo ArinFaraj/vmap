@@ -28,6 +28,7 @@ export 'src/options.dart'
         VmapEffects,
         VmapRenderOptions,
         VmapRenderer;
+export 'src/style/hills.dart' show VmapHeights, VmapHills;
 export 'src/style/palette.dart' show VmapPalette;
 export 'src/style/pins.dart' show VmapPin, VmapPins;
 export 'src/tiles/query.dart'
