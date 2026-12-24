@@ -262,7 +262,8 @@ class LabelEngine {
   /// it is drawn again, and sharpened once the zoom rests.
   bool _zooming = false;
   int lastRasterMicros = 0;
-  int get stateCount => _allStates.length;
+  int get stateCount => _stateCount;
+  int _stateCount = 0;
 
   /// Every map label as last placed, for tools that compare placement with
   /// another renderer: its layer, text, icon, point as fractions of the
@@ -331,6 +332,7 @@ class LabelEngine {
     }
     final made = LabelState(c, this);
     same.add(made);
+    _stateCount++;
     return made;
   }
 
@@ -407,6 +409,7 @@ class LabelEngine {
       st.gone = true;
     }
     _states.clear();
+    _stateCount = 0;
     _frameStates.clear();
     _live.clear();
     _fading.clear();
@@ -1191,8 +1194,10 @@ class LabelEngine {
     _passView = null;
     _undressed = _unordered = _untargeted = true;
     _pass = _placing;
+    _stateCount = 0;
     _states.removeWhere((_, same) {
       same.removeWhere((st) => st.gone = st.seenPass != _pass && !st.live);
+      _stateCount += same.length;
       return same.isEmpty;
     });
     _sprites.trim(_pass);
