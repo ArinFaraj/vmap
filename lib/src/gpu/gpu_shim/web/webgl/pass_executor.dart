@@ -571,9 +571,12 @@ final class _PassExecutor {
       // Sampler parameters are per-texture-object GL state; skip the ones
       // already applied to this texture. Per-draw texParameteri calls are
       // validated in the browser's GPU process and add up across draws.
+      // They go to the active unit, which a texture already bound to its
+      // own unit leaves as it was.
       final minFilter = _glMinFilter(sampler, texture);
       if (texture.webGl._lastMinFilter != minFilter) {
         texture.webGl._lastMinFilter = minFilter;
+        _gpuContext._state.useUnit(unit);
         gl.texParameteri(
           target,
           web.WebGL2RenderingContext.TEXTURE_MIN_FILTER,
@@ -585,6 +588,7 @@ final class _PassExecutor {
           : web.WebGL2RenderingContext.LINEAR;
       if (texture.webGl._lastMagFilter != magFilter) {
         texture.webGl._lastMagFilter = magFilter;
+        _gpuContext._state.useUnit(unit);
         gl.texParameteri(
           target,
           web.WebGL2RenderingContext.TEXTURE_MAG_FILTER,
@@ -594,6 +598,7 @@ final class _PassExecutor {
       final wrapS = _glAddressMode(sampler.widthAddressMode);
       if (texture.webGl._lastWrapS != wrapS) {
         texture.webGl._lastWrapS = wrapS;
+        _gpuContext._state.useUnit(unit);
         gl.texParameteri(
           target,
           web.WebGL2RenderingContext.TEXTURE_WRAP_S,
@@ -603,6 +608,7 @@ final class _PassExecutor {
       final wrapT = _glAddressMode(sampler.heightAddressMode);
       if (texture.webGl._lastWrapT != wrapT) {
         texture.webGl._lastWrapT = wrapT;
+        _gpuContext._state.useUnit(unit);
         gl.texParameteri(
           target,
           web.WebGL2RenderingContext.TEXTURE_WRAP_T,
@@ -615,6 +621,7 @@ final class _PassExecutor {
         final anisotropy = sampler.maxAnisotropy.clamp(1, maxAniso).toDouble();
         if (texture.webGl._lastAnisotropy != anisotropy) {
           texture.webGl._lastAnisotropy = anisotropy;
+          _gpuContext._state.useUnit(unit);
           gl.texParameterf(target, 0x84FE, anisotropy);
         }
       }
