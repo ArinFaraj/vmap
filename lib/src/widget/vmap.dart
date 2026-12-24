@@ -226,7 +226,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   );
 
   bool _loading = true;
-  bool _styleWasLoaded = false;
+  int _stylesSeen = 0;
   bool _busy = true;
   bool _cameraPending = false;
   VmapCamera? _lastCamera;
@@ -265,11 +265,13 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
         ..detach();
       after.addListener(_cameraChanged);
     }
+    final drawnWith = _engine;
     _owner.update(
       options: _options,
       markers: widget.markers,
       engine: widget.engine,
     );
+    if (!identical(drawnWith, _engine)) _stylesSeen = 0;
     _attach();
     _configureGestures();
   }
@@ -303,9 +305,10 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   }
 
   void _engineChanged() {
-    final loaded = _engine.styleLoaded;
-    if (loaded && !_styleWasLoaded) widget.onStyleLoaded?.call();
-    _styleWasLoaded = loaded;
+    final loaded = _engine.stylesLoaded;
+    if (loaded == _stylesSeen) return;
+    _stylesSeen = loaded;
+    widget.onStyleLoaded?.call();
   }
 
   /// After each frame the map drew: the loading cover goes once tiles show,
@@ -366,7 +369,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     final engine = _engine;
     final loading = widget.loadingBuilder;
     final showing = _showing = _showingNow;
-    return LayoutBuilder(
+    final view = LayoutBuilder(
       builder: (context, constraints) {
         _c.layout(constraints.biggest, flat: !engine.drawsGlobe);
         final map = MapGestureDetector(
@@ -417,6 +420,11 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
         );
       },
     );
+    // An app of the map alone has none, and text, labels for screen readers
+    // and icons all need one.
+    return Directionality.maybeOf(context) == null
+        ? Directionality(textDirection: TextDirection.ltr, child: view)
+        : view;
   }
 }
 

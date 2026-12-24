@@ -324,11 +324,24 @@ Uint8ClampedList _straight(Uint8List pixels) {
 /// A browser page has one thread for Dart, so the work runs where it is.
 Future<T> runAside<T>(T Function() work) async => work();
 
-Object pack(TypedData data) => data;
+/// [data] to post to another worker, in a buffer of its own: posting part of
+/// one sends the whole buffer.
+Object pack(TypedData data) => data.lengthInBytes == data.buffer.lengthInBytes
+    ? data
+    : switch (data) {
+        Float32List() => Float32List.fromList(data),
+        Uint16List() => Uint16List.fromList(data),
+        Uint32List() => Uint32List.fromList(data),
+        _ => data,
+      };
 
 Float32List unpackFloats(Object packed) => packed as Float32List;
 
 Uint16List unpackShorts(Object packed) => packed as Uint16List;
+
+/// Indices of [size] bytes each, 2 or 4.
+TypedDataList<int> unpackIndices(Object packed, int size) =>
+    packed as TypedDataList<int>;
 
 Uint8List unpackBytes(Object packed) => packed as Uint8List;
 

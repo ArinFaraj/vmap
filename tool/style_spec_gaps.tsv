@@ -1,0 +1,51 @@
+# Names in the MapLibre style spec that vmap does not read, each with its kind
+# and why. tool/check_spec.dart fails when the spec has a name that is neither
+# read in lib nor listed here, and when a name listed here is read. Kinds:
+#   missing  a style that uses it looks different in vmap
+#   default  the spec's default, which vmap does without looking
+#   unused   says nothing about how vmap draws
+# A name whose word stands for something else in lib is written with its place.
+# The values of a listed property need no lines of their own.
+$root.center	unused	the app sets the camera
+$root.centerAltitude	unused	the app sets the camera
+$root.zoom	unused	the app sets the camera
+$root.bearing	unused	the app sets the camera
+$root.pitch	unused	the app sets the camera
+$root.roll	unused	the app sets the camera
+$root.name	unused	only names the style
+metadata	unused	notes for editors
+font-faces	missing	text is shaped from the app's fonts or the style's glyph ranges
+ambient-color	missing	light on faces turned away from the light
+ambient-intensity	missing	light on faces turned away from the light
+shadow-intensity	missing	building shadows, drawn by no MapLibre SDK yet
+sparse	missing	a missing tile is drawn from its nearest ancestor
+volatile	missing	keeping a source out of the tile cache
+heightMode	missing	lines at the heights of their GeoJSON positions
+ground	default	heights are measured from the ground
+lineMetrics	unused	lines are measured whenever a layer needs it
+tolerance	missing	a GeoJSON source's own simplification
+mapbox	default	elevation is Mapbox's unless another encoding is named
+mvt	default	vector tiles are Mapbox Vector Tiles unless named mlt
+xyz	default	tile rows count from the north unless named tms
+video	missing	video sources
+urls	missing	video sources
+fill-layer-blend	missing	blend modes
+line-layer-blend	missing	blend modes
+raster-layer-blend	missing	blend modes
+fill-rounded-corner-distance	missing	rounded corners on fills
+fill-extrusion-ambient-occlusion-wall-intensity	missing	darkening where walls meet the ground
+fill-extrusion-ambient-occlusion-wall-radius	missing	darkening where walls meet the ground
+fill-extrusion-ambient-occlusion-ground-intensity	missing	darkening of the ground beside walls
+fill-extrusion-ambient-occlusion-ground-radius	missing	darkening of the ground beside walls
+fill-extrusion-roof-shape	missing	roofs other than flat, drawn by no MapLibre SDK yet
+fill-extrusion-roof-height	missing	roofs other than flat
+fill-extrusion-roof-direction	missing	roofs other than flat
+fill-extrusion-roof-color	missing	a roof's own colour
+heatmap-geometry-mode	missing	heatmaps of lines and polygons
+icon-keep-upright	missing	icons along a line are never turned upright
+symbol-avoid-edges	unused	labels are placed across tiles, so no tile edge cuts one
+interpolate-oklab	missing	colours mixed in OKLab
+interpolate-oklch	missing	colours mixed in OKLCH
+expression.pitch	missing	the camera in the filter of a symbol layer
+expression.bearing	missing	the camera in the filter of a symbol layer
+distance-from-camera	missing	the camera in the filter of a symbol layer

@@ -36,9 +36,9 @@
 
 ---
 
-- **MapLibre styles.** vmap passes 1,394 of the 1,519 MapLibre render
-  tests that apply to it, and draws real styles within a few percent of
-  MapLibre GL JS.
+- **MapLibre styles.** vmap passes 1,417 of the 1,778 render tests of
+  MapLibre GL JS 6.23.1 that apply to it, 80%, and draws real styles within
+  a few percent of MapLibre GL JS.
 - **3D.** Buildings with depth that stand to the far edge of a tilted view,
   terrain draped with the map, sky and fog, the globe, and tilt up to 85
   degrees.
@@ -427,7 +427,8 @@ were written with are kept between runs, and the next start draws from disk
 at once while it checks the server for the style and its sprites.
 `downloadRegion` fetches every tile the style draws for an area ahead of
 time; the count grows fourfold with each zoom, so check the terms of your
-tile server first.
+tile server first. An area over the 180th meridian has a west greater than
+its east.
 
 A source whose address starts with `pmtiles://` is read from a
 [PMTiles](https://docs.protomaps.com/pmtiles/) archive, on a server that
@@ -500,10 +501,10 @@ sources.
 
 ## How it is tested
 
-- **MapLibre's own render tests.** CI draws them on the GPU on macOS against
-  a pinned MapLibre GL JS commit, and fails when fewer pass than the floor
-  in `tool/render_suite_floor.txt`. The [roadmap](ROADMAP.md) lists the
-  kinds that still fail.
+- **MapLibre's own render tests.** CI draws them on the GPU on Linux and
+  macOS against a pinned MapLibre GL JS release, and fails when fewer pass
+  than the floor in `tool/render_suite_floor.txt`. The [roadmap](ROADMAP.md)
+  lists the kinds that still fail.
 - **Real styles over real places.** OpenFreeMap's Liberty, Bright and
   Positron are drawn next to MapLibre GL JS and compared pixel by pixel.
 - **Text.** The shaper and the bidirectional algorithm are held to HarfBuzz

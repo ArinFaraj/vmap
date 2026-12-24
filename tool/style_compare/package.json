@@ -5,7 +5,7 @@
   "description": "Renders style views in MapLibre GL JS for vmap to be compared against.",
   "dependencies": {
     "@mapbox/mapbox-gl-rtl-text": "0.3.0",
-    "maplibre-gl": "6.19.0",
+    "maplibre-gl": "6.23.1",
     "puppeteer-core": "25.18.1"
   }
 }

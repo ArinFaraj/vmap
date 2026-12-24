@@ -1,10 +1,11 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/src/tiles/gpu_geometry.dart';
 import 'package:vmap/src/tiles/gpu_stream.dart';
 import 'package:vmap/src/style/style_model.dart';
 import 'package:vmap/src/tiles/tessellate.dart';
-import 'package:vmap/src/tiles/built_tile.dart';
+import 'package:vmap/src/tiles/tile_shapes.dart';
 
 void main() {
   final sheet = StyleSheet.compile({
@@ -47,23 +48,21 @@ void main() {
     ],
   });
 
-  BuiltMesh mesh(int layer) {
+  TileShapes mesh(int layer) {
     final bucket = sheet.buckets[sheet.layers[layer].bucket];
-    final mesher = LineMesher(distances: bucket.dashed)
-      ..addLine(
-        Float64List.fromList([0, 0, 100, 0, 200, 50]),
-        0,
-        3,
-        0,
-        cap: LineCap.butt,
-        shareBefore: bucket.metered ? 0 : null,
-        sharePer: bucket.metered ? 1 / 300 : 0,
-      );
-    return BuiltMesh(sheet.layers[layer].bucket, mesher.finish().single);
+    return TileShapes(sheet.layers[layer].bucket, null)..addLine(
+      Float64List.fromList([0, 0, 100, 0, 200, 50]),
+      0,
+      3,
+      0,
+      cap: LineCap.butt,
+      shareBefore: bucket.metered ? 0 : null,
+      sharePer: bucket.metered ? 1 / 300 : 0,
+    );
   }
 
   /// Each vertex of [layer]'s geometry as its kind, where it sits across
-  /// the line in 127ths, and its distance along it.
+  /// the line, a [LineMesher] edge, and its distance along it.
   List<(int, int, double)> vertices(GpuStream stream, int layer) {
     final seen = <int>{};
     for (
@@ -76,14 +75,9 @@ void main() {
     return [
       for (final v in seen)
         () {
-          final packed = stream.vertices[v * GpuStream.floatsPerVertex + 4];
-          final across = packed ~/ 131072;
-          final kind = (packed - across * 131072) ~/ 16384;
-          return (
-            kind,
-            across,
-            stream.vertices[v * GpuStream.floatsPerVertex + 5].toDouble(),
-          );
+          final at = v * GpuStream.floatsPerVertex;
+          final code = stream.vertices[at + 1] ~/ GpuGeometry.positionCodes;
+          return (code % 7, code ~/ 7, stream.vertices[at + 3].toDouble());
         }(),
     ];
   }
@@ -102,23 +96,25 @@ void main() {
   test('a line carries where each vertex sits across it', () {
     final stream = GpuStream.build(sheet, [mesh(1)])!;
     final across = vertices(stream, 1).map((v) => v.$2).toSet();
-    expect(across, containsAll([0, 127]));
-    expect(across.every((a) => a >= 0 && a <= 127), isTrue);
+    expect(across, containsAll([LineMesher.edgeLeft, LineMesher.edgeRight]));
     final plain = GpuStream.build(sheet, [mesh(0)])!;
     expect(vertices(plain, 0).map((v) => v.$2).toSet(), {
-      0,
-      1,
-      2,
-      125,
-      126,
-      127,
+      LineMesher.edgeLeft,
+      LineMesher.edgeRight,
+      LineMesher.edgeLeftAhead,
+      LineMesher.edgeLeftBehind,
+      LineMesher.edgeRightAhead,
+      LineMesher.edgeRightBehind,
     });
   });
 
-  test('the packed slot stays an exact float', () {
+  test('the packed numbers stay exact floats', () {
     final stream = GpuStream.build(sheet, [mesh(1), mesh(2)])!;
-    for (var v = 4; v < stream.vertices.length; v += 6) {
-      expect(stream.vertices[v], lessThan(1 << 24));
+    for (var v = 0; v < stream.vertices.length; v += 4) {
+      for (var k = 0; k < 3; k++) {
+        expect(stream.vertices[v + k], lessThan(1 << 24));
+        expect(stream.vertices[v + k] % 1, 0);
+      }
     }
   });
 

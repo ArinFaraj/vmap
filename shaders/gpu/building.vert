@@ -57,23 +57,36 @@ uniform PatternInfo {
 }
 pattern_info;
 
-in vec3 position;
-in vec2 color_data;
-// A wall's outward normal across the ground, none on a roof, and how much
-// its vertical gradient keeps of the light.
-in vec3 normal_data;
-// Where the vertex is on its pattern, in tile units, and one more than its
-// pattern's index, zero for none.
-in vec3 pattern_data;
-// The middle of the vertex's polygon, in tile units: as MapLibre, raised
-// ground lifts a building whole by its height there, its roof flat.
-in vec2 middle;
+// x and how much a wall's vertical gradient keeps of the light; y and part of
+// the way the wall faces, negative for the highest bit of that; the height in
+// metres; and the colour, or below zero the pattern's index and how far round
+// the building the wall is.
+in vec4 words;
+// The middle of the vertex's polygon, as MapLibre raised ground lifts a
+// building whole by its height there, its roof flat; then two more bits of
+// the way the wall faces.
+in float more;
 out vec4 v_color;
 out vec2 v_uv;
 out vec4 v_rect;
 // On the globe, the vertex on the unit sphere's scale and, in w, 1.
 out vec4 v_sphere;
 out vec3 v_camera;
+
+// The two numbers packed in v, the second in units of [unit]. Some phone GPUs
+// round the division past a whole number: what is left over then says so.
+vec2 halves(float v, float unit) {
+  float high = floor(v / unit);
+  float low = v - high * unit;
+  float carry = step(unit - 0.5, low) - step(low, -0.5);
+  return vec2(low - carry * unit, high + carry);
+}
+
+// The colour packed in v as red plus 256 green plus 65536 blue.
+vec3 unpack_rgb(float v) {
+  vec2 blue = halves(v, 65536.0);
+  return vec3(halves(blue.x, 256.0), blue.y) / 255.0;
+}
 
 float height_at(vec2 p) {
   float size = dem_info.place.w;
@@ -112,23 +125,31 @@ float facing(vec3 normal, vec3 s) {
 }
 
 void main() {
+  vec2 px = halves(words.x, 131072.0);
+  vec2 py = halves(abs(words.y), 131072.0);
+  vec3 position = vec3(vec2(px.x, py.x) / 8.0 - 8192.0, words.z);
+  float gradient = px.y / 127.0;
+  vec2 rest = halves(more, 4194304.0);
+  vec2 middle = (halves(rest.x, 2048.0) - 512.0) * 4.0;
+  // The way the wall faces, of 1020 round from x towards y, from 1; zero is a
+  // roof.
+  float turn = py.y + rest.y * 128.0 + (words.y < 0.0 ? 512.0 : 0.0);
+  bool roof = turn < 0.5;
+  float angle = (turn - 1.0) / 1020.0 * 2.0 * PI;
+  bool patterned = words.w < -0.5;
+  vec2 wrap = halves(-1.0 - words.w, 262144.0);
   vec3 s = tile_info.tile.z > 0.0
       ? to_sphere(position.xy + tile_info.shift.xy)
       : vec3(0.0);
-  float rgb = color_data.x;
-  float b = floor(rgb / 65536.0);
-  float g = floor((rgb - b * 65536.0) / 256.0);
-  float r = rgb - b * 65536.0 - g * 256.0;
-  vec3 color = vec3(r, g, b) / 255.0;
+  vec3 color = unpack_rgb(max(words.w, 0.0));
   // MapLibre's fill-extrusion lighting.
   float value = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  bool roof = normal_data.x == 0.0 && normal_data.y == 0.0;
-  vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(normal_data.xy, 0.0);
+  vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(cos(angle), sin(angle), 0.0);
   float intensity = frame_info.light.w;
   float directional = facing(normal, s);
   directional = mix(1.0 - intensity, max(1.0 - value + intensity, 1.0), directional);
   if (!roof) {
-    directional *= normal_data.z;
+    directional *= gradient;
   }
   vec3 tint = frame_info.light_color.rgb;
   vec3 lit = clamp((color + 0.03) * directional * tint, 0.3 * (1.0 - tint), vec3(1.0));
@@ -142,18 +163,19 @@ void main() {
   }
   v_rect = vec4(0.0);
   v_uv = vec2(0.0);
-  if (pattern_data.z > 0.5) {
+  if (patterned) {
     // MapLibre's fill_extrusion_pattern lighting, which does not weigh the
     // colour, the pattern being the colour.
-    int i = int(pattern_data.z - 0.5);
+    int i = int(wrap.y + 0.5);
     float d = facing(normal, s);
     d = mix(1.0 - intensity, max(0.5 + intensity, 1.0), d);
     if (!roof) {
-      d *= normal_data.z;
+      d *= gradient;
     }
     lit = clamp(d * tint, mix(vec3(0.0), vec3(0.3), 1.0 - tint), vec3(1.0));
     v_rect = pattern_info.rect[i];
-    v_uv = pattern_data.xy * pattern_info.ratio[i].x + pattern_info.ratio[i].yz;
+    vec2 at = roof ? position.xy : vec2(wrap.x / 8.0, position.z * pattern_info.ratio[i].w);
+    v_uv = at * pattern_info.ratio[i].x + pattern_info.ratio[i].yz;
     if (!roof) {
       // As MapLibre, a wall's pattern is laid up from sea level: the
       // height raised ground lifts the wall by moves it too.
@@ -161,8 +183,7 @@ void main() {
           pattern_info.ratio[i].x;
     }
   }
-  v_color = vec4(lit, color_data.y / 255.0);
-  v_color.a *= frame_info.fade.x;
+  v_color = vec4(lit, frame_info.fade.x);
   float risen = 1.0 - tile_info.shift.z;
   if (tile_info.eye.w > 0.0) {
     float away = length(vec3(middle - tile_info.eye.xy, tile_info.eye.z));

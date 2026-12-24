@@ -3,12 +3,13 @@ import 'dart:typed_data';
 
 import 'package:dart_earcut/dart_earcut.dart';
 
-import 'built_tile.dart';
+import 'built_tile.dart' show tileExtent;
+import 'typed_buffer.dart';
 
-/// Indices are 16 bit, so a mesh is cut into chunks below this many vertices.
+/// The canvas takes 16 bit indices, so a polygon of more points is left out.
 const int _maxVertices = 65000;
 
-/// A mesh is cut once it holds this many vertices, so no single upload or
+/// A chunk is cut once it holds this many vertices, so no single upload or
 /// re-widening takes more than a fraction of a frame.
 const int _chunkVertices = 16000;
 
@@ -20,6 +21,42 @@ enum LineCap { butt, round, square }
 
 enum _Join { round, bevel, miter, none, fakeround, flipbevel, butt, square }
 
+/// Takes the vertices and triangles a mesher makes.
+abstract interface class MeshSink {
+  /// The number the next vertex gets.
+  int get vertexCount;
+
+  /// Told before a shape is added how many vertices it takes at most, which
+  /// may start [vertexCount] over.
+  void room(int vertices);
+
+  /// Adds a fill's vertex and returns its number.
+  int point(double x, double y);
+
+  /// Adds a line's vertex and returns its number: the centre line point
+  /// ([x], [y]), the direction ([ex], [ey]) it is drawn half a width away
+  /// in, a [LineMesher] edge, how far [along] its line it is, the second
+  /// number a dash or a pattern is drawn by, [across], and the direction
+  /// ([ox], [oy]) a line offset moves it in.
+  int stroke(
+    double x,
+    double y,
+    double ex,
+    double ey,
+    int edge,
+    double along,
+    double across,
+    double ox,
+    double oy,
+  );
+
+  void triangle(int a, int b, int c);
+
+  /// Adds an edge of a fill's ring, for the outline drawn round it.
+  void edge(int a, int b);
+}
+
+/// A mesh the canvas draws in one piece.
 class MeshChunk {
   MeshChunk(
     this.positions,
@@ -27,14 +64,7 @@ class MeshChunk {
     this.indices, [
     this.distances,
     this.offsets,
-    this.edges,
-    this.outline,
   ]);
-
-  /// A fill's rings as pairs of vertex indices, one pair an edge, for the
-  /// outline drawn round it. Kept by the tile builder only, never sent
-  /// between isolates; null when no layer outlines the fill.
-  final Uint16List? outline;
 
   final Float32List positions;
 
@@ -52,143 +82,101 @@ class MeshChunk {
   /// line: the drawn position gains `offset * distance`. Null when not asked
   /// for.
   final Float32List? offsets;
-
-  /// Per line vertex, what the GPU fades its edge by: [edgeLeft] or
-  /// [edgeRight] for a vertex on that side of its line, faded by how far
-  /// across the line a pixel is, or [edgeRound] for one of a round cap or
-  /// join, faded by its distance from the centre line point. A butt end
-  /// is followed by a pair the GPU moves a pixel past it, [edgeLeftAhead]
-  /// to [edgeRightBehind], and draws nothing beyond the end, so under
-  /// multisampling the end is cut at pixel centres as MapLibre's is. Kept
-  /// by the tile builder only, never sent between isolates.
-  final Uint8List? edges;
-
-  static const edgeLeft = 0,
-      edgeRight = 1,
-      edgeRound = 2,
-      edgeLeftAhead = 3,
-      edgeLeftBehind = 4,
-      edgeRightAhead = 5,
-      edgeRightBehind = 6;
 }
 
-class _Buffers {
-  _Buffers(
-    this.withExtrusions, {
-    this.withDistances = false,
-    this.withOffsets = false,
+/// Collects meshes for the canvas, cut into chunks.
+class ChunkSink implements MeshSink {
+  /// Collects lines when [stroked], fills otherwise.
+  ChunkSink({
+    this.stroked = false,
+    this.distances = false,
+    this.offsets = false,
   });
 
-  final bool withExtrusions;
-  final bool withDistances;
-  final bool withOffsets;
-  Float32List dst = Float32List(0);
-  Float32List off = Float32List(0);
-  Float32List pos = Float32List(2048);
-  Float32List ext = Float32List(0);
-  Uint8List edge = Uint8List(0);
-  Uint16List idx = Uint16List(4096);
-  Uint16List lines = Uint16List(0);
-  int lineCount = 0;
-  int vertexCount = 0;
-  int indexCount = 0;
-  final List<MeshChunk> chunks = [];
+  final bool stroked;
+  final bool distances;
+  final bool offsets;
+  final _pos = DoubleBuffer();
+  final _ext = DoubleBuffer();
+  final _dst = DoubleBuffer();
+  final _off = DoubleBuffer();
+  final _idx = IndexBuffer();
+  final List<MeshChunk> _chunks = [];
 
-  void reserve(int vertices, int indices) {
-    if (vertexCount > 0 && vertexCount + vertices > _chunkVertices) flush();
-    reserveRaw(vertices);
-    final needIdx = indexCount + indices;
-    if (needIdx > idx.length) {
-      idx = Uint16List(math.max(needIdx, idx.length * 2))
-        ..setRange(0, indexCount, idx);
-    }
+  @override
+  int get vertexCount => _pos.length ~/ 2;
+
+  @override
+  void room(int vertices) {
+    if (vertexCount > 0 && vertexCount + vertices > _chunkVertices) _flush();
   }
 
-  void reserveRaw(int vertices) {
-    final needPos = (vertexCount + vertices) * 2;
-    if (needPos > pos.length) {
-      pos = Float32List(math.max(needPos, pos.length * 2))
-        ..setRange(0, vertexCount * 2, pos);
-    }
-    if (withExtrusions && needPos > ext.length) {
-      ext = Float32List(math.max(needPos, pos.length))
-        ..setRange(0, vertexCount * 2, ext);
-    }
-    if (withExtrusions && needPos ~/ 2 > edge.length) {
-      edge = Uint8List(math.max(needPos, pos.length) ~/ 2)
-        ..setRange(0, vertexCount, edge);
-    }
-    if (withDistances && needPos > dst.length) {
-      dst = Float32List(math.max(needPos, pos.length))
-        ..setRange(0, vertexCount * 2, dst);
-    }
-    if (withOffsets && needPos > off.length) {
-      off = Float32List(math.max(needPos, pos.length))
-        ..setRange(0, vertexCount * 2, off);
-    }
+  @override
+  int point(double x, double y) {
+    _pos.add2(x, y);
+    return vertexCount - 1;
   }
 
-  void flush() {
-    if (withExtrusions && vertexCount.isOdd) {
-      reserveRaw(1);
-      pos[vertexCount * 2] = 0;
-      pos[vertexCount * 2 + 1] = 0;
-      ext[vertexCount * 2] = 0;
-      ext[vertexCount * 2 + 1] = 0;
-      edge[vertexCount] = MeshChunk.edgeRound;
-      if (withDistances) dst[vertexCount * 2] = 0;
-      if (withOffsets) {
-        off[vertexCount * 2] = 0;
-        off[vertexCount * 2 + 1] = 0;
-      }
-      vertexCount++;
+  @override
+  int stroke(
+    double x,
+    double y,
+    double ex,
+    double ey,
+    int edge,
+    double along,
+    double across,
+    double ox,
+    double oy,
+  ) {
+    _pos.add2(x, y);
+    _ext.add2(ex, ey);
+    if (distances) _dst.add2(along, across);
+    if (offsets) _off.add2(ox, oy);
+    return vertexCount - 1;
+  }
+
+  @override
+  void triangle(int a, int b, int c) => _idx
+    ..add(a)
+    ..add(b)
+    ..add(c);
+
+  @override
+  void edge(int a, int b) {}
+
+  void _flush() {
+    // The canvas widens lines two vertices at a time.
+    if (stroked && vertexCount.isOdd) {
+      stroke(0, 0, 0, 0, LineMesher.edgeRound, 0, 0, 0, 0);
     }
-    if (indexCount > 0) {
-      chunks.add(
+    if (!_idx.isEmpty) {
+      _chunks.add(
         MeshChunk(
-          Float32List.fromList(
-            Float32List.sublistView(pos, 0, vertexCount * 2),
-          ),
-          withExtrusions
-              ? Float32List.fromList(
-                  Float32List.sublistView(ext, 0, vertexCount * 2),
-                )
-              : null,
-          Uint16List.fromList(Uint16List.sublistView(idx, 0, indexCount)),
-          withDistances
-              ? Float32List.fromList(
-                  Float32List.sublistView(dst, 0, vertexCount * 2),
-                )
-              : null,
-          withOffsets
-              ? Float32List.fromList(
-                  Float32List.sublistView(off, 0, vertexCount * 2),
-                )
-              : null,
-          withExtrusions
-              ? Uint8List.fromList(Uint8List.sublistView(edge, 0, vertexCount))
-              : null,
-          lines.isEmpty
-              ? null
-              : Uint16List.fromList(
-                  Uint16List.sublistView(lines, 0, lineCount),
-                ),
+          _pos.toFloat32List(),
+          stroked ? _ext.toFloat32List() : null,
+          Uint16List.fromList(_idx.toList()),
+          distances ? _dst.toFloat32List() : null,
+          offsets ? _off.toFloat32List() : null,
         ),
       );
     }
-    vertexCount = 0;
-    indexCount = 0;
-    lineCount = 0;
+    for (final buffer in [_pos, _ext, _dst, _off]) {
+      buffer.clear();
+    }
+    _idx.length = 0;
+  }
+
+  List<MeshChunk> finish() {
+    _flush();
+    return _chunks;
   }
 }
 
 class FillMesher {
-  FillMesher({this.outlines = false, this.north = false, this.south = false});
+  FillMesher(this._sink, {this.north = false, this.south = false});
 
-  final _Buffers _b = _Buffers(false);
-
-  /// Its rings are kept as edges too, for an outline.
-  final bool outlines;
+  final MeshSink _sink;
 
   /// The tile is at the top or the bottom of the world: what reaches its
   /// edge there is cut at it and drawn on to the pole, as MapLibre's
@@ -209,6 +197,7 @@ class FillMesher {
     int end,
     List<int> holeStarts,
   ) {
+    final sink = _sink;
     var count = end - start;
     if (count < 3 || count > _maxVertices) return;
     var flat = Float64List.sublistView(coords, start * 2, end * 2);
@@ -222,22 +211,30 @@ class FillMesher {
     final poles = north || south
         ? _poleEdges(flat, triangles)
         : const <(int, int, double)>[];
-    _b.reserve(count + poles.length, triangles.length + poles.length * 3);
-    final base = _b.vertexCount;
-    final pos = _b.pos;
-    var o = base * 2;
-    for (var i = 0; i < count * 2; i++) {
-      pos[o++] = flat[i];
+    sink.room(count + poles.length);
+    final base = sink.vertexCount;
+    for (var i = 0; i < count; i++) {
+      sink.point(flat[i * 2], flat[i * 2 + 1]);
     }
-    final idx = _b.idx;
-    var k = _b.indexCount;
-    for (var i = 0; i < triangles.length; i++) {
-      idx[k++] = base + triangles[i];
+    for (var t = 0; t + 2 < triangles.length; t += 3) {
+      sink.triangle(
+        base + triangles[t],
+        base + triangles[t + 1],
+        base + triangles[t + 2],
+      );
     }
-    if (outlines) _ring(base, count, holeStarts);
-    _b.vertexCount += count;
-    _b.indexCount = k;
-    if (poles.isNotEmpty) _fillPoles(base, flat, poles);
+    for (var r = 0; r <= holeStarts.length; r++) {
+      final from = r == 0 ? 0 : holeStarts[r - 1];
+      final to = r < holeStarts.length ? holeStarts[r] : count;
+      for (var i = from; i < to; i++) {
+        sink.edge(base + i, base + (i + 1 < to ? i + 1 : from));
+      }
+    }
+    // A triangle from each edge along the end of the world to its pole.
+    for (final (i0, i1, pole) in poles) {
+      final v = sink.point((flat[i0 * 2] + flat[i1 * 2]) / 2, pole);
+      sink.triangle(base + i0, base + i1, v);
+    }
   }
 
   /// [flat]'s rings, from [holeStarts], cut to the tile's edge at the top
@@ -295,48 +292,6 @@ class FillMesher {
     }
     return edges;
   }
-
-  /// A triangle from each of [edges], from [base] over the points of
-  /// [flat], to its pole.
-  void _fillPoles(int base, Float64List flat, List<(int, int, double)> edges) {
-    final pos = _b.pos, idx = _b.idx;
-    var v = _b.vertexCount, k = _b.indexCount;
-    for (final (i0, i1, pole) in edges) {
-      pos[v * 2] = (flat[i0 * 2] + flat[i1 * 2]) / 2;
-      pos[v * 2 + 1] = pole;
-      idx
-        ..[k++] = base + i0
-        ..[k++] = base + i1
-        ..[k++] = v;
-      v++;
-    }
-    _b.vertexCount = v;
-    _b.indexCount = k;
-  }
-
-  void _ring(int base, int count, List<int> holeStarts) {
-    if (_b.lines.length < _b.lineCount + count * 2) {
-      _b.lines = Uint16List(
-        math.max(_b.lineCount + count * 2, _b.lines.length * 2),
-      )..setRange(0, _b.lineCount, _b.lines);
-    }
-    final lines = _b.lines;
-    var k = _b.lineCount;
-    for (var r = 0; r <= holeStarts.length; r++) {
-      final from = r == 0 ? 0 : holeStarts[r - 1];
-      final to = r < holeStarts.length ? holeStarts[r] : count;
-      for (var i = from; i < to; i++) {
-        lines[k++] = base + i;
-        lines[k++] = base + (i + 1 < to ? i + 1 : from);
-      }
-    }
-    _b.lineCount = k;
-  }
-
-  List<MeshChunk> finish() {
-    _b.flush();
-    return _b.chunks;
-  }
 }
 
 /// Turns polylines into triangles. Gentle bends share mitred vertices, sharp
@@ -344,17 +299,32 @@ class FillMesher {
 /// keeps the centre-line point and an offset vector, so one mesh serves any
 /// stroke width.
 class LineMesher {
-  LineMesher({
-    bool distances = false,
-    bool offsets = false,
+  LineMesher(
+    this._sink, {
     this.edged = false,
     this.join = LineJoin.round,
     this.miterLimit = 2,
     this.roundLimit = 1.05,
     this.sharpCorner = 120,
-  }) : _b = _Buffers(true, withDistances: distances, withOffsets: offsets);
+  });
 
-  final _Buffers _b;
+  final MeshSink _sink;
+
+  /// What a vertex's edge is faded by: [edgeLeft] or [edgeRight] for one on
+  /// that side of its line, faded by how far across the line a pixel is, or
+  /// [edgeRound] for one of a round cap or join, faded by its distance from
+  /// the centre line point. A butt end is followed by a pair the GPU moves
+  /// a pixel past it, [edgeLeftAhead] to [edgeRightBehind], and draws
+  /// nothing beyond the end, so under multisampling the end is cut at pixel
+  /// centres as MapLibre's is.
+  static const edgeLeft = 0,
+      edgeRight = 1,
+      edgeRound = 2,
+      edgeLeftAhead = 3,
+      edgeLeftBehind = 4,
+      edgeRightAhead = 5,
+      edgeRightBehind = 6;
+
   final LineJoin join;
 
   /// The rim of a cap or join sits on the line's edge across its width
@@ -476,7 +446,7 @@ class LineMesher {
       n++;
     }
     if (n < 2) return;
-    _b.reserve(n * 32 + 2 * _fanVertices, n * 96 + 6 * _fanVertices);
+    _sink.room(n * 32 + 2 * _fanVertices);
     _along = 0;
     _e1 = _e2 = -1;
     if (closed) {
@@ -729,14 +699,7 @@ class LineMesher {
   int _e2 = -1;
 
   void _strip(int v, bool right) {
-    if (_e1 >= 0 && _e2 >= 0) {
-      final idx = _b.idx;
-      var k = _b.indexCount;
-      idx[k++] = _e1;
-      idx[k++] = v;
-      idx[k++] = _e2;
-      _b.indexCount = k;
-    }
+    if (_e1 >= 0 && _e2 >= 0) _sink.triangle(_e1, v, _e2);
     if (right) {
       _e2 = v;
     } else {
@@ -756,12 +719,14 @@ class LineMesher {
   }) {
     _ox = ox;
     _oy = oy;
-    final l = _vertex(x, y, nx, ny, 0);
-    _b.edge[l] = ahead ? MeshChunk.edgeLeftAhead : MeshChunk.edgeLeftBehind;
-    _strip(l, false);
-    final r = _vertex(x, y, -nx, -ny, 1);
-    _b.edge[r] = ahead ? MeshChunk.edgeRightAhead : MeshChunk.edgeRightBehind;
-    _strip(r, true);
+    _strip(
+      _vertex(x, y, nx, ny, 0, ahead ? edgeLeftAhead : edgeLeftBehind),
+      false,
+    );
+    _strip(
+      _vertex(x, y, -nx, -ny, 1, ahead ? edgeRightAhead : edgeRightBehind),
+      true,
+    );
   }
 
   /// Adds a vertex either side of ([x], [y]) along the normal ([nx], [ny]),
@@ -796,28 +761,23 @@ class LineMesher {
     int direction,
   ) {
     final across = edged ? 0.0 : 0.5;
-    final v = _vertex(cx, cy, 0, 0, 0.5, true);
+    final v = _vertex(cx, cy, 0, 0, 0.5, edgeRound);
     final steps = math.max(1, (angle / _arcStep).ceil());
     final step = angle / steps * direction;
     final reach = 1 / math.cos(step / 2);
-    _vertex(cx, cy, ex, ey, across, true);
+    _vertex(cx, cy, ex, ey, across, edgeRound);
     for (var j = 0; j < steps; j++) {
       final a = step * (j + 0.5);
       final c = math.cos(a) * reach;
       final s = math.sin(a) * reach;
-      _vertex(cx, cy, ex * c - ey * s, ex * s + ey * c, across, true);
+      _vertex(cx, cy, ex * c - ey * s, ex * s + ey * c, across, edgeRound);
     }
     final c = math.cos(angle * direction);
     final s = math.sin(angle * direction);
-    _vertex(cx, cy, ex * c - ey * s, ex * s + ey * c, across, true);
-    final idx = _b.idx;
-    var k = _b.indexCount;
+    _vertex(cx, cy, ex * c - ey * s, ex * s + ey * c, across, edgeRound);
     for (var j = 0; j <= steps; j++) {
-      idx[k++] = v;
-      idx[k++] = v + 1 + j;
-      idx[k++] = v + 2 + j;
+      _sink.triangle(v, v + 1 + j, v + 2 + j);
     }
-    _b.indexCount = k;
   }
 
   /// [across] is where the vertex sits over the line's width: 0 on its left
@@ -826,36 +786,24 @@ class LineMesher {
     double x,
     double y,
     double ex,
-    double ey, [
-    double across = 0.5,
-    bool round = false,
+    double ey,
+    double across, [
+    int? edge,
   ]) {
-    final v = _b.vertexCount;
-    final o = v * 2;
-    _b.pos[o] = x;
-    _b.pos[o + 1] = y;
-    _b.ext[o] = ex;
-    _b.ext[o + 1] = ey;
-    _b.edge[v] = round
-        ? MeshChunk.edgeRound
-        : across < 0.5
-        ? MeshChunk.edgeLeft
-        : MeshChunk.edgeRight;
-    if (_b.withDistances) {
-      final before = _shareBefore;
-      _b.dst[o] = before == null
-          ? _along
-          : (before + _along * _sharePer) * shareSpan;
+    final before = _shareBefore;
+    return _sink.stroke(
+      x,
+      y,
+      ex,
+      ey,
+      edge ?? (across < 0.5 ? edgeLeft : edgeRight),
+      before == null ? _along : (before + _along * _sharePer) * shareSpan,
       // A gradient line keeps its distance where another keeps where the
       // vertex sits across it, for dashes over the gradient.
-      _b.dst[o + 1] = before == null ? across : _along;
-    }
-    if (_b.withOffsets) {
-      _b.off[o] = _ox;
-      _b.off[o + 1] = _oy;
-    }
-    _b.vertexCount = v + 1;
-    return v;
+      before == null ? across : _along,
+      _ox,
+      _oy,
+    );
   }
 
   /// A fill's outline round the ring of [coords] from [start] to [end]:
@@ -873,25 +821,14 @@ class LineMesher {
       final length = math.sqrt(dx * dx + dy * dy);
       if (length == 0) continue;
       final nx = -dy / length, ny = dx / length;
-      _b.reserve(4, 6);
+      _sink.room(4);
       final a = _vertex(x0, y0, nx, ny, 0);
       final b = _vertex(x0, y0, -nx, -ny, 1);
       final c = _vertex(x1, y1, nx, ny, 0);
       final d = _vertex(x1, y1, -nx, -ny, 1);
-      final idx = _b.idx;
-      var k = _b.indexCount;
-      idx[k++] = a;
-      idx[k++] = b;
-      idx[k++] = c;
-      idx[k++] = b;
-      idx[k++] = d;
-      idx[k++] = c;
-      _b.indexCount = k;
+      _sink
+        ..triangle(a, b, c)
+        ..triangle(b, d, c);
     }
-  }
-
-  List<MeshChunk> finish() {
-    _b.flush();
-    return _b.chunks;
   }
 }

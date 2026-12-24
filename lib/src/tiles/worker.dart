@@ -39,11 +39,12 @@ class TilePool {
     required this.onLoaded,
     required this.onFailed,
     this.onRelabeled,
+    this.onStartFailed,
     this.script,
     required this.shared,
     this.fonts,
     this.families,
-    this.gpu = false,
+    this._gpu = false,
     Duration Function(int failures) rest = restAfter,
   }) : _retry = RetryTimer(rest: rest),
        maxZoom =
@@ -61,8 +62,9 @@ class TilePool {
   final List<Uint8List>? fonts;
   final List<String>? families;
 
-  /// Whether the workers build GPU streams too.
-  final bool gpu;
+  /// Whether the workers build tiles for the GPU renderer, not the canvas.
+  bool get gpu => _gpu;
+  bool _gpu;
 
   /// In a browser, the script the workers run, or null to build tiles on
   /// the page's thread.
@@ -91,6 +93,10 @@ class TilePool {
 
   /// Takes the labels of a tile sent before its glyph ranges arrived.
   final TileLoaded? onRelabeled;
+
+  /// Told each time the source could not start, or could not ask whether
+  /// what it remembers of the last run still holds.
+  final void Function(Object error)? onStartFailed;
 
   static const int _perWorker = 6;
 
@@ -217,7 +223,6 @@ class TilePool {
   /// Starts the source. One that fails closes the workers it spawned and
   /// starts again after a rest.
   Future<void> _start() async {
-    startError = null;
     try {
       final def = _def;
       final tileJsonUrl = def is TiledSource ? def.tileJsonUrl : null;
@@ -234,31 +239,79 @@ class TilePool {
       } else {
         throw StateError('The source ${def.name} has no tiles');
       }
+      startError = null;
     } catch (e) {
       startError = e;
       _closeWorkers();
+      if (_closed) return;
       _retry.later(() => _starting = _start());
+      onStartFailed?.call(e);
     }
   }
 
   /// Starts on the tile address [direct] the style gives.
   Future<void> _startOn(String direct) async {
     if (PmTiles.handles(direct) && _def.maxZoom == null) {
-      final archive = PmTiles(
-        direct,
-        userAgent: config.userAgent,
-        headers: config.headers,
-      );
+      await _startFromArchive(direct);
+    }
+    if (_closed) return;
+    _use(direct);
+    final read = switch (_def) {
+      GeoJsonSource(data: String _) => _dataRead = Completer<Object?>(),
+      _ => null,
+    };
+    await _spawnWorkers(direct);
+    if (_closed) return;
+    if (await read?.future case final failure?) throw failure;
+    _confirmed = true;
+    _notOnDisk.clear();
+    _dispatch();
+  }
+
+  /// Completes once the worker has read the GeoJSON at the source's
+  /// address, with why it could not if it failed.
+  Completer<Object?>? _dataRead;
+
+  void _readEnded(Object? failure) {
+    _dataRead?.complete(failure);
+    _dataRead = null;
+  }
+
+  /// Takes the deepest zoom of the archive at [address] from the last run,
+  /// so tiles on disk show without the network, and reads it again from
+  /// the archive meanwhile. The first run waits for the archive.
+  Future<void> _startFromArchive(String address) async {
+    final archive = PmTiles(
+      address,
+      userAgent: config.userAgent,
+      headers: config.headers,
+    );
+    _stopAsking = archive.close;
+    final file = archive.local ? null : _templateFile(address);
+    final remembered = file != null && fileExists(file)
+        ? int.tryParse(utf8.decode(await readFile(file)))
+        : null;
+    Future<void> read() async {
       try {
-        maxZoom = await archive.maxZoom;
+        final deepest = await archive.maxZoom;
+        if (_closed) return;
+        maxZoom = deepest;
+        if (file != null && deepest != remembered) {
+          await writeFile(file, utf8.encode('$deepest')).catchError((_) {});
+        }
       } finally {
+        _stopAsking = null;
         archive.close();
       }
     }
-    _use(direct);
-    _confirmed = true;
-    await _spawnWorkers(direct);
-    _dispatch();
+
+    if (remembered == null) return read();
+    maxZoom = remembered;
+    unawaited(
+      read().catchError((Object e) {
+        if (!_closed) onStartFailed?.call(e);
+      }),
+    );
   }
 
   /// Starts on the address the TileJSON at [tileJsonUrl] gave last run, so
@@ -289,8 +342,9 @@ class TilePool {
     String? current;
     try {
       current = await fetched;
-    } catch (_) {
+    } catch (e) {
       if (remembered == null) rethrow;
+      if (!_closed) onStartFailed?.call(e);
     }
     if (_closed) return;
     if (current != null && current != remembered) {
@@ -339,6 +393,7 @@ class TilePool {
 
   Future<_Worker> _spawnWorker(int index, String template) async {
     final worker = _Worker();
+    final gpu = _gpu;
     worker.link = await startWorker(
       tileWorkerMain,
       WorkerSetup(
@@ -358,6 +413,8 @@ class TilePool {
             _onResult(worker, outcome);
           case FetchWanted(:final url):
             _sendFetched(worker, url);
+          case DataRead(:final failure):
+            _readEnded(failure);
           case TileRelabeled(:final tile, :final labels):
             if (!_closed) onRelabeled?.call(tile, labels);
           case final reply:
@@ -368,6 +425,7 @@ class TilePool {
       debugName: 'vmap-tiles-$source-$index',
     );
     if (_states.isNotEmpty) _sendStates(worker);
+    if (gpu != _gpu) worker.link.send(const BuildForCanvas().toWire());
     return worker;
   }
 
@@ -379,8 +437,13 @@ class TilePool {
     if (!_closed) worker.link.send(Fetched(url, bytes).toWire());
   }
 
+  /// Closes the connection the source's TileJSON or archive is read with,
+  /// while it is.
+  void Function()? _stopAsking;
+
   Future<String> _fetchTemplate(String tileJsonUrl) async {
     final client = Net(userAgent: config.userAgent);
+    _stopAsking = client.close;
     try {
       final (:template, maxZoom: deepest, attribution: credit) =
           await readTileJson(client, tileJsonUrl, config.headers);
@@ -395,6 +458,7 @@ class TilePool {
       }
       return template;
     } finally {
+      _stopAsking = null;
       client.close();
     }
   }
@@ -403,6 +467,7 @@ class TilePool {
   /// and returns whether it had to. A source with nothing to keep (data
   /// held by the style, an archive on this device) answers false.
   Future<bool> keep(TileId id) async {
+    if (_def is GeoJsonSource) return false;
     await _starting;
     if (startError case final error?) throw error;
     final store = _store;
@@ -468,6 +533,17 @@ class TilePool {
     _states = states;
     for (final w in _workers) {
       _sendStates(w);
+    }
+    _stale.addAll(_inflight.keys);
+  }
+
+  /// Builds tiles for the canvas from now on; tiles being built already are
+  /// built again.
+  void buildForCanvas() {
+    if (!_gpu) return;
+    _gpu = false;
+    for (final w in _workers) {
+      w.link.send(const BuildForCanvas().toWire());
     }
     _stale.addAll(_inflight.keys);
   }
@@ -579,6 +655,8 @@ class TilePool {
   void close() {
     _closed = true;
     _retry.stop();
+    _stopAsking?.call();
+    _readEnded(null);
     _store?.close();
     for (final q in _queries.values) {
       q.complete(null);
@@ -674,8 +752,14 @@ Future<void> tileWorkerMain(
       if (data is! String) return tiles(data);
       try {
         final reply = await client.get(data, setup.config.headers);
-        return tiles(jsonDecode(utf8.decode(reply.okBody(data))));
-      } catch (_) {
+        final json = jsonDecode(utf8.decode(reply.okBody(data)));
+        if (json is! Map) throw FormatException('Not GeoJSON at $data');
+        final read = tiles(json);
+        answer(const DataRead(null));
+        return read;
+      } catch (e) {
+        // The pool closes this worker and starts another after a rest.
+        answer(DataRead(e));
         return GeoJsonTiles(null);
       }
     }();
@@ -776,6 +860,9 @@ Future<void> tileWorkerMain(
     switch (request) {
       case UseStates(:final states):
         builder.states = {for (final (id, state) in states) id: state};
+        return null;
+      case BuildForCanvas():
+        builder.gpu = false;
         return null;
       case UseTemplate(:final template):
         useTemplate(template);

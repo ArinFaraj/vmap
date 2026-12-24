@@ -18,6 +18,7 @@ class ReliefPaint {
     required double direction,
     this.accent,
     this.method = 'standard',
+    this.turnsWithScreen = false,
     List<double>? directions,
     List<double>? altitudes,
     List<Expr>? shadows,
@@ -38,8 +39,13 @@ class ReliefPaint {
   /// `standard`, `basic`, `combined`, `igor` or `multidirectional`.
   final String method;
 
-  /// Where each light comes from, in degrees clockwise from north, and how
-  /// high above the horizon.
+  /// `hillshade-illumination-anchor` viewport: the lights keep their side of
+  /// the screen as the map turns, where otherwise they keep their side of
+  /// the ground.
+  final bool turnsWithScreen;
+
+  /// Where each light comes from, in degrees clockwise from north, or from
+  /// the top of the screen, and how high above the horizon.
   final List<double> directions, altitudes;
   final List<Expr> shadows, highlights;
 }
@@ -290,7 +296,8 @@ final class HillshadeLayer extends TiledRasterLayer {
   final Expr? resampling;
 
   @override
-  String get signature => 'hillshade|$_source';
+  String get signature =>
+      'hillshade|$_source|${relief.turnsWithScreen ? 'viewport' : 'map'}';
 }
 
 /// How a `raster-dem` source packs a height into a pixel: metres are

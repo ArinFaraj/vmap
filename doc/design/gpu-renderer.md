@@ -58,27 +58,41 @@ layers name more than 80 style slots:
 
 ## Vertex format
 
-Six floats a vertex, every one an exact integer or a value the shader can
-unpack with arithmetic alone, since the shaders are GLSL ES 1.00 and have
-no integers or bit operations (`GpuStream` in `lib/src/tiles/gpu_stream.dart`
-is the reference):
+Four floats a vertex, every one exact and unpacked by the shader with
+arithmetic alone, since the shaders are GLSL ES 1.00 and have no integers or
+bit operations (`GpuStream` in `lib/src/tiles/gpu_stream.dart` is the
+reference):
 
-- position: x and y in tile units;
-- extrusion: a line vertex's direction from its centre line, two 12 bit
-  numbers in one float;
-- the offset direction for a line's `line-offset`, packed the same way;
-- the slot within its draw, plus 16384 times the kind (fill, line,
-  patterned fill, circle, patterned line, gradient line, heat), plus for a
-  patterned line 131072 times where the vertex sits across it in 127ths.
-  The largest value stays under 2^24, so the float is exact;
-- distance along a line in tile units, or for a gradient line its share
-  of the whole line times 256.
+- x in eighths of a tile unit, 17 bits reaching two tiles either way, and
+  above it the slot within its draw;
+- y the same way, and above it the kind (fill, line, patterned fill, circle,
+  patterned line, gradient line, heat) with where a line vertex sits across
+  its line or which way a circle faces;
+- a line vertex's direction from its centre line, two 12 bit numbers in one
+  float, or a circle's corner;
+- the distance along a line in tile units, a gradient line's share of the
+  whole line, an offset line's sideways vector, or a circle's blur.
+
+A tile with a line that has an offset and a distance, or dashes over a
+gradient, has a fifth float for the second of them, and the shader build
+`map_wide.vert` that reads it.
 
 The shader puts a line vertex at `base + extrusion * halfWidth[slot]`, so
 a width change is a uniform write, not a rebuild.
 
-A building vertex is 13 floats (`BuiltExtrusion`). Packing it tighter is on
-the roadmap: a dense tile holds about 9 MB of them.
+A building vertex is five floats (`BuiltExtrusion`): x and y, 17 bits each,
+with how much of the light a wall keeps and part of the way it faces above
+them; the height; the colour, or for a pattern its index and the place round
+the building; and the middle of the building with the rest of the way it
+faces.
+
+Indices are 16 bits, and 32 in a tile whose stream or buildings have more
+than 65,535 vertices, so either is one draw however dense the tile is.
+
+A division on some phone GPUs rounds past a whole number. A shader therefore
+splits a packed float with `halves`, which reads from what is left over
+whether that happened, compares what it unpacked with half a unit to spare,
+and unpacks before interpolation, never after it.
 
 ## Clipping
 

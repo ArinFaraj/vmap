@@ -1,4 +1,6 @@
 in vec4 v_color;
+// The colour of a circle's ring or a distance field pattern, which have no
+// dashes.
 in vec3 v_dash;
 in vec4 v_dash_before;
 in vec4 v_pattern;
@@ -27,6 +29,11 @@ float dash_distance(vec3 dash) {
   return (texture(gradient_ramp, vec2(fract(dash.x), dash.y)).r * 255.0 - 127.5) / 254.0 * dash.z;
 }
 
+// The whole numbers i wrapped into size, where mod may give size for zero.
+vec2 wrapped(vec2 i, vec2 size) {
+  return i - size * floor((i + 0.5) / size);
+}
+
 void main() {
   if (v_clip.z > 0.5 && (v_clip.x < 0.0 || v_clip.y < 0.0 || v_clip.x > 4096.0 || v_clip.y > 4096.0)) {
     discard;
@@ -50,11 +57,7 @@ void main() {
     if (shape <= 0.0) {
       discard;
     }
-    float rgb = v_pattern.z;
-    float b = floor(rgb / 65536.0);
-    float g = floor((rgb - b * 65536.0) / 256.0);
-    float r = rgb - b * 65536.0 - g * 256.0;
-    vec4 rim = vec4(vec3(r, g, b) / 255.0 * v_pattern.w, v_pattern.w);
+    vec4 rim = vec4(v_dash * v_pattern.w, v_pattern.w);
     float inside = ring > 0.0 ? smoothstep(0.0, pixel, radius - d) : 1.0;
     color = mix(rim, v_color, inside) * shape;
   } else if (v_uv.z > 2.5) {
@@ -74,8 +77,8 @@ void main() {
     vec2 i0 = clamp(floor(t), vec2(-1.0), size);
     vec2 i1 = clamp(i0 + 1.0, vec2(-1.0), size);
     vec2 f = clamp(t - floor(t), 0.0, 1.0);
-    vec2 a = (v_pattern.xy + mod(i0, size) + 0.5) / frag_info.sheet_size.xy;
-    vec2 b = (v_pattern.xy + mod(i1, size) + 0.5) / frag_info.sheet_size.xy;
+    vec2 a = (v_pattern.xy + wrapped(i0, size) + 0.5) / frag_info.sheet_size.xy;
+    vec2 b = (v_pattern.xy + wrapped(i1, size) + 0.5) / frag_info.sheet_size.xy;
     color = mix(
       mix(texture(sprite_sheet, a), texture(sprite_sheet, vec2(b.x, a.y)), f.x),
       mix(texture(sprite_sheet, vec2(a.x, b.y)), texture(sprite_sheet, b), f.x),
@@ -88,11 +91,7 @@ void main() {
       // smoothed over half the field's change across a pixel.
       float gamma = max(fwidth(texel.a) * 0.5, 1.0 / 255.0 / 16.0);
       float inside = smoothstep(0.75 - gamma, 0.75 + gamma, texel.a);
-      float rgb = v_color.b;
-      float b = floor(rgb / 65536.0);
-      float g = floor((rgb - b * 65536.0) / 256.0);
-      float r = rgb - b * 65536.0 - g * 256.0;
-      color = vec4(vec3(r, g, b) / 255.0, 1.0) * inside * v_color.a;
+      color = vec4(v_dash, 1.0) * inside * v_color.a;
     } else {
       color = texel * v_color.a;
     }

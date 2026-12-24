@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs MapLibre GL JS's render tests through vmap on macOS and writes a
-# report, scored as MapLibre's own runner scores them.
+# Runs MapLibre GL JS's render tests through vmap on macOS or Linux and
+# writes a report, scored as MapLibre's own runner scores them.
 #
 #     tool/render_suite.sh <maplibre-gl-js checkout> [out dir] [filter] [--gpu]
 #
@@ -8,6 +8,8 @@
 # "line-width,fill-color". The checkout only needs test/integration.
 # IDLE_CHECK=true also notes each test whose map, once drawn and still,
 # keeps asking for frames.
+#
+# Linux needs what `flutter build linux` needs, and with no display, Xvfb.
 set -euo pipefail
 
 checkout=${1:?usage: tool/render_suite.sh <maplibre-gl-js checkout> [out dir] [filter] [--gpu]}
@@ -51,14 +53,18 @@ fi
 trap 'kill $server $mvt 2>/dev/null || true' EXIT
 
 mkdir -p "$out"
-printf '%s\n' "$filter" >"$out/filter"
+printf '%s\n' "$filter" >"$out/filter.txt"
 scope="$(cd "$(dirname "$0")" && pwd)/render_suite_out_of_scope.tsv"
 exceptions="$(cd "$(dirname "$0")" && pwd)/render_suite_exceptions.tsv"
 cd "$(dirname "$0")/../bench"
+case "$(uname -s)" in
+  Linux) platform=linux ;;
+  *) platform=macos ;;
+esac
 # Built, then started as a plain process rather than through `open`, which
 # drops the environment: VMAP_BACKGROUND keeps the app hidden, out of the
 # Dock and from taking focus.
-flutter build macos --profile -t lib/render_suite.dart \
+flutter build "$platform" --profile -t lib/render_suite.dart \
   --dart-define=SUITE="$suite" \
   --dart-define=OUT="$out" \
   --dart-define=FILTER="$filter" \
@@ -72,7 +78,15 @@ flutter build macos --profile -t lib/render_suite.dart \
   tail -20 "$out/build.log"
   exit 1
 }
-app=$(ls -d build/macos/Build/Products/Profile/*.app | head -1)
-VMAP_BACKGROUND=1 "$app/Contents/MacOS/$(basename "$app" .app)" >"$out/run.log" 2>&1 || true
-grep -E '^(flutter: )?(render suite|in scope|must pass):' "$out/run.log" || tail -20 "$out/run.log"
+if [ "$platform" = linux ]; then
+  run=(build/linux/*/profile/bundle/vmap_bench)
+  if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    run=(xvfb-run -a "${run[@]}")
+  fi
+else
+  app=$(ls -d build/macos/Build/Products/Profile/*.app | head -1)
+  run=("$app/Contents/MacOS/$(basename "$app" .app)")
+fi
+VMAP_BACKGROUND=1 "${run[@]}" >"$out/run.log" 2>&1 || true
+grep -E '^(flutter: )?(render suite|in scope|must pass|must pass but failed):' "$out/run.log" || tail -20 "$out/run.log"
 echo "report: $out/index.html"

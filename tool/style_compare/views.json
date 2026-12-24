@@ -1,5 +1,5 @@
 {
-  "maplibre": "6.14.0",
+  "maplibre": "6.23.1",
   "styles": {
     "liberty": "https://tiles.openfreemap.org/styles/liberty",
     "bright": "https://tiles.openfreemap.org/styles/bright",

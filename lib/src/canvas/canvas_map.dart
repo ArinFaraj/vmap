@@ -25,10 +25,11 @@ class CanvasMap extends MapRenderer {
   int _next = 0;
   bool _buildingsDrawn = false;
 
-  /// The canvas draws a tile from the worker's meshes, which a tile made
-  /// ready for another renderer no longer has.
+  /// The canvas draws a tile from the worker's meshes, which a tile built
+  /// for the GPU, or made ready already, does not have.
   @override
-  bool canBuild(LoadedTile tile) => tile.builtMeshes != null;
+  bool canBuild(LoadedTile tile) =>
+      tile.builtMeshes != null && tile.gpu == null;
 
   @override
   bool makeReady(LoadedTile tile, double scale, Stopwatch clock, int deadline) {

@@ -289,12 +289,13 @@ class VmapController extends ChangeNotifier {
     double? maxZoom,
   }) {
     final west = worldX(bounds.southWest.longitude);
-    final east = worldX(bounds.northEast.longitude);
+    var east = worldX(bounds.northEast.longitude);
+    if (east < west) east += 1;
     final north = worldY(bounds.northEast.latitude);
     final south = worldY(bounds.southWest.latitude);
     final rad = _camera.bearing * math.pi / 180;
     final cos = math.cos(rad).abs(), sin = math.sin(rad).abs();
-    final spanX = (east - west).abs(), spanY = (south - north).abs();
+    final spanX = east - west, spanY = (south - north).abs();
     final turnedX = spanX * cos + spanY * sin;
     final turnedY = spanX * sin + spanY * cos;
     final room = _size.isEmpty ? const Size(512, 512) : _size;

@@ -33,11 +33,19 @@ class DoubleBuffer {
     _data[length++] = d;
   }
 
-  void addBuffer(DoubleBuffer other) {
-    if (length + other.length > _data.length) _grow(length + other.length);
-    _data.setRange(length, length + other.length, other._data);
-    length += other.length;
+  void addBuffer(DoubleBuffer other) => addRange(other._data, 0, other.length);
+
+  /// Adds [source] from [start] to before [end].
+  void addRange(Float64List source, int start, int end) {
+    final n = end - start;
+    if (length + n > _data.length) _grow(length + n);
+    _data.setRange(length, length + n, source, start);
+    length += n;
   }
+
+  /// What is held, in the first [length] places of a list that adding more
+  /// may replace.
+  Float64List get data => _data;
 
   void clear() => length = 0;
 
@@ -63,6 +71,8 @@ class IndexBuffer {
   int length = 0;
 
   bool get isEmpty => length == 0;
+
+  int operator [](int i) => _data[i];
 
   void add(int v) {
     if (length == _data.length) {

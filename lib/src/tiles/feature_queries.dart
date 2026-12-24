@@ -125,10 +125,12 @@ class FeatureQueries {
     final sheet = _sheet();
     if (camera == null || sheet == null) return const [];
     final west = worldX(southWest.longitude);
-    final east = worldX(northEast.longitude);
+    var east = worldX(northEast.longitude);
     final north = worldY(northEast.latitude);
     final south = worldY(southWest.latitude);
-    if (east < west || south < north) return const [];
+    if (south < north) return const [];
+    final wraps = east < west;
+    if (wraps) east += 1;
     final styleZoom = camera.zoom - 1 + sheet.zoomOffset;
     final found = <String, (int, VmapFeature)>{};
     await Future.wait([
@@ -144,10 +146,11 @@ class FeatureQueries {
           final asked = <Future<void>>[];
           for (var y = y0; y <= y1; y++) {
             for (var x = x0; x <= x1; x++) {
-              if (x < 0 || x >= n) continue;
+              if (x < 0 || (x >= n && !wraps)) continue;
+              final tile = TileId(z, x % n, y);
               asked.add(() async {
                 final hits = await s.pool.query(
-                  TileId(z, x, y),
+                  tile,
                   ((west + east) / 2 * n - x) * tileExtent,
                   ((north + south) / 2 * n - y) * tileExtent,
                   0,
@@ -159,7 +162,7 @@ class FeatureQueries {
                 );
                 for (final hit in hits) {
                   final order = hit.order;
-                  final feature = _feature(s.def.name, TileId(z, x, y), hit);
+                  final feature = _feature(s.def.name, tile, hit);
                   // A feature lying over a tile edge is in both tiles, and
                   // only an id tells its two halves from two features.
                   final key = feature.id == null

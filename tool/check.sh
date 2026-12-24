@@ -3,7 +3,7 @@
 # package, the flutter_map adapter and the example, and the publish dry run.
 #
 #     tool/check.sh          everything
-#     tool/check.sh --gpu    also the tests that draw with Flutter GPU (macOS)
+#     tool/check.sh --gpu    also the tests that draw with Flutter GPU (macOS, Linux)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

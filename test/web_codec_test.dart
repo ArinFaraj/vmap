@@ -27,6 +27,7 @@ void main() {
                   'deep': [1, 'b'],
                 },
                 <Object?>[],
+                Uint32List.fromList([70000, 1]),
               ], moved),
             )!
             as List<Object?>;
@@ -44,7 +45,9 @@ void main() {
       'deep': [1, 'b'],
     });
     expect(back[8], isEmpty);
+    expect(back[9], isA<Uint32List>());
+    expect(back[9], [70000, 1]);
     // Only data that owns its whole buffer may be handed over.
-    expect(moved, hasLength(1));
+    expect(moved, hasLength(2));
   });
 }

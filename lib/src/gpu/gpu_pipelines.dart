@@ -2,12 +2,14 @@ import 'dart:typed_data';
 
 import 'gpu_buffers.dart' show BuildingGpu;
 import '../tiles/built_tile.dart';
+import '../tiles/gpu_stream.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 
 /// The render pipelines vmap's shader bundle makes, with the uniform slots
 /// each draws with.
 class GpuPipelines {
-  GpuPipelines(gpu.ShaderLibrary library) {
+  GpuPipelines(this._library) {
+    final library = _library;
     gpu.Shader shader(String name) =>
         library[name] ?? (throw StateError('the shader bundle lacks $name'));
 
@@ -58,6 +60,7 @@ class GpuPipelines {
     compositeLayer = _compositeFragment.getUniformSlot('layer');
   }
 
+  final gpu.ShaderLibrary _library;
   late final gpu.Shader _mapVertex,
       _mapFragment,
       _buildingVertex,
@@ -74,61 +77,56 @@ class GpuPipelines {
 
   // Each pipeline is made the first time it is drawn with, as making one
   // compiles its shaders on the thread that asks.
-  late final gpu.RenderPipeline flat = gpu.gpuContext.createRenderPipeline(
+  late final gpu.RenderPipeline flat = _packed(
     _mapVertex,
     _mapFragment,
-    vertexLayout: const gpu.VertexLayout(
-      buffers: [
-        gpu.VertexBuffer(
-          strideInBytes: 24,
-          attributes: [
-            gpu.VertexAttribute(
-              name: 'position',
-              format: gpu.VertexFormat.float32x2,
-            ),
-            gpu.VertexAttribute(
-              name: 'packed_data',
-              format: gpu.VertexFormat.float32x4,
-              offsetInBytes: 8,
-            ),
-          ],
-        ),
-      ],
+    strideInBytes: GpuStream.floatsPerVertex * 4,
+  );
+
+  /// As [flat] for a stream that is wide, whose shader reads one float more
+  /// and declares the same uniforms, so it draws with [flat]'s slots.
+  late final gpu.RenderPipeline flatWide = _packed(
+    _library['MapWideVertex'] ??
+        (throw StateError('the shader bundle lacks MapWideVertex')),
+    _mapFragment,
+    strideInBytes: GpuStream.wideFloats * 4,
+    more: const gpu.VertexAttribute(
+      name: 'extra',
+      format: gpu.VertexFormat.float32,
+      offsetInBytes: 16,
     ),
   );
 
-  late final gpu.RenderPipeline buildings = gpu.gpuContext.createRenderPipeline(
+  late final gpu.RenderPipeline buildings = _packed(
     _buildingVertex,
     _buildingFragment,
-    vertexLayout: const gpu.VertexLayout(
+    strideInBytes: BuildingGpu.stride,
+    more: const gpu.VertexAttribute(
+      name: 'more',
+      format: gpu.VertexFormat.float32,
+      offsetInBytes: 16,
+    ),
+  );
+
+  /// A pipeline whose vertices are four packed floats, and [more].
+  static gpu.RenderPipeline _packed(
+    gpu.Shader vertex,
+    gpu.Shader fragment, {
+    required int strideInBytes,
+    gpu.VertexAttribute? more,
+  }) => gpu.gpuContext.createRenderPipeline(
+    vertex,
+    fragment,
+    vertexLayout: gpu.VertexLayout(
       buffers: [
         gpu.VertexBuffer(
-          strideInBytes: BuildingGpu.stride,
+          strideInBytes: strideInBytes,
           attributes: [
-            gpu.VertexAttribute(
-              name: 'position',
-              format: gpu.VertexFormat.float32x3,
+            const gpu.VertexAttribute(
+              name: 'words',
+              format: gpu.VertexFormat.float32x4,
             ),
-            gpu.VertexAttribute(
-              name: 'color_data',
-              format: gpu.VertexFormat.float32x2,
-              offsetInBytes: 12,
-            ),
-            gpu.VertexAttribute(
-              name: 'normal_data',
-              format: gpu.VertexFormat.float32x3,
-              offsetInBytes: 20,
-            ),
-            gpu.VertexAttribute(
-              name: 'pattern_data',
-              format: gpu.VertexFormat.float32x3,
-              offsetInBytes: 32,
-            ),
-            gpu.VertexAttribute(
-              name: 'middle',
-              format: gpu.VertexFormat.float32x2,
-              offsetInBytes: 44,
-            ),
+            ?more,
           ],
         ),
       ],
@@ -159,7 +157,7 @@ class GpuPipelines {
   );
 
   /// Makes every pipeline not made yet: each is a late final field, made
-  /// the first time it is read.
+  /// the first time it is read. [flatWide] waits for a style that needs it.
   void makeAll() {
     [flat, buildings, ground, globe, stencil, heat, composite];
   }

@@ -1,3 +1,39 @@
+## Unreleased
+
+- Tiles take about half the GPU memory: buildings 20 bytes a vertex instead of
+  52, fills and lines 16 instead of 24, indices 16 bits instead of 32 but in
+  the densest tiles. Ten zoom 14 tiles of Paris go from 134 to 68 MB.
+- Geometry further than two tiles from its own is cut off there, as MapLibre
+  does.
+- Over terrain, raster, hillshade and background layers keep their place in
+  the style. They were drawn under every fill and line.
+- `hillshade-illumination-anchor` is read. Its default, `viewport`, turns the
+  light with the map: the shade changes when the map stops turning. Set `map`
+  for the light of earlier versions.
+- Terrain takes up to 67 MB less memory in styles without a
+  `fill-layer-opacity` or `line-layer-opacity`.
+- `onError` hears a source that could not start, with its address, and the
+  loading cover goes.
+- GeoJSON named by an address reports a failed download, or an answer that is
+  not GeoJSON, like any other source, and is asked for again.
+- A style that could not be loaded is asked for again until it loads.
+- Fixed: a request that hung while connecting, as behind a silent proxy, never
+  timed out and kept its place in the queue.
+- Fixed: a region downloaded from a vector PMTiles archive was blank without a
+  network when the style gave no `maxzoom`. An archive last opened with an
+  older version has to be opened once with a network.
+- `VmapBounds` may cross the 180th meridian: a west greater than its east does,
+  and `VmapBounds.around` takes the shorter way. Fitting, downloads and
+  `featuresIn` follow. Before, `fitBounds` took corners given the wrong way
+  round.
+- Styles whose palettes are equal compare equal, and so do equal
+  `VmapRenderOptions`, so building them again in `build` loads nothing.
+- `onStyleLoaded` is called for each style that loads, not only the first. A
+  style drawn from the cache and then replaced by a newer one counts as two.
+- `Vmap` works without a `Directionality` around it.
+- A disposed map leaves no timer behind, so widget tests holding one pass.
+- The render tests followed are those of MapLibre GL JS 6.23.1.
+
 ## 0.31.2
 
 - Fixed: a source whose TileJSON could not be loaded, with no address kept

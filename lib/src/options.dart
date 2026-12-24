@@ -114,6 +114,26 @@ class VmapRenderOptions {
   /// [Duration.zero] each tile shows the moment it is ready. The canvas
   /// and raised ground do not fade.
   final Duration tileFade;
+
+  @override
+  bool operator ==(Object other) =>
+      other is VmapRenderOptions &&
+      other.renderer == renderer &&
+      other.antialias == antialias &&
+      other.glyphs == glyphs &&
+      other.maxCachedTiles == maxCachedTiles &&
+      other.farBuildings == farBuildings &&
+      other.tileFade == tileFade;
+
+  @override
+  int get hashCode => Object.hash(
+    renderer,
+    antialias,
+    glyphs,
+    maxCachedTiles,
+    farBuildings,
+    tileFade,
+  );
 }
 
 /// Which labels the map writes and how they are placed.

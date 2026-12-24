@@ -11,17 +11,10 @@ combinations/heatmap-translucent--fill-opaque	skip	MapLibre shows a heatmap thro
 fill-extrusion-rounded-corner-distance/clamped	equal	shading along a rounded edge
 fill-extrusion-rounded-corner-distance/houses	equal	edge pixels
 font-faces/complex-scripts	later	the font-faces style property, local fonts for complex scripts
-geojson/clustered	equal	one cluster at the screen edge
 high-pitch/pitch95	later	camera pitch beyond 90 degrees
 high-pitch/pitch95-roll135	later	camera pitch beyond 90 degrees
 high-pitch/terrain-pitch95	later	camera pitch beyond 90 degrees
-icon-halo-color/multiply	equal	edge pixels
-icon-halo-color/opacity	equal	halo shade differs slightly
-icon-halo-color/property-function	equal	edge pixels
-icon-overlap/always	equal	edge pixels
-icon-overlap/cooperative	equal	edge pixels
 icon-pitch-alignment/viewport-rotation-alignment-map	equal	edge pixels
-icon-pixelratio-mismatch/default	equal	icon resampling
 icon-roll-alignment/viewport-rotation-alignment-map	equal	edge pixels
 icon-text-fit/both-text-anchor-1x-image-2x-screen	equal	edge pixels
 icon-text-fit/both-text-anchor-2x-image-2x-screen	equal	edge pixels
@@ -103,8 +96,6 @@ sky/fog-ground-blend/global-state	equal	the skyline's edge pixels
 sky/horizon-fog-blend/default	equal	the skyline's edge pixels
 sky/horizon-fog-blend/function	equal	the skyline's edge pixels
 sky/horizon-fog-blend/global-state	equal	the skyline's edge pixels
-sprites/2x-screen-1x-icon	equal	edge pixels
-symbol-z-order/pitched	equal	edge pixels
 terrain/default	equal	edge pixels
 terrain/field-of-view	equal	edge pixels
 terrain/fog	equal	the skyline's edge pixels
