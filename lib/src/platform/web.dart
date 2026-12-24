@@ -383,31 +383,32 @@ String? _sparesOf;
 
 /// Has the browser load [script] in [count] workers that wait for
 /// [startWorker] to use them, so a map's workers start while its style is
-/// still on its way.
+/// still on its way. Workers the page's own script started on the first
+/// view, with `vmap_start.js`, are taken instead.
 void prepareWorkers(int count, String? script) {
   if (script == null || _spares.isNotEmpty) return;
   _sparesOf = script;
-  if (globalContext['vmapWorkers'] case final JSArray<JSObject> started?) {
+  final started = globalContext['vmapWorkers'] as JSArray<JSObject>?;
+  if (started != null && script == defaultWorkerScript) {
     globalContext['vmapWorkers'] = null;
     for (final worker in started.toDart) {
-      _spares.add(worker as web.Worker);
       _ahead[worker] = true;
+      _keepSpare(worker as web.Worker);
     }
-    return;
+    if (_spares.isNotEmpty) return;
   }
   for (var i = 0; i < count; i++) {
-    if (_spare(script) case final spare?) _spares.add(spare);
+    try {
+      _keepSpare(web.Worker(script.toJS));
+    } on Object {
+      return;
+    }
   }
 }
 
-web.Worker? _spare(String script) {
-  try {
-    final spare = web.Worker(script.toJS);
-    spare.onerror = ((web.Event _) => _spares.remove(spare)).toJS;
-    return spare;
-  } on Object {
-    return null;
-  }
+void _keepSpare(web.Worker spare) {
+  spare.onerror = ((web.Event _) => _spares.remove(spare)).toJS;
+  _spares.add(spare);
 }
 
 web.Worker _workerOf(String script, String? name) =>
