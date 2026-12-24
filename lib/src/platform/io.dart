@@ -299,6 +299,9 @@ class Worker {
   final ReceivePort _inbox;
   final SendPort _port;
 
+  /// Only a browser's page can start workers before the map does.
+  bool get ahead => false;
+
   void send(Object? message) => _port.send(message);
 
   void close() {
@@ -325,6 +328,9 @@ Future<ui.Image> imageFromRaster(
   int height, {
   bool readable = false,
 }) => imageFromRgba(unpackBytes(raster), width, height);
+
+/// For a browser only: an isolate starts without a script to load.
+void prepareWorkers(int count, String? script) {}
 
 /// Starts [body] on an isolate of its own. It must be a top level function.
 /// [script] is for a browser only.

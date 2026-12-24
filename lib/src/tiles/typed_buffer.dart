@@ -39,7 +39,15 @@ class DoubleBuffer {
   void addRange(Float64List source, int start, int end) {
     final n = end - start;
     if (length + n > _data.length) _grow(length + n);
-    _data.setRange(length, length + n, source, start);
+    // A short range costs less copied here than handed to the browser.
+    if (n > 64) {
+      _data.setRange(length, length + n, source, start);
+    } else {
+      final to = _data, at = length - start;
+      for (var i = start; i < end; i++) {
+        to[at + i] = source[i];
+      }
+    }
     length += n;
   }
 

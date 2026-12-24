@@ -85,6 +85,7 @@ class VmapEngine extends ChangeNotifier {
       _gpuFailed(_gpuOff);
     }
     _renderer?.onFailure = _gpuFailed;
+    prepareWorkers(network.workers, workerScript);
     _fontsLoaded = _resources.loadFonts(fonts, shapeInWorkers: !_styleGlyphs);
     _loadStyle();
   }
@@ -348,7 +349,7 @@ class VmapEngine extends ChangeNotifier {
     Future<void> load() => loadStyle(
       wanted,
       network,
-      ready: _fontsLoaded,
+      ready: _styleGlyphs ? Future<void>.value() : _fontsLoaded,
       cancel: cancel,
       use: (document) {
         _styleError = null;

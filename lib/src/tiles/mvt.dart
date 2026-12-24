@@ -325,9 +325,15 @@ class _Reader {
 
   String string() {
     final len = length();
-    final s = utf8.decode(Uint8List.sublistView(bytes, pos, pos + len));
-    pos += len;
-    return s;
+    final from = pos, to = pos + len;
+    pos = to;
+    var plain = len < 64;
+    for (var i = from; plain && i < to; i++) {
+      plain = bytes[i] < 0x80;
+    }
+    return plain
+        ? String.fromCharCodes(bytes, from, to)
+        : utf8.decode(Uint8List.sublistView(bytes, from, to));
   }
 
   double float32() {

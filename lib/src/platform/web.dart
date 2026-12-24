@@ -21,6 +21,15 @@ const bool hasFiles = false;
 @JS('fetch')
 external JSPromise<web.Response> _fetch(JSAny url, web.RequestInit init);
 
+/// The answer to a request for [url] the page's own script sent before
+/// Flutter loaded, once.
+JSPromise<web.Response>? _fetchedEarly(String url) {
+  final early = globalContext['vmapFetched'] as JSObject?;
+  final answer = early?[url] as JSPromise<web.Response>?;
+  if (answer != null) early!.delete(url.toJS);
+  return answer;
+}
+
 class Net {
   Net({String userAgent = 'vmap', int? perHost});
 
@@ -48,10 +57,13 @@ class Net {
     });
     cancel?.onCancel(() => abort.abort());
     try {
-      final response = await _fetch(
-        url.toJS,
-        web.RequestInit(headers: sent, signal: abort.signal),
-      ).toDart;
+      final response =
+          await (_fetchedEarly(url) ??
+                  _fetch(
+                    url.toJS,
+                    web.RequestInit(headers: sent, signal: abort.signal),
+                  ))
+              .toDart;
       final body = await response.arrayBuffer().toDart;
       return Reply(response.status, body.toDart.asUint8List());
     } catch (_) {
@@ -365,10 +377,53 @@ final String defaultWorkerScript = ui_web.assetManager.getAssetUrl(
 /// null to do both on the page's own.
 String? workerScript = defaultWorkerScript;
 
+final List<web.Worker> _spares = [];
+final Expando<bool> _ahead = Expando();
+String? _sparesOf;
+
+/// Has the browser load [script] in [count] workers that wait for
+/// [startWorker] to use them, so a map's workers start while its style is
+/// still on its way.
+void prepareWorkers(int count, String? script) {
+  if (script == null || _spares.isNotEmpty) return;
+  _sparesOf = script;
+  if (globalContext['vmapWorkers'] case final JSArray<JSObject> started?) {
+    globalContext['vmapWorkers'] = null;
+    for (final worker in started.toDart) {
+      _spares.add(worker as web.Worker);
+      _ahead[worker] = true;
+    }
+    return;
+  }
+  for (var i = 0; i < count; i++) {
+    if (_spare(script) case final spare?) _spares.add(spare);
+  }
+}
+
+web.Worker? _spare(String script) {
+  try {
+    final spare = web.Worker(script.toJS);
+    spare.onerror = ((web.Event _) => _spares.remove(spare)).toJS;
+    return spare;
+  } on Object {
+    return null;
+  }
+}
+
+web.Worker _workerOf(String script, String? name) =>
+    _sparesOf == script &&
+        _spares.isNotEmpty &&
+        (name?.startsWith('vmap-tiles') ?? false)
+    ? _spares.removeAt(0)
+    : web.Worker(script.toJS);
+
 class Worker {
   void Function(Object? message)? _send;
   void Function()? _stop;
   bool _closed = false;
+
+  /// Whether the page's own script started it on the first view's tiles.
+  bool ahead = false;
 
   void send(Object? message) {
     if (!_closed) _send?.call(message);
@@ -398,7 +453,8 @@ Future<Worker> startWorker(
   }
   final web.Worker real;
   try {
-    real = web.Worker(script.toJS);
+    real = _workerOf(script, debugName);
+    worker.ahead = _ahead[real] ?? false;
   } on Object {
     _onPage(worker, body, init, onMessage);
     return worker;
