@@ -281,6 +281,10 @@ class LabelState {
   int keySide = 0;
   double opacity = 0;
   bool placed = false;
+
+  /// Whether the last placement came to it, rather than leaving it out
+  /// unseen, past the most it weighs or behind a hill.
+  bool weighed = false;
   int seenPass = -1;
 
   /// Where it comes in placement: lowest [rank] first, then as the tiles

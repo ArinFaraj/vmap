@@ -511,7 +511,7 @@ class LabelEngine {
     if (!pending || still) {
       for (final st in _frameStates) {
         if (st.placed || st.seenPass < _pass || st.sprite != null) continue;
-        if (!st.candidate.hasText) continue;
+        if (!st.weighed || !st.candidate.hasText) continue;
         if (timeUp()) {
           pending = true;
           break;
@@ -883,6 +883,7 @@ class LabelEngine {
       final order = _queueAt, st = _queue[_queueAt++];
       st
         ..placeOrder = order
+        ..weighed = false
         ..perspective = st.seenPerspective;
       final c = st.candidate;
       _style.stand(c);
@@ -1027,8 +1028,9 @@ class LabelEngine {
         ..sprite = _sprites[key]
         ..spriteKey = key;
     }
-    final sprite = st.sprite;
+    final sprite = st.sprite?..usedPass = _placing;
     st
+      ..weighed = true
       ..scale = sprite == null ? 1 : fontSize / sprite.fontSize
       ..placedSize = fontSize
       ..moveX = 0
