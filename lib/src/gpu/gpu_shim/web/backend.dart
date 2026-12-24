@@ -58,7 +58,7 @@ abstract base class WebBackend {
 
   void checkPipeline(RenderPipeline pipeline);
 
-  void forgetFramebuffers();
+  void forgetFramebuffers(List<Texture> drop);
 }
 
 final WebBackend _backend = createWebGlBackend();
@@ -355,8 +355,10 @@ void checkPipeline(RenderPipeline pipeline) => _backend.checkPipeline(pipeline);
 
 /// Lets go of the framebuffers kept for render targets, which hold their
 /// textures, when those textures are about to go. The ones still drawn
-/// into are made again as they are next used.
-void forgetFramebuffers() => _backend.forgetFramebuffers();
+/// into are made again as they are next used. Those of [drop] are deleted
+/// at once, not when the garbage collector finds them.
+void forgetFramebuffers({List<Texture> drop = const []}) =>
+    _backend.forgetFramebuffers(drop);
 
 /// Submits [commands], a frame's last, and calls [done] once the GPU has
 /// finished them.

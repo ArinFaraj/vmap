@@ -20,10 +20,15 @@ const framesInFlight = 4;
 /// added (flutter/flutter#186526, #192392). The blocks are typed buffers,
 /// so on the web each write reaches WebGL as the floats it is.
 class UniformArena {
+  UniformArena({int blockBytes = 1 << 20})
+    : _blockBytes = kIsWeb ? _webBlockBytes : blockBytes;
+
+  final int _blockBytes;
+
   /// Small on the web: ANGLE copies a whole buffer that draws not yet sent
   /// to the GPU still read when it is written again, which with 1 MB
   /// blocks cost Chrome on Metal 15 ms a frame.
-  static const _blockBytes = kIsWeb ? 16 << 10 : 1 << 20;
+  static const _webBlockBytes = 16 << 10;
   final List<List<gpu.DeviceBuffer>> _blocks = [
     for (var i = 0; i < framesInFlight; i++) [],
   ];
@@ -33,7 +38,11 @@ class UniformArena {
   );
   int _frame = 0, _block = 0, _offset = 0;
 
+  /// The bytes written since the last [reset].
+  int written = 0;
+
   void reset() {
+    written = 0;
     _frame = (_frame + 1) % framesInFlight;
     _block = 0;
     _offset = 0;
@@ -69,6 +78,7 @@ class UniformArena {
       destinationOffsetInBytes: at,
     );
     _offset = at + length;
+    written += length;
     return gpu.BufferView(buffer, offsetInBytes: at, lengthInBytes: length);
   }
 }
@@ -368,6 +378,12 @@ class TileGpu implements RendererTileData {
   /// has not been drawn yet.
   int drawnFrame;
   final _Sending _flat;
+
+  /// The paint the flat layers were last drawn with, and which of the
+  /// paints kept in turn it is of.
+  TileSlots? paints;
+  int paintsKept = -1;
+
   _Sending? _standing;
   List<BuildingGpu> _held = const [];
 
@@ -459,6 +475,17 @@ class TileGpu implements RendererTileData {
     dropBuildings();
     _heap.tiles.remove(this);
   }
+}
+
+/// One tile's slots as written at one scale, by segment, and those written
+/// at another scale before it.
+class TileSlots {
+  TileSlots(this.scale, this.gate, int segments, this.next)
+    : views = List.filled(segments, null);
+
+  final double scale, gate;
+  final List<gpu.BufferView?> views;
+  final TileSlots? next;
 }
 
 /// One building layer's vertices in a [TileGpu.buildingBuffer], from

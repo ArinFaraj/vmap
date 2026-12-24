@@ -9,15 +9,26 @@ import 'gpu_shim/gpu.dart' as gpu;
 /// On Vulkan Impeller keeps the first pass and framebuffer made for a
 /// texture and begins every later pass on it as that one, whatever the
 /// later pass asks for. So a texture has one target for as long as it
-/// lives, and one more shape at most: drawn through [multisampled], which
+/// lives, and one more shape at most: drawn through [_multisampled], which
 /// Impeller keeps apart by its sample count.
 class PassTarget {
-  PassTarget(this.texture, {this.depth, this.keeps = false, this.multisampled});
+  PassTarget(this.texture, {gpu.Texture? depth, this.keeps = false})
+    : _depth = (() => depth),
+      _multisampled = (() => null);
+
+  /// A target whose depth and samples are asked for as the first pass that
+  /// draws with them begins, the same ones each time.
+  PassTarget.asking(
+    this.texture, {
+    required this._depth,
+    required this._multisampled,
+  }) : keeps = false;
 
   final gpu.Texture texture;
 
   /// The depth and stencil of a pass drawn straight into [texture].
-  final gpu.Texture? depth;
+  gpu.Texture? get depth => _depth();
+  final gpu.Texture? Function() _depth;
 
   /// Whether a pass begins with what [texture] held, where it otherwise
   /// begins clear.
@@ -25,13 +36,13 @@ class PassTarget {
 
   /// The samples a multisampled pass draws into and resolves from, and
   /// their depth and stencil.
-  final ({gpu.Texture samples, gpu.Texture depth})? multisampled;
+  final ({gpu.Texture samples, gpu.Texture depth})? Function() _multisampled;
 
   /// A pass into [texture] recorded in [commands], through
-  /// [multisampled] with [multisample].
+  /// [_multisampled] with [multisample].
   gpu.RenderPass begin(gpu.CommandBuffer commands, {bool multisample = false}) {
-    final sampled = multisample ? multisampled : null;
-    final depth = sampled?.depth ?? this.depth;
+    final sampled = multisample ? _multisampled() : null;
+    final depth = sampled?.depth ?? _depth();
     return commands.createRenderPass(
       gpu.RenderTarget.singleColor(
         sampled == null
