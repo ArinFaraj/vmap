@@ -361,6 +361,13 @@ class FramePainter {
       canvas.restore();
       return;
     }
+    if (f.sheet.look != null) {
+      canvas.drawRect(
+        ui.Offset.zero & size,
+        ui.Paint()
+          ..color = ui.Color.fromRGBO(6, 10, 26, view.globeness.clamp(0, 1)),
+      );
+    }
     _unroll(canvas, view);
     final top = Rgba.of(sky.skyColor(_context)) ?? Rgba.transparent;
     if (!_atmosphere.sky(
@@ -630,7 +637,10 @@ class FramePainter {
       ui.Rect.fromLTRB(b.left, b.top, b.right, b.bottom),
       globe,
       blend,
-      f.sheet.light,
+      f.sheet.look == null
+          ? f.sheet.light
+          : const ExtrusionLight(position: [1.15, 210, 0]),
+      thin: f.sheet.look?.thinRim ?? false,
     )) {
       f.waiting = true;
     }

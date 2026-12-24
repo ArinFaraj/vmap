@@ -103,6 +103,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 name, _, changes = rest.partition('/')
                 body = style(name, changes.split(','))
                 kind_type = 'application/json'
+            elif kind == 'planet':
+                body = get(f'{OFM}planet').replace(OFM.encode(), f'{HERE}/ofm/'.encode())
+                kind_type = 'application/json'
             elif kind == 'ofm':
                 body = get(OFM + rest)
             elif kind == 'dem':

@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'look.dart';
 import 'palette.dart';
 
 /// The package's own style as a MapLibre style document, for tiles in the
@@ -8,6 +11,7 @@ Map<String, Object?> builtInStyle(
   required List<String> nameKeys,
 }) {
   final tones = palette.tones;
+  final night = palette.background.computeLuminance() < 0.2;
   String tone(int t) {
     final c = tones[t];
     return 'rgba(${c >> 16 & 255},${c >> 8 & 255},${c & 255},${(c >>> 24) / 255})';
@@ -48,6 +52,8 @@ Map<String, Object?> builtInStyle(
     Object? filter,
     double? minZoom,
     bool caps = true,
+    Object? blur,
+    Object? opacity,
   }) {
     layers.add({
       'id': id,
@@ -61,7 +67,12 @@ Map<String, Object?> builtInStyle(
         ?filter,
       ],
       'layout': {'line-cap': caps ? 'round' : 'butt', 'line-join': 'round'},
-      'paint': {'line-color': tone(color), 'line-width': width},
+      'paint': {
+        'line-color': tone(color),
+        'line-width': width,
+        'line-blur': ?blur,
+        'line-opacity': ?opacity,
+      },
     });
   }
 
@@ -233,8 +244,24 @@ Map<String, Object?> builtInStyle(
   const bridge = ['==', 'brunnel', 'bridge'];
   const ground = ['!=', 'brunnel', 'bridge'];
   final path = ('path', ['==', 'class', 'path'], _path, 13.5);
-  final rail = ('rail', ['in', 'class', 'rail', 'transit'], _rail, null);
+  final rail = ('rail', ['all', ['in', 'class', 'rail', 'transit'], ['!=', 'brunnel', 'tunnel']], _rail, null);
 
+  if (night) {
+    for (final (id, filter, width, minZoom, _, inner) in roads) {
+      final strong = id != 'service' && id != 'minor';
+      if (id == 'service') continue;
+      line(
+        '$id-glow',
+        'transportation',
+        inner,
+        _scaled(width as List<Object>, strong ? 5.5 : 4),
+        minZoom: math.max(minZoom ?? 0, strong ? 9 : 14),
+        blur: _scaled(width, strong ? 4 : 3),
+        opacity: strong ? 0.42 : 0.3,
+        filter: filter,
+      );
+    }
+  }
   for (final (suffix, level) in [('', ground), ('-bridge', bridge)]) {
     for (final (id, filter, width, minZoom, casing, _) in roads) {
       line(
@@ -356,6 +383,34 @@ Map<String, Object?> builtInStyle(
       },
     });
   }
+
+  layers.add({
+    'id': 'building-3d',
+    'type': 'fill-extrusion',
+    'source': 'openmaptiles',
+    'source-layer': 'building',
+    'minzoom': 14,
+    'filter': [
+      '!=',
+      ['get', 'hide_3d'],
+      true,
+    ],
+    'paint': {
+      'fill-extrusion-color': [
+        'interpolate',
+        ['linear'],
+        ['get', 'render_height'],
+        0,
+        night ? '#8d93a8' : '#f3ece1',
+        60,
+        night ? '#8a94b0' : '#eeeae4',
+        200,
+        night ? '#8c9cc0' : '#e6ebf1',
+      ],
+      'fill-extrusion-height': ['get', 'render_height'],
+      'fill-extrusion-base': ['get', 'render_min_height'],
+    },
+  });
 
   Object place(Object filter) => [
     'all',
@@ -515,12 +570,107 @@ Map<String, Object?> builtInStyle(
 
   return {
     'version': 8,
+    'metadata': {
+      MapLook.key: night ? _night : _day,
+    },
+    'projection': {
+      'type': [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        5,
+        'vertical-perspective',
+        6.5,
+        'mercator',
+      ],
+    },
+    'light': {
+      'anchor': 'map',
+      'position': [1, night ? 140 : 256, night ? 42 : 50],
+      'intensity': 0.45,
+      'color': night ? '#9fb4e8' : '#fff4e2',
+    },
+    'sky': night
+        ? {
+            'sky-color': '#060a1a',
+            'horizon-color': _fromSpace('#443f63'),
+            'fog-color': '#2c3055',
+            'sky-horizon-blend': 0.45,
+            'horizon-fog-blend': 0.6,
+            'fog-ground-blend': 0.4,
+            'atmosphere-blend': _air,
+          }
+        : {
+            'sky-color': _fromSpace('#5ba6ea'),
+            'horizon-color': _fromSpace('#f2efe8'),
+            'fog-color': '#dbe5ec',
+            'sky-horizon-blend': 0.42,
+            'horizon-fog-blend': 0.6,
+            'fog-ground-blend': 0.4,
+            'atmosphere-blend': _air,
+          },
     'sources': {
       'openmaptiles': {'type': 'vector', 'url': tileJsonUrl},
     },
     'layers': layers,
   };
 }
+
+const _air = [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  5,
+  0.8,
+  8,
+  0,
+];
+
+List<Object> _fromSpace(String color) => [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  5,
+  '#070d20',
+  7,
+  color,
+];
+
+const _day = <String, Object?>{
+  'sun': [1.08, 0.94, 0.74],
+  'sky': [0.33, 0.39, 0.51],
+  'bounce': [0.26, 0.26, 0.27],
+  'shade': '#1c2a4a',
+  'window': [0, 0, 0],
+  'shadow': 0.46,
+  'occlusion': 0.5,
+  'windows': 0,
+  'haze': 1,
+  'haze-from': 1.5,
+  'haze-to': 3.8,
+  'thin-rim': true,
+};
+
+const _night = <String, Object?>{
+  'sun': [0.10, 0.13, 0.22],
+  'sky': [0.055, 0.075, 0.15],
+  'bounce': [0.05, 0.05, 0.08],
+  'shade': '#02040c',
+  'window': [1.0, 0.72, 0.38],
+  'shadow': 0.3,
+  'occlusion': 0.25,
+  'windows': 0.3,
+  'haze': 1,
+  'haze-from': 1.3,
+  'haze-to': 3.8,
+  'thin-rim': true,
+};
+
+List<Object> _scaled(List<Object> stops, double by) => [
+  ...stops.take(3),
+  for (var i = 3; i < stops.length; i++)
+    i.isEven ? (stops[i] as num) * by : stops[i],
+];
 
 /// A width that grows evenly through a pinch: geometric between stops.
 List<Object> _stops(List<num> zooms, List<num> values) => [

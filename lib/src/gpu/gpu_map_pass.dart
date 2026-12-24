@@ -12,6 +12,7 @@ import '../tiles/built_tile.dart';
 import '../tiles/gpu_geometry.dart';
 import '../tiles/gpu_stream.dart';
 import '../tiles/tiles.dart';
+import 'city_light.dart';
 import 'gpu_buffers.dart';
 import 'gpu_device.dart';
 import 'gpu_shim/gpu.dart' as gpu;
@@ -81,6 +82,9 @@ class MapPass {
   /// The globe the tiles are laid on, or null on the flat map and in the
   /// drape's slots.
   Globe? globe;
+
+  /// The style's own light on buildings, or null for MapLibre's.
+  CityLight? city;
 
   /// The source whose tiles' numbers are in the stencil, or -1.
   int _marked = -1;
@@ -563,6 +567,11 @@ class MapPass {
   /// MapLibre draws them, in this pass: their depth alone first, then their
   /// colour where it is the nearest, each pixel once, so the walls behind
   /// do not show through those in front.
+  void layLight() {
+    city?.layGround(_device, renderPass);
+    _marked = -1;
+  }
+
   void drawBuildings(ExtrusionLayer layer, {double opacity = 1}) {
     if (opacity >= 1) {
       _drawBuildings(layer, _Walls.whole, 1);
@@ -626,7 +635,9 @@ class MapPass {
       if (standIn) _mark(source);
       renderPass
         ..clearBindings()
-        ..bindPipeline(_device.pipelines.buildings)
+        ..bindPipeline(
+          city == null ? _device.pipelines.buildings : _device.pipelines.city,
+        )
         // As MapLibre, walls facing away are not drawn, so they do not show
         // through a pattern's clear parts.
         ..setCullMode(gpu.CullMode.backFace)
@@ -653,11 +664,15 @@ class MapPass {
               ),
             );
       }
-      _device.sprites.bindBuildings(
-        renderPass,
-        _device.pipelines,
-        _device.host,
-      );
+      if (city case final city?) {
+        city.bindBuildings(_device, renderPass);
+      } else {
+        _device.sprites.bindBuildings(
+          renderPass,
+          _device.pipelines,
+          _device.host,
+        );
+      }
       _drawBuildingsOf(layer, ideal, opacity);
       _drawBuildingsOf(layer, alone, opacity);
       _drawBuildingsOf(layer, far, opacity);
@@ -768,10 +783,13 @@ class MapPass {
         _device.host,
         _frame.terrain,
         d.tile.id,
+        city: city != null,
       );
       final unit = d.size / tileExtent;
       renderPass.bindUniform(
-        _device.pipelines.buildingTile,
+        city == null
+            ? _device.pipelines.buildingTile
+            : _device.pipelines.cityTile,
         host.emplace(
           _device.blocks.buildingTile(
             view.globe,
@@ -786,6 +804,7 @@ class MapPass {
           ),
         ),
       );
+      city?.bindPlace(_device, renderPass, d);
       for (final b in data.buildings) {
         if (b.extrusion.bucket != layer.bucket) continue;
         _device.blocks.times(
@@ -796,12 +815,14 @@ class MapPass {
           d.top + my,
           opacity,
         );
-        renderPass
-          ..bindUniform(
-            _device.pipelines.buildingFrame,
-            host.emplace(_device.blocks.frameBytes),
-          )
-          ..bindUniform(
+        renderPass.bindUniform(
+          city == null
+              ? _device.pipelines.buildingFrame
+              : _device.pipelines.cityFrame,
+          host.emplace(_device.blocks.frameBytes),
+        );
+        if (city == null) {
+          renderPass.bindUniform(
             _device.pipelines.buildingPatterns,
             host.emplace(
               _device.sprites.patternsOf(
@@ -813,6 +834,7 @@ class MapPass {
               ),
             ),
           );
+        }
         final extrusion = b.extrusion;
         if (extrusion.indexCount == 0) continue;
         renderPass.bindVertexBuffer(

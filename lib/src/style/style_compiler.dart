@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../tiles/cluster.dart';
 import 'expr.dart';
 import '../net/net.dart';
+import 'look.dart';
 import 'raster_style.dart';
 import 'style_model.dart';
 import 'style_layers.dart';
@@ -69,6 +70,7 @@ class StyleCompiler {
       sky: json['sky'] == null ? null : SkyPaint.of(json['sky']),
       projection: StyleProjection.of(json['projection']),
       light: ExtrusionLight.of(json['light']),
+      look: MapLook.of(json['metadata']),
       layerOpacity: _layerOpacity,
       aboveLabels: _aboveLabels,
       backgrounds: _backgrounds,

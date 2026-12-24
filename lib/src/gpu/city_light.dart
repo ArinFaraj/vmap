@@ -1,0 +1,368 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import '../render/map_renderer.dart';
+import '../style/expr.dart';
+import '../style/look.dart';
+import '../style/style_model.dart';
+import '../terrain/terrain.dart' show perMetreAt;
+import '../tiles/built_tile.dart' show tileExtent;
+import '../tiles/tiles.dart';
+import 'gpu_device.dart';
+import 'gpu_shim/gpu.dart' as gpu;
+import 'pass_target.dart';
+
+/// The light of a style with a [MapLook] on its buildings and flat ground.
+///
+/// The buildings around the view are drawn into a light map of four
+/// quarters: how high they stand as the sun sees them, near and far, and as
+/// seen from straight above, near and far. A second one a quarter of its
+/// size is made from it: how open the sky is, and the ground's soft
+/// shadows. Both are held to the ground and made again only when the view
+/// leaves them or a tile comes or goes, so a moving frame just reads them.
+class CityLight {
+  static const width = int.fromEnvironment(
+    'VMAP_LIGHT_MAP',
+    defaultValue: 2048,
+  );
+  static const _softWidth = width ~/ 2;
+
+  /// The far map's span over the near one's.
+  static const _farther = 4.0;
+
+  PassTarget? _cast, _soft;
+  double _nearX = 0, _nearY = 0, _farX = 0, _farY = 0, _half = 0;
+  Object? _key;
+  bool _mapped = false;
+
+  /// Times the light map was made, for the bench.
+  static int made = 0;
+
+  final Float32List _look = Float32List(36);
+  late final ByteData _lookBytes = ByteData.sublistView(_look);
+  final Float32List _screen = Float32List(12);
+  late final ByteData _screenBytes = ByteData.sublistView(_screen);
+  final Float32List _place = Float32List(4);
+  late final ByteData _placeBytes = ByteData.sublistView(_place);
+  final Float32List _info = Float32List(8);
+  late final ByteData _infoBytes = ByteData.sublistView(_info);
+
+  late double _world, _originX, _originY, _perMetre;
+
+  static final _nearest = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.nearest,
+    magFilter: gpu.MinMagFilter.nearest,
+    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  );
+  static final _linear = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.linear,
+    magFilter: gpu.MinMagFilter.linear,
+    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  );
+
+  /// Readies the light for frame [f], drawing the light map into [buffers]
+  /// when it has to be made again. Always true.
+  bool update(
+    GpuDevice device,
+    List<gpu.CommandBuffer> buffers,
+    RenderFrame f,
+    Float64List clip,
+  ) {
+    final RenderFrame(:view, :sheet, :origin) = f;
+    final look = sheet.look!;
+    _world = view.worldSize;
+    _originX = origin.dx;
+    _originY = origin.dy;
+    _perMetre = perMetreAt(view);
+
+    final span = 1000 / _world;
+    final half = math.pow(2, (math.log(span) / math.ln2 * 2).ceil() / 2) as double;
+    final step = half / 4;
+    double snap(double v) => (v / step).roundToDouble() * step;
+    final turn = view.bearing * math.pi / 180;
+    final ahead = math.sin(view.pitch * math.pi / 180);
+    final fx = math.sin(turn) * ahead, fy = -math.cos(turn) * ahead;
+    _half = half;
+    _nearX = snap(view.centerX + fx * half * 0.35);
+    _nearY = snap(view.centerY + fy * half * 0.35);
+    _farX = snap(view.centerX + fx * half * _farther * 0.75);
+    _farY = snap(view.centerY + fy * half * _farther * 0.75);
+
+    final (sx, sy, sz) = sheet.light.direction(view.bearing);
+    final length = math.sqrt(sx * sx + sy * sy + sz * sz);
+    final sun = (sx / length, sy / length, sz / length);
+
+    final layers = [
+      for (final e in sheet.extrusions)
+        if (f.styleZoom >= e.minZoom && f.styleZoom < e.maxZoom) e,
+    ];
+    final tiles = <TileDraw>{
+      for (final e in layers)
+        for (final source in [f.ideal, f.fallback, f.farBuildings?.tiles])
+          if (source != null)
+            for (final d in source[sheet.buckets[e.bucket].source])
+              if (d.tile.extrusions.isNotEmpty && device.drawn(d) != null) d,
+    };
+    _mapped = width > 0 && tiles.isNotEmpty;
+    if (_mapped) {
+      final key = Object.hash(
+        _half,
+        _nearX,
+        _nearY,
+        _farX,
+        _farY,
+        sun,
+        Object.hashAllUnordered(
+          tiles.map((d) => identityHashCode(d.tile)),
+        ),
+      );
+      if (key != _key) {
+        _key = key;
+        made++;
+        _make(device, buffers, layers, tiles, sun);
+      }
+    }
+    _write(look, sun, f, clip);
+    return true;
+  }
+
+  void _targets(GpuDevice device) {
+    if (_cast != null) return;
+    gpu.Texture texture(int width) => gpu.gpuContext.createTexture(
+      gpu.StorageMode.devicePrivate,
+      width,
+      width,
+      format: gpu.PixelFormat.r8g8b8a8UNormInt,
+    );
+    _cast = PassTarget(
+      texture(width),
+      depth: device.scratch(
+        width,
+        width,
+        gpu.gpuContext.defaultDepthStencilFormat,
+        1,
+      ),
+    );
+    _soft = PassTarget(texture(_softWidth));
+  }
+
+  void _make(
+    GpuDevice device,
+    List<gpu.CommandBuffer> buffers,
+    List<ExtrusionLayer> layers,
+    Set<TileDraw> tiles,
+    (double, double, double) sun,
+  ) {
+    _targets(device);
+    final GpuDevice(pipelines: p, :host) = device;
+    final commands = gpu.gpuContext.createCommandBuffer();
+    buffers.add(commands);
+    final pass = _cast!.begin(commands)
+      ..bindPipeline(p.cast)
+      ..setCullMode(gpu.CullMode.none)
+      ..setColorBlendEnable(false)
+      ..setDepthWriteEnable(true)
+      ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
+      ..setStencilConfig(gpu.StencilConfig());
+    final buckets = {for (final l in layers) l.bucket};
+    const quarter = width ~/ 2;
+    for (var q = 0; q < 4; q++) {
+      final far = q.isOdd, low = q >= 2;
+      final span = far ? _half * _farther : _half;
+      final cx = far ? _farX : _nearX, cy = far ? _farY : _nearY;
+      final x = far ? quarter : 0, y = low ? quarter : 0;
+      pass
+        ..setViewport(
+          gpu.Viewport(x: x, y: y, width: quarter, height: quarter),
+        )
+        ..setScissor(gpu.Scissor(x: x, y: y, width: quarter, height: quarter));
+      for (final d in tiles) {
+        final unit = d.size / tileExtent / _world / span;
+        final left = ((d.left + _originX) / _world - cx) / span;
+        final top = ((d.top + _originY) / _world - cy) / span;
+        final size = d.size / _world / span;
+        if (left > 1.6 || top > 1.6 || left + size < -1.6 || top + size < -1.6) {
+          continue;
+        }
+        _info
+          ..[0] = left
+          ..[1] = top
+          ..[2] = unit
+          ..[3] = _perMetre / _world / span
+          ..[4] = low ? 0 : sun.$1 / sun.$3
+          ..[5] = low ? 0 : sun.$2 / sun.$3
+          ..[6] = 0
+          ..[7] = 0;
+        pass.bindUniform(p.castInfo, host.emplace(_infoBytes));
+        final data = device.drawn(d)!;
+        for (final b in data.buildings) {
+          final e = b.extrusion;
+          if (!buckets.contains(e.bucket) || e.indexCount == 0) continue;
+          pass
+            ..bindVertexBuffer(
+              gpu.BufferView(
+                data.buffer!,
+                offsetInBytes: b.offset,
+                lengthInBytes: e.vertexBytes,
+              ),
+            )
+            ..bindIndexBuffer(
+              gpu.BufferView(
+                data.indexBuffer!,
+                offsetInBytes: b.indexOffset,
+                lengthInBytes: e.indexCount * e.indexSize,
+              ),
+              e.indexSize == 2 ? gpu.IndexType.int16 : gpu.IndexType.int32,
+            )
+            ..drawIndexed(e.indexCount);
+        }
+      }
+    }
+    _soften(device, buffers, sun);
+  }
+
+  void _soften(
+    GpuDevice device,
+    List<gpu.CommandBuffer> buffers,
+    (double, double, double) sun,
+  ) {
+    final GpuDevice(pipelines: p, :host) = device;
+    final commands = gpu.gpuContext.createCommandBuffer();
+    buffers.add(commands);
+    final pass = _soft!.begin(commands)
+      ..bindPipeline(p.soften)
+      ..setCullMode(gpu.CullMode.none)
+      ..setColorBlendEnable(false)
+      ..bindVertexBuffer(
+        gpu.BufferView(p.screen, offsetInBytes: 0, lengthInBytes: 48),
+      )
+      ..bindTexture(p.softenCast, _cast!.texture, sampler: _nearest);
+    const quarter = _softWidth ~/ 2;
+    for (var q = 0; q < 4; q++) {
+      final far = q.isOdd, low = q >= 2;
+      final span = far ? _half * _farther : _half;
+      final x = far ? quarter : 0, y = low ? quarter : 0;
+      _info
+        ..[0] = low ? 1 : 0
+        ..[1] = _perMetre / _world / span * (width / 4)
+        ..[2] = width.toDouble()
+        ..[3] = 0.045 / sun.$3
+        ..[4] = far ? 0.5 : 0
+        ..[5] = low ? 0 : 0.5
+        ..[6] = 0.5
+        ..[7] = 0.5;
+      pass
+        ..setViewport(
+          gpu.Viewport(x: x, y: y, width: quarter, height: quarter),
+        )
+        ..setScissor(gpu.Scissor(x: x, y: y, width: quarter, height: quarter))
+        ..bindUniform(p.softenInfo, host.emplace(_infoBytes))
+        ..draw(6);
+    }
+  }
+
+  void _write(
+    MapLook look,
+    (double, double, double) sun,
+    RenderFrame f,
+    Float64List clip,
+  ) {
+    final view = f.view;
+    final haze = Rgba.of(f.sheet.sky!.fogColor(f.context)) ?? look.shade;
+    final metre = _perMetre / _world / _half;
+    final hazy = ((view.pitch - 20) / 25).clamp(0.0, 1.0);
+    _look.setAll(0, [
+      sun.$1, sun.$2, sun.$3, look.shadow, //
+      ...look.sun, metre,
+      ...look.sky, look.occlusion,
+      ...look.bounce, 0,
+      haze.r, haze.g, haze.b, look.haze * hazy,
+      look.hazeFrom, look.hazeTo, 1 / 260, 0,
+      1 / _farther,
+      (_nearX - _farX) / (_half * _farther),
+      (_nearY - _farY) / (_half * _farther),
+      width.toDouble(),
+      ...look.window, look.windows,
+      look.shade.r, look.shade.g, look.shade.b, _mapped ? 1 : 0,
+    ]);
+    // The clip space of ground at height zero is a 3 by 3 matrix, which
+    // turned round takes the screen to the ground.
+    final a = clip[0], b = clip[4], c = clip[12];
+    final d = clip[1], e = clip[5], g = clip[13];
+    final h = clip[3], i = clip[7], j = clip[15];
+    final det = a * (e * j - g * i) - b * (d * j - g * h) + c * (d * i - e * h);
+    final x = [e * j - g * i, c * i - b * j, b * g - c * e];
+    final y = [g * h - d * j, a * j - c * h, c * d - a * g];
+    final w = [d * i - e * h, b * h - a * i, a * e - b * d];
+    final perPixel = 1 / _world / _half;
+    final offX = (_originX / _world - _nearX) / _half;
+    final offY = (_originY / _world - _nearY) / _half;
+    for (var k = 0; k < 3; k++) {
+      _screen
+        ..[k] = (x[k] * perPixel + w[k] * offX) / det
+        ..[4 + k] = (y[k] * perPixel + w[k] * offY) / det
+        ..[8 + k] = w[k] / det;
+    }
+  }
+
+  void _bindMaps(
+    GpuDevice device,
+    gpu.RenderPass pass, {
+    required gpu.UniformSlot look,
+    required gpu.UniformSlot soft,
+    gpu.UniformSlot? cast,
+  }) {
+    final blank = device.sprites.blank;
+    pass
+      ..bindUniform(look, device.host.emplace(_lookBytes))
+      ..bindTexture(soft, _soft?.texture ?? blank, sampler: _linear);
+    if (cast != null) {
+      pass.bindTexture(cast, _cast?.texture ?? blank, sampler: _nearest);
+    }
+  }
+
+  /// Lays shadows, occlusion and haze over the flat ground drawn in [pass].
+  void layGround(GpuDevice device, gpu.RenderPass pass) {
+    final p = device.pipelines;
+    pass
+      ..clearBindings()
+      ..bindPipeline(p.light)
+      ..setCullMode(gpu.CullMode.none)
+      ..setDepthWriteEnable(false)
+      ..setDepthCompareOperation(gpu.CompareFunction.always)
+      ..setStencilConfig(gpu.StencilConfig())
+      ..setColorBlendEnable(true)
+      ..setColorBlendEquation(overBlend)
+      ..bindVertexBuffer(
+        gpu.BufferView(p.screen, offsetInBytes: 0, lengthInBytes: 48),
+      )
+      ..bindUniform(p.lightScreen, device.host.emplace(_screenBytes));
+    _bindMaps(device, pass, look: p.lightLook, soft: p.lightSoft);
+    pass
+      ..draw(6)
+      ..clearBindings();
+  }
+
+  void bindBuildings(GpuDevice device, gpu.RenderPass pass) => _bindMaps(
+    device,
+    pass,
+    look: device.pipelines.cityLook,
+    soft: device.pipelines.citySoft,
+    cast: device.pipelines.cityCast,
+  );
+
+  void bindPlace(GpuDevice device, gpu.RenderPass pass, TileDraw d) {
+    final unit = d.size / tileExtent;
+    _place
+      ..[0] = ((d.left + _originX) / _world - _nearX) / _half
+      ..[1] = ((d.top + _originY) / _world - _nearY) / _half
+      ..[2] = unit / _world / _half
+      ..[3] = unit / _perMetre;
+    pass.bindUniform(
+      device.pipelines.cityPlace,
+      device.host.emplace(_placeBytes),
+    );
+  }
+}

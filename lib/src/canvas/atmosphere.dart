@@ -21,8 +21,9 @@ class Atmosphere {
     ui.Rect area,
     Globe globe,
     double blend,
-    ExtrusionLight light,
-  ) {
+    ExtrusionLight light, {
+    bool thin = false,
+  }) {
     final (cx, cy, cz) = globe.viewCentre;
     final amount = blend * globe.transition * _altitudeBlend(globe);
     if (amount <= 0) return true;
@@ -42,6 +43,7 @@ class Atmosphere {
     set(cz);
     set(globe.radius);
     set(amount.clamp(0, 1).toDouble());
+    set(thin ? 1 : 0);
     canvas.drawRect(area, _paint..shader = shader);
     return true;
   }
