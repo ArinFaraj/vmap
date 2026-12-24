@@ -76,9 +76,11 @@ class BuiltLabel {
 class BuiltTile {
   BuiltTile(this.meshes, this.labels, [this.extrusions = const [], this.gpu]);
 
-  /// The tile's fill and line layers for the GPU renderer, when asked for.
+  /// The tile's fill, line and circle layers for the GPU renderer, when it
+  /// was built for that and has any; then [meshes] is empty.
   final GpuStream? gpu;
 
+  /// The same layers for the canvas.
   final List<BuiltMesh> meshes;
   final List<BuiltLabel> labels;
   final List<BuiltExtrusion> extrusions;

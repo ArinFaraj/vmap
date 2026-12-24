@@ -25,16 +25,19 @@ import 'typed_buffer.dart';
 /// shaders, which have no integers, unpack them:
 /// - x, as [GpuGeometry.packPosition] codes it, and above it the wall's
 ///   gradient in 127ths;
-/// - y the same way, and above it one more than the index of the building's
-///   pattern, zero for none;
+/// - y the same way, and above it the low 7 bits of the way the wall faces,
+///   all of it negative when that has its highest bit, the tenth;
 /// - the height in metres;
 /// - the colour as red plus 256 green plus 65536 blue, from 0 to 255 each,
-///   or for a patterned building how far round it the wall's end is, in
-///   tile units;
+///   or for a patterned building minus one, minus how far round it the
+///   wall's end is in eighths of a tile unit, and minus the index of its
+///   pattern times 2^18;
 /// - the middle of its polygon, which raised ground lifts it from, x and y
-///   in twos of a tile unit plus 1024, the second times 4096;
-/// - the wall's outward normal, x and y in 2047ths plus 2047, the second
-///   times 4096, zero on a roof.
+///   in fours of a tile unit plus 512, the second times 2048, and above
+///   them the 2 bits left of the way the wall faces.
+///
+/// The way a wall faces is its outward normal's angle, one more than how
+/// many of [turns] it is round from x towards y, and zero on a roof.
 ///
 /// [indices] are their triangles, three each: a wall is two triangles over
 /// its four corners, a roof shares its points. Both are empty for a
@@ -48,23 +51,19 @@ class BuiltExtrusion extends GpuGeometry {
     this.info,
     super.vertices,
     super.indices,
-    this.parts,
     this.index, [
     this.patterns = const [],
   ]);
-
-  /// Per draw, [partLength] numbers: first index, index count and the vertex
-  /// its indices count from.
-  final Int32List parts;
-
-  static const partLength = 3;
 
   /// The buildings by where they stand, for what hides labels.
   final BuildingIndex index;
 
   int get vertexCount => vertexBytes ~/ (floatsPerVertex * 4);
 
-  static const floatsPerVertex = 6;
+  static const floatsPerVertex = 5;
+
+  /// How many ways a wall can face, the four along the axes among them.
+  static const turns = 1020;
 
   /// The sprite images the buildings are covered in.
   final List<String> patterns;
@@ -102,7 +101,7 @@ class BuiltExtrusion extends GpuGeometry {
     pack(index.cellItems),
     pack(index.cellTallest),
     patterns,
-    parts,
+    indexSize,
   ];
 
   static BuiltExtrusion fromMessage(List<Object?> m) {
@@ -113,8 +112,7 @@ class BuiltExtrusion extends GpuGeometry {
       unpackFloats(m[3]!),
       ownFloats(unpackFloats(m[4]!)),
       unpackFloats(m[5]!),
-      unpackShorts(m[6]!),
-      ownInts(m[12]! as Int32List),
+      unpackIndices(m[6]!, m[12]! as int),
       BuildingIndex(
         ownFloats(unpackFloats(m[7]!)),
         ownFloats(unpackFloats(m[8]!)),
@@ -336,7 +334,6 @@ class ExtrusionBuilder {
       info,
       writer.out.takeVertices(),
       writer.out.takeIndices(),
-      writer.finish(),
       BuildingIndex.of(walls, info),
       List.of(_patterns),
     );
@@ -365,30 +362,30 @@ class ExtrusionBuilder {
         final x0 = _walls[j * 4], y0 = _walls[j * 4 + 1];
         final x1 = _walls[j * 4 + 2], y1 = _walls[j * 4 + 3];
         if (x0 == x1 && y0 == y1) continue;
-        final n0 = _BuildingWriter.normal(_normals[j * 4], _normals[j * 4 + 1]);
-        final n1 = _BuildingWriter.normal(
-          _normals[j * 4 + 2],
-          _normals[j * 4 + 3],
-        );
+        final n = j * 4;
+        final n0 = _BuildingWriter.turn(_normals[n], _normals[n + 1]);
+        final n1 =
+            _normals[n] == _normals[n + 2] && _normals[n + 1] == _normals[n + 3]
+            ? n0
+            : _BuildingWriter.turn(_normals[n + 2], _normals[n + 3]);
         final e0 = pattern > 0 ? _edges[j * 2] : rgb;
         final e1 = pattern > 0 ? _edges[j * 2 + 1] : rgb;
         final middle = _BuildingWriter.middle(
           _wallMiddles[j * 2],
           _wallMiddles[j * 2 + 1],
         );
-        writer.reserve(4);
         final a = writer.vertex(x0, y0, bottom, low, pattern, e0, middle, n0);
         final b = writer.vertex(x1, y1, bottom, low, pattern, e1, middle, n1);
         final c = writer.vertex(x1, y1, top, high, pattern, e1, middle, n1);
         final d = writer.vertex(x0, y0, top, high, pattern, e0, middle, n0);
-        writer
+        writer.out
           ..triangle(a, b, c)
           ..triangle(a, c, d);
       }
       final firstRoof = _info[i + 6].toInt(), roofs = _info[i + 7].toInt();
       int corner(int j) {
         final v = _indices[j].toInt();
-        if (roofVertex[v] < writer.base) {
+        if (roofVertex[v] < 0) {
           roofVertex[v] = writer.vertex(
             _roof[v * 2],
             _roof[v * 2 + 1],
@@ -400,15 +397,14 @@ class ExtrusionBuilder {
               _roofMiddles[v * 2],
               _roofMiddles[v * 2 + 1],
             ),
-            _BuildingWriter.up,
+            0,
           );
         }
         return roofVertex[v];
       }
 
       for (var j = firstRoof; j < firstRoof + roofs; j += 3) {
-        writer.reserve(3);
-        writer.triangle(corner(j), corner(j + 1), corner(j + 2));
+        writer.out.triangle(corner(j), corner(j + 1), corner(j + 2));
       }
     }
     return writer;
@@ -486,65 +482,47 @@ class ExtrusionBuilder {
     }
     final v = cut.vertices, order = cut.indices;
     final writer = _BuildingWriter(cut.vertexCount, order.length);
-    for (final (from, to, lowest, end) in indexRuns(order)) {
-      writer.reserve(end - lowest);
-      final base = writer.count - lowest;
-      for (var o = lowest * _loose; o < end * _loose; o += _loose) {
-        writer.vertex(
-          v[o],
-          v[o + 1],
-          v[o + 2],
-          v[o + 3],
-          v[o + 4].round(),
-          v[o + 5],
-          _BuildingWriter.middle(v[o + 8], v[o + 9]),
-          _BuildingWriter.normal(v[o + 6], v[o + 7]),
-        );
-      }
-      for (var i = from; i < to; i += 3) {
-        writer.triangle(
-          base + order[i],
-          base + order[i + 1],
-          base + order[i + 2],
-        );
-      }
+    for (var o = 0; o < v.length; o += _loose) {
+      writer.vertex(
+        v[o],
+        v[o + 1],
+        v[o + 2],
+        v[o + 3],
+        v[o + 4].round(),
+        v[o + 5],
+        _BuildingWriter.middle(v[o + 8], v[o + 9]),
+        _BuildingWriter.turn(v[o + 6], v[o + 7]),
+      );
+    }
+    for (final i in order) {
+      writer.out.index(i);
     }
     return writer;
   }
 }
 
-/// Writes a [BuiltExtrusion]'s packed vertices and its indices, starting a
-/// part where the vertices one draw can name run out.
+/// Writes a [BuiltExtrusion]'s packed vertices and its indices.
 class _BuildingWriter {
   _BuildingWriter(int vertices, int indices)
-    : out = GeometryWriter(vertices * BuiltExtrusion.floatsPerVertex, indices);
+    : out = GeometryWriter(BuiltExtrusion.floatsPerVertex, vertices, indices);
 
   final GeometryWriter out;
-  final List<int> _parts = [];
-  int count = 0;
 
-  /// The vertex the part being written counts from.
-  int base = 0;
-  int _from = 0;
-
-  /// A roof's [normal].
-  static final double up = normal(0, 0);
-
-  static double normal(double x, double y) {
-    int q(double v) => (v * 2047).round().clamp(-2047, 2047) + 2047;
-    return (q(x) + q(y) * 4096).toDouble();
+  /// The way the normal ([x], [y]) faces, zero for a roof's.
+  static int turn(double x, double y) {
+    if (x == 0 && y == 0) return 0;
+    const turns = BuiltExtrusion.turns;
+    return (math.atan2(y, x) / (2 * math.pi) * turns).round() % turns + 1;
   }
 
-  static double middle(double x, double y) {
-    int q(double v) => (v / 2).round().clamp(-1024, 3071) + 1024;
-    return (q(x) + q(y) * 4096).toDouble();
+  static int middle(double x, double y) {
+    int q(double v) => (v / 4).round().clamp(-512, 1535) + 512;
+    return q(x) + q(y) * 2048;
   }
 
-  /// Makes room in one part for [vertices] more.
-  void reserve(int vertices) {
-    if (count - base + vertices > GpuGeometry.maxVertices) _end();
-  }
-
+  /// Adds a vertex and returns its number. [fourth] is its colour, or how
+  /// far round the building it is when [pattern], one more than the index
+  /// of its pattern, is not zero.
   int vertex(
     double x,
     double y,
@@ -552,40 +530,25 @@ class _BuildingWriter {
     double shade,
     int pattern,
     double fourth,
-    double middle,
-    double normal,
+    int middle,
+    int turn,
   ) {
     const codes = GpuGeometry.positionCodes;
     final gradient = (shade * 127).round().clamp(0, 127);
+    final row = GpuGeometry.packPosition(y) + turn % 128 * codes;
     out
       ..add4(
         (GpuGeometry.packPosition(x) + gradient * codes).toDouble(),
-        (GpuGeometry.packPosition(y) + math.min(pattern, 127) * codes)
-            .toDouble(),
+        (turn >= 512 ? -row : row).toDouble(),
         z,
-        fourth,
+        pattern == 0
+            ? fourth
+            : -1.0 -
+                  (fourth * 8).round() -
+                  (math.min(pattern, 63) - 1) * 262144,
       )
-      ..add(middle)
-      ..add(normal);
-    return count++;
-  }
-
-  void triangle(int a, int b, int c) => out
-    ..index(a - base)
-    ..index(b - base)
-    ..index(c - base);
-
-  void _end() {
-    if (out.indexCount > _from) {
-      _parts.addAll([_from, out.indexCount - _from, base]);
-    }
-    _from = out.indexCount;
-    base = count;
-  }
-
-  Int32List finish() {
-    _end();
-    return Int32List.fromList(_parts);
+      ..add((middle + turn ~/ 128 % 4 * 4194304).toDouble());
+    return out.vertexCount - 1;
   }
 }
 

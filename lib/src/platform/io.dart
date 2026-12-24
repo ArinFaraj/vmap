@@ -277,6 +277,12 @@ Float32List unpackFloats(Object packed) =>
 Uint16List unpackShorts(Object packed) =>
     (packed as TransferableTypedData).materialize().asUint16List();
 
+/// Indices of [size] bytes each, 2 or 4.
+TypedDataList<int> unpackIndices(Object packed, int size) {
+  final bytes = (packed as TransferableTypedData).materialize();
+  return size == 2 ? bytes.asUint16List() : bytes.asUint32List();
+}
+
 Uint8List unpackBytes(Object packed) =>
     (packed as TransferableTypedData).materialize().asUint8List();
 

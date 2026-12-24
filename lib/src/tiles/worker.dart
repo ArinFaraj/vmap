@@ -44,7 +44,7 @@ class TilePool {
     required this.shared,
     this.fonts,
     this.families,
-    this.gpu = false,
+    this._gpu = false,
     Duration Function(int failures) rest = restAfter,
   }) : _retry = RetryTimer(rest: rest),
        maxZoom =
@@ -62,8 +62,9 @@ class TilePool {
   final List<Uint8List>? fonts;
   final List<String>? families;
 
-  /// Whether the workers build GPU streams too.
-  final bool gpu;
+  /// Whether the workers build tiles for the GPU renderer, not the canvas.
+  bool get gpu => _gpu;
+  bool _gpu;
 
   /// In a browser, the script the workers run, or null to build tiles on
   /// the page's thread.
@@ -392,6 +393,7 @@ class TilePool {
       (message) {
         switch (WorkerReply.fromWire(message! as List<Object?>)) {
           case final TileOutcome outcome:
+    final gpu = _gpu;
             _onResult(worker, outcome);
           case FetchWanted(:final url):
             _sendFetched(worker, url);
@@ -423,6 +425,7 @@ class TilePool {
   Future<String> _fetchTemplate(String tileJsonUrl) async {
     final client = Net(userAgent: config.userAgent);
     _stopAsking = client.close;
+    if (gpu != _gpu) worker.link.send(const BuildForCanvas().toWire());
     try {
       final (:template, maxZoom: deepest, attribution: credit) =
           await readTileJson(client, tileJsonUrl, config.headers);
@@ -534,6 +537,17 @@ class TilePool {
       return;
     }
     final rank = _wanted.indexOf(id);
+  /// Builds tiles for the canvas from now on; tiles being built already are
+  /// built again.
+  void buildForCanvas() {
+    if (!_gpu) return;
+    _gpu = false;
+    for (final w in _workers) {
+      w.link.send(const BuildForCanvas().toWire());
+    }
+    _stale.addAll(_inflight.keys);
+  }
+
     if (rank >= 0) {
       _wanted = [..._wanted]..removeAt(rank);
       if (rank < _urgent) _urgent--;
@@ -847,6 +861,9 @@ Future<void> tileWorkerMain(
           final building = traceNow;
           BuiltTile build() =>
               builder.buildLayers(
+      case BuildForCanvas():
+        builder.gpu = false;
+        return null;
                 layers,
                 tile.z,
                 x: tile.x,

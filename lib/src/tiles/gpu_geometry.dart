@@ -5,28 +5,30 @@ import 'dart:typed_data';
 /// renderer that has them on the GPU lets them go: a tile's geometry is
 /// most of its memory, and a second copy here doubles it.
 ///
-/// Indices are 16 bit, so each run of them counts from a first vertex of
-/// its own and reaches at most [maxVertices] from it.
+/// Indices are 16 bit where that names every vertex and 32 bit in a denser
+/// tile, so either is drawn in one piece.
 abstract class GpuGeometry {
-  GpuGeometry(Float32List vertices, Uint16List indices)
+  GpuGeometry(Float32List vertices, TypedDataList<int> indices)
     : _vertices = vertices,
       _indices = indices,
       vertexBytes = vertices.lengthInBytes,
-      indexCount = indices.length;
+      indexCount = indices.length,
+      indexSize = indices.elementSizeInBytes;
 
-  /// One fewer than 16 bits hold: WebGL takes 65535 as the end of a strip.
-  static const maxVertices = 65535;
+  /// The most vertices 16 bit indices name: WebGL takes 65535 as the end of
+  /// a strip.
+  static const shortVertices = 65535;
 
   Float32List? _vertices;
-  Uint16List? _indices;
+  TypedDataList<int>? _indices;
 
   /// The vertices and the indices of their triangles, while [held].
   Float32List get vertices => _vertices!;
-  Uint16List get indices => _indices!;
+  TypedDataList<int> get indices => _indices!;
 
-  /// The size of [vertices] and the length of [indices], which outlast
-  /// them.
-  final int vertexBytes, indexCount;
+  /// The size of [vertices], the length of [indices] and the bytes each
+  /// takes, 2 or 4, which outlast them.
+  final int vertexBytes, indexCount, indexSize;
 
   /// Whether [vertices] and [indices] are here to draw from.
   bool get held => _vertices != null;
@@ -48,68 +50,113 @@ abstract class GpuGeometry {
   static double unpackPosition(int code) => code / 8 + _least;
 }
 
-/// Vertices and indices written straight into the lists a tile keeps: sized
-/// right to begin with they are never copied.
+/// Vertices and indices written straight into the lists a tile keeps, which
+/// are made anew only when they turn out too small.
 class GeometryWriter {
-  GeometryWriter(int floats, int indices)
-    : _floats = Float32List(floats),
-      _indices = Uint16List(indices);
+  /// Expects about [vertices] of [stride] floats and [indices].
+  GeometryWriter(this.stride, int vertices, int indices)
+    : _floats = Float32List(vertices * stride),
+      _shorts = vertices > GpuGeometry.shortVertices
+          ? null
+          : Uint16List(indices),
+      _words = Uint32List(vertices > GpuGeometry.shortVertices ? indices : 0);
+
+  /// Floats a vertex takes.
+  final int stride;
 
   Float32List _floats;
-  Uint16List _indices;
-  int floatCount = 0, indexCount = 0;
+
+  /// The indices while 16 bits hold them all, and [_words] once not.
+  Uint16List? _shorts;
+  Uint32List _words;
+  int _floatCount = 0;
+  int indexCount = 0;
+
+  int get vertexCount => _floatCount ~/ stride;
 
   void add4(double a, double b, double c, double d) {
-    if (floatCount + 4 > _floats.length) _growFloats(4);
+    if (_floatCount + 4 > _floats.length) _growFloats(4);
     _floats
-      ..[floatCount] = a
-      ..[floatCount + 1] = b
-      ..[floatCount + 2] = c
-      ..[floatCount + 3] = d;
-    floatCount += 4;
+      ..[_floatCount] = a
+      ..[_floatCount + 1] = b
+      ..[_floatCount + 2] = c
+      ..[_floatCount + 3] = d;
+    _floatCount += 4;
   }
 
   void add(double v) {
-    if (floatCount + 1 > _floats.length) _growFloats(1);
-    _floats[floatCount++] = v;
+    if (_floatCount == _floats.length) _growFloats(1);
+    _floats[_floatCount++] = v;
+  }
+
+  void triangle(int a, int b, int c) {
+    index(a);
+    index(b);
+    index(c);
   }
 
   void index(int i) {
-    assert(i >= 0 && i < GpuGeometry.maxVertices);
-    if (indexCount == _indices.length) {
-      _indices = Uint16List(math.max(64, indexCount * 2))
-        ..setRange(0, indexCount, _indices);
+    final shorts = _shorts;
+    if (shorts != null) {
+      if (i < GpuGeometry.shortVertices && indexCount < shorts.length) {
+        shorts[indexCount++] = i;
+        return;
+      }
+      if (i < GpuGeometry.shortVertices) {
+        (_shorts = Uint16List(_more(indexCount)))
+          ..setRange(0, indexCount, shorts)
+          ..[indexCount++] = i;
+        return;
+      }
+      _words = Uint32List(_more(indexCount))..setRange(0, indexCount, shorts);
+      _shorts = null;
+    } else if (indexCount == _words.length) {
+      _words = Uint32List(_more(indexCount))..setRange(0, indexCount, _words);
     }
-    _indices[indexCount++] = i;
+    _words[indexCount++] = i;
   }
+
+  /// Writes the vertices from [from] to before [to] again, their first
+  /// float [first] more and their second [second] more.
+  void repeatVertices(int from, int to, double first, double second) {
+    final at = _floatCount, n = (to - from) * stride;
+    if (at + n > _floats.length) _growFloats(n);
+    _floats.setRange(at, at + n, _floats, from * stride);
+    for (var o = at; o < at + n; o += stride) {
+      _floats[o] += first;
+      _floats[o + 1] += second;
+    }
+    _floatCount += n;
+  }
+
+  /// Writes the indices from [from] to before [to] again, each [shift] more.
+  void repeatIndices(int from, int to, int shift) {
+    for (var i = from; i < to; i++) {
+      index((_shorts?[i] ?? _words[i]) + shift);
+    }
+  }
+
+  /// Drops the vertices from [count] on.
+  void dropVertices(int count) => _floatCount = count * stride;
 
   void _growFloats(int more) {
-    _floats = Float32List(math.max(floatCount + more, floatCount * 2))
-      ..setRange(0, floatCount, _floats);
+    _floats = Float32List(math.max(_floatCount + more, _more(_floatCount)))
+      ..setRange(0, _floatCount, _floats);
   }
 
+  static int _more(int count) => math.max(64, count + count ~/ 2);
+
+  /// The vertices, in a part of the list they were written to.
   Float32List takeVertices() =>
-      floatCount == _floats.length ? _floats : _floats.sublist(0, floatCount);
+      Float32List.sublistView(_floats, 0, _floatCount);
 
-  Uint16List takeIndices() => indexCount == _indices.length
-      ? _indices
-      : _indices.sublist(0, indexCount);
-}
-
-/// The runs of [indices] that each reach fewer than [GpuGeometry.maxVertices]
-/// vertices past their lowest: the first index, the end, the lowest vertex
-/// and one past the highest. For what `Subdivider` cuts, whose every piece
-/// is a fan around its own first vertex, in order.
-Iterable<(int, int, int, int)> indexRuns(List<int> indices) sync* {
-  var from = 0, low = 0, high = 0;
-  for (var t = 0; t + 2 < indices.length; t += 3) {
-    final last = indices[t + 2];
-    if (last - low >= GpuGeometry.maxVertices) {
-      yield (from, t, low, high);
-      from = t;
-      low = indices[t];
-    }
-    high = last + 1;
+  TypedDataList<int> takeIndices() {
+    final shorts = _shorts;
+    if (shorts != null) return Uint16List.sublistView(shorts, 0, indexCount);
+    final words = Uint32List.sublistView(_words, 0, indexCount);
+    // More vertices were expected than came.
+    return vertexCount <= GpuGeometry.shortVertices
+        ? Uint16List.fromList(words)
+        : words;
   }
-  if (from < indices.length) yield (from, indices.length, low, high);
 }

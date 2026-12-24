@@ -103,7 +103,7 @@ class GpuPipelines {
     strideInBytes: BuildingGpu.stride,
     more: const gpu.VertexAttribute(
       name: 'more',
-      format: gpu.VertexFormat.float32x2,
+      format: gpu.VertexFormat.float32,
       offsetInBytes: 16,
     ),
   );

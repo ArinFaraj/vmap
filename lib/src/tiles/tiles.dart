@@ -37,15 +37,15 @@ class LoadedTile {
     return false;
   }();
 
-  /// The fill and line layers for the GPU renderer, when it is on.
+  /// The fill, line and circle layers, in a tile built for the GPU renderer.
   final GpuStream? gpu;
 
   final TileId id;
   final StyleSheet sheet;
   BuiltTile? _built;
 
-  /// The worker's meshes, which a renderer makes the tile drawable from;
-  /// null once it is.
+  /// The worker's meshes, which the canvas makes the tile drawable from;
+  /// null once it is ready.
   List<BuiltMesh>? get builtMeshes => _built?.meshes;
   final List<LabelCandidate> labels = [];
   final Map<int, List<LabelCandidate>> _copies = {};
@@ -495,6 +495,20 @@ class TileSource {
     for (final held in [tiles, previous]) {
       held.removeWhere((_, tile) {
         if (!tile.waitsForRenderer || canBuild(tile)) return false;
+        tile.dispose();
+        return true;
+      });
+    }
+  }
+
+  /// Has the tiles built for the canvas from now on, where the GPU was to
+  /// draw them, and drops those it cannot draw.
+  void buildForCanvas() {
+    if (!pool.gpu) return;
+    pool.buildForCanvas();
+    for (final held in [tiles, previous]) {
+      held.removeWhere((_, tile) {
+        if (tile.gpu == null) return false;
         tile.dispose();
         return true;
       });

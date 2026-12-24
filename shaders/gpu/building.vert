@@ -57,14 +57,15 @@ uniform PatternInfo {
 }
 pattern_info;
 
-// x and how much a wall's vertical gradient keeps of the light; y and one
-// more than the pattern's index, zero for none; the height in metres; and
-// the colour, or on a patterned wall how far round the building it is.
+// x and how much a wall's vertical gradient keeps of the light; y and part of
+// the way the wall faces, negative for the highest bit of that; the height in
+// metres; and the colour, or below zero the pattern's index and how far round
+// the building the wall is.
 in vec4 words;
 // The middle of the vertex's polygon, as MapLibre raised ground lifts a
-// building whole by its height there, its roof flat; then a wall's outward
-// normal across the ground, none on a roof.
-in vec2 more;
+// building whole by its height there, its roof flat; then two more bits of
+// the way the wall faces.
+in float more;
 out vec4 v_color;
 out vec2 v_uv;
 out vec4 v_rect;
@@ -116,24 +117,29 @@ float facing(vec3 normal, vec3 s) {
 
 void main() {
   vec2 px = halves(words.x, 131072.0);
-  vec2 py = halves(words.y, 131072.0);
+  vec2 py = halves(abs(words.y), 131072.0);
   vec3 position = vec3(vec2(px.x, py.x) / 8.0 - 8192.0, words.z);
   float gradient = px.y / 127.0;
-  vec2 middle = (halves(more.x, 4096.0) - 1024.0) * 2.0;
-  vec2 outward = (halves(more.y, 4096.0) - 2047.0) / 2047.0;
-  bool patterned = py.y > 0.5;
+  vec2 rest = halves(more, 4194304.0);
+  vec2 middle = (halves(rest.x, 2048.0) - 512.0) * 4.0;
+  // The way the wall faces, of 1020 round from x towards y, from 1; zero is a
+  // roof.
+  float turn = py.y + rest.y * 128.0 + (words.y < 0.0 ? 512.0 : 0.0);
+  bool roof = turn < 0.5;
+  float angle = (turn - 1.0) / 1020.0 * 2.0 * PI;
+  bool patterned = words.w < 0.0;
+  vec2 wrap = halves(-1.0 - words.w, 262144.0);
   vec3 s = tile_info.tile.z > 0.0
       ? to_sphere(position.xy + tile_info.shift.xy)
       : vec3(0.0);
-  float rgb = words.w;
+  float rgb = max(words.w, 0.0);
   float b = floor(rgb / 65536.0);
   float g = floor((rgb - b * 65536.0) / 256.0);
   float r = rgb - b * 65536.0 - g * 256.0;
   vec3 color = vec3(r, g, b) / 255.0;
   // MapLibre's fill-extrusion lighting.
   float value = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  bool roof = outward.x == 0.0 && outward.y == 0.0;
-  vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(outward, 0.0);
+  vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(cos(angle), sin(angle), 0.0);
   float intensity = frame_info.light.w;
   float directional = facing(normal, s);
   directional = mix(1.0 - intensity, max(1.0 - value + intensity, 1.0), directional);
@@ -155,7 +161,7 @@ void main() {
   if (patterned) {
     // MapLibre's fill_extrusion_pattern lighting, which does not weigh the
     // colour, the pattern being the colour.
-    int i = int(py.y - 0.5);
+    int i = int(wrap.y + 0.5);
     float d = facing(normal, s);
     d = mix(1.0 - intensity, max(0.5 + intensity, 1.0), d);
     if (!roof) {
@@ -163,7 +169,7 @@ void main() {
     }
     lit = clamp(d * tint, mix(vec3(0.0), vec3(0.3), 1.0 - tint), vec3(1.0));
     v_rect = pattern_info.rect[i];
-    vec2 at = roof ? position.xy : vec2(words.w, position.z * pattern_info.ratio[i].w);
+    vec2 at = roof ? position.xy : vec2(wrap.x / 8.0, position.z * pattern_info.ratio[i].w);
     v_uv = at * pattern_info.ratio[i].x + pattern_info.ratio[i].yz;
     if (!roof) {
       // As MapLibre, a wall's pattern is laid up from sea level: the

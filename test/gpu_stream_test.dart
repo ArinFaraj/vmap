@@ -5,7 +5,7 @@ import 'package:vmap/src/tiles/gpu_geometry.dart';
 import 'package:vmap/src/tiles/gpu_stream.dart';
 import 'package:vmap/src/style/style_model.dart';
 import 'package:vmap/src/tiles/tessellate.dart';
-import 'package:vmap/src/tiles/built_tile.dart';
+import 'package:vmap/src/tiles/tile_shapes.dart';
 
 void main() {
   final sheet = StyleSheet.compile({
@@ -48,23 +48,21 @@ void main() {
     ],
   });
 
-  BuiltMesh mesh(int layer) {
+  TileShapes mesh(int layer) {
     final bucket = sheet.buckets[sheet.layers[layer].bucket];
-    final mesher = LineMesher(distances: bucket.dashed)
-      ..addLine(
-        Float64List.fromList([0, 0, 100, 0, 200, 50]),
-        0,
-        3,
-        0,
-        cap: LineCap.butt,
-        shareBefore: bucket.metered ? 0 : null,
-        sharePer: bucket.metered ? 1 / 300 : 0,
-      );
-    return BuiltMesh(sheet.layers[layer].bucket, mesher.finish().single);
+    return TileShapes(sheet.layers[layer].bucket, null)..addLine(
+      Float64List.fromList([0, 0, 100, 0, 200, 50]),
+      0,
+      3,
+      0,
+      cap: LineCap.butt,
+      shareBefore: bucket.metered ? 0 : null,
+      sharePer: bucket.metered ? 1 / 300 : 0,
+    );
   }
 
   /// Each vertex of [layer]'s geometry as its kind, where it sits across
-  /// the line, a [MeshChunk] edge, and its distance along it.
+  /// the line, a [LineMesher] edge, and its distance along it.
   List<(int, int, double)> vertices(GpuStream stream, int layer) {
     final seen = <int>{};
     for (
@@ -98,15 +96,15 @@ void main() {
   test('a line carries where each vertex sits across it', () {
     final stream = GpuStream.build(sheet, [mesh(1)])!;
     final across = vertices(stream, 1).map((v) => v.$2).toSet();
-    expect(across, containsAll([MeshChunk.edgeLeft, MeshChunk.edgeRight]));
+    expect(across, containsAll([LineMesher.edgeLeft, LineMesher.edgeRight]));
     final plain = GpuStream.build(sheet, [mesh(0)])!;
     expect(vertices(plain, 0).map((v) => v.$2).toSet(), {
-      MeshChunk.edgeLeft,
-      MeshChunk.edgeRight,
-      MeshChunk.edgeLeftAhead,
-      MeshChunk.edgeLeftBehind,
-      MeshChunk.edgeRightAhead,
-      MeshChunk.edgeRightBehind,
+      LineMesher.edgeLeft,
+      LineMesher.edgeRight,
+      LineMesher.edgeLeftAhead,
+      LineMesher.edgeLeftBehind,
+      LineMesher.edgeRightAhead,
+      LineMesher.edgeRightBehind,
     });
   });
 

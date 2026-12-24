@@ -32,18 +32,18 @@ void main() {
   });
 
   test('a mesh built by share runs from nought to the picture width', () {
-    final mesher = LineMesher(distances: true)
-      ..addLine(
-        Float64List.fromList([0, 0, 100, 0, 200, 0]),
-        0,
-        3,
-        0,
-        cap: LineCap.butt,
-        shareBefore: 0.25,
-        sharePer: 0.5 / 200,
-      );
+    final sink = ChunkSink(stroked: true, distances: true);
+    LineMesher(sink).addLine(
+      Float64List.fromList([0, 0, 100, 0, 200, 0]),
+      0,
+      3,
+      0,
+      cap: LineCap.butt,
+      shareBefore: 0.25,
+      sharePer: 0.5 / 200,
+    );
     final along = [
-      for (final chunk in mesher.finish())
+      for (final chunk in sink.finish())
         for (var i = 0; i < chunk.distances!.length; i += 2)
           chunk.distances![i],
     ];

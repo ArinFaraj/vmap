@@ -9,7 +9,7 @@ import '../render/pattern_growth.dart';
 import '../style/expr.dart';
 import '../style/style_model.dart';
 import '../tiles/built_tile.dart';
-import '../tiles/extrusion.dart';
+import '../tiles/gpu_geometry.dart';
 import '../tiles/gpu_stream.dart';
 import '../tiles/tiles.dart';
 import 'gpu_buffers.dart';
@@ -485,35 +485,22 @@ class MapPass {
       d.tile.id,
       flat: true,
     );
-    renderPass.bindUniform(pipelines.flatFrame, _tileFrame(d));
-    final segments = stream.segments;
-    var boundBase = -1;
-    void bindSegment(int s) {
-      final base = segments[s + 3];
-      if (base != boundBase) {
-        boundBase = base;
-        final skipped = base * stream.stride;
-        renderPass.bindVertexBuffer(
-          gpu.BufferView(
-            data.buffer!,
-            offsetInBytes: data.vertexOffset + skipped,
-            lengthInBytes: stream.vertexBytes - skipped,
-          ),
-        );
-      }
-      renderPass.bindUniform(pipelines.flatSlots, _slotsOf(d, data, s, scale));
-    }
-
-    void drawIndices(int first, int count) => renderPass
-      ..bindIndexBuffer(
+    renderPass
+      ..bindUniform(pipelines.flatFrame, _tileFrame(d))
+      ..bindVertexBuffer(
         gpu.BufferView(
-          data.indexBuffer!,
-          offsetInBytes: data.indexOffset + first * 2,
-          lengthInBytes: count * 2,
+          data.buffer!,
+          offsetInBytes: data.vertexOffset,
+          lengthInBytes: stream.vertexBytes,
         ),
-        gpu.IndexType.int16,
-      )
-      ..drawIndexed(count);
+      );
+    final segments = stream.segments;
+    void bindSegment(int s) => renderPass.bindUniform(
+      pipelines.flatSlots,
+      _slotsOf(d, data, s, scale),
+    );
+    void drawIndices(int first, int count) =>
+        _drawIndices(stream, data, data.indexOffset, first, count);
 
     void drawRange(int from, int to) {
       for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
@@ -547,6 +534,28 @@ class MapPass {
         ..bindUniform(_device.pipelines.flatFrame, _tileFrame(d));
     }
     if (to > done) drawRange(done, to);
+  }
+
+  /// Draws [count] of [geometry]'s indices from [first], which start at
+  /// [offset] in [data]'s index buffer.
+  void _drawIndices(
+    GpuGeometry geometry,
+    TileGpu data,
+    int offset,
+    int first,
+    int count,
+  ) {
+    final size = geometry.indexSize;
+    renderPass
+      ..bindIndexBuffer(
+        gpu.BufferView(
+          data.indexBuffer!,
+          offsetInBytes: offset + first * size,
+          lengthInBytes: count * size,
+        ),
+        size == 2 ? gpu.IndexType.int16 : gpu.IndexType.int32,
+      )
+      ..drawIndexed(count);
   }
 
   /// Draws [layer]'s buildings at [opacity], standing and depth tested,
@@ -804,27 +813,16 @@ class MapPass {
               ),
             ),
           );
-        final parts = b.extrusion.parts;
-        for (var p = 0; p < parts.length; p += BuiltExtrusion.partLength) {
-          final skipped = parts[p + 2] * BuildingGpu.stride;
-          renderPass
-            ..bindVertexBuffer(
-              gpu.BufferView(
-                data.buffer!,
-                offsetInBytes: b.offset + skipped,
-                lengthInBytes: b.extrusion.vertexBytes - skipped,
-              ),
-            )
-            ..bindIndexBuffer(
-              gpu.BufferView(
-                data.indexBuffer!,
-                offsetInBytes: b.indexOffset + parts[p] * 2,
-                lengthInBytes: parts[p + 1] * 2,
-              ),
-              gpu.IndexType.int16,
-            )
-            ..drawIndexed(parts[p + 1]);
-        }
+        final extrusion = b.extrusion;
+        if (extrusion.indexCount == 0) continue;
+        renderPass.bindVertexBuffer(
+          gpu.BufferView(
+            data.buffer!,
+            offsetInBytes: b.offset,
+            lengthInBytes: extrusion.vertexBytes,
+          ),
+        );
+        _drawIndices(extrusion, data, b.indexOffset, 0, extrusion.indexCount);
       }
     }
   }

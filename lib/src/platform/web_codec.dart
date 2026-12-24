@@ -48,6 +48,9 @@ JSArray<JSAny?> _list(Iterable<Object?> items, List<JSObject>? moved) {
       case final Uint16List v:
         kinds.write('S');
         out.add(_moving(v, v.toJS, moved));
+      case final Uint32List v:
+        kinds.write('W');
+        out.add(_moving(v, v.toJS, moved));
       case final Float64List v:
         kinds.write('D');
         out.add(_moving(v, v.toJS, moved));
@@ -105,6 +108,7 @@ List<Object?> _items(JSArray<JSAny?> list) {
       'd' => (item! as JSNumber).toDartDouble,
       'F' => (item! as JSFloat32Array).toDart,
       'S' => (item! as JSUint16Array).toDart,
+      'W' => (item! as JSUint32Array).toDart,
       'D' => (item! as JSFloat64Array).toDart,
       'U' => (item! as JSUint8Array).toDart,
       'I' => (item! as JSInt32Array).toDart,

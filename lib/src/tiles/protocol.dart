@@ -23,7 +23,7 @@ class WorkerSetup {
     this.gpu = false,
   });
 
-  /// Whether workers also build each tile's stream for the GPU renderer.
+  /// Whether workers build each tile for the GPU renderer, not the canvas.
   final bool gpu;
 
   /// The family of each of [fonts].
@@ -108,6 +108,7 @@ sealed class WorkerRequest {
       ),
       'cancel' => CancelTile(job),
       'template' => UseTemplate(wire[2]! as String),
+      'canvas' => const BuildForCanvas(),
       'fetched' => Fetched(wire[2]! as String, wire[3] as Uint8List?),
       'states' => UseStates(job, [
         for (final pair in wire[2]! as List)
@@ -155,6 +156,14 @@ final class CancelTile extends WorkerRequest {
 }
 
 /// The tile address a worker fetches from, which a worker started before
+/// Build tiles for the canvas from now on. Not answered.
+final class BuildForCanvas extends WorkerRequest {
+  const BuildForCanvas() : super(0);
+
+  @override
+  List<Object?> toWire() => [job, 'canvas'];
+}
+
 /// the source's TileJSON answered waits for. Not answered.
 final class UseTemplate extends WorkerRequest {
   const UseTemplate(this.template) : super(0);
