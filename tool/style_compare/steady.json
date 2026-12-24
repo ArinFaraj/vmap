@@ -1,0 +1,24 @@
+{
+  "width": 960,
+  "height": 600,
+  "most": 0.08,
+  "moves": [
+    {
+      "name": "tilt-hills",
+      "style": {"builtin": "light", "hills": "1"},
+      "keys": [
+        {"frame": 0, "lat": 40.7069, "lng": -74.0113, "zoom": 12.5, "pitch": 14, "bearing": 28},
+        {"frame": 40, "lat": 40.7069, "lng": -74.0113, "zoom": 12.3, "pitch": 4, "bearing": 28},
+        {"frame": 80, "lat": 40.7069, "lng": -74.0113, "zoom": 12.5, "pitch": 14, "bearing": 28}
+      ]
+    },
+    {
+      "name": "dive",
+      "style": {"builtin": "light", "hills": "1"},
+      "keys": [
+        {"frame": 0, "lat": 40.68, "lng": -74.03, "zoom": 13, "pitch": 40, "bearing": 0},
+        {"frame": 120, "lat": 40.7069, "lng": -74.0113, "zoom": 15.7, "pitch": 72, "bearing": 28}
+      ]
+    }
+  ]
+}
