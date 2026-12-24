@@ -134,20 +134,8 @@ class RoadLabels {
 
   /// Whether a name along [road] kept upright reads against the road's own
   /// direction at its anchor, which turns its offset along the road round.
-  bool flipsAt(TileLabel road) {
-    final line = road.tile.line!;
-    var walked = 0.0;
-    for (var i = 2; i < line.length; i += 2) {
-      final dx = line[i] - line[i - 2], dy = line[i + 1] - line[i - 1];
-      final seg = math.sqrt(dx * dx + dy * dy);
-      if (walked + seg >= road.anchorAlong || i + 2 >= line.length) {
-        final angle = math.atan2(dy, dx);
-        return math.cos(_view.screenAngle(road.worldX, road.worldY, angle)) < 0;
-      }
-      walked += seg;
-    }
-    return false;
-  }
+  bool flipsAt(TileLabel road) =>
+      _view.runsLeft(road.worldX, road.worldY, road.anchorAngle);
 
   /// The sharpest turn between two neighbouring slices of a bent name.
   static const double _maxBend = 0.42;

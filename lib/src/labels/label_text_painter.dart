@@ -41,6 +41,16 @@ class LabelTextPainter {
   final ui.Paint _imagePaint = ui.Paint()
     ..filterQuality = ui.FilterQuality.medium;
 
+  /// Whether [st]'s name along a road has come to read the other way than
+  /// it was laid out.
+  bool turnsOver(LabelState st) {
+    final ground = st.ground;
+    return st.onGround &&
+        st.keepUpright &&
+        ground != null &&
+        _geometry.flipped(st) != ground.flip;
+  }
+
   /// Draws a label's text: an image cut into strips along a bent road, a
   /// recording played back, or an image. A road's name is always an image,
   /// so only an image follows a bend.
@@ -386,6 +396,123 @@ class LabelTextPainter {
     });
   }
 
+  final Map<(int, int?, double, double, double), SdfLook> _looks = {};
+
+  /// How [sprite]'s text looks unfaded, one object for all text that looks
+  /// the same, so the renderer sends it once.
+  SdfLook _shared(GlyphSprite sprite) => _run(sprite, 0, 1);
+
+  /// How a run of a formatted text looks, in its own colour [own] unless
+  /// that is 0 and [scale] times the text's size.
+  SdfLook _run(GlyphSprite sprite, int own, double scale) {
+    final look = sprite.look, color = own == 0 ? look.color : own;
+    if (_looks.length > 512) _looks.clear();
+    return _looks[(
+      color,
+      look.halo,
+      look.haloWidth,
+      look.haloBlur,
+      scale,
+    )] ??= SdfLook(
+      SdfLook.rgba(color, 1),
+      SdfLook.haloOf(look.halo, look.haloWidth, 1),
+      look.haloWidth,
+      look.haloBlur,
+      scale == 1 ? 0 : -1 / scale,
+      shared: true,
+    );
+  }
+
+  /// Queues [st]'s text facing the viewer from glyphs kept about its
+  /// middle, once for every label with the same text and look.
+  bool _straight(
+    SdfText sdf,
+    LabelState st,
+    GlyphSprite sprite,
+    double em,
+    int layer,
+    SdfLook look,
+  ) {
+    var kept = sprite.kept;
+    if (kept == null || !identical(kept.by, sdf)) {
+      final shaped = sprite.shaped, g = shaped.glyphs, turns = shaped.turns;
+      kept = sdf.keep(g.length ~/ 5);
+      const px = GlyphPbf.em;
+      final left = -shaped.width * px / 2, top = -shaped.height * px / 2;
+      for (var i = 0; i < g.length; i += 5) {
+        if (!kept.add(
+          sprite.face(g[i].toInt()),
+          g[i + 1].toInt(),
+          left + g[i + 2] * px,
+          top + g[i + 3] * px,
+          (turns?[i ~/ 5] ?? 0) == 1 ? math.pi / 2 : 0,
+        )) {
+          return false;
+        }
+      }
+      sprite.kept = kept;
+    }
+    _view.project(st.worldX, st.worldY);
+    final x = _view.x + st.dx, y = _view.y + st.dy;
+    final turn = _geometry.turnOf(st), u = em / GlyphPbf.em;
+    if (turn == 0 &&
+        !_view.still &&
+        _view.onFlatGround &&
+        st.moveX == 0 &&
+        st.moveY == 0) {
+      final k = _view.ratio;
+      sdf.standingLabel(
+        kept,
+        look,
+        layer,
+        st.worldX,
+        st.worldY,
+        u / k,
+        st.dx / k,
+        st.dy / k,
+        st.opacity,
+      );
+      return true;
+    }
+    final c = turn == 0 ? u : math.cos(turn) * u;
+    final s = turn == 0 ? 0.0 : math.sin(turn) * u;
+    sdf.label(kept, look, layer, x, y, c, s, -s, c, st.opacity);
+    return true;
+  }
+
+  /// Queues [st]'s text bent along its road on the screen, laid out afresh:
+  /// the road's shape there changes with every move of a tilted map.
+  bool _bent(
+    SdfText sdf,
+    LabelState st,
+    GlyphSprite sprite,
+    double em,
+    int layer,
+    SdfLook look,
+    bool upright,
+  ) {
+    final g = sprite.shaped.glyphs;
+    final text = sdf.keep(g.length ~/ 5);
+    _view.project(st.worldX, st.worldY);
+    final x = _view.x, y = _view.y, u = em / GlyphPbf.em;
+    var whole = true;
+    _geometry.eachBent(st, sprite, em, (i, cx, cy, c, s, lx, ly) {
+      if (!whole) return;
+      final (ox, oy) = upright
+          ? (cx + lx, cy + ly)
+          : (cx + c * lx - s * ly, cy + s * lx + c * ly);
+      whole = text.add(
+        sprite.face(g[i].toInt()),
+        g[i + 1].toInt(),
+        (ox - x) / u,
+        (oy - y) / u,
+        upright ? 0 : math.atan2(s, c),
+      );
+    });
+    if (whole) sdf.label(text, look, layer, x, y, u, 0, 0, u, st.opacity);
+    return whole;
+  }
+
   /// Queues [st]'s glyphs as distance fields, each placed as MapLibre's
   /// getGlyphQuads places it: upright or turned, along a bend, or laid on
   /// the ground of a tilted map.
@@ -407,13 +534,23 @@ class LabelTextPainter {
     // As MapLibre's text-rotation-alignment viewport-glyph: along the line,
     // each glyph upright on the screen.
     final upright = st.glyphsUpright;
-    final halo = SdfLook.haloOf(look.halo, look.haloWidth, st.opacity);
-    final plain = SdfLook.rgba(look.color, st.opacity);
+    if (sprite.keepable) {
+      final look = _shared(sprite);
+      if (st.onGround) {
+        if (_groundText.draw(sdf, st, sprite, em, layer, look)) return;
+      } else if (st.curve != null) {
+        if (_bent(sdf, st, sprite, em, layer, look, upright)) return;
+      } else if (!upright && _straight(sdf, st, sprite, em, layer, look)) {
+        return;
+      }
+    }
+    // Text on raised ground softens with its distance, so no two labels
+    // look the same.
     SdfLook lookOf(int i, double fontScale, double gammaScale) {
       final own = colors?[i ~/ 5] ?? 0;
       return SdfLook(
-        own == 0 ? plain : SdfLook.rgba(own, st.opacity),
-        halo,
+        SdfLook.rgba(own == 0 ? look.color : own, 1),
+        SdfLook.haloOf(look.halo, look.haloWidth, 1),
         look.haloWidth,
         look.haloBlur,
         fontScale,
@@ -422,9 +559,6 @@ class LabelTextPainter {
     }
 
     if (st.onGround) {
-      if (_groundText.draw(sdf, st, sprite, em, layer)) {
-        return;
-      }
       final (size, depth) = _geometry.groundSize(st, em);
       final unit = size / _view.world;
       // As MapLibre's u_gamma_scale for text laid on the map: the clip w
@@ -479,14 +613,14 @@ class LabelTextPainter {
           by,
           colors == null ? look0 : lookOf(i, size / GlyphPbf.em, soften),
           layer,
+          st.opacity,
         );
       });
       return;
     }
 
-    final flat = lookOf(0, em / GlyphPbf.em, 1);
     void put(int i, double ox, double oy, double c, double s) {
-      final u = em * (scales?[i ~/ 5] ?? 1.0) / GlyphPbf.em;
+      final run = scales?[i ~/ 5] ?? 1.0, u = em * run / GlyphPbf.em;
       var ax = c * u, ay = s * u, bx = -s * u, by = c * u;
       // A glyph lying on its side in vertical text turns a quarter more.
       if ((turns?[i ~/ 5] ?? 0) == 1) (ax, ay, bx, by) = (bx, by, -ax, -ay);
@@ -499,8 +633,9 @@ class LabelTextPainter {
         ay,
         bx,
         by,
-        colors == null ? flat : lookOf(i, em / GlyphPbf.em, 1),
+        _run(sprite, colors?[i ~/ 5] ?? 0, run),
         layer,
+        st.opacity,
       );
     }
 
@@ -622,17 +757,12 @@ class LabelTextPainter {
       vy * k,
       sdf: false,
       linear: true,
-      look: SdfLook(
-        Float32List.fromList([st.opacity, st.opacity, st.opacity, st.opacity]),
-        null,
-        0,
-        0,
-        1,
-      ),
+      look: null,
       layer: switch (st.candidate) {
         TileLabel(:final tile) => tile.layer,
         _ => -1,
       },
+      opacity: st.opacity,
     );
   }
 
