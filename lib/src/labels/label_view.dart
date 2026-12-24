@@ -107,6 +107,37 @@ class LabelView {
     standAt(0);
   }
 
+  /// A view that stays as this one is now, for a placement that takes
+  /// several frames to be worked out through one camera.
+  LabelView held() => LabelView().._copy(this);
+
+  void _copy(LabelView from) {
+    cx = from.cx;
+    cy = from.cy;
+    world = from.world;
+    origin = from.origin;
+    tilted = from.tilted;
+    ground = from.ground;
+    perMetre = from.perMetre;
+    seaLevel = from.seaLevel;
+    devicePixelRatio = from.devicePixelRatio;
+    still = from.still;
+    moving = from.moving;
+    sdf = from.sdf;
+    standAt(0);
+  }
+
+  /// Runs [work] seen through [other], a [held] view.
+  void through(LabelView other, void Function() work) {
+    final own = held();
+    _copy(other);
+    try {
+      work();
+    } finally {
+      _copy(own);
+    }
+  }
+
   /// [at] moved to the nearest device pixel while the map is [still].
   double onPixel(double at) =>
       still ? (at * devicePixelRatio).roundToDouble() / devicePixelRatio : at;
@@ -177,6 +208,24 @@ class LabelView {
     ratio = keepRatio;
     depth = keepDepth;
     return turn;
+  }
+
+  /// Whether a line through [wx], [wy] at [angle] on the flat map runs
+  /// leftwards on the screen.
+  bool runsLeft(double wx, double wy, double angle) {
+    final view = tilted;
+    final keepX = x, keepY = y, keepRatio = ratio, keepDepth = depth;
+    final step = 8 / view.worldSize;
+    final dx = math.cos(angle) * step, dy = math.sin(angle) * step;
+    project(wx - dx, wy - dy);
+    final from = x;
+    project(wx + dx, wy + dy);
+    final left = x < from;
+    x = keepX;
+    y = keepY;
+    ratio = keepRatio;
+    depth = keepDepth;
+    return left;
   }
 
   /// [screenAngle] turned by half a turn where needed so text along it

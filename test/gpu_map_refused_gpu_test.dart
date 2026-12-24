@@ -43,7 +43,7 @@ void main() {
           SquareGlyphs(10),
           squareView(_past.toDouble()),
         )
-        ..glyph(GlyphPbf.firstFace, 0x6C, 4, 32, 1, 0, 0, 1, look, 0);
+        ..glyph(GlyphPbf.firstFace, 0x6C, 4, 32, 1, 0, 0, 1, look, 0, 1);
 
       expect(text.end(canvas, drawnBelow: true), same(canvas));
       expect(failures, hasLength(1));
