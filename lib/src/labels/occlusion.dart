@@ -39,15 +39,17 @@ class BuildingOcclusion {
   }
 
   /// Takes this frame's [view] and the [tiles] on screen. Buildings count
-  /// once the zoom is in their layer's range.
+  /// once the zoom is in their layer's range, [standing] times as tall as
+  /// their tiles say, and not at all at 0.
   ///
   /// Nothing is worked out until a placement starts: most frames start none.
   void update(
     MapView view,
     Iterable<TileDraw> tiles,
     StyleSheet sheet,
-    double styleZoom,
-  ) => _pending = () => _update(view, tiles, sheet, styleZoom);
+    double styleZoom, {
+    double standing = 1,
+  }) => _pending = () => _update(view, tiles, sheet, styleZoom, standing);
 
   void Function()? _pending;
 
@@ -56,11 +58,12 @@ class BuildingOcclusion {
     Iterable<TileDraw> tiles,
     StyleSheet sheet,
     double styleZoom,
+    double standing,
   ) {
     _buildings.clear();
     _view = view;
     _stamp = 0;
-    if (view.pitch < 15) return;
+    if (view.pitch < 15 || standing <= 0) return;
     final eye = view.eye;
     final shown = {
       for (final layer in sheet.extrusions)
@@ -73,11 +76,11 @@ class BuildingOcclusion {
         if (shown.contains(e.bucket)) _buildings.add((d, e));
       }
     }
-    _perMetre = perMetreAt(view);
+    _perMetre = perMetreAt(view) * standing;
     _standing = Object.hashAll([
       for (final (_, e) in _buildings) identityHashCode(e),
     ]);
-    _stamp = Object.hash(eye.x, eye.y, eye.height, _buildings.length);
+    _stamp = Object.hash(eye.x, eye.y, eye.height, _standing, _perMetre);
   }
 
   /// Which camera and buildings the answers of [hides] hold for: an answer
