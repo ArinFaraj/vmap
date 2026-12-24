@@ -31,6 +31,11 @@ class PointLabels {
   /// something hides it.
   bool Function(LabelState st)? hidden;
 
+  /// Whether labels are placed as if none was before: until the map shows
+  /// its first whole picture, what the tiles that came first placed must
+  /// not count.
+  bool anew = false;
+
   /// The text anchor of the label being placed.
   String _anchor = 'center';
 
@@ -578,7 +583,9 @@ class PointLabels {
     // label stays put while it fits there; then every side in the layer's
     // order without overlapping; and only then, when the layer allows it,
     // every side again overlapping.
-    final previous = st.opacity > 0 && st.side < sides.length ? st.side : -1;
+    final previous = !anew && st.opacity > 0 && st.side < sides.length
+        ? st.side
+        : -1;
     final turn = symbol.textAlongMap && !st.onGround ? _view.mapTurn : 0.0;
     final cos = math.cos(turn), sin = math.sin(turn);
     final passes = [
