@@ -60,6 +60,13 @@ class LabelStyle {
     return c.sizeRead * text.scale;
   }
 
+  /// What [size] gives for each of [symbol]'s labels, null when it reads
+  /// their features.
+  double? sharedSize(SymbolLayer symbol, double styleZoom) {
+    final size = _layerSize(symbol, styleZoom);
+    return size == null ? null : size * text.scale;
+  }
+
   /// The text size of all of [symbol]'s labels at [styleZoom], read once a
   /// zoom; null when it reads their features.
   double? _layerSize(SymbolLayer symbol, double styleZoom) {
