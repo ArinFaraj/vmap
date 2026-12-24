@@ -9,6 +9,19 @@
       ["Flat zoom", 289, 245, 334]
     ]
   },
+  "later": {
+    "build": "vmap with labels, web start and look",
+    "moves": [
+      ["Tilted Erbil", 352, 342],
+      ["Tilted New York", 277, 268],
+      ["Flat zoom", 347, 302]
+    ],
+    "others": [
+      ["UI thread, p99 build of a frame, ms", "2.1 to 4.0", "**0.2 to 0.5**"],
+      ["Memory footprint of the app (single runs), MB", "571 (511, 609, 593)", "**545** (547, 539, 548)"],
+      ["Frames drawn at rest", "none", "none"]
+    ]
+  },
   "others": [
     ["UI thread, p99 build of a frame, ms", "3.2 to 4.0", "2.4 to 3.8", "**0.3 to 0.5**"],
     ["Memory footprint of the app, MB", "574", "604", "**544**"],

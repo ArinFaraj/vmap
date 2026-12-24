@@ -66,7 +66,8 @@ Chrome/159.0.8154.112, 4 cores, WebGL by
   something was timed or counted, so the times are the maps' own work and
   say nothing about frame rates.
 - A full picture is the time from opening the page to the map saying it is idle.
-  vmap's page is a Flutter app and starts Flutter first.
+  vmap's page is a Flutter app and starts Flutter first. `vmap_start.js` is a
+  script an app may add to its page; MapLibre has the same times in both rows.
 - The moving camera goes along a short path in 60 steps, one a browser frame,
   after the tiles of the whole path were loaded.
 - vmap's own code is its paint, MapLibre's is its render call. The page's
@@ -84,6 +85,8 @@ Measured by hand, not by `tool/versus.sh`: macOS with a real GPU, 120 Hz,
 profile mode, the Liberty style, a window of 2550 by 2196 pixels. These
 numbers do not compare with those above. They are means of 3 runs taken in
 turns, and single runs of one build differ by up to a third.
+
+### Before the steps of round 2 were joined
 
 Processor time of the whole app while moving, ms a second:
 
@@ -111,6 +114,33 @@ The rest:
 - Footprints of single runs of vmap were 511 to 608 MB, so the 30 MB between its
   two builds are not certain.
 - Less is better in every row with a number.
+
+### With an early join of labels, web start and look
+
+Another session, so its numbers do not compare with the ones above. The build
+is a trial join (labels at 9ae71c9, web start at efba060, look at aca504d), not
+the joined branch.
+
+Processor time of the whole app while moving, ms a second:
+
+|  | vmap with labels, web start and look | maplibre |
+| --- | --- | --- |
+| Tilted Erbil | 352 | **342** |
+| Tilted New York | 277 | **268** |
+| Flat zoom | 347 | **302** |
+
+One run of each side skipped frames and looks disturbed, so this is a tie to
+slightly behind, not a win.
+
+The rest:
+
+|  | vmap with labels, web start and look | maplibre |
+| --- | --- | --- |
+| UI thread, p99 build of a frame, ms | 2.1 to 4.0 | **0.2 to 0.5** |
+| Memory footprint of the app (single runs), MB | 571 (511, 609, 593) | **545** (547, 539, 548) |
+| Frames drawn at rest | none | none |
+
+- The UI thread times are of the undisturbed runs.
 
 The app that measured this is `tool/duel` on the branch `overhaul/duel`. Its
 numbers are kept in `tool/versus/flutter_package.json`.
