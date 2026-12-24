@@ -133,6 +133,17 @@ compared by content, so building one in `build` is fine.
 [doc/style-support.md](doc/style-support.md) lists every source, layer,
 property and expression vmap reads from a style.
 
+The built in styles stand their buildings up as the map tilts. They can shade
+the hills and raise the ground too, which is off unless asked for, as it takes
+tiles of heights from a second server and more memory:
+
+```dart
+Vmap(style: const VmapStyle.builtIn(hills: VmapHills()))
+```
+
+`VmapHills(tiles: ...)` names another source of heights, and `raised: false`
+only shades them.
+
 Change single layers without writing the style out again, by layer `id`:
 
 ```dart
@@ -268,6 +279,7 @@ Vmap(
 | --- | --- | --- |
 | `renderer` | `VmapRenderer.gpu` | `canvas` draws with Flutter's canvas, which runs everywhere: a tilted map with flat buildings, and no terrain or globe. The GPU renderer hands the map to it by itself where Flutter GPU does not run. |
 | `antialias` | `true` | Smooths the edges of buildings, raised ground and the globe. The web never smooths them this way. |
+| `effects` | `VmapEffects.auto` | How much of the built in styles' light is drawn: `full` with cast shadows, about 40 MB of GPU memory while buildings stand, `reduced` without them. `auto` starts full and changes to reduced when the GPU falls behind. |
 | `glyphs` | `VmapGlyphs.style` | Where the letters of labels come from: the style's glyph ranges, or the app's fonts for every label with `VmapGlyphs.fonts`. |
 | `maxCachedTiles` | `56` | The fewest tiles kept in memory per source beyond those on screen. |
 | `farBuildings` | `true` | In a view tilted past 60 degrees, buildings stand farther from the camera than MapLibre draws them, and sink into the ground before they end. Off, they end at the edge of a tile, where MapLibre's do. |
@@ -491,7 +503,9 @@ It also takes `bearing`, `pitch`, the map's `width` and `height` when it
 does not fill the window, and `workers` when `VmapNetworkOptions` asks for
 other than two. `style` is an address or a style document, the same the map
 is given; the built in styles gain nothing from it yet. When the map opens
-on another view or style it loads as it does without the script.
+on another view or style it loads as it does without the script. Its workers
+run while Flutter starts, so on a device with few cores it can cost time:
+measure your page with and without it.
 
 ## flutter_map
 

@@ -14,8 +14,12 @@ import 'tile_id.dart';
 import 'tile_slice.dart';
 import 'worker.dart';
 
-/// Which of [workers] workers builds tile [id] before the page asks.
-int aheadOwner(TileId id, int workers) => (id.x + id.y) % workers;
+/// Which of [workers] workers builds tile [id] before the page asks. Tiles
+/// cut from one tile of data, which is as deep as [maxZoom], share it.
+int aheadOwner(TileId id, int maxZoom, int workers) {
+  final d = math.max(0, id.z - maxZoom);
+  return ((id.x >> d) + (id.y >> d)) % workers;
+}
 
 /// Builds the first view's tiles in a worker the page's own script started,
 /// while Flutter is still loading, and hands them over when the map asks.
@@ -91,14 +95,17 @@ class AheadTiles {
     final cover = math.max(maxZoom, splitZoom);
     final index = _view['index']! as num, of = (_view['of']! as num).toInt();
     var job = 0;
+    final hills = sheet.terrain != null;
     for (final t in view.cover(
       maxZoom: cover,
+      variableZoom: hills,
+      beyond: hills ? view.height : 0,
       standing: sheet.buildingSources.contains(source) ? view.standingFor() : 0,
     )) {
       final n = 1 << t.z;
       if (t.y < 0 || t.y >= n) continue;
       final id = TileId(t.z, t.x % n, t.y, over: t.z >= cover ? t.over : 0);
-      if (aheadOwner(id, of) != index || !_coming.add(id)) continue;
+      if (aheadOwner(id, maxZoom, of) != index || !_coming.add(id)) continue;
       _jobs[--job] = id;
       _inbox.add(BuildTile(job, id, maxZoom: maxZoom).toWire());
     }
