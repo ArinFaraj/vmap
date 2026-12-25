@@ -39,6 +39,9 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
   double get ringCells => 1;
 
   @override
+  bool get keepsFiner => true;
+
+  @override
   void setUpPaint(EvalContext context) => layerPaint
     ..filterQuality = layer.nearestAt(context)
         ? ui.FilterQuality.none
@@ -74,6 +77,34 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     if (urlTemplate == null) return;
     if (_settling == null && _unlit().isNotEmpty) unawaited(_relight());
     if (_settling != null || _relighting) waiting++;
+  }
+
+  /// How many zooms over the tiles to come others are asked for too.
+  static const _over = [6, 3];
+
+  /// While the camera rises, asks for tiles a few zooms over those of
+  /// [soon]: it leaves each zoom before that zoom's own tiles are here, and
+  /// ground shaded from the coarsest ones would end in a straight edge
+  /// beside the sharp ground it comes from.
+  @override
+  void prepare(MapView view, MapView soon, {required bool drape}) {
+    if (urlTemplate == null || soon.zoom >= view.zoom) return;
+    final asked = <int>{};
+    for (final (z, x, y) in inView(
+      tileZoom(soon.zoom + 1),
+      soon,
+      variable: drape,
+    )) {
+      for (final up in _over) {
+        if (z < up) continue;
+        final id = TileId(z - up, (x % (1 << z)) >> up, y >> up);
+        final key = tileKey(id.z, id.x, id.y);
+        if (!asked.add(key)) continue;
+        final tile = heldTiles[key] ??= RasterTile();
+        tile.usedFrame = frameNumber;
+        if (tile.image == null) unawaited(loadTile(tile, id.z, id.x, id.y));
+      }
+    }
   }
 
   void _follow(double bearing) {
