@@ -10,6 +10,8 @@ faster start on the web, and tiles half the size.
   with cast shadows, light from the sky, haze in the distance and lit windows
   at night. Street names hide behind them. Styles an app brings look as they
   did.
+- Buildings that stand take their colour from the palette's `building`, so an
+  app's own `VmapPalette` colours them too.
 - `VmapRenderOptions(effects:)` sets how much of that light is drawn: all of it
   (`VmapEffects.full`), no shadows (`reduced`), or all of it until the GPU falls
   behind (`auto`, the default). Shadows take about 40 MB of GPU memory while
