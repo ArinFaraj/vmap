@@ -485,6 +485,10 @@ which draws the map too. Tiles are built in a web worker vmap ships. There
 is no disk cache in a browser, and a PMTiles archive has to be at an
 `https://` address.
 
+The first full picture of a flat Paris on a Mac takes 400 ms in Chrome, 648 in
+Firefox and 601 in WebKit. MapLibre GL JS takes 420, 677 and 326, so vmap is
+slower in WebKit, where Flutter runs its JavaScript build.
+
 An app whose first view is known can have its tiles built while Flutter is
 still loading. This is optional. In `web/index.html`, before Flutter's own
 script:
@@ -498,6 +502,8 @@ script:
   });
 </script>
 ```
+
+With it the picture above takes 349, 483 and 481 ms.
 
 It also takes `bearing`, `pitch`, the map's `width` and `height` when it
 does not fill the window, and `workers` when `VmapNetworkOptions` asks for
@@ -544,7 +550,12 @@ sources.
 - **Text.** The shaper and the bidirectional algorithm are held to HarfBuzz
   and to Unicode's conformance tests.
 - **Speed.** Frame times are measured next to MapLibre GL JS on the same
-  camera path. The numbers, and what is still slow, are in
+  camera path. On a Mac an app that moves the map takes 332 to 406 ms of
+  processor time a second and about 456 MB, and one with the package
+  `maplibre` 0.5.0 takes 389 to 449 ms and about 542 MB. vmap does more of its
+  work on the UI thread: its slowest frames build in 2.5 to 2.9 ms, against
+  0.5. Every number, those where vmap loses too, is in
+  [doc/versus-maplibre.md](doc/versus-maplibre.md), and what is still slow in
   [doc/performance-plan.md](doc/performance-plan.md).
 
 ## Status and roadmap
