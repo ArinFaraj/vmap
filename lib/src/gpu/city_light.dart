@@ -79,6 +79,8 @@ class CityLight {
     heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
   );
 
+  /// Whether every pipeline of the light has been drawn with once.
+  bool get warm => _warmed > 3;
   int _warmed = 0;
   final Stopwatch _compiling = Stopwatch();
 
@@ -92,7 +94,7 @@ class CityLight {
     required Duration compile,
     required bool multisample,
   }) {
-    if (_warmed > 3) return;
+    if (warm) return;
     final GpuDevice(pipelines: p, :host) = device;
     if (compile > Duration.zero) {
       if (!_compiling.isRunning) {

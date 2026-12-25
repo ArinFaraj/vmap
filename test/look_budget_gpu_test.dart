@@ -61,6 +61,7 @@ RenderFrame _frame(
   ui.Size size = const ui.Size(64, 64),
   double pitch = 50,
   Terrain? terrain,
+  bool buildings = true,
 }) {
   const id = TileId(14, 6553, 6553);
   final view = MapView(
@@ -92,7 +93,10 @@ RenderFrame _frame(
     sheet: sheet,
     fallback: const [[]],
     ideal: [
-      [TileDraw(LoadedTile(id, built, sheet), -span / 2, -span / 2, span)],
+      [
+        if (buildings)
+          TileDraw(LoadedTile(id, built, sheet), -span / 2, -span / 2, span),
+      ],
     ],
     context: EvalContext()..zoom = 16,
     styleZoom: 16,
@@ -135,6 +139,30 @@ void main() {
       expect(map.holdsLight, isTrue);
       await paint(_frame(_sheet(look: false)));
       expect(map.holdsLight, isFalse);
+    },
+  );
+
+  test(
+    "a style's light is warmed up before a building stands",
+    skip: gpuSkip,
+    () async {
+      final (library, _) = await gpuDevice();
+      Future<bool> warm({required bool look}) async {
+        final heap = GpuHeap();
+        final map = GpuMap.withShaders(library, heap);
+        addTearDown(map.dispose);
+        final frame = _frame(_sheet(look: look), buildings: false);
+        for (var i = 0; i < 12; i++) {
+          final canvas = ui.Canvas(ui.PictureRecorder());
+          await paintAfterGpu(map, heap, canvas, frame);
+          map.presentUntil(canvas, frame.sheet.runs.length);
+        }
+        expect(map.holdsLight, isFalse);
+        return map.lightWarm;
+      }
+
+      expect(await warm(look: true), isTrue);
+      expect(await warm(look: false), isFalse);
     },
   );
 
