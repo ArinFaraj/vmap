@@ -67,13 +67,34 @@ class AheadTiles {
   /// How long a tile waits to be asked for before its memory is let go.
   static const _wait = Duration(minutes: 1);
 
+  final Map<String, Completer<String>> _told = {};
+
+  /// Takes [text] as what is at [url], which the page asked for itself.
+  void tell(String url, String text) {
+    final told = _told[url] ??= Completer();
+    if (!told.isCompleted) told.complete(text);
+  }
+
+  /// What is at [url], from the page or by [fetch], whichever has it first.
+  Future<T> _read<T>(
+    String url,
+    Future<T> Function() fetch, {
+    T Function(String text)? parse,
+  }) {
+    final told = (_told[url] ??= Completer()).future;
+    return Future.any([told.then((t) => parse?.call(t) ?? t as T), fetch()]);
+  }
+
   double _number(String name) => (_view[name]! as num).toDouble();
 
   Future<bool> _start() async {
     var text = _view['document'] as String?;
     if (text == null) {
       final url = _view['style']! as String;
-      text = utf8.decode((await _net.get(url, const {})).okBody(url));
+      text = await _read<String>(
+        url,
+        () async => utf8.decode((await _net.get(url, const {})).okBody(url)),
+      );
     }
     final style = derefLayers(jsonDecode(text) as Map<String, Object?>);
     final sheet = StyleSheet.compile(style);
@@ -101,7 +122,12 @@ class AheadTiles {
     var template = def.tiles;
     var deepest = def.maxZoom;
     if (template == null) {
-      final read = await readTileJson(_net, def.tileJsonUrl!, const {});
+      final url = def.tileJsonUrl!;
+      final read = await _read<TileJson>(
+        url,
+        () => readTileJson(_net, url, const {}),
+        parse: (text) => parseTileJson(url, text),
+      );
       template = read.template;
       deepest = read.maxZoom ?? deepest;
       if (_refused || _template != null) return;

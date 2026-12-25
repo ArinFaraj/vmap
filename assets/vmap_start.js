@@ -13,8 +13,8 @@
   }) => {
     if (window.vmapWorkers || !window.Worker) return;
     const named = typeof style === 'string';
-    if (named) window.vmapFetched = {[style]: fetch(style)};
     const all = window.vmapWorkers = [];
+    const told = [];
     for (let index = 0; index < workers; index++) {
       const started = new Worker(worker);
       started.onerror = () => {
@@ -28,6 +28,24 @@
         lat, lng, zoom, bearing, pitch, width, height,
       });
       all.push(started);
+      told.push(started);
     }
+    // Safari passes a worker's downloads through the page's thread, which
+    // Flutter's start keeps busy, so the page asks before that and tells.
+    const early = window.vmapFetched = {};
+    const ask = (url) => (early[url] = fetch(url))
+      .then((answer) => answer.ok ? answer.clone().text() : null)
+      .then((text) => {
+        if (text == null) return null;
+        const at = new URL(url, document.baseURI).href;
+        for (const worker of told) worker.postMessage({url: at, text});
+        return text;
+      });
+    const askTiles = (read) => {
+      const source = Object.values(read.sources).find((s) => s.type === 'vector');
+      if (!source?.tiles && /^https?:/.test(source?.url)) return ask(source.url);
+    };
+    (named ? ask(style).then((text) => text && askTiles(JSON.parse(text)))
+      : Promise.resolve(style).then(askTiles)).catch(() => {});
   };
 })();
