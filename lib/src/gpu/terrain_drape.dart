@@ -75,6 +75,9 @@ class Drape {
   final Expando<(ui.ColorFilter?, gpu.Texture, int, int)> _pictures = Expando();
   final Expando<bool> _inFlight = Expando();
 
+  /// The frame each picture was copied in.
+  final Expando<int> _copiedIn = Expando();
+
   /// Whether a picture the last atlas wanted is still on its way.
   bool sending = false;
 
@@ -393,10 +396,11 @@ class Drape {
     // stand, and the style at this zoom, to a sixteenth of a level. Not
     // ready while a picture in it is still on its way to the GPU. Tiles are
     // laid only where the screen shows them, so a slot at its edge holds
-    // part of them: how much of it they fill, summed over the sources.
-    (int, bool, double) keyOf(CoverTile t) {
+    // part of them: how much of it they fill, summed over the sources, and
+    // how much without the pictures that came since it was [drawn].
+    (int, bool, double, double) keyOf(CoverTile t, int drawn) {
       var ready = true;
-      var filled = 0.0;
+      var filled = 0.0, known = 0.0;
       final covered = Float64List(ideal.length);
       final span = view.worldSize / (1 << t.z);
       final left = t.x * span - origin.dx, top = t.y * span - origin.dy;
@@ -463,8 +467,9 @@ class Drape {
       for (final part in covered) {
         filled += math.min(part, 1);
       }
+      known = filled;
       for (final (r, pieces) in frame.rasters.indexed) {
-        var part = 0.0;
+        var part = 0.0, before = 0.0;
         for (final p in pieces) {
           final g = p.target;
           if (!overlaps(g.left, g.top, g.width, g.height, left, top, span)) {
@@ -472,9 +477,23 @@ class Drape {
           }
           final meanwhile = p.meanwhile?.$1;
           if (_pictures[p.image] == null && p.opacity > 0) ready = false;
-          if (_pictures[p.image] != null ||
-              meanwhile != null && _pictures[meanwhile] != null) {
-            part += partOf(g.left, g.top, g.width, g.height, left, top, span);
+          final shown = _pictures[p.image] != null
+              ? p.image
+              : meanwhile != null && _pictures[meanwhile] != null
+              ? meanwhile
+              : null;
+          if (shown != null) {
+            final covers = partOf(
+              g.left,
+              g.top,
+              g.width,
+              g.height,
+              left,
+              top,
+              span,
+            );
+            part += covers;
+            if (_copiedIn[shown]! < drawn) before += covers;
           }
           h = Object.hash(
             h,
@@ -490,19 +509,15 @@ class Drape {
           );
         }
         filled += math.min(part, 1);
+        known += math.min(before, 1);
       }
-      return (h, ready, filled);
-    }
-
-    // A picture still on its way keeps the frames coming until it is here.
-    for (final pieces in frame.rasters) {
-      takePictures(pieces);
-      if (pieces.any((p) => _pictures[p.image] == null)) sending = true;
+      return (h, ready, filled, known);
     }
 
     // New slots are always drawn, so no ground is ever bare, and so are
-    // those with more to show than they hold; slots whose contents changed
-    // otherwise, a few a frame, nearest first. A slot keeps what it shows
+    // those where something turned into view that was here when they were
+    // drawn; slots whose contents changed otherwise, a few a frame, nearest
+    // first. A slot keeps what it shows
     // until the pictures to draw it again are on the GPU: drawn before, it
     // would show for a frame without them.
     // A new slot whose pictures are on their way is read from an ancestor's
@@ -514,7 +529,7 @@ class Drape {
     ];
     var stale = 0;
     for (final (i, (t, slot)) in chosen.indexed) {
-      final (key, ready, filled) = keyOf(t);
+      var (key, ready, filled, known) = keyOf(t, slot.drawn);
       if (slot.key == null) {
         if (!ready) {
           if (_ancestorRead(t, filled) case final read?) {
@@ -522,17 +537,32 @@ class Drape {
             sending = true;
             continue;
           }
+          final span = view.worldSize / (1 << t.z);
+          final left = t.x * span - origin.dx, top = t.y * span - origin.dy;
+          for (final p in frame.rasters.expand((pieces) => pieces)) {
+            final g = p.target;
+            if (overlaps(g.left, g.top, g.width, g.height, left, top, span)) {
+              _keepNow(p);
+            }
+          }
+          (key, ready, filled, known) = keyOf(t, slot.drawn);
         }
       } else if (slot.key == key) {
         continue;
-      } else if (filled <= slot.filled + 0.01) {
+      } else if (known <= slot.filled + 0.01) {
         if (!ready || stale >= _staleBudget) continue;
         stale++;
       }
       redraw.add(i);
       slot
         ..key = key
+        ..drawn = _frame
         ..filled = filled;
+    }
+    // A picture still on its way keeps the frames coming until it is here.
+    for (final pieces in frame.rasters) {
+      if (pieces.any((p) => _pictures[p.image] == null)) sending = true;
+      takePictures(pieces);
     }
     if (stale >= _staleBudget) sending = true;
     if (redraw.isEmpty) return;
@@ -1047,6 +1077,34 @@ class Drape {
     }
   }
 
+  void _keep(RasterPiece piece, ByteData pixels) {
+    final image = piece.image;
+    _pictures[image] = (
+      piece.filter,
+      gpu.gpuContext.createTexture(
+        gpu.StorageMode.hostVisible,
+        image.width,
+        image.height,
+        format: gpu.PixelFormat.r8g8b8a8UNormInt,
+      )..overwrite(pixels),
+      image.width,
+      image.height,
+    );
+    onGpu[image] = true;
+    _copiedIn[image] = _frame;
+  }
+
+  /// Copies [piece]'s picture within the frame, when its pixels are at hand,
+  /// for ground that would be bare without it.
+  void _keepNow(RasterPiece piece) {
+    if (_pictures[piece.image] != null || piece.filter != null) return;
+    try {
+      if (imagePixelsNow(piece.image) case final pixels?) _keep(piece, pixels);
+    } catch (e) {
+      _device.fail(e);
+    }
+  }
+
   /// Copies [piece]'s picture, through its colour filter, into a texture.
   /// Read back on the raster thread off the frame, as the sprites are.
   Future<void> _send(RasterPiece piece) async {
@@ -1062,22 +1120,8 @@ class Drape {
         filtered = await picture.toImage(image.width, image.height);
         picture.dispose();
       }
-      final pixels =
-          (filtered == null ? imagePixelsNow(image) : null) ??
-          await (filtered?.toByteData() ?? imagePixels(image));
-      if (pixels == null) return;
-      _pictures[image] = (
-        piece.filter,
-        gpu.gpuContext.createTexture(
-          gpu.StorageMode.hostVisible,
-          image.width,
-          image.height,
-          format: gpu.PixelFormat.r8g8b8a8UNormInt,
-        )..overwrite(pixels),
-        image.width,
-        image.height,
-      );
-      onGpu[image] = true;
+      final pixels = await (filtered?.toByteData() ?? imagePixels(image));
+      if (pixels != null) _keep(piece, pixels);
     } catch (e) {
       _device.fail(e);
     } finally {
@@ -1281,6 +1325,7 @@ class _Slot {
   int? key;
   int used = 0;
 
-  /// How much of it what it was drawn from filled.
+  /// The frame it was drawn in, and how much of it that filled.
+  int drawn = 0;
   double filled = 0;
 }

@@ -225,4 +225,23 @@ void main() {
       expect(await second(0.5), isTrue);
     },
   );
+
+  test(
+    'ground that rises wears the pictures the flat map had at once',
+    skip: gpuSkip,
+    () async {
+      final (_, device) = await gpuDevice();
+      final frame = _frame(_sheet([_shade]), await _picture());
+      device.blocks.frame
+        ..[26] = 1
+        ..[27] = 1;
+      device.paints.begin(frame);
+      final drape = Drape(device)..takePictures(frame.rasters.single);
+      while (onGpu[frame.rasters.single.single.image] != true) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      drape.drawAtlas([], frame);
+      expect(drape.sending, isFalse);
+    },
+  );
 }
