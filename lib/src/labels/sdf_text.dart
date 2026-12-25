@@ -117,6 +117,17 @@ abstract class SdfText {
   /// after [restart].
   bool get unlike;
 
+  /// Whether what was queued last to replace something was [unlike] it, let
+  /// go of: the label keeps what it had there, or part of it.
+  bool takeUnlike();
+
+  /// After [again], starts the queue anew, with what is kept to be queued
+  /// again by [carry] rather than laid out again.
+  void recall();
+
+  /// After [recall], queues what number [label] was, as it was left.
+  void carry(int label);
+
   /// Lets go of what is kept, for this frame to queue every label.
   void restart();
 

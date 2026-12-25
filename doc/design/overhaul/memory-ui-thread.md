@@ -89,7 +89,49 @@ canvases, vmap's and Flutter's, are most of the 72 MB [J].
 | Tiles cut from a deeper zoom's ancestor clip only what crosses the edge, 2.6 times as fast, with the same points in 93,955 features | `tile_slice.dart` |
 | Smaller budgets on the move; new labels are drawn the frame after they are placed | `mesh_painter.dart`, `labels.dart` |
 
+## The slowest frames
+
+On a Mac the p99 build was 3.1 to 3.9 ms where the numbers above let expect 1
+to 2. They timed the engine's own paint; Flutter counts the whole build. With
+that timed here too, two things made nearly all slow frames [M]:
+
+- The end of a label placement. Placing, choosing, sorting and queuing about
+  460 labels again fell on one frame, and a second time when new labels were
+  drawn. Now each has a frame of its own, up to two frames later, and labels
+  the renderer keeps are carried over as they are. What a placement changed
+  about them is given to it 24 labels a frame, within about a third of a
+  second.
+- Garbage collections of 2 to 7 ms, some inside a frame. A frame of Erbil
+  allocates about 3,200 small objects; working out the tiles in view made a
+  fifth of them, about half of which are gone [J].
+
+| 60 frames a second, software GPU [M] | before | after |
+| --- | --- | --- |
+| Own paint p99, Erbil | 2.9, 3.0 ms | 1.9, 1.9 |
+| Own paint p99, New York | 2.8, 2.6 | 1.8, 2.4 |
+| Own paint p99, flat zoom | 3.0, 2.6 | 2.7, 2.4 |
+| Whole build p90, Erbil | 2.6, 2.6 | 2.0, 2.0 |
+| Whole build p90, New York | 2.4, 2.7 | 2.0, 2.3 |
+| Whole build p90, flat zoom | 2.2, 2.1 | 1.7, 1.9 |
+| Whole build p99, Erbil | 6.5, 6.5 | 4.7, 7.0 |
+| Whole build p99, New York | 8.0, 6.3 | 5.3, 7.6 |
+| Whole build p99, flat zoom | 3.9, 4.0 | 3.2, 3.9 |
+
+The whole build's p99 is two or three frames of a run, now nearly all
+collections, and swings with where they fall. Collections are not solved.
+
+Processor time in New York is not solved either. The engine's paint takes
+about 1.2 ms a frame here, 75 ms a second at 60 frames, so most of the 384 ms
+a second measured on a Mac is spent outside it [J]. Which thread spends it
+needs a profile there.
+
 ## Checks
+
+- Slowest frames: 24 moving frames beside the same ones with every label
+  queued again differ at a few labels only: a name that turns over a little
+  later, and in New York another choice between labels that crowd [M]. A
+  label turned away could lose its icon before its text while it faded; one
+  that is kept no longer does [J].
 
 - Render suite, MapLibre 6.23.1, before the last merge: 1,418 in scope on
   Linux and on macOS, floor 1,410 [M].

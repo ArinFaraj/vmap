@@ -779,9 +779,17 @@ class MapView {
       final span = worldSize / (1 << z);
       final left = x * span, upper = y * span;
       if (!hull.meets(left, upper, left + span, upper + span)) return;
-      final nx = (camX - left).clamp(0, span) + left;
-      final ny = (camY - upper).clamp(0, span) + upper;
-      final ddx = nx - camX, ddy = ny - camY;
+      final right = left + span, lower = upper + span;
+      final ddx = camX < left
+          ? left - camX
+          : camX > right
+          ? right - camX
+          : 0.0;
+      final ddy = camY < upper
+          ? upper - camY
+          : camY > lower
+          ? lower - camY
+          : 0.0;
       final flat = math.sqrt(ddx * ddx + ddy * ddy);
       final distance = math.sqrt(flat * flat + camH * camH);
       final over = rule(z, flat, distance);
