@@ -186,8 +186,7 @@ void decodedFrom(ui.Image image, Uint8List bytes) => _encodedOf[image] = bytes;
 /// encoded bytes decoded again by the browser, and read back from the image
 /// only when it has neither.
 Future<ByteData?> imagePixels(ui.Image image) async {
-  if (_pixelsOf[image] case final pixels?) return ByteData.sublistView(pixels);
-  if (_bitmapOf[image] case final bitmap?) return _read(bitmap);
+  if (imagePixelsNow(image) case final pixels?) return pixels;
   if (_partsOf[image] case (final width, final height, final parts)) {
     final out = Uint8List(width * height * 4);
     for (final (part, left, top) in parts) {
@@ -220,6 +219,14 @@ Future<ByteData?> imagePixels(ui.Image image) async {
   } finally {
     bitmap.close();
   }
+}
+
+/// [image]'s premultiplied RGBA pixels when they are at hand, null when
+/// they have to be waited for.
+ByteData? imagePixelsNow(ui.Image image) {
+  if (_pixelsOf[image] case final pixels?) return ByteData.sublistView(pixels);
+  if (_bitmapOf[image] case final bitmap?) return _read(bitmap);
+  return null;
 }
 
 /// [image]'s pixels, width and height when they can be had without reading

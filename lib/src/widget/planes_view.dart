@@ -116,8 +116,9 @@ class _PlanesViewState extends State<PlanesView> {
   ///
   /// Flutter changes the page's elements at once and fills its own canvases
   /// a frame or more later, when it draws on another thread. A place that
-  /// goes takes the canvas over it away with the widgets drawn there, so
-  /// where the canvas trails the page none ever goes.
+  /// comes or goes leaves the canvas over it, with the widgets drawn there,
+  /// empty until then. So where the canvas trails the page the places stay
+  /// as they are, and a frame that needs more goes on the canvas whole.
   int _places = 1;
 
   bool get _trails =>
@@ -193,11 +194,9 @@ class _PlanesViewState extends State<PlanesView> {
       }
     }
     final places = refused ?? gpu.length;
-    if (_trails ? places > _places : places != _places) {
+    if (!_trails && places != _places) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        // The map is on its way to the canvas, and needs no place there.
-        if (_trails && widget.engine.paintsMapOnCanvas) return;
         setState(() => _places = places);
         _pages.removeWhere((i, _) => i >= places);
       });

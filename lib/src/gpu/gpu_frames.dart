@@ -222,9 +222,10 @@ class GpuFrames {
   /// Shows the last frame again for [view] when the GPU has fallen behind:
   /// a GPU that falls behind blocks the thread that queues more work for
   /// it, so while two frames are still in flight the last image is shown
-  /// again and the frame comes back once one finishes.
-  bool showAgain(MapView view, int frame) {
-    if (!shown.hasFrame ||
+  /// again and the frame comes back once one finishes. With [planes] the
+  /// frame goes to the page's elements.
+  bool showAgain(MapView view, int frame, {bool planes = false}) {
+    if (!shown.hasFrameFor(planes: planes) ||
         !(_inFlight >= 2 || (debugReuseFrames && frame.isOdd))) {
       return false;
     }
