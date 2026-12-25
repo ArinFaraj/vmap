@@ -22,10 +22,13 @@ String? tileTemplate(Object? tiles) {
   return all.isEmpty ? null : all.join(' ');
 }
 
-/// What the TileJSON document at [url] says: the addresses of its tiles as
-/// one template, the deepest zoom it has tiles for, and the credit it asks
-/// for on one line.
-Future<({String template, int? maxZoom, String? attribution})> readTileJson(
+/// What a TileJSON document says: the addresses of its tiles as one
+/// template, the deepest zoom it has tiles for, and the credit it asks for
+/// on one line.
+typedef TileJson = ({String template, int? maxZoom, String? attribution});
+
+/// Fetches the TileJSON document at [url].
+Future<TileJson> readTileJson(
   Net client,
   String url,
   Map<String, String> headers,
@@ -35,7 +38,12 @@ Future<({String template, int? maxZoom, String? attribution})> readTileJson(
     headers,
     timeout: const Duration(seconds: 10),
   );
-  final json = jsonDecode(utf8.decode(reply.okBody(url)));
+  return parseTileJson(url, utf8.decode(reply.okBody(url)));
+}
+
+/// Reads [text], the TileJSON document at [url].
+TileJson parseTileJson(String url, String text) {
+  final json = jsonDecode(text);
   if (json is! Map<String, Object?>) {
     throw FormatException('The TileJSON at $url is not an object');
   }
