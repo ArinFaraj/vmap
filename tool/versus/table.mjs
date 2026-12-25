@@ -111,27 +111,26 @@ lines.push(`## In a Flutter app: the package ${rival}`, '',
   `numbers do not compare with those above. They are means of ${runs} runs taken in`,
   'turns, and single runs of one build differ by up to a third.', '',
   `### With the steps of round 2 joined, at ${joined.commit}`, '',
-  'Processor time of the whole app while moving, ms a second, the mean and the',
-  'single runs:', '');
+  'Processor time of the whole app while moving, ms a second:', '');
 const mean = (values) => Math.round(values.reduce((sum, v) => sum + v, 0) / values.length);
-const beside = (name, ours, theirs, tie) => {
-  const least = tie ? NaN : Math.min(mean(ours), mean(theirs));
-  return [tie ? `${name} (a tie)` : name, ...[ours, theirs].map((values) =>
+const beside = (name, ours, theirs) => {
+  const least = Math.min(mean(ours), mean(theirs));
+  return [`${name} (single runs)`, ...[ours, theirs].map((values) =>
     `${mean(values) === least ? `**${least}**` : mean(values)} (${values.join(', ')})`)];
 };
-table(['', 'vmap', 'maplibre'], joined.moves.map((move) => beside(...move)));
+const bold = (values) => values.map((v) => v === Math.min(...values) ? `**${v}**` : v);
+table(['', 'vmap', 'maplibre'], joined.moves.map(([move, ...values]) => [move, ...bold(values)]));
 lines.push('The rest:', '');
 table(['', 'vmap', 'maplibre'],
   [beside('Memory footprint of the app, MB', ...joined.footprint), ...joined.others]);
-lines.push('- vmap is ahead on tilted Erbil, in the flat zoom and in memory, level on tilted',
-  '  New York, and behind on the UI thread, where `maplibre` does little, as it',
-  '  works on threads of its own.', '',
+lines.push('- vmap takes less processor time on all three moves and less memory, and is behind',
+  '  on the UI thread, where `maplibre` does little, as it works on threads of its own.', '',
   'The first full picture of a flat Paris in browsers on the same machine, beside',
-  'MapLibre GL JS, median, ms:', '');
-table(['', 'vmap', 'vmap with vmap_start.js', 'MapLibre GL JS'], joined.browsers.map(
-  ([name, ...values]) => [name, ...values.map((v) => v === Math.min(...values) ? `**${v}**` : v)]));
-lines.push('vmap is sooner in Chrome and Firefox, with and without the script, and later in',
-  'WebKit.', '',
+  'MapLibre GL JS, ms:', '');
+table(['', 'vmap before round 2', 'vmap', 'vmap with vmap_start.js', 'MapLibre GL JS'],
+  joined.browsers.map(([name, ...values]) => [name, ...bold(values)]));
+lines.push('vmap is sooner in Chrome and Firefox, with and without the script, and slower in',
+  'WebKit, where Flutter runs its JavaScript build.', '',
   '### Before the steps of round 2 were joined', '',
   'Processor time of the whole app while moving, ms a second:', '');
 table(['', ...processor.builds], processor.moves.map(([move, ...values]) => {

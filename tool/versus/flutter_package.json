@@ -2,23 +2,23 @@
   "rival": "maplibre 0.5.0",
   "runs": 3,
   "joined": {
-    "commit": "b01056d",
+    "commit": "e0249a1",
     "moves": [
-      ["Tilted Erbil", [394, 316, 323], [404, 399, 400]],
-      ["Tilted New York", [401, 380, 371], [390, 399, 356], "tie"],
-      ["Flat zoom", [401, 402, 395], [470, 477, 470]]
+      ["Tilted Erbil", 332, 404],
+      ["Tilted New York", 340, 389],
+      ["Flat zoom", 406, 449]
     ],
-    "footprint": [[475, 501, 414], [546, 547, 545]],
+    "footprint": [[480, 478, 411], [537, 541, 547]],
     "others": [
-      ["UI thread, p99 build of a frame, tilted Erbil, ms", "3.1 to 3.9", "**0.5 to 0.6**"],
-      ["The same, tilted New York, ms", "3.2 to 3.3", "**0.5 to 0.6**"],
-      ["The same, flat zoom, ms", "3.1 to 3.6", "**0.5 to 0.6**"],
-      ["Frames drawn at rest", "none", "none"]
+      ["UI thread, p99 build of a frame, tilted Erbil, ms", "2.5 to 2.9", "**0.5**"],
+      ["The same, tilted New York, ms", "2.5 to 2.6", "**0.5**"],
+      ["The same, flat zoom, ms", "2.7", "**0.5**"],
+      ["Processor time at rest, ms a second", "1 to 2", "not recorded"]
     ],
     "browsers": [
-      ["Chrome", 384, 334, 420],
-      ["Firefox", 629, 470, 666],
-      ["WebKit", 584, 536, 319]
+      ["Chrome", 1033, 400, 349, 420],
+      ["Firefox", 1307, 648, 483, 677],
+      ["WebKit", 1149, 601, 481, 326]
     ]
   },
   "processor": {
