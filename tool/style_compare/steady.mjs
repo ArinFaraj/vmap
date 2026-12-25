@@ -1,14 +1,24 @@
 // Plays camera moves in vmap frame by frame, the page's clock and frames
 // stepped by hand, and fails when much of the picture changes from one frame
 // to the next. A part of it changed when its colour is nowhere near it in the
-// frame before, which leaves out what the camera's own motion changes.
+// frame before, which leaves out what the camera's own motion changes. A move
+// with a "fine" limit also fails when more single pixels than that change to a
+// colour nowhere within two pixels in the frame before: walls or windows that
+// swap or sparkle.
+//
+// A move that is "played" runs by the browser's own clock instead, with every
+// frame the browser shows recorded: Flutter fills its canvases a frame after
+// it changes the page, which waiting for each frame hides.
+//
+// Any frame of any move fails when nearly all of it is one colour, or when
+// Flutter's buttons over the map are gone.
 //
 //     node steady.mjs <server> <out dir> [name,name]
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import puppeteer from 'puppeteer-core';
 
 const [server, out, only = ''] = process.argv.slice(2);
-const {width, height, most, moves} = JSON.parse(
+const {width, height, most, flat, moves} = JSON.parse(
   readFileSync(new URL('steady.json', import.meta.url)));
 const executablePath = process.env.CHROME ?? [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -64,6 +74,63 @@ const cameraAt = (keys, frame) => {
 
 const compare = await browser.newPage();
 await compare.evaluate(() => {
+  // The least and the most of each colour within two pixels, one axis after
+  // the other.
+  const around = (data, w, h) => {
+    const spread = (from, pick) => {
+      const pass = (source, step, line, length) => {
+        const to = new Uint8ClampedArray(source.length);
+        for (let i = 0; i < to.length; i++) {
+          const place = Math.floor(i / line) % length;
+          let v = source[i];
+          for (let k = -2; k <= 2; k++) {
+            if (place + k >= 0 && place + k < length) v = pick(v, source[i + k * step]);
+          }
+          to[i] = v;
+        }
+        return to;
+      };
+      return pass(pass(from, 4, 4, w), w * 4, w * 4, h);
+    };
+    return [spread(data, (a, b) => a < b ? a : b), spread(data, (a, b) => a > b ? a : b)];
+  };
+  let near;
+  const fine = (bitmap) => {
+    const {width: w, height: h} = bitmap;
+    const context = new OffscreenCanvas(w, h).getContext('2d', {willReadFrequently: true});
+    context.drawImage(bitmap, 0, 0);
+    const {data} = context.getImageData(0, 0, w, h);
+    let changed = 0;
+    for (let at = 0; near && at < data.length; at += 4) {
+      for (let c = at; c < at + 3; c++) {
+        if (data[c] < near[0][c] - 24 || data[c] > near[1][c] + 24) {
+          changed++;
+          break;
+        }
+      }
+    }
+    near = around(data, w, h);
+    return changed;
+  };
+  // How much of the picture its most common colour covers, and whether the
+  // buttons in its top corners are there.
+  const seen = (bitmap) => {
+    const {width: w, height: h} = bitmap;
+    const context = new OffscreenCanvas(w, h).getContext('2d', {willReadFrequently: true});
+    context.drawImage(bitmap, 0, 0);
+    const {data} = context.getImageData(0, 0, w, h);
+    const colours = new Uint32Array(1 << 15);
+    for (let at = 0; at < data.length; at += 4) {
+      colours[data[at] >> 3 << 10 | data[at + 1] >> 3 << 5 | data[at + 2] >> 3]++;
+    }
+    const button = (x) => {
+      const at = (40 * w + x) * 4;
+      return data[at] > 150 && data[at + 1] < 50 && data[at + 2] < 110;
+    };
+    return {one: Math.max(...colours) / (w * h), buttons: button(76) && button(w - 76)};
+  };
+  window.look = async (png) => seen(await createImageBitmap(
+    await (await fetch(`data:image/png;base64,${png}`)).blob()));
   let last;
   window.change = async (png) => {
     const bitmap = await createImageBitmap(
@@ -92,7 +159,7 @@ await compare.evaluate(() => {
       }
     }
     last = data;
-    return changed / (w * h);
+    return {part: changed / (w * h), pixels: fine(bitmap), ...seen(bitmap)};
   };
 });
 
@@ -104,7 +171,7 @@ for (const move of moves) {
   tab.on('pageerror', (e) => console.log(move.name, 'error', String(e).slice(0, 300)));
   await tab.evaluateOnNewDocument(holdable);
   await tab.goto(`${server}/race.html`);
-  const query = new URLSearchParams({...move.style, ...cameraAt(move.keys, 0)});
+  const query = new URLSearchParams({buttons: 1, ...move.style, ...cameraAt(move.keys, 0)});
   await tab.evaluate((src) => {
     window.idles = 0;
     addEventListener('message', (e) => { if (e.data?.type === 'idle') window.idles++; });
@@ -133,9 +200,25 @@ for (const move of moves) {
   await go(cameraAt(move.keys, 0));
   await Promise.race([idle(before), wait(8000)]);
   await wait(1000);
-  await map().evaluate(() => window.steady.hold());
   const changes = [], pngs = [];
-  for (let frame = 0; frame <= frames; frame++) {
+  if (move.played) {
+    const client = await tab.createCDPSession();
+    client.on('Page.screencastFrame', ({data, sessionId}) => {
+      pngs.push(data);
+      client.send('Page.screencastFrameAck', {sessionId}).catch(() => {});
+    });
+    await client.send('Page.startScreencast', {format: 'png', everyNthFrame: 1});
+    for (let frame = 0; frame <= frames; frame++) {
+      await go(cameraAt(move.keys, frame));
+      await wait(40);
+    }
+    await wait(1500);
+    await client.send('Page.stopScreencast');
+    for (const png of pngs) changes.push(await compare.evaluate((p) => window.look(p), png));
+  } else {
+    await map().evaluate(() => window.steady.hold());
+  }
+  for (let frame = 0; !move.played && frame <= frames; frame++) {
     await go(cameraAt(move.keys, frame));
     await wait(5);
     await map().evaluate(() => window.steady.step(1000 / 60));
@@ -143,17 +226,26 @@ for (const move of moves) {
     const png = await tab.screenshot({encoding: 'base64'});
     pngs.push(png);
     const change = await compare.evaluate((p) => window.change(p), png);
-    if (frame > 0) changes.push(change);
+    changes.push(frame > 0 ? change : {...change, part: 0, pixels: 0});
   }
   report[move.name] = changes;
-  const jumps = changes.flatMap((c, i) => c > most ? [i + 1] : []);
-  for (const at of new Set(jumps.flatMap((j) => [j - 1, j]))) {
+  const where = (wrong) => changes.flatMap((c, i) => wrong(c) ? [i] : []);
+  const jumps = where(({part, pixels}) =>
+    part > (move.most ?? most) || pixels > (move.fine ?? Infinity));
+  const empty = where(({one}) => one > flat);
+  const bare = where(({buttons}) => !buttons);
+  const wrong = new Set([...jumps, ...empty, ...bare]);
+  for (const at of new Set([...wrong].flatMap((j) => j > 0 ? [j - 1, j] : [j]))) {
     writeFileSync(`${out}/${move.name}-${String(at).padStart(3, '0')}.png`,
       Buffer.from(pngs[at], 'base64'));
   }
-  bad += jumps.length;
-  console.log(`${move.name}: at most ${(100 * Math.max(...changes)).toFixed(1)}% of the picture`
-    + ` changes in a frame, ${jumps.length ? `jumps at ${jumps.join(', ')}` : 'steady'}`);
+  bad += wrong.size;
+  const top = (of) => Math.max(...changes.map(of));
+  const at = (what, list) => list.length ? [`${what} at ${list.join(', ')}`] : [];
+  console.log(`${move.name}: ${changes.length} frames, one colour covers at most ${(100 * top((c) => c.one)).toFixed(0)}%`
+    + (move.played ? '' : `, at most ${(100 * top((c) => c.part)).toFixed(1)}% of the picture`
+      + ` and ${top((c) => c.pixels)} single pixels change in a frame`)
+    + `, ${[...at('jumps', jumps), ...at('one colour', empty), ...at('no buttons', bare)].join(', ') || 'steady'}`);
   await tab.close();
 }
 writeFileSync(`${out}/changes.json`, JSON.stringify(report));
