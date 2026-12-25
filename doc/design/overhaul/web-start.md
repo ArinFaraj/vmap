@@ -103,6 +103,55 @@ cannot be read in a worker. A map that opens on another place, zoom or style
 ends in the same picture and only loses the head start [M]. The tests are in
 `test/ahead_test.dart`.
 
+The map waits for the script's style 50 ms at most and for its TileJSON not at
+all, so an address that does not answer costs the map nothing. The address of
+the tiles, told again by the map, used to call off the tiles the script's
+workers had under way, which on a slow network lost the head start and more.
+Tests hold both.
+
+## WebKit
+
+On a Mac with a real GPU, flat Paris took 584 ms in WebKit, 536 with the script,
+against 319 for MapLibre; in Chrome 384 and 334 against 420. Profiled here in
+WebKitGTK 2.52 [M]:
+
+- **Flutter's JavaScript build.** Flutter leaves WebAssembly off in WebKit by
+  default (`browser_environment.js`) [R], so it gets dart2js and CanvasKit. The
+  same build in Chrome tells idle 270 ms later than the WebAssembly one. Turning
+  WebAssembly on with `wasmAllowList` is no way out here: even a page with one
+  red box stays white.
+- **Downloads of a worker wait for the page's thread.** In WebKit an answer to a
+  worker's `fetch` came only between the page's tasks, and Flutter's start has
+  tasks of up to 350 ms. The script's workers had the style after 490 ms and the
+  tiles after 905.
+- **Building tiles is not slower.** The worker's script, run in WebKit's engine
+  alone, builds five tiles in 0.73 s, against 0.74 in Chrome's. It compiles on
+  other cores though: held to one core it takes 2.7 s against 1.2, so four cores
+  shared with a software GPU make WebKit look worse here than on a Mac [J].
+
+The script now asks for the style and the TileJSON itself, before Flutter
+starts, and tells the workers. Full picture in WebKit, flat Paris, medians of
+loads in turns [M]:
+
+| | Draw calls left out, 7 loads | Drawn, 5 loads | Tilted, drawn, 5 loads |
+| --- | --- | --- | --- |
+| Without the script | 3,062 | 4,627 | 2,720 |
+| Script before | 3,025 | 4,931 | 2,660 |
+| Script now | 2,733 | 4,383 | 2,636 |
+| MapLibre GL JS 6.23.1 | 1,754 | 2,638 | 2,196 |
+
+Single loads spread by about 10%. Chrome did not change: 1,991 ms before and
+1,983 now with the script, 1,992 without it, in 9 loads each. In that round the
+script gained nothing in Chrome here; in one of 7 loads before it gained 180 ms,
+and on the Mac 50.
+
+What only a real Safari can show:
+
+- how much of this is left with a real GPU and more cores;
+- where the page's thread is held there. `index.html?...&frames=log` prints each
+  frame, and Safari's timeline shows the tasks before the first;
+- whether a page with WebAssembly allowed draws in Safari itself, and how fast.
+
 ## Tried, with no gain beyond the noise [M]
 
 One or three workers instead of two, no fade on bare ground alone, a glyph
@@ -134,7 +183,7 @@ glyph ranges asked for as soon as the style is there.
   9% less in flat Paris, the same in tilted Paris and New York. A moving frame
   takes 5.2 and 4.5 ms against 5.1 and 5.0. Tilted Paris is settled after 20.3,
   21.5 and 19.7 s against 23.1, 22.5 and 23.4, on the software GPU [M].
-- Not checked: Firefox and Safari, a real GPU, a real network.
+- Not checked here: Firefox, Safari itself, a real GPU, a real network.
 
 ## Measuring again
 

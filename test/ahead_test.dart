@@ -233,6 +233,27 @@ void main() {
     held['/named']!.complete();
   });
 
+  test(
+    'the style and the TileJSON the page tells are not waited for',
+    () async {
+      held['/named'] = Completer();
+      held['/tiles.json'] = Completer();
+      final here = 'http://127.0.0.1:${server.port}';
+      ahead = first('/named')..tell('$here/named', jsonEncode(named));
+      await until(() => asked.contains('/tiles.json'));
+      ahead.tell(
+        '$here/tiles.json',
+        jsonEncode({
+          'tiles': ['$here/named/{z}/{x}/{y}'],
+          'maxzoom': 14,
+        }),
+      );
+      await until(() => asked.contains(path));
+      held['/named']!.complete();
+      held['/tiles.json']!.complete();
+    },
+  );
+
   test('a map with another style does not wait for the TileJSON', () async {
     held['/tiles.json'] = Completer();
     ahead = first('/named');
