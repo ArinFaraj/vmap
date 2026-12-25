@@ -519,6 +519,9 @@ class LabelEngine {
       lastPlaceMicros = _clock.elapsedMicroseconds - t0;
       _placedInMs = nowMs - _placedAtMs;
       pending = true;
+    } else if (_aimWaited > 0) {
+      // What the last one found is shown before another starts.
+      pending = true;
     } else if (moved || _placeAgain) {
       // Zooming out crowds labels, so the sooner the further out it is.
       final out = zooming ? (_placedZoom - zoom) / 0.4 : 0.0;

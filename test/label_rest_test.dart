@@ -100,6 +100,7 @@ bool _paint(
   double? middle,
   double zoom = _zoom,
   int key = 1,
+  bool zooming = false,
 }) {
   final x = _size.width / 2 / _world;
   final y = (middle ?? _size.height / 2) / _world;
@@ -125,7 +126,7 @@ bool _paint(
     background: 0xFFFFFFFF,
     dt: 1 / 60,
     rasterBudgetMicros: 1000000,
-    zooming: false,
+    zooming: zooming,
   );
   recorder.endRecording().dispose();
   return pending;
@@ -322,6 +323,25 @@ void main() {
     await frames(100, [stays], _zoom + 0.5, 2);
     expect(engine.work.resized, greaterThan(before));
     expect(engine.shownKeys, hasLength(1));
+  });
+
+  test('labels come while the map zooms out fast', () async {
+    final engine = _engine();
+    var pending = true;
+    for (var frame = 0; pending && frame < 100; frame++) {
+      pending = _paint(engine, [_low]);
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    final places = [
+      for (var i = 0; i < 6; i++)
+        _place('$i', 5 + 390 * (i % 3) / 3, 5 + 390 * (i ~/ 3) / 2),
+    ];
+    final before = {...engine.shownKeys};
+    for (var frame = 1; frame < 24; frame++) {
+      _paint(engine, places, key: 2, zoom: _zoom - frame * 0.2, zooming: true);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    }
+    expect(engine.shownKeys.difference(before), isNotEmpty);
   });
 
   test('a copy from another tile waits as the name that went does', () async {
