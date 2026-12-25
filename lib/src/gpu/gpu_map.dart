@@ -86,6 +86,10 @@ class GpuMap extends MapRenderer {
   @visibleForTesting
   set debugReuseFrames(bool reuse) => _frames.debugReuseFrames = reuse;
 
+  /// Whether the pipelines of a style's own light are warmed up.
+  @visibleForTesting
+  bool get lightWarm => _made?.city.warm ?? false;
+
   /// Whether the shadows' textures are held.
   @visibleForTesting
   bool get holdsLight => _made?.city.hasMaps ?? false;
@@ -323,6 +327,14 @@ class GpuMap extends MapRenderer {
       VmapEffects.auto => !_slow.found,
     };
     if (!lit) city.rest();
+    if (sheet.look != null && _frame >= 4) {
+      city.warmUp(
+        device,
+        buffers,
+        compile: kIsWeb ? const Duration(milliseconds: 600) : Duration.zero,
+        multisample: _frames.multisamples,
+      );
+    }
     final lightWaits =
         lit &&
         traced('vmap.gpu.light', () => city.update(device, buffers, f, clip));
