@@ -27,6 +27,8 @@ faster start on the web, and tiles half the size.
   0.58 ms instead of 1.49, and labels are 19% of it instead of 67%.
 - Labels no longer blink on a moving map: one that came stays for at least a
   second, and one that went waits as long.
+- The work a new choice of labels makes is spread over the frames after it, so
+  a moving map has fewer slow frames.
 - A symbol layer with `"vmap:hidden-by-buildings": true` in its `metadata`
   leaves out names along lines that buildings hide.
 - Fixed: a view crowded with labels could go on asking for frames and never
@@ -68,6 +70,8 @@ faster start on the web, and tiles half the size.
 - Terrain takes up to 67 MB less memory in styles without a
   `fill-layer-opacity` or `line-layer-opacity`.
 - Fixed: a slope beside the camera could be missing, leaving a black corner.
+- Fixed: zooming out over hills could show much coarser shading in place of the
+  sharp one already there, ending in a straight edge.
 
 **Loading and failures**
 
