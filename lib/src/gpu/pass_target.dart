@@ -12,9 +12,13 @@ import 'gpu_shim/gpu.dart' as gpu;
 /// lives, and one more shape at most: drawn through [_multisampled], which
 /// Impeller keeps apart by its sample count.
 class PassTarget {
-  PassTarget(this.texture, {gpu.Texture? depth, this.keeps = false})
-    : _depth = (() => depth),
-      _multisampled = (() => null);
+  PassTarget(
+    this.texture, {
+    gpu.Texture? depth,
+    ({gpu.Texture samples, gpu.Texture depth})? multisampled,
+    this.keeps = false,
+  }) : _depth = (() => depth),
+       _multisampled = (() => multisampled);
 
   /// A target whose depth and samples are asked for as the first pass that
   /// draws with them begins, the same ones each time.
