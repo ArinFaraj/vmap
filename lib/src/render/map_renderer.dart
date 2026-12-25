@@ -190,6 +190,10 @@ abstract class MapRenderer {
   /// and what the labels drew on the canvas over those.
   bool textIntoMap() => false;
 
+  /// Takes the pictures of [rasters], which the canvas draws on flat ground,
+  /// for the frame in which the ground rises and wears them.
+  void takePictures(Iterable<RasterPiece> rasters) {}
+
   /// Lets go of the memory of tiles not drawn in the last frame.
   void trimMemory() {}
 
