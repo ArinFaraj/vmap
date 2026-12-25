@@ -323,6 +323,14 @@ class GpuMap extends MapRenderer {
       VmapEffects.auto => !_slow.found,
     };
     if (!lit) city.rest();
+    if (sheet.look != null && _frame >= 4) {
+      city.warmUp(
+        device,
+        buffers,
+        compile: kIsWeb ? const Duration(milliseconds: 600) : Duration.zero,
+        multisample: _frames.multisamples,
+      );
+    }
     final lightWaits =
         lit &&
         traced('vmap.gpu.light', () => city.update(device, buffers, f, clip));

@@ -237,9 +237,15 @@ class GpuPipelines {
   );
 
   /// Makes every pipeline not made yet: each is a late final field, made
-  /// the first time it is read. [flatWide] waits for a style that needs it.
+  /// the first time it is read. [flatWide] waits for a style that needs it,
+  /// and so do those of [makeLight].
   void makeAll() {
     [flat, buildings, ground, globe, stencil, heat, composite];
+  }
+
+  /// Makes the pipelines of a style's own light.
+  void makeLight() {
+    [cast, soften, light, city];
   }
 
   /// A pipeline whose vertices are positions alone, two floats each.
