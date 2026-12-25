@@ -252,14 +252,14 @@ void main() {
         Completer<void>(),
       );
       Future<List<ui.Image>> drawn(int zoom, int tiles) async {
-        final size = 256.0 * (1 << zoom);
+        final size = 256.0 * (1 << zoom) - 2;
         for (var i = 0; i < 100; i++) {
           final recorder = ui.PictureRecorder();
           drawing.paint(
             ui.Canvas(recorder),
             EvalContext()..zoom = zoom.toDouble(),
             zoom.toDouble(),
-            ui.Offset.zero,
+            const ui.Offset(1, 1),
             ui.Size(size, size),
             view: MapView(
               centerX: 0.5,
