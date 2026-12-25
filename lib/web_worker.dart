@@ -31,7 +31,12 @@ void runVmapWorker() {
 
   scope.onmessage = ((web.MessageEvent event) {
     if (!event.data.isA<JSArray>()) {
-      ahead = AheadTiles(event.data.dartify()! as Map, send);
+      final told = event.data.dartify()! as Map;
+      if (told case {'url': final String url, 'text': final String text}) {
+        ahead?.tell(url, text);
+      } else {
+        ahead = AheadTiles(told, send);
+      }
       return;
     }
     final message = decodeMessage(event.data);
