@@ -11,7 +11,8 @@ import 'package:web/web.dart' as web;
 /// posts its own camera back when someone moves it. With `globe=1` the
 /// style is drawn as a globe, as the page asks MapLibre to. With
 /// `builtin=light` or `dark` it is vmap's own style, its tiles from the
-/// page's server, and with `hills=1` its hills.
+/// page's server, and with `hills=1` its hills. With `buttons=1` Flutter's
+/// own buttons lie over the map, as an app's do.
 Future<void> main() async {
   final q = Uri.base.queryParameters;
   double param(String key, double fallback) =>
@@ -44,6 +45,7 @@ Future<void> main() async {
       labelStats: q['labels'] == 'stats',
       frameLog: q['frames'] == 'log',
       farBuildings: q['far'] != '0',
+      buttons: q['buttons'] == '1',
       camera: VmapCamera(
         center: LatLng(param('lat', 36.1912), param('lng', 44.0092)),
         zoom: param('zoom', 14),
@@ -62,7 +64,11 @@ class _CompareMap extends StatefulWidget {
     this.labelStats = false,
     this.frameLog = false,
     this.farBuildings = true,
+    this.buttons = false,
   });
+
+  /// Whether buttons lie over the map.
+  final bool buttons;
 
   /// Off with `far=0` in the address, to draw buildings as far as MapLibre
   /// does.
@@ -234,18 +240,48 @@ class _CompareMapState extends State<_CompareMap> {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     home: Scaffold(
-      body: Vmap(
-        style: widget.style,
-        maxPitch: 85,
-        rendering: VmapRenderOptions(farBuildings: widget.farBuildings),
-        network: widget.workers == null
-            ? const VmapNetworkOptions()
-            : VmapNetworkOptions(workers: widget.workers!),
-        controller: _controller,
-        onCameraMove: _moved,
-        onStyleLoaded: () => _mark('style'),
-        onIdle: () => _mark('idle'),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Vmap(
+            style: widget.style,
+            maxPitch: 85,
+            rendering: VmapRenderOptions(farBuildings: widget.farBuildings),
+            network: widget.workers == null
+                ? const VmapNetworkOptions()
+                : VmapNetworkOptions(workers: widget.workers!),
+            controller: _controller,
+            onCameraMove: _moved,
+            onStyleLoaded: () => _mark('style'),
+            onIdle: () => _mark('idle'),
+          ),
+          if (widget.buttons) const _Buttons(),
+        ],
       ),
     ),
+  );
+}
+
+/// Buttons in the corners, dark so a frame without them shows.
+class _Buttons extends StatelessWidget {
+  const _Buttons();
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      for (final at in const [Alignment.topLeft, Alignment.topRight])
+        Align(
+          alignment: at,
+          child: Container(
+            margin: const EdgeInsets.all(16),
+            width: 120,
+            height: 48,
+            decoration: BoxDecoration(
+              color: const Color(0xFFC00040),
+              borderRadius: BorderRadius.circular(24),
+            ),
+          ),
+        ),
+    ],
   );
 }
