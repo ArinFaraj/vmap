@@ -10,6 +10,8 @@ faster start on the web, and tiles half the size.
   with cast shadows, light from the sky, haze in the distance and lit windows
   at night. Street names hide behind them. Styles an app brings look as they
   did.
+- Buildings that stand take their colour from the palette's `building`, so an
+  app's own `VmapPalette` colours them too.
 - `VmapRenderOptions(effects:)` sets how much of that light is drawn: all of it
   (`VmapEffects.full`), no shadows (`reduced`), or all of it until the GPU falls
   behind (`auto`, the default). Shadows take about 40 MB of GPU memory while
@@ -32,8 +34,10 @@ faster start on the web, and tiles half the size.
 
 **The web**
 
-- The first full picture comes sooner. In Chrome, over seven views, it took 1.0
-  to 1.8 times as long as MapLibre GL JS's, down from 1.8 to 3.1.
+- The first full picture comes sooner. A flat Paris on a Mac took 384 ms in
+  Chrome (MapLibre GL JS 420), 629 in Firefox (666) and 584 in WebKit (319).
+  Without a GPU, over seven views in Chrome, it took 1.0 to 1.8 times as long as
+  MapLibre GL JS's, down from 1.8 to 3.1.
 - `vmap_start.js`, an optional script for the page, has the first view's tiles
   built while Flutter loads. See the README.
 - `onIdle` waits for sprites, glyphs and late names, so it is called later than

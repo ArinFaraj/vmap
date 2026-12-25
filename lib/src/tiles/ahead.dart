@@ -27,9 +27,16 @@ int aheadOwner(TileId id, int maxZoom, int workers) {
 /// It runs [tileWorkerMain] with a setup made from the style's address and
 /// sends it jobs of its own, numbered below zero. Once the map's setup
 /// arrives and is the same, the map's requests go to the same worker, and
-/// one for a tile already built or being built is answered with that.
+/// one for a tile already built or being built is answered with that. The
+/// map waits for none of this: a setup that comes before the style does is
+/// refused after [patience], and one that comes before the address of the
+/// tiles finds a worker with nothing begun.
 class AheadTiles {
-  AheadTiles(this._view, this._send) {
+  AheadTiles(
+    this._view,
+    this._send, {
+    this.patience = const Duration(milliseconds: 50),
+  }) {
     _started = _start().catchError((_) => false);
     Timer(_wait, () {
       _coming.clear();
@@ -41,16 +48,21 @@ class AheadTiles {
   final Map<Object?, Object?> _view;
   final void Function(Object? message) _send;
 
+  /// How long the map's setup waits for the style.
+  final Duration patience;
+
+  /// Whether a worker runs on the style, once it is here.
   late final Future<bool> _started;
   late final WorkerSetup _setup;
   final StreamController<Object?> _inbox = StreamController();
   final Net _net = Net();
   final Map<int, TileId> _jobs = {};
   final Map<TileId, List<Object?>> _built = {}, _relabeled = {};
-  final Map<TileId, int> _asked = {};
+  final Map<TileId, BuildTile> _asked = {};
   final Set<TileId> _coming = {}, _handed = {};
   final List<String> _fetched = [];
-  bool _adopted = false;
+  String? _template;
+  bool _adopted = false, _refused = false;
 
   /// How long a tile waits to be asked for before its memory is let go.
   static const _wait = Duration(minutes: 1);
@@ -68,16 +80,9 @@ class AheadTiles {
     final source = sheet.sources.indexWhere((s) => s is TiledSource);
     if (source < 0) return false;
     final def = sheet.sources[source] as TiledSource;
-    var template = def.tiles;
-    var deepest = def.maxZoom;
-    if (template == null) {
-      final read = await readTileJson(_net, def.tileJsonUrl!, const {});
-      template = read.template;
-      deepest = read.maxZoom ?? deepest;
-    }
-    final maxZoom = deepest ?? def.defaultMaxZoom;
+    if (_refused) return false;
     _setup = WorkerSetup(
-      template: template,
+      template: def.tiles ?? '',
       config: const VmapNetworkOptions(),
       style: style,
       nameKeys: null,
@@ -86,6 +91,25 @@ class AheadTiles {
       gpu: true,
     );
     unawaited(tileWorkerMain(_setup.toWire(), _answered, _inbox.stream));
+    unawaited(_plan(sheet, source, def).catchError((_) {}));
+    return true;
+  }
+
+  /// Asks the worker for the first view's tiles, once their address is
+  /// known. A map already here asks for them itself.
+  Future<void> _plan(StyleSheet sheet, int source, TiledSource def) async {
+    var template = def.tiles;
+    var deepest = def.maxZoom;
+    if (template == null) {
+      final read = await readTileJson(_net, def.tileJsonUrl!, const {});
+      template = read.template;
+      deepest = read.maxZoom ?? deepest;
+      if (_refused || _template != null) return;
+      _inbox.add(UseTemplate(template).toWire());
+    }
+    _template = template;
+    if (_adopted) return;
+    final maxZoom = deepest ?? def.defaultMaxZoom;
     final view = VmapCamera(
       center: LatLng(_number('lat'), _number('lng')),
       zoom: _number('zoom'),
@@ -109,13 +133,13 @@ class AheadTiles {
       _jobs[--job] = id;
       _inbox.add(BuildTile(job, id, maxZoom: maxZoom).toWire());
     }
-    return true;
   }
 
   Future<void> _fetch(String url) async {
     final reply = await _net
         .get(url, const {})
         .then<Reply?>((r) => r, onError: (_) => null);
+    if (_refused) return;
     _inbox.add(
       Fetched(url, reply?.status == 200 ? reply!.bytes : null).toWire(),
     );
@@ -142,9 +166,15 @@ class AheadTiles {
     }
     if (job >= 0) return _send(message);
     final id = _jobs.remove(job)!;
-    if (!_coming.contains(id) && !_asked.containsKey(id)) return;
+    final asked = _asked.remove(id);
+    if (!_coming.contains(id) && asked == null) return;
+    if (wire[1] != 'built') {
+      _coming.remove(id);
+      if (asked != null) _inbox.add(asked.toWire());
+      return;
+    }
     _built[id] = wire;
-    if (_asked.remove(id) case final asked?) _hand(id, asked);
+    if (asked != null) _hand(id, asked.job);
   }
 
   void _hand(TileId id, int job) {
@@ -153,10 +183,19 @@ class AheadTiles {
     if (_relabeled.remove(id) case final labels?) _send(labels);
   }
 
+  void _refuse() {
+    _refused = true;
+    _net.close();
+    unawaited(_inbox.close());
+  }
+
   /// Whether the map's [setup] is what the tiles were built with, after
   /// which its requests go to [ask].
   Future<bool> adopt(List<Object?> setup) async {
-    if (!await _started) return false;
+    if (!await _started.timeout(patience, onTimeout: () => false)) {
+      _refuse();
+      return false;
+    }
     final wanted = WorkerSetup.fromWire(setup);
     _adopted =
         wanted.gpu &&
@@ -165,28 +204,48 @@ class AheadTiles {
         wanted.config.headers.isEmpty &&
         wanted.source == _setup.source &&
         wanted.zoomOffset == _setup.zoomOffset &&
-        (wanted.template.isEmpty || wanted.template == _setup.template) &&
+        (wanted.template.isEmpty ||
+            _template == null ||
+            wanted.template == _template) &&
         jsonEquals(wanted.style, _setup.style);
     if (!_adopted) {
-      unawaited(_inbox.close());
+      _refuse();
       return false;
     }
+    if (wanted.template.isNotEmpty) _use(wanted.template);
     for (final url in _fetched) {
       _send(FetchWanted(url).toWire());
     }
     return true;
   }
 
+  /// Has the worker fetch from [template], and forgets the tiles it built
+  /// from another.
+  void _use(String template) {
+    final other = _template != null && _template != template;
+    _template = template;
+    _inbox.add(UseTemplate(template).toWire());
+    if (!other) return;
+    _coming.clear();
+    _built.clear();
+    _relabeled.clear();
+    for (final request in _asked.values) {
+      _inbox.add(request.toWire());
+    }
+    _asked.clear();
+  }
+
   void ask(Object? message) {
     final wire = message! as List<Object?>;
+    if (wire[1] == 'template') return _use(wire[2]! as String);
     if (wire[1] == 'build') {
-      final BuildTile(:job, :tile, :parts) =
-          WorkerRequest.fromWire(wire) as BuildTile;
+      final request = WorkerRequest.fromWire(wire) as BuildTile;
+      final BuildTile(:job, :tile, :parts) = request;
       if (parts.hasGround &&
           _coming.contains(tile) &&
           !_handed.contains(tile)) {
         if (_built.containsKey(tile)) return _hand(tile, job);
-        _asked[tile] = job;
+        _asked[tile] = request;
         return;
       }
     }

@@ -1,6 +1,26 @@
 {
   "rival": "maplibre 0.5.0",
   "runs": 3,
+  "joined": {
+    "commit": "b01056d",
+    "moves": [
+      ["Tilted Erbil", [394, 316, 323], [404, 399, 400]],
+      ["Tilted New York", [401, 380, 371], [390, 399, 356], "tie"],
+      ["Flat zoom", [401, 402, 395], [470, 477, 470]]
+    ],
+    "footprint": [[475, 501, 414], [546, 547, 545]],
+    "others": [
+      ["UI thread, p99 build of a frame, tilted Erbil, ms", "3.1 to 3.9", "**0.5 to 0.6**"],
+      ["The same, tilted New York, ms", "3.2 to 3.3", "**0.5 to 0.6**"],
+      ["The same, flat zoom, ms", "3.1 to 3.6", "**0.5 to 0.6**"],
+      ["Frames drawn at rest", "none", "none"]
+    ],
+    "browsers": [
+      ["Chrome", 384, 334, 420],
+      ["Firefox", 629, 470, 666],
+      ["WebKit", 584, 536, 319]
+    ]
+  },
   "processor": {
     "builds": ["vmap before round 2", "vmap with the labels experiment", "maplibre"],
     "moves": [

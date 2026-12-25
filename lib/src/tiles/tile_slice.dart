@@ -31,6 +31,7 @@ List<TileLayer> sliceLayers(
       sink.clear();
       feature.readGeometry(sink);
       final type = feature.type;
+      final middles = type == mvtPolygon ? <double>[] : null;
       final rings = _cut(
         sink,
         type,
@@ -39,9 +40,12 @@ List<TileLayer> sliceLayers(
         offsetY,
         -buffer,
         extent + buffer,
+        middles,
       );
       if (rings.isEmpty) continue;
-      features.add(_SlicedFeature(type, feature.allTags(layer), rings));
+      features.add(
+        _SlicedFeature(type, feature.allTags(layer), rings, scale, middles),
+      );
     }
     if (features.isNotEmpty) {
       out.add(_SlicedLayer(layer.name, extent, features));
@@ -64,6 +68,7 @@ List<List<double>> _cut(
   double offsetY,
   double start,
   double end,
+  List<double>? middles,
 ) {
   final out = <List<double>>[];
   if (type != mvtPoint && type != mvtLine && type != mvtPolygon) return out;
@@ -73,8 +78,11 @@ List<List<double>> _cut(
     if (from == to) continue;
     var minX = double.infinity, minY = double.infinity;
     var maxX = -double.infinity, maxY = -double.infinity;
+    var sumX = 0.0, sumY = 0.0;
     for (var i = from; i < to; i += 2) {
       final x = coords[i], y = coords[i + 1];
+      sumX += x;
+      sumY += y;
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
       if (y < minY) minY = y;
@@ -92,8 +100,22 @@ List<List<double>> _cut(
       ring[i - from] = coords[i] * scale - offsetX;
       ring[i - from + 1] = coords[i + 1] * scale - offsetY;
     }
+    final ends =
+        to - from > 2 &&
+        coords[from] == coords[to - 2] &&
+        coords[from + 1] == coords[to - 1];
+    if (ends) {
+      sumX -= coords[from];
+      sumY -= coords[from + 1];
+    }
+    final corners = (to - from) ~/ 2 - (ends ? 1 : 0);
+    void placed() => middles?.addAll([
+      sumX / corners * scale - offsetX,
+      sumY / corners * scale - offsetY,
+    ]);
     if (inside) {
       out.add(ring);
+      placed();
       continue;
     }
     if (close) {
@@ -105,6 +127,7 @@ List<List<double>> _cut(
       out.add(
         type == mvtPolygon ? Float64List.sublistView(c, 0, c.length - 2) : c,
       );
+      placed();
     }
   }
   return out;
@@ -203,13 +226,18 @@ class _SlicedLayer implements TileLayer {
   final List<TileFeature> features;
 }
 
-class _SlicedFeature implements TileFeature {
-  _SlicedFeature(this.type, this._tags, this._rings);
+class _SlicedFeature implements TileFeature, CutFeature {
+  _SlicedFeature(this.type, this._tags, this._rings, this.cut, this.middles);
 
   @override
   final int type;
   final Map<String, Object?> _tags;
   final List<List<double>> _rings;
+
+  @override
+  final int cut;
+  @override
+  final List<double>? middles;
 
   @override
   Map<String, Object?> allTags(TileLayer layer) => _tags;
