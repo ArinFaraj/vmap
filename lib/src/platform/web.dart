@@ -22,12 +22,20 @@ const bool hasFiles = false;
 external JSPromise<web.Response> _fetch(JSAny url, web.RequestInit init);
 
 /// The answer to a request for [url] the page's own script sent before
-/// Flutter loaded, once.
-JSPromise<web.Response>? _fetchedEarly(String url) {
+/// Flutter loaded, once; null when it sent none or it failed.
+Future<web.Response?> _fetchedEarly(String url, Duration timeout) async {
   final early = globalContext['vmapFetched'] as JSObject?;
-  final answer = early?[url] as JSPromise<web.Response>?;
-  if (answer != null) early!.delete(url.toJS);
-  return answer;
+  final asked = early?[url] as JSPromise<web.Response>?;
+  if (asked == null) return null;
+  early!.delete(url.toJS);
+  try {
+    final answer = await asked.toDart.timeout(timeout);
+    return answer.ok ? answer : null;
+  } on TimeoutException {
+    rethrow;
+  } catch (_) {
+    return null;
+  }
 }
 
 class Net {
@@ -46,8 +54,11 @@ class Net {
   }) async {
     if (cancel?.cancelled ?? false) throw const Cancelled();
     final sent = web.Headers();
+    var plain = true;
     headers.forEach((name, value) {
-      if (!_refused.contains(name.toLowerCase())) sent.append(name, value);
+      if (_refused.contains(name.toLowerCase())) return;
+      sent.append(name, value);
+      plain = false;
     });
     final abort = web.AbortController();
     var timedOut = false;
@@ -58,12 +69,11 @@ class Net {
     cancel?.onCancel(() => abort.abort());
     try {
       final response =
-          await (_fetchedEarly(url) ??
-                  _fetch(
-                    url.toJS,
-                    web.RequestInit(headers: sent, signal: abort.signal),
-                  ))
-              .toDart;
+          (plain ? await _fetchedEarly(url, timeout) : null) ??
+          await _fetch(
+            url.toJS,
+            web.RequestInit(headers: sent, signal: abort.signal),
+          ).toDart;
       final body = await response.arrayBuffer().toDart;
       return Reply(response.status, body.toDart.asUint8List());
     } catch (_) {
