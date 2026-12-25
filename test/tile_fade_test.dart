@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -710,6 +711,17 @@ void main() {
       final soon = forecast.after(10, target: at(8))!;
       expect(soon.zoom, 8);
       expect(forecast.after(0.5, target: at(8))!.zoom, lessThan(6));
+    });
+
+    test('a jump away from the target is not taken to go on for long', () {
+      final forecast = CameraForecast();
+      forecast.see(at(2.2, x: 0.4), 0);
+      forecast.see(at(12.8, x: 0.4001, bearing: 90), 16000);
+      final soon = forecast.after(0.5, target: at(3, x: 0.3))!;
+      expect(soon.zoom, closeTo(14.3, 1e-9));
+      expect(soon.bearing, closeTo(120, 1e-9));
+      final pixels = 512 * math.pow(2, 12.8);
+      expect((soon.worldX - 0.4001) * pixels, closeTo(1000, 1e-3));
     });
 
     test('a long gap between frames is no movement', () {
