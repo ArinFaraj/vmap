@@ -43,6 +43,24 @@ final _sheet = StyleSheet.compile({
         'text-variable-anchor': ['left', 'right'],
       },
     },
+    {
+      'id': 'growing',
+      'type': 'symbol',
+      'source': 'places',
+      'source-layer': 'place',
+      'layout': {
+        'text-field': ['get', 'name'],
+        'text-size': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          1,
+          10,
+          1.5,
+          20,
+        ],
+      },
+    },
   ],
 });
 
@@ -80,6 +98,7 @@ bool _paint(
   double bearing = 0,
   double pitch = 0,
   double? middle,
+  double zoom = _zoom,
   int key = 1,
 }) {
   final x = _size.width / 2 / _world;
@@ -89,14 +108,14 @@ bool _paint(
   final pending = labels.paint(
     ui.Canvas(recorder),
     MapFrame(
-      zoom: _zoom,
+      zoom: zoom,
       origin: ui.Offset.zero,
       size: _size,
       rotation: bearing * math.pi / 180,
       devicePixelRatio: 1,
       view: VmapCamera(
         center: LatLng(lat, x * 360 - 180),
-        zoom: _zoom - 1,
+        zoom: zoom - 1,
         bearing: bearing,
         pitch: pitch,
       ).view(_size.width, _size.height),
@@ -278,6 +297,31 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     expect(engine.spriteCount, lessThan(kept));
+  });
+
+  test('a label that fades out keeps a picture another draws again', () async {
+    final engine = _engine();
+    final stays = _place('stays', 100, 100, text: 'Same', layer: 2);
+    final goes = _place('goes', 100, 250, text: 'Same', layer: 2);
+    var bearing = 0.0;
+    Future<void> frames(
+      int count,
+      List<LabelCandidate> places,
+      double zoom,
+      int key,
+    ) async {
+      for (var i = 0; i < count; i++) {
+        _paint(engine, places, bearing: bearing += 0.01, zoom: zoom, key: key);
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    await frames(100, [stays, goes], _zoom, 1);
+    expect(engine.shownKeys, hasLength(2));
+    final before = engine.work.resized;
+    await frames(100, [stays], _zoom + 0.5, 2);
+    expect(engine.work.resized, greaterThan(before));
+    expect(engine.shownKeys, hasLength(1));
   });
 
   test('a copy from another tile waits as the name that went does', () async {
