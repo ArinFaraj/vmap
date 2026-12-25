@@ -8,7 +8,9 @@ import '../style/style_model.dart';
 import '../terrain/terrain.dart' show perMetreAt;
 import '../tiles/built_tile.dart' show tileExtent;
 import '../tiles/tiles.dart';
+import 'gpu_buffers.dart' show BuildingGpu;
 import 'gpu_device.dart';
+import 'gpu_pipelines.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 import 'pass_target.dart';
 
@@ -76,6 +78,110 @@ class CityLight {
     widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
     heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
   );
+
+  int _warmed = 0;
+  final Stopwatch _compiling = Stopwatch();
+
+  /// Draws nothing with each pipeline of the light once, one a frame, ahead
+  /// of the first building in view, whose frame would wait for them all.
+  /// Where making a pipeline only starts its shaders compiling, as in a
+  /// browser, they get [compile] to finish first, so no frame waits.
+  void warmUp(
+    GpuDevice device,
+    List<gpu.CommandBuffer> buffers, {
+    required Duration compile,
+    required bool multisample,
+  }) {
+    if (_warmed > 3) return;
+    final GpuDevice(pipelines: p, :host) = device;
+    if (compile > Duration.zero) {
+      if (!_compiling.isRunning) {
+        p.makeLight();
+        _compiling.start();
+      }
+      if (_compiling.elapsed < compile) return;
+    }
+    const size = 4;
+    PassTarget target(gpu.PixelFormat format) => PassTarget(
+      gpu.gpuContext.createTexture(
+        gpu.StorageMode.devicePrivate,
+        size,
+        size,
+        format: format,
+      ),
+      depth: device.scratch(
+        size,
+        size,
+        gpu.gpuContext.defaultDepthStencilFormat,
+        1,
+      ),
+      multisampled: multisample
+          ? (
+              samples: device.scratch(size, size, format, 4),
+              depth: device.scratch(
+                size,
+                size,
+                gpu.gpuContext.defaultDepthStencilFormat,
+                4,
+              ),
+            )
+          : null,
+    );
+    const plain = gpu.PixelFormat.r8g8b8a8UNormInt;
+    final commands = gpu.gpuContext.createCommandBuffer();
+    buffers.add(commands);
+    final nothing = gpu.BufferView(
+      gpu.gpuContext.createDeviceBufferWithCopy(
+        ByteData(3 * BuildingGpu.stride),
+      ),
+      offsetInBytes: 0,
+      lengthInBytes: 3 * BuildingGpu.stride,
+    );
+    switch (_warmed++) {
+      case 0:
+        _castPass(p, target(plain).begin(commands))
+          ..bindVertexBuffer(nothing)
+          ..bindUniform(p.castInfo, host.emplace(_infoBytes))
+          ..draw(3);
+      case 1:
+        _softPass(
+            p,
+            PassTarget(target(plain).texture).begin(commands),
+            target(plain).texture,
+          )
+          ..bindUniform(p.softenInfo, host.emplace(_infoBytes))
+          ..draw(3);
+      case 2:
+        layGround(
+          device,
+          target(device.color).begin(commands, multisample: multisample),
+        );
+      case 3:
+        final pass =
+            target(device.color).begin(commands, multisample: multisample)
+              ..bindPipeline(p.city)
+              ..setCullMode(gpu.CullMode.backFace)
+              ..setWindingOrder(gpu.WindingOrder.clockwise)
+              ..setColorBlendEnable(true)
+              ..setColorBlendEquation(overBlend)
+              ..setDepthWriteEnable(true)
+              ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
+              ..setStencilConfig(gpu.StencilConfig())
+              ..bindVertexBuffer(nothing)
+              ..bindUniform(
+                p.cityFrame,
+                host.emplace(ByteData(device.blocks.frameBytes.lengthInBytes)),
+              )
+              ..bindUniform(
+                p.cityTile,
+                host.emplace(ByteData(device.blocks.buildingTileLength)),
+              )
+              ..bindUniform(p.cityPlace, host.emplace(_placeBytes));
+        bindBuildings(device, pass);
+        device.heights.bind(pass, p, host, null, null, city: true);
+        pass.draw(3);
+    }
+  }
 
   /// Readies the light for frame [f], drawing the light map into [buffers]
   /// when it has to be made again. True when it is behind the tiles and
@@ -207,13 +313,7 @@ class CityLight {
     final GpuDevice(pipelines: p, :host) = device;
     final commands = gpu.gpuContext.createCommandBuffer();
     buffers.add(commands);
-    final pass = _cast!.begin(commands)
-      ..bindPipeline(p.cast)
-      ..setCullMode(gpu.CullMode.none)
-      ..setColorBlendEnable(false)
-      ..setDepthWriteEnable(true)
-      ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
-      ..setStencilConfig(gpu.StencilConfig());
+    final pass = _castPass(p, _cast!.begin(commands));
     final buckets = {for (final l in layers) l.bucket};
     const quarter = width ~/ 2;
     for (var q = 0; q < 4; q++) {
@@ -256,6 +356,27 @@ class CityLight {
     _soften(device, buffers, sun);
   }
 
+  static gpu.RenderPass _castPass(GpuPipelines p, gpu.RenderPass pass) => pass
+    ..bindPipeline(p.cast)
+    ..setCullMode(gpu.CullMode.none)
+    ..setColorBlendEnable(false)
+    ..setDepthWriteEnable(true)
+    ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
+    ..setStencilConfig(gpu.StencilConfig());
+
+  static gpu.RenderPass _softPass(
+    GpuPipelines p,
+    gpu.RenderPass pass,
+    gpu.Texture cast,
+  ) => pass
+    ..bindPipeline(p.soften)
+    ..setCullMode(gpu.CullMode.none)
+    ..setColorBlendEnable(false)
+    ..bindVertexBuffer(
+      gpu.BufferView(p.screen, offsetInBytes: 0, lengthInBytes: 48),
+    )
+    ..bindTexture(p.softenCast, cast, sampler: _nearest);
+
   void _soften(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -264,14 +385,7 @@ class CityLight {
     final GpuDevice(pipelines: p, :host) = device;
     final commands = gpu.gpuContext.createCommandBuffer();
     buffers.add(commands);
-    final pass = _soft!.begin(commands)
-      ..bindPipeline(p.soften)
-      ..setCullMode(gpu.CullMode.none)
-      ..setColorBlendEnable(false)
-      ..bindVertexBuffer(
-        gpu.BufferView(p.screen, offsetInBytes: 0, lengthInBytes: 48),
-      )
-      ..bindTexture(p.softenCast, _cast!.texture, sampler: _nearest);
+    final pass = _softPass(p, _soft!.begin(commands), _cast!.texture);
     const quarter = _softWidth ~/ 2;
     for (var q = 0; q < 4; q++) {
       final far = q.isOdd, low = q >= 2;
