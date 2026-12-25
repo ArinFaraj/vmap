@@ -77,6 +77,11 @@ they are idle [M].
 Before this step the textures were 203 MB on Erbil and 287 on New York. Two
 canvases, vmap's and Flutter's, are most of the 72 MB [J].
 
+The fix for blank frames when hills go flat came later and leaves the page's
+elements as they are. Flutter's drawing worker has held one more texture the
+size of the screen since: 88 MB on Erbil, 122 on the globe instead of 105 [M],
+that fix being the cause [J].
+
 ## What was done
 
 | Piece | Where |
