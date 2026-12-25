@@ -4,7 +4,8 @@
 # Fails when much of the picture changes between two frames, when windows and
 # walls swap or sparkle, when a frame is nearly all one colour, or when
 # Flutter's buttons over the map are missing from one. Fails too when a shader is
-# first compiled in mid move, which on a device holds one frame up.
+# first compiled in mid move, which on a device holds one frame up, and on any
+# error of the page, in its console or that the map reports.
 #
 #     tool/steady.sh [out dir] [move,move]
 #

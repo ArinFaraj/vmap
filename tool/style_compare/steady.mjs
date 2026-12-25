@@ -14,6 +14,8 @@
 // rest: the frame that draws with it waits for it, 100 ms or more on a device.
 // The time of a frame itself says nothing on a software GPU.
 //
+// Any error of the page or in its console fails its move.
+//
 // Any frame of any move fails when nearly all of it is one colour, or when
 // Flutter's buttons over the map are gone.
 //
@@ -179,7 +181,18 @@ let bad = 0;
 for (const move of moves) {
   if (only && !only.split(',').includes(move.name)) continue;
   const tab = await browser.newPage();
-  tab.on('pageerror', (e) => console.log(move.name, 'error', String(e).slice(0, 300)));
+  const errors = [];
+  const failed = (text) => {
+    if (errors.push(text) <= 5) console.log(`${move.name}: error: ${text.slice(0, 1000)}`);
+  };
+  tab.on('pageerror', (e) => failed(String(e?.stack ?? e)));
+  tab.on('error', (e) => failed(String(e)));
+  tab.on('console', (m) => {
+    const url = m.location().url ?? '';
+    // The browser asks for the page's icon by itself, and there is none.
+    if (url.endsWith('/favicon.ico')) return;
+    if (['error', 'assert'].includes(m.type())) failed(`${m.text()} ${url}`);
+  });
   await tab.evaluateOnNewDocument(holdable);
   await tab.goto(`${server}/race.html`);
   const query = new URLSearchParams({buttons: 1, ...move.style, ...cameraAt(move.keys, 0)});
@@ -253,13 +266,14 @@ for (const move of moves) {
     writeFileSync(`${out}/${move.name}-${String(at).padStart(3, '0')}.png`,
       Buffer.from(pngs[at], 'base64'));
   }
-  bad += wrong.size + late;
+  bad += wrong.size + late + errors.length;
   const top = (of) => Math.max(...changes.map(of));
   const at = (what, list) => list.length ? [`${what} at ${list.join(', ')}`] : [];
   console.log(`${move.name}: ${changes.length} frames, one colour covers at most ${(100 * top((c) => c.one)).toFixed(0)}%`
     + (move.played ? '' : `, at most ${(100 * top((c) => c.part)).toFixed(1)}% of the picture`
       + ` and ${top((c) => c.pixels)} single pixels change in a frame`)
     + `, ${[...at('jumps', jumps), ...at('one colour', empty), ...at('no buttons', bare),
+      ...errors.length ? [`${errors.length} errors`] : [],
       ...late ? [`${late} shaders compiled in mid move`] : []].join(', ') || 'steady'}`);
   await tab.close();
 }
