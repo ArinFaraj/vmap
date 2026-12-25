@@ -3,7 +3,8 @@
 # at night and a flight out to the globe and back in Chrome, frame by frame.
 # Fails when much of the picture changes between two frames, when windows and
 # walls swap or sparkle, when a frame is nearly all one colour, or when
-# Flutter's buttons over the map are missing from one.
+# Flutter's buttons over the map are missing from one. Fails too when a shader is
+# first compiled in mid move, which on a device holds one frame up.
 #
 #     tool/steady.sh [out dir] [move,move]
 #

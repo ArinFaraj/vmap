@@ -86,6 +86,10 @@ class GpuMap extends MapRenderer {
   @visibleForTesting
   set debugReuseFrames(bool reuse) => _frames.debugReuseFrames = reuse;
 
+  /// Whether the pipelines of a style's own light are warmed up.
+  @visibleForTesting
+  bool get lightWarm => _made?.city.warm ?? false;
+
   /// Whether the shadows' textures are held.
   @visibleForTesting
   bool get holdsLight => _made?.city.hasMaps ?? false;

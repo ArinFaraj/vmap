@@ -10,6 +10,10 @@
 // frame the browser shows recorded: Flutter fills its canvases a frame after
 // it changes the page, which waiting for each frame hides.
 //
+// A move also fails when a shader starts compiling after the map first came to
+// rest: the frame that draws with it waits for it, 100 ms or more on a device.
+// The time of a frame itself says nothing on a software GPU.
+//
 // Any frame of any move fails when nearly all of it is one colour, or when
 // Flutter's buttons over the map are gone.
 //
@@ -39,6 +43,12 @@ const browser = await puppeteer.launch({
 const holdable = () => {
   const ask = window.requestAnimationFrame.bind(window);
   const now = performance.now.bind(performance);
+  const link = WebGL2RenderingContext.prototype.linkProgram;
+  let links = 0;
+  WebGL2RenderingContext.prototype.linkProgram = function (program) {
+    links++;
+    return link.call(this, program);
+  };
   let held = false, at = 0, waiting = new Map(), next = 1;
   window.requestAnimationFrame = (f) => {
     const id = next++;
@@ -54,6 +64,7 @@ const holdable = () => {
   };
   performance.now = () => held ? at : now();
   window.steady = {
+    links: () => links,
     hold() { at = now(); held = true; },
     step(ms) {
       at += ms;
@@ -189,6 +200,8 @@ for (const move of moves) {
     }
   };
   await idle(0);
+  await wait(1000);
+  const links = await map().evaluate(() => window.steady.links());
   const frames = move.keys.at(-1).frame;
   // Loads the tiles of the whole way first.
   for (let at = 0; at <= frames; at += 6) {
@@ -235,17 +248,19 @@ for (const move of moves) {
   const empty = where(({one}) => one > flat);
   const bare = where(({buttons}) => !buttons);
   const wrong = new Set([...jumps, ...empty, ...bare]);
+  const late = await map().evaluate(() => window.steady.links()) - links;
   for (const at of new Set([...wrong].flatMap((j) => j > 0 ? [j - 1, j] : [j]))) {
     writeFileSync(`${out}/${move.name}-${String(at).padStart(3, '0')}.png`,
       Buffer.from(pngs[at], 'base64'));
   }
-  bad += wrong.size;
+  bad += wrong.size + late;
   const top = (of) => Math.max(...changes.map(of));
   const at = (what, list) => list.length ? [`${what} at ${list.join(', ')}`] : [];
   console.log(`${move.name}: ${changes.length} frames, one colour covers at most ${(100 * top((c) => c.one)).toFixed(0)}%`
     + (move.played ? '' : `, at most ${(100 * top((c) => c.part)).toFixed(1)}% of the picture`
       + ` and ${top((c) => c.pixels)} single pixels change in a frame`)
-    + `, ${[...at('jumps', jumps), ...at('one colour', empty), ...at('no buttons', bare)].join(', ') || 'steady'}`);
+    + `, ${[...at('jumps', jumps), ...at('one colour', empty), ...at('no buttons', bare),
+      ...late ? [`${late} shaders compiled in mid move`] : []].join(', ') || 'steady'}`);
   await tab.close();
 }
 writeFileSync(`${out}/changes.json`, JSON.stringify(report));
