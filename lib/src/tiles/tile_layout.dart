@@ -35,12 +35,20 @@ class TileLayout {
 
   /// Whether [tile] is ready to draw and in this picture.
   bool has(LoadedTile? tile) =>
-      tile != null && tile.prepared && tile.inPicture(newest);
+      tile != null &&
+      tile.prepared &&
+      tile.inPicture(newest) &&
+      !source.awaitsBuildings(tile, nowMs);
 
   /// Notes that [tile], ready to draw, was left out of this picture: one
-  /// that has joined none waits for the fade that runs to end.
+  /// that has joined none waits for the fade that runs to end, or for its
+  /// buildings.
   void leftOut(LoadedTile tile) {
-    if (tile.joined == null) into.held = true;
+    if (source.awaitsBuildings(tile, nowMs)) {
+      source.lacking.add(tile);
+    } else if (tile.joined == null) {
+      into.held = true;
+    }
   }
 
   /// Fills [into] with the tiles of [picked] and what stands in for the
