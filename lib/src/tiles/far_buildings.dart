@@ -31,6 +31,11 @@ const _mostFar = 40;
   // already draw all of theirs.
   final drawn = {for (final d in ideal) d.tile};
   final stood = _stoodAbove(ideal.followedBy(fallback), z, origin);
+  // Where the ground's own tiles are deeper, all in view of it is theirs.
+  final deeper = {
+    for (final t in source.picked)
+      if (t.z > z) tileKey(z, t.x >> (t.z - z), t.y >> (t.z - z)),
+  };
   final standingIn = <int>{};
   var waiting = false, count = 0;
 
@@ -69,6 +74,7 @@ const _mostFar = 40;
     if (t.y < 0 || t.y >= n) continue;
     if (count >= _mostFar) break;
     if (_under(stood, z, t.x, t.y)) continue;
+    if (deeper.contains(tileKey(z, t.x, t.y))) continue;
     if (standingIn.contains(tileKey(z, t.x, t.y))) continue;
     final x = t.x % n;
     final tile = _anyLayout(source, z, x, t.y);
