@@ -197,6 +197,12 @@ class _CompareMapState extends State<_CompareMap> {
       if (data['reset'] == true) stats?.resetTimers();
       return;
     }
+    if (data is Map && data['type'] == 'fly') {
+      double f(String key) => (data[key] as num).toDouble();
+      _following = true;
+      _controller.flyTo(VmapCamera(center: LatLng(f('lat'), f('lng')), zoom: f('zoom'), bearing: f('bearing'), pitch: f('pitch')), duration: Duration(milliseconds: f('ms').round())).then((_) => _following = false);
+      return;
+    }
     if (data is! Map || data['type'] != 'camera' || !_embedded) return;
     if (event.source != web.window.parent) return;
     double field(String key) => (data[key] as num).toDouble();
