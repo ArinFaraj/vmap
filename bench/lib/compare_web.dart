@@ -12,7 +12,8 @@ import 'package:web/web.dart' as web;
 /// style is drawn as a globe, as the page asks MapLibre to. With
 /// `builtin=light` or `dark` it is vmap's own style, its tiles from the
 /// page's server, and with `hills=1` its hills. With `buttons=1` Flutter's
-/// own buttons lie over the map, as an app's do.
+/// own buttons lie over the map, as an app's do. `labels=off` leaves the
+/// labels out, and `effects=full` keeps the shadows on a slow GPU.
 Future<void> main() async {
   final q = Uri.base.queryParameters;
   double param(String key, double fallback) =>
@@ -42,6 +43,8 @@ Future<void> main() async {
     _CompareMap(
       style: style,
       workers: int.tryParse(q['workers'] ?? ''),
+      labels: q['labels'] != 'off',
+      effects: q['effects'] == 'full' ? VmapEffects.full : VmapEffects.auto,
       labelStats: q['labels'] == 'stats',
       frameLog: q['frames'] == 'log',
       farBuildings: q['far'] != '0',
@@ -61,6 +64,8 @@ class _CompareMap extends StatefulWidget {
     required this.style,
     required this.camera,
     this.workers,
+    this.labels = true,
+    this.effects = VmapEffects.auto,
     this.labelStats = false,
     this.frameLog = false,
     this.farBuildings = true,
@@ -73,6 +78,9 @@ class _CompareMap extends StatefulWidget {
   /// Off with `far=0` in the address, to draw buildings as far as MapLibre
   /// does.
   final bool farBuildings;
+
+  final bool labels;
+  final VmapEffects effects;
 
   /// Whether to count labels that blink, shown, hidden and shown again
   /// within a second, for the page to read.
@@ -197,12 +205,6 @@ class _CompareMapState extends State<_CompareMap> {
       if (data['reset'] == true) stats?.resetTimers();
       return;
     }
-    if (data is Map && data['type'] == 'fly') {
-      double f(String key) => (data[key] as num).toDouble();
-      _following = true;
-      _controller.flyTo(VmapCamera(center: LatLng(f('lat'), f('lng')), zoom: f('zoom'), bearing: f('bearing'), pitch: f('pitch')), duration: Duration(milliseconds: f('ms').round())).then((_) => _following = false);
-      return;
-    }
     if (data is! Map || data['type'] != 'camera' || !_embedded) return;
     if (event.source != web.window.parent) return;
     double field(String key) => (data[key] as num).toDouble();
@@ -252,7 +254,11 @@ class _CompareMapState extends State<_CompareMap> {
           Vmap(
             style: widget.style,
             maxPitch: 85,
-            rendering: VmapRenderOptions(farBuildings: widget.farBuildings),
+            labels: VmapLabelOptions(visible: widget.labels),
+            rendering: VmapRenderOptions(
+              farBuildings: widget.farBuildings,
+              effects: widget.effects,
+            ),
             network: widget.workers == null
                 ? const VmapNetworkOptions()
                 : VmapNetworkOptions(workers: widget.workers!),
