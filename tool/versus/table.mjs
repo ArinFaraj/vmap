@@ -104,12 +104,34 @@ if (web) {
     '`tool/versus.sh` measures again and writes this page.', '');
 }
 
-const {rival, runs, processor, others, later} = JSON.parse(tool('versus/flutter_package.json'));
+const {rival, runs, processor, others, later, joined} = JSON.parse(tool('versus/flutter_package.json'));
 lines.push(`## In a Flutter app: the package ${rival}`, '',
   'Measured by hand, not by `tool/versus.sh`: macOS with a real GPU, 120 Hz,',
   'profile mode, the Liberty style, a window of 2550 by 2196 pixels. These',
   `numbers do not compare with those above. They are means of ${runs} runs taken in`,
   'turns, and single runs of one build differ by up to a third.', '',
+  `### With the steps of round 2 joined, at ${joined.commit}`, '',
+  'Processor time of the whole app while moving, ms a second, the mean and the',
+  'single runs:', '');
+const mean = (values) => Math.round(values.reduce((sum, v) => sum + v, 0) / values.length);
+const beside = (name, ours, theirs, tie) => {
+  const least = tie ? NaN : Math.min(mean(ours), mean(theirs));
+  return [tie ? `${name} (a tie)` : name, ...[ours, theirs].map((values) =>
+    `${mean(values) === least ? `**${least}**` : mean(values)} (${values.join(', ')})`)];
+};
+table(['', 'vmap', 'maplibre'], joined.moves.map((move) => beside(...move)));
+lines.push('The rest:', '');
+table(['', 'vmap', 'maplibre'],
+  [beside('Memory footprint of the app, MB', ...joined.footprint), ...joined.others]);
+lines.push('- vmap is ahead on tilted Erbil, in the flat zoom and in memory, level on tilted',
+  '  New York, and behind on the UI thread, where `maplibre` does little, as it',
+  '  works on threads of its own.', '',
+  'The first full picture of a flat Paris in browsers on the same machine, beside',
+  'MapLibre GL JS, median, ms:', '');
+table(['', 'vmap', 'vmap with vmap_start.js', 'MapLibre GL JS'], joined.browsers.map(
+  ([name, ...values]) => [name, ...values.map((v) => v === Math.min(...values) ? `**${v}**` : v)]));
+lines.push('vmap is sooner in Chrome and Firefox, with and without the script, and later in',
+  'WebKit.', '',
   '### Before the steps of round 2 were joined', '',
   'Processor time of the whole app while moving, ms a second:', '');
 table(['', ...processor.builds], processor.moves.map(([move, ...values]) => {
