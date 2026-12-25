@@ -422,6 +422,7 @@ class LabelEngine {
   void trimMemory() {
     _sprites.drop(_pass);
     _undressed = _untargeted = true;
+    _aimWaited = _aimWaits;
   }
 
   /// Records each weighed label's boxes and draws them over the labels.
@@ -771,6 +772,8 @@ class LabelEngine {
     if (!placing && _relisted) {
       _relisted = false;
       _unordered = true;
+      // Here, as labels on their way out are drawn from theirs until below.
+      _sprites.trim(_pass);
     }
     work.statesWalked += _live.length;
     var kept = 0;
@@ -1416,7 +1419,6 @@ class LabelEngine {
       _stateCount += same.length;
       return same.isEmpty;
     });
-    _sprites.trim(_pass);
   }
 
   /// Whether a building hides the marker [st], asked only of one that
