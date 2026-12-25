@@ -259,6 +259,27 @@ void main() {
     expect(passed.state!.opacity, 0);
   });
 
+  test('a label that fades out on the move keeps its picture', () async {
+    final engine = _engine();
+    final places = [
+      for (var i = 0; i < 1600; i++)
+        _place('$i', 5 + 390 * (i % 40) / 40, 5 + 390 * (i ~/ 40) / 40),
+    ];
+    var pending = true;
+    for (var frame = 0; pending && frame < 400; frame++) {
+      pending = _paint(engine, places);
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    final kept = engine.spriteCount;
+    expect(kept, greaterThan(1400));
+    expect(engine.shownKeys, isNotEmpty);
+    for (var frame = 1; frame < 60; frame++) {
+      _paint(engine, [_low], bearing: frame * 0.01, key: 2);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(engine.spriteCount, lessThan(kept));
+  });
+
   test('a copy from another tile waits as the name that went does', () async {
     final engine = _engine();
     final high = _place('high', 200, 205, rank: 1);
