@@ -12,6 +12,7 @@ import 'package:vmap/src/style/expr.dart';
 import 'package:vmap/src/options.dart';
 import 'package:vmap/src/raster/raster.dart';
 import 'package:vmap/src/raster/raster_dem.dart';
+import 'package:vmap/src/render/map_renderer.dart' show onGpu;
 import 'package:vmap/src/style/raster_style.dart';
 
 import 'support/files.dart';
@@ -232,4 +233,59 @@ void main() {
     );
     expect(await _paintUntilLoaded(drawing, loaded), 1);
   });
+
+  test(
+    'a tile the GPU has not got yet is drawn from the four under it',
+    () async {
+      final server = await _serve(await _png(16, const ui.Color(0xFF800000)));
+      final drawing = _drawing(
+        PictureTileLayer(
+          minZoom: 0,
+          maxZoom: 24,
+          opacity: (_) => 1,
+          tileJsonUrl: null,
+          tiles: 'http://127.0.0.1:${server.port}/{z}/{x}/{y}.png',
+          tileSize: 256,
+          sourceMaxZoom: 1,
+          fadeMs: 0,
+        ),
+        Completer<void>(),
+      );
+      Future<List<ui.Image>> drawn(int zoom, int tiles) async {
+        final size = 256.0 * (1 << zoom);
+        for (var i = 0; i < 100; i++) {
+          final recorder = ui.PictureRecorder();
+          drawing.paint(
+            ui.Canvas(recorder),
+            EvalContext()..zoom = zoom.toDouble(),
+            zoom.toDouble(),
+            ui.Offset.zero,
+            ui.Size(size, size),
+            view: MapView(
+              centerX: 0.5,
+              centerY: 0.5,
+              zoom: zoom - 1,
+              width: size,
+              height: size,
+            ),
+            drape: true,
+          );
+          recorder.endRecording().dispose();
+          final images = [for (final p in drawing.drawn) p.image];
+          if (images.length >= tiles) return images;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        fail('only ${drawing.drawn.length} tiles drawn');
+      }
+
+      final four = await drawn(1, 4);
+      for (final image in four) {
+        onGpu[image] = true;
+      }
+      final five = await drawn(0, 5);
+      expect(five.take(4), unorderedEquals(four));
+      onGpu[five.last] = true;
+      expect(await drawn(0, 1), [five.last]);
+    },
+  );
 }

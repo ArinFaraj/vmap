@@ -2,6 +2,7 @@
   "width": 960,
   "height": 600,
   "most": 0.08,
+  "flat": 0.8,
   "moves": [
     {
       "name": "tilt-hills",
@@ -14,10 +15,32 @@
     },
     {
       "name": "dive",
+      "most": 0.01,
       "style": {"builtin": "light", "hills": "1"},
       "keys": [
         {"frame": 0, "lat": 40.68, "lng": -74.03, "zoom": 13, "pitch": 40, "bearing": 0},
-        {"frame": 120, "lat": 40.7069, "lng": -74.0113, "zoom": 15.7, "pitch": 72, "bearing": 28}
+        {"frame": 110, "lat": 40.7046583, "lng": -74.0128583, "zoom": 15.475, "pitch": 69.333, "bearing": 25.6667}
+      ]
+    },
+    {
+      "name": "night",
+      "fine": 200,
+      "style": {"builtin": "dark", "labels": "off", "effects": "full"},
+      "keys": [
+        {"frame": 0, "lat": 40.7069, "lng": -74.0113, "zoom": 15.7, "pitch": 72, "bearing": 28},
+        {"frame": 40, "lat": 40.7069, "lng": -74.0113, "zoom": 15.7, "pitch": 72, "bearing": 30.67}
+      ]
+    },
+    {
+      "name": "leave",
+      "played": true,
+      "style": {"builtin": "light", "hills": "1"},
+      "keys": [
+        {"frame": 0, "lat": 40.7069, "lng": -74.0113, "zoom": 12.6, "pitch": 30, "bearing": 28},
+        {"frame": 30, "lat": 41.2, "lng": -73.5, "zoom": 9, "pitch": 4, "bearing": 20},
+        {"frame": 70, "lat": 44, "lng": -68, "zoom": 3.5, "pitch": 4, "bearing": 10},
+        {"frame": 110, "lat": 41.2, "lng": -73.5, "zoom": 9, "pitch": 4, "bearing": 20},
+        {"frame": 140, "lat": 40.7069, "lng": -74.0113, "zoom": 12.6, "pitch": 30, "bearing": 28}
       ]
     }
   ]

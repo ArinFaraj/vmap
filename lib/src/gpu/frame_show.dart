@@ -21,8 +21,13 @@ class FrameShow {
 
   final ui.Paint _paint = ui.Paint()..filterQuality = ui.FilterQuality.low;
 
-  /// Whether there is a frame to show.
-  bool get hasFrame => _frame != null;
+  /// Whether there is a frame to show on the canvas, or with [planes] in
+  /// the page's elements. On the web a frame leaves its texture for the one
+  /// it was first shown on, and the other would find nothing in it.
+  bool hasFrameFor({required bool planes}) => switch (_frame) {
+    null => false,
+    final frame => !kIsWeb || frame.copies != planes,
+  };
 
   /// Keeps [images], drawn for [view] and split at [splits], as the frame
   /// to show, with [text] the pass held back for its labels. With
