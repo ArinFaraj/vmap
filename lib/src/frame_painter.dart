@@ -533,6 +533,7 @@ class FramePainter {
             f.camera.origin,
             f.camera.size,
             view: f.view,
+            soon: f.camera.soon,
             drape: f.drape,
           );
       }
@@ -592,6 +593,7 @@ class FramePainter {
         f.camera.origin,
         f.camera.size,
         view: f.view,
+        soon: f.camera.soon,
         drape: true,
       );
     }

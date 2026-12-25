@@ -288,4 +288,133 @@ void main() {
       expect(await drawn(0, 1), [five.last]);
     },
   );
+
+  test('coarser hills are asked for ahead of a camera that rises', () async {
+    final png = await _png(16, const ui.Color(0xFF800000));
+    final asked = <int>{};
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) {
+      asked.add(int.parse(request.uri.pathSegments.first));
+      request.response
+        ..add(png)
+        ..close();
+    });
+    addTearDown(() => server.close(force: true));
+    MapView at(double zoom) => MapView(
+      centerX: 0.52,
+      centerY: 0.35,
+      zoom: zoom,
+      width: 256,
+      height: 256,
+    );
+    final view = at(10);
+    Future<Set<int>> zooms(double? soon) async {
+      asked.clear();
+      final drawing = _drawing(
+        HillshadeLayer(
+          minZoom: 0,
+          maxZoom: 24,
+          opacity: (_) => 1,
+          tileJsonUrl: null,
+          tiles: 'http://127.0.0.1:${server.port}/{z}/{x}/{y}.png',
+          tileSize: 256,
+          sourceMaxZoom: 14,
+          relief: ReliefPaint(
+            terrarium: true,
+            exaggeration: (_) => 0.5,
+            shadow: (_) => '#000000',
+            highlight: (_) => '#ffffff',
+            direction: 335,
+          ),
+        ),
+        Completer<void>(),
+      );
+      for (var i = 0; i < 15; i++) {
+        final recorder = ui.PictureRecorder();
+        drawing.paint(
+          ui.Canvas(recorder),
+          EvalContext()..zoom = 10,
+          11,
+          ui.Offset(view.center.x - 128, view.center.y - 128),
+          const ui.Size(256, 256),
+          view: view,
+          soon: soon == null ? null : at(soon),
+        );
+        recorder.endRecording().dispose();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      return {...asked};
+    }
+
+    expect(await zooms(null), {11});
+    expect(await zooms(10.4), {11});
+    expect(await zooms(9), {4, 7, 11});
+  });
+
+  test('sharp hills stay until the coarser tile over them is there', () async {
+    final png = await _png(16, const ui.Color(0xFF800000));
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) {
+      if (request.uri.pathSegments.first == '2') return;
+      request.response
+        ..add(png)
+        ..close();
+    });
+    addTearDown(() => server.close(force: true));
+    final drawing = _drawing(
+      HillshadeLayer(
+        minZoom: 0,
+        maxZoom: 24,
+        opacity: (_) => 1,
+        tileJsonUrl: null,
+        tiles: 'http://127.0.0.1:${server.port}/{z}/{x}/{y}.png',
+        tileSize: 256,
+        sourceMaxZoom: 3,
+        relief: ReliefPaint(
+          terrarium: true,
+          exaggeration: (_) => 0.5,
+          shadow: (_) => '#000000',
+          highlight: (_) => '#ffffff',
+          direction: 335,
+        ),
+      ),
+      Completer<void>(),
+    );
+    Future<List<ui.Rect>> drawn(int zoom, double size) async {
+      final world = 256.0 * (1 << zoom);
+      for (var i = 0; i < 10; i++) {
+        final recorder = ui.PictureRecorder();
+        drawing.paint(
+          ui.Canvas(recorder),
+          EvalContext()..zoom = zoom.toDouble(),
+          zoom.toDouble(),
+          ui.Offset(world / 4 - size / 2, world / 4 - size / 2),
+          ui.Size(size, size),
+          view: MapView(
+            centerX: 0.25,
+            centerY: 0.25,
+            zoom: zoom - 1,
+            width: size,
+            height: size,
+          ),
+        );
+        recorder.endRecording().dispose();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      return [for (final p in drawing.drawn) p.target];
+    }
+
+    expect(await drawn(0, 100), hasLength(1));
+    expect(await drawn(3, 100), hasLength(4));
+    final pieces = await drawn(2, 500);
+    expect(pieces.where((r) => r.width == 128), hasLength(16));
+    var area = 0.0;
+    for (final (i, a) in pieces.indexed) {
+      area += a.width * a.height;
+      for (final b in pieces.skip(i + 1)) {
+        expect(a.deflate(1).overlaps(b.deflate(1)), isFalse);
+      }
+    }
+    expect(area, 4 * 256 * 256);
+  });
 }
