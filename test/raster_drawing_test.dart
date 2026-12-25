@@ -251,7 +251,7 @@ void main() {
         ),
         Completer<void>(),
       );
-      Future<List<ui.Image>> drawn(int zoom, int tiles) async {
+      Future<Set<ui.Image>> drawn(int zoom, int tiles) async {
         final size = 256.0 * (1 << zoom);
         for (var i = 0; i < 100; i++) {
           final recorder = ui.PictureRecorder();
@@ -271,7 +271,7 @@ void main() {
             drape: true,
           );
           recorder.endRecording().dispose();
-          final images = [for (final p in drawing.drawn) p.image];
+          final images = {for (final p in drawing.drawn) p.image};
           if (images.length >= tiles) return images;
           await Future<void>.delayed(const Duration(milliseconds: 20));
         }
@@ -283,9 +283,9 @@ void main() {
         onGpu[image] = true;
       }
       final five = await drawn(0, 5);
-      expect(five.take(4), unorderedEquals(four));
-      onGpu[five.last] = true;
-      expect(await drawn(0, 1), [five.last]);
+      expect(five, containsAll(four));
+      onGpu[five.difference(four).single] = true;
+      expect(await drawn(0, 1), five.difference(four));
     },
   );
 }
