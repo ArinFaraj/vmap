@@ -88,6 +88,43 @@ profile mode, the Liberty style, a window of 2550 by 2196 pixels. These
 numbers do not compare with those above. They are means of 3 runs taken in
 turns, and single runs of one build differ by up to a third.
 
+### With the steps of round 2 joined, at b01056d
+
+Processor time of the whole app while moving, ms a second, the mean and the
+single runs:
+
+|  | vmap | maplibre |
+| --- | --- | --- |
+| Tilted Erbil | **344** (394, 316, 323) | 401 (404, 399, 400) |
+| Tilted New York (a tie) | 384 (401, 380, 371) | 382 (390, 399, 356) |
+| Flat zoom | **399** (401, 402, 395) | 472 (470, 477, 470) |
+
+The rest:
+
+|  | vmap | maplibre |
+| --- | --- | --- |
+| Memory footprint of the app, MB | **463** (475, 501, 414) | 546 (546, 547, 545) |
+| UI thread, p99 build of a frame, tilted Erbil, ms | 3.1 to 3.9 | **0.5 to 0.6** |
+| The same, tilted New York, ms | 3.2 to 3.3 | **0.5 to 0.6** |
+| The same, flat zoom, ms | 3.1 to 3.6 | **0.5 to 0.6** |
+| Frames drawn at rest | none | none |
+
+- vmap is ahead on tilted Erbil, in the flat zoom and in memory, level on tilted
+  New York, and behind on the UI thread, where `maplibre` does little, as it
+  works on threads of its own.
+
+The first full picture of a flat Paris in browsers on the same machine, beside
+MapLibre GL JS, median, ms:
+
+|  | vmap | vmap with vmap_start.js | MapLibre GL JS |
+| --- | --- | --- | --- |
+| Chrome | 384 | **334** | 420 |
+| Firefox | 629 | **470** | 666 |
+| WebKit | 584 | 536 | **319** |
+
+vmap is sooner in Chrome and Firefox, with and without the script, and later in
+WebKit.
+
 ### Before the steps of round 2 were joined
 
 Processor time of the whole app while moving, ms a second:
