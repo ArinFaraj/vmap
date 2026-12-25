@@ -280,6 +280,12 @@ class LabelState {
   int textNumber = -1, textPieces = 0;
   int iconNumber = -1, iconPieces = 0;
 
+  /// Whether the renderer keeps it as it is to be drawn.
+  bool held = false;
+
+  /// The placement it was last given to the renderer after.
+  int checked = -1;
+
   /// Whether any of that does not lie or stand on the flat ground, and is
   /// given again in every frame.
   bool loose = false;

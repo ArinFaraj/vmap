@@ -168,6 +168,7 @@ class SdfTextGpu implements SdfText {
     _glyphs = glyphs;
     _count = 0;
     _again = _unlike = false;
+    _old = null;
     _centreX = view.centerX;
     _centreY = view.centerY;
     view.flatProjection(_groundInfo);
@@ -261,7 +262,7 @@ class SdfTextGpu implements SdfText {
       }
     } else {
       if (_count == _texts.length) _grow();
-      if (_count == 0) {
+      if (_count == 0 && _old == null) {
         _laid = false;
         _shared = true;
         _fromX = _centreX;
@@ -405,9 +406,87 @@ class SdfTextGpu implements SdfText {
   bool get unlike => _unlike;
 
   @override
+  bool takeUnlike() {
+    final was = _unlike;
+    _unlike = false;
+    return was;
+  }
+
+  @override
   void restart() {
     _again = _unlike = _laid = false;
     _count = 0;
+    _old = null;
+  }
+
+  /// What was kept while the queue is filled anew after [recall], and the
+  /// lists the next one is filled in.
+  _Queued? _old, _spare;
+  double _shiftX = 0, _shiftY = 0;
+
+  @override
+  void recall() {
+    final old = _Queued(
+      _texts,
+      _looks,
+      _layers,
+      _icons,
+      _places,
+      _singles,
+      _follows,
+    );
+    for (var n = 0; n < _count; n++) {
+      final from = _blocks[_blockOf[n]].data.floats, o = _entryOf[n] * 4;
+      for (var i = 0; i < 8; i++) {
+        _places[n * 8 + i] = from[o + i];
+      }
+      final kind = from[o + 3].toInt();
+      _places[n * 8 + 3] = (kind - (kind & 255)).toDouble();
+    }
+    final room = _texts.length;
+    var next = _spare;
+    if (next == null || next.texts.length != room) next = _Queued.room(room);
+    _texts = next.texts;
+    _looks = next.looks;
+    _layers = next.layers;
+    _icons = next.icons;
+    _places = next.places;
+    _singles = next.singles;
+    _follows = next.follows;
+    _old = _spare = old;
+    _again = _unlike = _laid = false;
+    _shared = true;
+    _count = 0;
+    _shiftX = _fromX - _centreX;
+    _shiftY = _fromY - _centreY;
+    _fromX = _centreX;
+    _fromY = _centreY;
+  }
+
+  @override
+  void carry(int label) {
+    final old = _old!;
+    if (_count == _texts.length) _grow();
+    final n = _count++, from = label * 8, to = n * 8;
+    _texts[n] = old.texts[label];
+    _looks[n] = old.looks[label];
+    _layers[n] = old.layers[label];
+    _icons[n] = old.icons[label];
+    final follows = _follows[n] = old.follows[label];
+    final places = old.places;
+    for (var i = 0; i < 8; i++) {
+      _places[to + i] = places[from + i];
+    }
+    if (follows == 1) {
+      _places[to] += _shiftX;
+      _places[to + 1] += _shiftY;
+    }
+    if (old.texts[label] == null) {
+      const w = SdfWords.floats;
+      for (var i = 0; i < w; i++) {
+        _singles[n * w + i] = old.singles[label * w + i];
+      }
+    }
   }
 
   @override
@@ -972,6 +1051,36 @@ class SdfTextGpu implements SdfText {
       from = to;
     }
   }
+}
+
+/// The labels queued for a frame, as [SdfTextGpu] lists them.
+class _Queued {
+  _Queued(
+    this.texts,
+    this.looks,
+    this.layers,
+    this.icons,
+    this.places,
+    this.singles,
+    this.follows,
+  );
+
+  _Queued.room(int n)
+    : this(
+        List.filled(n, null),
+        List.filled(n, null),
+        Int32List(n),
+        Uint8List(n),
+        Float32List(n * 8),
+        Float32List(n * SdfWords.floats),
+        Uint8List(n),
+      );
+
+  final List<_KeptGlyphs?> texts;
+  final List<SdfLook?> looks;
+  final Int32List layers;
+  final Uint8List icons, follows;
+  final Float32List places, singles;
 }
 
 /// Glyphs [from] to [to] of the stream, drawn at once: part of [run], one
