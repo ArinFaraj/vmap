@@ -167,7 +167,7 @@ class LabelEngine {
 
   /// Whether a label may have a new text to be drawn, or the order labels
   /// are drawn in may have changed.
-  bool _undressed = true, _unordered = true;
+  bool _undressed = true, _unordered = true, _relisted = true;
   double _dressedZoom = -1;
   int _placedAtMs = -1000;
 
@@ -565,7 +565,10 @@ class LabelEngine {
     // The frame that ends a placement on the move already works out and lays
     // down what shows, so new labels are drawn in the one after it.
     final dressing =
-        _undressed && (still || lastPlaceMicros == 0 || _placing != _pass);
+        _undressed &&
+        (still ||
+            ((lastPlaceMicros == 0 || _placing != _pass) &&
+                (!_untargeted || _aimWaited < _aimWaits)));
     if (_undressed && !dressing) pending = true;
     if (dressing) _undressed = false;
     for (final st in dressing ? _frameStates : const <LabelState>[]) {
@@ -624,12 +627,33 @@ class LabelEngine {
     _style.layoutZoom = styleZoom.floorToDouble();
     var animating = pending;
     if (_rangesChanged(styleZoom)) _untargeted = true;
-    if (_untargeted) _aim(styleZoom);
+    // On the move what a placement found is weighed, drawn and shown in
+    // frames of their own.
+    final busy =
+        !still &&
+        _live.isNotEmpty &&
+        (rasterized > 0 || (lastPlaceMicros > 0 && _placing == _pass));
+    if (_untargeted && busy && _aimWaited < _aimWaits) {
+      _aimWaited++;
+      animating = true;
+    } else if (_untargeted) {
+      _aimWaited = 0;
+      _aim(styleZoom);
+    }
     if (_fade(_atOnce ? 1 : dt / _fadeSeconds)) animating = true;
     if (view.pitch > 0) _dropPassed(_held ? _loose : _drawn);
     if (tilt != _orderedTilt && (still || _drawn.isEmpty)) _unordered = true;
+    final again = _drawAgain(canvas, sdfText, view);
+    if (!again) {
+      _drawn.removeWhere((st) {
+        if (!st.drawn) st.held = false;
+        return !st.drawn;
+      });
+    }
+    final relaid = again && (_unordered || _unkept);
     if (_unordered) {
-      _unordered = _held = false;
+      _unordered = false;
+      _checkAt = 0;
       _orderedTilt = tilt;
       _drawn.clear();
       for (final st in _live) {
@@ -638,11 +662,18 @@ class LabelEngine {
       _order.sortForDrawing(_drawn);
     }
     final pages = glyphs.pages;
-    if (!_drawAgain(canvas, sdfText, view)) {
+    if (relaid) sdfText!.recall();
+    if (!again || relaid) {
       _held = !still && sdfText != null && pages != null && _drawn.isNotEmpty;
+      _unkept = false;
       _loose.clear();
       _textLayer = -1 << 30;
       for (final st in _drawn) {
+        if (relaid && st.held) {
+          _carry(canvas, sdfText!, st, styleZoom);
+          continue;
+        }
+        if (!st.drawn) continue;
         _style.stand(st.candidate);
         _grow(st, styleZoom);
         final first = sdfText?.queued ?? 0;
@@ -656,24 +687,24 @@ class LabelEngine {
           ..iconNumber = next > first ? first : -1
           ..iconPieces = next - first
           ..textNumber = last > next ? next : -1
-          ..textPieces = last - next;
+          ..textPieces = last - next
+          ..held = true
+          ..checked = _pass;
         final pin = _pinOf(st) != null;
         if ((last == next && _wantsText(st)) ||
             (next == first && !pin && _hasIcon(st))) {
-          _held = false;
+          st.held = false;
+          _unkept = true;
+          continue;
         }
-        var follows = !pin;
-        for (var n = first; n < last; n++) {
-          follows = follows && sdfText.follows(n);
-        }
-        st.loose = !follows;
-        if (!follows) _loose.add(st);
+        st.loose = pin || !_follows(sdfText, st);
+        if (st.loose) _loose.add(st);
       }
       _heldBy = sdfText;
       _view.standAt(0);
       _heldFlat = _view.onFlatGround;
       _heldZoom = styleZoom;
-      _heldBearing = view.bearing;
+      if (!again) _heldBearing = view.bearing;
     }
     _view.standAt(0);
     if (sdfText != null) {
@@ -707,6 +738,11 @@ class LabelEngine {
   /// Whether the labels' targets are to be worked out again, and the layers
   /// whose zooms the map was in when they were.
   bool _untargeted = true;
+
+  /// For how many frames that has waited for work of other kinds, and the
+  /// most it does.
+  int _aimWaited = 0;
+  static const _aimWaits = 2;
   final List<bool> _inRange = [];
 
   /// Whether the map entered or left the zooms of a layer since it was last
@@ -732,6 +768,10 @@ class LabelEngine {
   void _aim(double styleZoom) {
     final placing = _placing != _pass;
     _untargeted = placing;
+    if (!placing && _relisted) {
+      _relisted = false;
+      _unordered = true;
+    }
     work.statesWalked += _live.length;
     var kept = 0;
     for (final st in _live) {
@@ -781,7 +821,8 @@ class LabelEngine {
       _faded.add(st);
       if (st.drawn != st.opacity > 0) {
         st.drawn = st.opacity > 0;
-        _unordered = true;
+        // One that went stays among those kept, unseen, until others come.
+        if (st.drawn) _unordered = true;
       }
       if (st.opacity != st.target) {
         _fading[kept++] = st;
@@ -814,7 +855,6 @@ class LabelEngine {
       st
         ..opacity = 0
         ..drawn = false;
-      _unordered = true;
     }
   }
 
@@ -827,6 +867,10 @@ class LabelEngine {
   /// and how many degrees the map may turn before names that then read
   /// backwards are looked for again.
   bool _held = false, _heldFlat = false;
+
+  /// Whether a label shown could not be kept, as its text or its icon is
+  /// still on its way or goes on the canvas.
+  bool _unkept = false;
   final List<LabelState> _loose = [];
   SdfText? _heldBy;
   double _heldZoom = -1, _heldBearing = 0;
@@ -849,6 +893,12 @@ class LabelEngine {
     var layer = -1;
     double? shared;
     for (final st in all ? _drawn : _loose) {
+      if (!st.held) continue;
+      if (!st.drawn) {
+        _refade(sdf, st);
+        st.held = false;
+        continue;
+      }
       if (all && !st.loose && !(turned && _text.turnsOver(st))) {
         if (!zoomed) continue;
         if (st.drawLayer != layer) {
@@ -868,40 +918,119 @@ class LabelEngine {
           continue;
         }
       }
-      _style.stand(st.candidate);
-      _grow(st, styleZoom);
-      if (st.pin != null && _pinOf(st) != null) {
-        pinned = true;
-      } else if (st.iconPieces > 0) {
-        sdf.replace(st.iconNumber);
-        _drawIcon(canvas, st, styleZoom);
-        if (sdf.queued != st.iconNumber + st.iconPieces) return _requeue(sdf);
-      }
-      if (st.textPieces > 0) {
-        sdf.replace(st.textNumber);
-        _drawText(canvas, st);
-        if (sdf.queued != st.textNumber + st.textPieces) return _requeue(sdf);
-      }
-      if (sdf.unlike) return _requeue(sdf);
+      if (st.pin != null && _pinOf(st) != null) pinned = true;
+      if (!_replace(canvas, sdf, st, styleZoom)) return _requeue(sdf);
     }
     for (final st in _faded) {
-      if (!st.drawn || st.loose) continue;
-      for (var n = 0; n < st.textPieces; n++) {
-        sdf.fade(st.textNumber + n, st.opacity);
-      }
-      for (var n = 0; n < st.iconPieces; n++) {
-        sdf.fade(st.iconNumber + n, st.opacity * st.iconOpacity);
-      }
+      if (!st.held || (st.drawn && st.loose)) continue;
+      _refade(sdf, st);
+      if (!st.drawn) st.held = false;
     }
-    if (pinned) {
+    if (!_unordered && !_untargeted && !_check(canvas, sdf, styleZoom)) {
+      return _requeue(sdf);
+    }
+    if (pinned && !_unordered) {
       for (final st in _loose) {
-        if (_pinOf(st) == null) continue;
+        if (!st.drawn || _pinOf(st) == null) continue;
         _style.stand(st.candidate);
         _drawIcon(canvas, st, styleZoom);
       }
     }
     _heldZoom = styleZoom;
     if (turned) _heldBearing = view.bearing;
+    return true;
+  }
+
+  /// Gives [sdf] kept label [st] as it is now in place of what it was. One
+  /// with other pieces is to be queued afresh. False when that spoiled what
+  /// is kept of others.
+  bool _replace(ui.Canvas canvas, SdfText sdf, LabelState st, double zoom) {
+    _style.stand(st.candidate);
+    _grow(st, zoom);
+    final pin = _pinOf(st) != null;
+    if (st.textPieces > 0 != _wantsText(st) ||
+        st.iconPieces > 0 != (!pin && _hasIcon(st))) {
+      st.held = false;
+      _unordered = true;
+      return true;
+    }
+    if (st.iconPieces > 0) {
+      sdf.replace(st.iconNumber);
+      _drawIcon(canvas, st, zoom);
+      if (sdf.queued != st.iconNumber + st.iconPieces) return false;
+    }
+    if (st.textPieces > 0) {
+      sdf.replace(st.textNumber);
+      _drawText(canvas, st);
+      if (sdf.queued != st.textNumber + st.textPieces) return false;
+    }
+    if (sdf.takeUnlike()) {
+      st.held = false;
+      _unordered = true;
+    }
+    return true;
+  }
+
+  /// Gives the renderer a few of the labels it keeps as the last placement
+  /// left them, which may have moved them about their points.
+  bool _check(ui.Canvas canvas, SdfText sdf, double zoom) {
+    var left = _checks;
+    while (_checkAt < _drawn.length && left > 0) {
+      final st = _drawn[_checkAt++];
+      // One turned away goes as it was, not as it failed to fit.
+      if (st.checked == _pass || !st.held || st.target == 0) continue;
+      st.checked = _pass;
+      left--;
+      if (!_replace(canvas, sdf, st, zoom)) return false;
+      if (!st.held) continue;
+      st.heldSize = _style.size(st.candidate, zoom);
+      final loose = _pinOf(st) != null || !_follows(sdf, st);
+      if (loose && !st.loose) _loose.add(st);
+      if (!loose && st.loose) _loose.remove(st);
+      st.loose = loose;
+    }
+    return true;
+  }
+
+  int _checkAt = 0;
+  static const _checks = 24;
+
+  /// Queues kept label [st] again as it is.
+  void _carry(ui.Canvas canvas, SdfText sdf, LabelState st, double zoom) {
+    if (_pinOf(st) != null) {
+      _style.stand(st.candidate);
+      _drawIcon(canvas, st, zoom);
+    }
+    final icon = sdf.queued;
+    for (var n = 0; n < st.iconPieces; n++) {
+      sdf.carry(st.iconNumber + n);
+    }
+    if (st.iconPieces > 0) st.iconNumber = icon;
+    final text = sdf.queued;
+    for (var n = 0; n < st.textPieces; n++) {
+      sdf.carry(st.textNumber + n);
+    }
+    if (st.textPieces > 0) st.textNumber = text;
+    if (st.loose) _loose.add(st);
+  }
+
+  static void _refade(SdfText sdf, LabelState st) {
+    for (var n = 0; n < st.textPieces; n++) {
+      sdf.fade(st.textNumber + n, st.opacity);
+    }
+    for (var n = 0; n < st.iconPieces; n++) {
+      sdf.fade(st.iconNumber + n, st.opacity * st.iconOpacity);
+    }
+  }
+
+  /// Whether all that is kept of [st] lies or stands on the ground.
+  static bool _follows(SdfText sdf, LabelState st) {
+    for (var n = 0; n < st.textPieces; n++) {
+      if (!sdf.follows(st.textNumber + n)) return false;
+    }
+    for (var n = 0; n < st.iconPieces; n++) {
+      if (!sdf.follows(st.iconNumber + n)) return false;
+    }
     return true;
   }
 
@@ -971,7 +1100,8 @@ class LabelEngine {
       ..spriteKey = key;
     if (st.placed && !st.guessed && !_view.still) _enliven(st);
     _placeAgain = true;
-    _held = false;
+    st.checked = -1;
+    _checkAt = 0;
     _untargeted = true;
     return true;
   }
@@ -1278,7 +1408,7 @@ class LabelEngine {
       if (st.placed) _enliven(st);
     }
     _passView = null;
-    _undressed = _unordered = _untargeted = true;
+    _undressed = _untargeted = _relisted = true;
     _pass = _placing;
     _stateCount = 0;
     _states.removeWhere((_, same) {
