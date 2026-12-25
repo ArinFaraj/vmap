@@ -265,6 +265,9 @@ void composedOf(
 /// [image]'s premultiplied RGBA pixels.
 Future<ByteData?> imagePixels(ui.Image image) => image.toByteData();
 
+/// Null: only a browser has an image's pixels at hand.
+ByteData? imagePixelsNow(ui.Image image) => null;
+
 /// Runs [work] off the UI thread where the platform can.
 Future<T> runAside<T>(T Function() work) => Isolate.run(work);
 

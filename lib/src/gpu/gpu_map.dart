@@ -280,7 +280,7 @@ class GpuMap extends MapRenderer {
     // labels are shown, its labels on the canvas until then.
     if (_frame >= 2 && !_warm) _warmUp(device);
     if (_frame >= 3 && f.labelsVisible) sdf.build();
-    final again = _frames.showAgain(view, _frame);
+    final again = _frames.showAgain(view, _frame, planes: f.planes != null);
     if (_effects == VmapEffects.auto && city.mapped) _slow.count(late: again);
     if (again) {
       f.stats.gpuFramesReused++;
@@ -607,6 +607,10 @@ class GpuMap extends MapRenderer {
       ..drawRuns([run]);
     return density.texture;
   }
+
+  @override
+  void takePictures(Iterable<RasterPiece> rasters) =>
+      _made?.drape.takePictures(rasters);
 
   @override
   bool textIntoMap() {

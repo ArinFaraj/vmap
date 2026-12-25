@@ -33,6 +33,9 @@ MapShowing mapShowing({
   return widgetsOverMap ? MapShowing.pageWithCanvas : MapShowing.pageAhead;
 }
 
+/// The time on the clock Flutter's frame timings are told by.
+double pageMicros() => web.window.performance.now() * 1000;
+
 /// A page element showing GPU images laid over each other: a canvas for
 /// each, which takes its image without a copy.
 abstract interface class PagePlane {}

@@ -461,6 +461,13 @@ class FramePainter {
       f.waiting = true;
     }
     _drawRuns(f, 0, sheet.labelsRun);
+    if (!f.drape &&
+        sheet.terrain != null &&
+        (f.view.pitch > 0 || (f.camera.ahead?.pitch ?? 0) > 0)) {
+      for (final raster in _rasters.whereType<TileDrawing>()) {
+        renderer.takePictures(raster.drawn);
+      }
+    }
     // With no horizon to cut the map at, the renderer may draw the labels'
     // text into the map's image, which is then laid down after them.
     f.textInMap = f.labelsVisible && f.horizon <= 0 && renderer.textIntoMap();

@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Plays a tilt back to flat ground and a dive into a city in Chrome, frame by
-# frame, and fails when much of the picture changes between two frames.
+# Plays a tilt back to flat ground, a dive into a city, a slow turn over a city
+# at night and a flight out to the globe and back in Chrome, frame by frame.
+# Fails when much of the picture changes between two frames, when windows and
+# walls swap or sparkle, when a frame is nearly all one colour, or when
+# Flutter's buttons over the map are missing from one.
 #
 #     tool/steady.sh [out dir] [move,move]
 #
-# The moves and the limit are in tool/style_compare/steady.json. The two
-# pictures around every jump are kept in the out dir. Tiles come from the disk
+# The moves and the limits are in tool/style_compare/steady.json. The two
+# pictures around every fault are kept in the out dir. Tiles come from the disk
 # cache of tool/fixed_views.sh. CHROME names the browser to use. Takes about
 # five minutes with a software GPU.
 set -euo pipefail

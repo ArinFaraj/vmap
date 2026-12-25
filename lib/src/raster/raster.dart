@@ -584,9 +584,15 @@ abstract class TileDrawing<L extends TiledRasterLayer>
         (image, source, from) = stand;
       }
       (ui.Image, ui.Rect)? meanwhile;
-      if (own && drape && !(onGpu[image] ?? false) && tile.replaced == null) {
-        if (_standIn(z, x % n, y, ask: false) case (final i, final s, _)) {
-          meanwhile = (i, s);
+      if (drape && !(onGpu[image] ?? false) && from.replaced == null) {
+        if (_standIn(z, x % n, y, ask: false, there: true) case (
+          final above,
+          final part,
+          _,
+        )) {
+          meanwhile = (above, part);
+        } else {
+          _underChildren(canvas, z, x % n, y, target, drape: drape);
         }
       }
       final opacity = layerPaint.color.a;
@@ -712,6 +718,20 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     )) {
       _put(canvas, image, source, target, opacity, drape, from: from);
     }
+    _underChildren(canvas, z, x, y, target, drape: drape);
+  }
+
+  /// The four tiles under tile [z]/[x]/[y], those that are loaded, over
+  /// [target].
+  void _underChildren(
+    ui.Canvas canvas,
+    int z,
+    int x,
+    int y,
+    ui.Rect target, {
+    required bool drape,
+  }) {
+    final opacity = layerPaint.color.a;
     final ring = ringCells;
     final w = target.width / 2, h = target.height / 2;
     for (var j = 0; j < 2; j++) {
@@ -737,12 +757,13 @@ abstract class TileDrawing<L extends TiledRasterLayer>
   /// to draw while that tile loads or where it has none. With [ask], the
   /// nearest tile above that may come is asked for, as the tile itself will
   /// not come. As MapLibre's `maxUnderzooming`, no more than ten zoom
-  /// levels up.
+  /// levels up. With [there], only one the GPU has.
   (ui.Image, ui.Rect, RasterTile)? _standIn(
     int z,
     int x,
     int y, {
     required bool ask,
+    bool there = false,
   }) {
     for (var dz = 1; dz <= math.min(z, 10); dz++) {
       final pz = z - dz, px = x >> dz, py = y >> dz;
@@ -753,7 +774,10 @@ abstract class TileDrawing<L extends TiledRasterLayer>
       }
       if (above == null) continue;
       above.usedFrame = frameNumber;
-      final image = above.image;
+      var image = above.image;
+      if (there && image != null && !(onGpu[image] ?? false)) {
+        image = above.replaced;
+      }
       if (image == null) {
         if (ask && !above.missing && !above.empty) {
           loadTile(above, pz, px, py);

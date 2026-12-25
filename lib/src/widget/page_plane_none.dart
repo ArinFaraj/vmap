@@ -9,6 +9,9 @@ MapShowing mapShowing({
   required bool widgetsOverMap,
 }) => MapShowing.canvas;
 
+/// The time on the clock Flutter's frame timings are told by.
+double pageMicros() => 0;
+
 /// A page element showing GPU images; there is none outside a browser.
 abstract interface class PagePlane {}
 

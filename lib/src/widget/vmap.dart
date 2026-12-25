@@ -348,6 +348,11 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   );
   MapShowing? _showing;
 
+  /// Whether the map was ever shown in page elements. It keeps them when it
+  /// moves to the canvas: taken away they leave the page empty until
+  /// Flutter's next picture is there.
+  bool _paged = false;
+
   void _settled() {
     if (!_loading) return;
     setState(() => _loading = false);
@@ -378,6 +383,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     final engine = _engine;
     final loading = widget.loadingBuilder;
     final showing = _showing = _showingNow;
+    if (showing != MapShowing.canvas) _paged = true;
     final view = LayoutBuilder(
       builder: (context, constraints) {
         _c.layout(constraints.biggest, flat: !engine.drawsGlobe);
@@ -389,7 +395,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
               // The map paints every frame it moves; left in the semantics
               // tree it has an accessibility service walk it every frame.
               ExcludeSemantics(
-                child: showing == MapShowing.canvas
+                child: !_paged
                     ? RepaintBoundary(
                         child: CustomPaint(
                           size: constraints.biggest,
