@@ -122,10 +122,10 @@ void main() {
   vec3 ambient = mix(look_info.bounce_color.rgb, look_info.sky_color.rgb, n.z * 0.5 + 0.5) * open;
   vec3 light = ambient + look_info.sun_color.rgb * facing * (1.0 - shade * min(look_info.sun.w * 2.2, 1.0));
   vec3 lit = albedo * light;
-  float height = v_wall.w;
   if (!roof) {
     float seed = floor(v_wall.z + 0.5);
-    vec2 cell = vec2(v_wall.x / mix(2.9, 4.6, hash(vec3(seed, 11.0, 2.0))), v_wall.y / 3.3);
+    float width = mix(2.9, 4.6, hash(vec3(seed, 11.0, 2.0)));
+    vec2 cell = vec2(v_wall.x / width, v_wall.y / 3.3);
     vec2 wide = fwidth(cell);
     float blur = max(wide.x, wide.y);
     float sharp = 1.0 - smoothstep(0.25, 0.7, blur);
@@ -133,8 +133,12 @@ void main() {
     vec2 soft = max(wide, vec2(0.04));
     vec2 pane = smoothstep(vec2(0.20, 0.24) - soft, vec2(0.20, 0.24) + soft, at) *
         (1.0 - smoothstep(vec2(0.80, 0.80) - soft, vec2(0.80, 0.80) + soft, at));
-    float glass = pane.x * pane.y;
-    float top = step(v_wall.y, height - 0.6);
+    // A window the wall's end leaves less than half of would be a line that
+    // comes and goes from afar.
+    vec2 ends = vec2(v_normal.w, v_normal.w - v_wall.w) / width - at.x;
+    float seen = min(0.8, -ends.y) - max(0.2, -ends.x);
+    float glass = pane.x * pane.y * step(0.3, seen);
+    float top = step(0.1, v_wall.w);
     // Some buildings are dark and few are busy, and rooms next to each
     // other, one to three windows wide, are lit together.
     float busy = hash(vec3(seed, 7.0, 3.0));

@@ -253,10 +253,15 @@ class TileBuilder {
         _starts.add(_sink.ringStart(r));
         _ends.add(_sink.ringEnd(r));
       }
+      final cutFrom = switch (f) {
+        final CutFeature f when unit == 1 => f,
+        _ => null,
+      };
       (extruders[b] ??= ExtrusionBuilder(
         b,
         light: sheet.light,
         gradient: extrude.verticalGradient,
+        windowed: sheet.look == null ? null : tileUnitsForMeters(1, z, y),
       )).add(
         _sink.coords,
         _starts,
@@ -269,6 +274,8 @@ class TileBuilder {
           z,
           y,
         ),
+        cut: cutFrom?.cut ?? 1,
+        middles: cutFrom?.middles,
         pattern: switch (extrude.pattern?.call(context)) {
           final String name when name.isNotEmpty => name,
           _ => null,
