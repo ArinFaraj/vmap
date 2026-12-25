@@ -87,7 +87,11 @@ const _mostFar = 40;
       standIn(t);
       continue;
     }
-    if (tile.lacksBuildings || tile.raising) source.lacking.add(tile);
+    if (tile.wantsBuildings) {
+      source.lacking.add(tile);
+      standIn(t);
+      continue;
+    }
     if (tile.extrusions.isEmpty) continue;
     // A tile not shown yet joins the next picture, to fade in over the
     // distance as the ground does; one joined to a picture after this one,
