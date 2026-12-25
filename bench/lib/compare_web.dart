@@ -14,7 +14,12 @@ import 'package:web/web.dart' as web;
 /// page's server, and with `hills=1` its hills. With `buttons=1` Flutter's
 /// own buttons lie over the map, as an app's do. `labels=off` leaves the
 /// labels out, and `effects=full` keeps the shadows on a slow GPU.
+///
+/// What goes wrong is told as an error in the page's console, which a release
+/// build of Flutter otherwise only prints.
 Future<void> main() async {
+  FlutterError.onError = (details) =>
+      _fault('${details.exception}\n${details.stack}');
   final q = Uri.base.queryParameters;
   double param(String key, double fallback) =>
       double.tryParse(q[key] ?? '') ?? fallback;
@@ -58,6 +63,8 @@ Future<void> main() async {
     ),
   );
 }
+
+void _fault(String what) => web.console.error(what.toJS);
 
 class _CompareMap extends StatefulWidget {
   const _CompareMap({
@@ -266,6 +273,7 @@ class _CompareMapState extends State<_CompareMap> {
             onCameraMove: _moved,
             onStyleLoaded: () => _mark('style'),
             onIdle: () => _mark('idle'),
+            onError: (error) => _fault('$error'),
           ),
           if (widget.buttons) const _Buttons(),
         ],
