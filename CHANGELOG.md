@@ -32,8 +32,10 @@ faster start on the web, and tiles half the size.
 
 **The web**
 
-- The first full picture comes sooner. In Chrome, over seven views, it took 1.0
-  to 1.8 times as long as MapLibre GL JS's, down from 1.8 to 3.1.
+- The first full picture comes sooner. A flat Paris on a Mac took 384 ms in
+  Chrome (MapLibre GL JS 420), 629 in Firefox (666) and 584 in WebKit (319).
+  Without a GPU, over seven views in Chrome, it took 1.0 to 1.8 times as long as
+  MapLibre GL JS's, down from 1.8 to 3.1.
 - `vmap_start.js`, an optional script for the page, has the first view's tiles
   built while Flutter loads. See the README.
 - `onIdle` waits for sprites, glyphs and late names, so it is called later than

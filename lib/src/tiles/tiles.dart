@@ -42,8 +42,17 @@ class LoadedTile {
   List<BuiltExtrusion>? _coming;
   bool get raising => _coming != null;
 
+  /// Whether its buildings are still to be had or made ready.
+  bool get wantsBuildings => _lacksBuildings || _coming != null;
+
   /// Set when buildings came after the tile, to rise from the ground.
   bool risesNow = false;
+
+  /// Has the tile show as one that never did, its buildings with it.
+  void joinAnew() {
+    joined = null;
+    risesNow = false;
+  }
 
   /// Takes the [buildings] it was built without.
   void raise(List<BuiltExtrusion> buildings) {
@@ -61,6 +70,7 @@ class LoadedTile {
     _lacksBuildings = true;
     _stands = null;
     stoodSinceMs = null;
+    risesNow = false;
   }
 
   /// Whether any of [extrusions] has height.
@@ -136,6 +146,7 @@ class LoadedTile {
   /// Has the tile's buildings stand whole at [nowMs], unless they already
   /// do.
   void standWhole(int nowMs) {
+    risesNow = false;
     final stood = nowMs - riseMs, since = stoodSinceMs;
     if (since == null || since > stood) stoodSinceMs = stood;
   }
@@ -493,7 +504,7 @@ class TileSource {
   bool _raise(int nowMs, void Function(LoadedTile tile, double scale) prepare) {
     if (!raises) return false;
     for (final d in shown.ideal.followedBy(shown.fallback)) {
-      if (d.tile.lacksBuildings || d.tile.raising) lacking.add(d.tile);
+      if (d.tile.wantsBuildings) lacking.add(d.tile);
     }
     if (lacking.isEmpty) return false;
     final asked = <TileId>[];
@@ -502,6 +513,7 @@ class TileSource {
       if (tile.raising) {
         prepare(tile, 1);
         waiting = true;
+        if (!tile.raising && !_shows(tile)) tile.joinAnew();
       } else if (retries.resting(tile.id, nowMs)) {
         retrying = true;
       } else {
@@ -513,6 +525,10 @@ class TileSource {
     return true;
   }
 
+  bool _shows(LoadedTile tile) => shown.ideal
+      .followedBy(shown.fallback)
+      .any((d) => identical(d.tile, tile));
+
   /// The shown tiles whose labels are still on their way.
   int get unlabelled {
     var count = 0;
@@ -522,8 +538,22 @@ class TileSource {
     return count;
   }
 
-  /// The tiles this frame draws buildings of that have yet to get them.
+  /// The tiles this frame draws buildings of, or is about to, that have yet
+  /// to get them.
   final Set<LoadedTile> lacking = {};
+
+  /// The tiles the last frame showed, while buildings stand.
+  final List<LoadedTile> _lastShown = [];
+
+  /// Whether [tile] is left out until its buildings are here, as the last
+  /// frame showed others standing where it is: with it they would vanish
+  /// and rise again.
+  bool awaitsBuildings(LoadedTile tile, int nowMs) =>
+      raises &&
+      tile.wantsBuildings &&
+      !retries.resting(tile.id, nowMs) &&
+      !_lastShown.contains(tile) &&
+      _lastShown.any((t) => t.extrusions.isNotEmpty && t.id.overlaps(tile.id));
 
   /// The tile [t] of a cover is, or null off the top or bottom of the
   /// world.
@@ -555,6 +585,14 @@ class TileSource {
     pool.standing = raises;
     _lower(nowMs);
     lacking.clear();
+    _lastShown.clear();
+    if (raises) {
+      for (final draws in [shown.ideal, shown.fallback, shown.far]) {
+        for (final d in draws) {
+          _lastShown.add(d.tile);
+        }
+      }
+    }
     maxDataZoom = pool.coverMaxZoom;
     final view = camera.view;
     lastPicked = picked;
