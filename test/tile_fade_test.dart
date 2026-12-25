@@ -470,6 +470,32 @@ void main() {
     expect(far.sunk, 0);
   });
 
+  test('ground in deeper tiles keeps its buildings to itself', () {
+    final camera = tilted();
+    built(const TileId(15, 16000, 16001));
+    void look() => step(
+      camera,
+      nowMs: 5000,
+      dataZoom: 16.3,
+      standing: true,
+      farBuildings: camera.view.buildingReach(),
+    );
+    look();
+    for (final t in source.picked) {
+      if (t.z > 15) built(TileId(t.z, t.x, t.y)).joined = 0;
+    }
+    look();
+    final ground = {
+      for (final t in source.picked)
+        if (t.z > 15) (t.x >> (t.z - 15), t.y >> (t.z - 15)),
+    };
+    expect(ground, contains((16000, 16001)));
+    expect([
+      for (final d in source.shown.far)
+        if (ground.contains((d.tile.id.x, d.tile.id.y))) d.tile.id,
+    ], isEmpty);
+  });
+
   test('buildings past the ground tiles are missing until they come', () {
     final camera = tilted();
     ready(const TileId(14, 8000, 8000)).joined = 0;

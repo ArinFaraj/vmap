@@ -125,9 +125,13 @@ float facing(vec3 normal, vec3 s) {
 }
 
 void main() {
-  vec2 px = halves(words.x, 131072.0);
+  vec2 px = halves(abs(words.x), 131072.0);
   vec2 py = halves(abs(words.y), 131072.0);
   vec3 position = vec3(vec2(px.x, py.x) / 8.0 - 8192.0, words.z);
+  // As city.vert: a negative one holds the wall's length too.
+  if (words.z < 0.0) {
+    position.z = halves(-words.z * 8.0, 16384.0).x / 8.0;
+  }
   float gradient = px.y / 127.0;
   vec2 rest = halves(more, 4194304.0);
   vec2 middle = (halves(rest.x, 2048.0) - 512.0) * 4.0;
