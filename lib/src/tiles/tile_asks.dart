@@ -98,7 +98,10 @@ class TileAsks {
     final have = source.tiles[id];
     if (have != null) {
       have.usedFrame = frame;
-      if (scale != null && !have.prepared) prepare(have, scale);
+      if (scale != null) {
+        if (!have.prepared) prepare(have, scale);
+        if (source.raises && have.wantsBuildings) source.lacking.add(have);
+      }
     } else if (!source.retries.resting(id, nowMs) &&
         !source.wantedNow.contains(id)) {
       (later ? source.wantedLater : source.wantedNow).add(id);

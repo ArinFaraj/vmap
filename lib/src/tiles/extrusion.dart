@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:dart_earcut/dart_earcut.dart';
 
 import 'building_index.dart';
+import 'covered_walls.dart';
 import '../style/expr.dart';
 import '../terrain/terrain.dart' show perMetreAt;
 import '../platform.dart';
@@ -24,17 +25,20 @@ import 'typed_buffer.dart';
 /// [floatsPerVertex] floats a vertex, every one exact, so OpenGL ES 2
 /// shaders, which have no integers, unpack them:
 /// - x, as [GpuGeometry.packPosition] codes it, and above it the wall's
-///   gradient in 127ths;
+///   gradient in 127ths, all of it negative on a wall without windows;
 /// - y the same way, and above it the low 7 bits of the way the wall faces,
 ///   all of it negative when that has its highest bit, the tenth;
-/// - the height in metres;
+/// - the height in metres. On a wall with windows, minus the height in
+///   eighths of a metre plus 2^14 times what [_BuildingWriter.reach] gives,
+///   all that over eight;
 /// - the colour as red plus 256 green plus 65536 blue, from 0 to 255 each,
 ///   or for a patterned building minus one, minus how far round it the
 ///   wall's end is in eighths of a tile unit, and minus the index of its
 ///   pattern times 2^18;
 /// - the middle of its polygon, which raised ground lifts it from, x and y
 ///   in fours of a tile unit plus 512, the second times 2048, and above
-///   them the 2 bits left of the way the wall faces.
+///   them the 2 bits left of the way the wall faces. With windows, the
+///   lowest 3 bits of x and y are the building's own number instead.
 ///
 /// The way a wall faces is its outward normal's angle, one more than how
 /// many of [turns] it is round from x towards y, and zero on a roof.
@@ -142,6 +146,7 @@ class ExtrusionBuilder {
     this.bucket, {
     this.light = const ExtrusionLight(),
     this.gradient = true,
+    this.windowed,
   });
 
   final int bucket;
@@ -151,6 +156,11 @@ class ExtrusionBuilder {
   final ExtrusionLight light;
   final bool gradient;
 
+  /// How many tile units a metre takes, where the walls have windows, which
+  /// two walls in one plane would show by turns: only what no other wall
+  /// covers is drawn then. Null where they have none.
+  final double? windowed;
+
   final _walls = DoubleBuffer(4096);
   final _roof = DoubleBuffer(4096);
   final _indices = DoubleBuffer(4096);
@@ -159,6 +169,11 @@ class ExtrusionBuilder {
   late final _ringList = DoubleBufferList(_ring);
   final _normals = DoubleBuffer(4096);
   final _edges = DoubleBuffer(4096);
+
+  /// For each wall, 1 where it is too narrow for a window and stands out
+  /// from the walls beside it, as the ribs of a front do. From afar such a
+  /// wall is a line of single pixels, and lit windows on it would sparkle.
+  final _bare = DoubleBuffer(4096);
   Float64List _perps = Float64List(256);
 
   /// The middle of the polygon each wall, and each roof corner, belongs
@@ -172,6 +187,9 @@ class ExtrusionBuilder {
   /// Adds one feature: rings of x, y pairs in tile units between the point
   /// indices of [starts] and [ends], its corners rounded [rounding] tile
   /// units, its walls and roof covered in the sprite [pattern] when given.
+  ///
+  /// In a tile cut from one [cut] times as wide, [middles] holds the mean
+  /// corner of each ring before that, as [CutFeature.middles].
   void add(
     Float64List coords,
     List<int> starts,
@@ -181,6 +199,8 @@ class ExtrusionBuilder {
     Rgba color, {
     double rounding = 0,
     String? pattern,
+    int cut = 1,
+    List<double>? middles,
   }) {
     // As MapLibre, a building no taller than its base still has its roof.
     if (height < base) return;
@@ -192,11 +212,16 @@ class ExtrusionBuilder {
     var sx = 0.0, sy = 0.0, area = 0.0;
     var middleX = 0.0, middleY = 0.0, corners = 0;
     var polygonWalls = _walls.length ~/ 4;
+    var (seedX, seedY) = (0.0, 0.0);
 
     void roof() {
       if (corners > 0) {
-        final mx = (middleX / corners).floorToDouble();
-        final my = (middleY / corners).floorToDouble();
+        final mx = windowed == null
+            ? (middleX / corners).floorToDouble()
+            : seedX;
+        final my = windowed == null
+            ? (middleY / corners).floorToDouble()
+            : seedY;
         for (var w = polygonWalls; w < _walls.length ~/ 4; w++) {
           _wallMiddles.add2(mx, my);
         }
@@ -234,6 +259,7 @@ class ExtrusionBuilder {
           coords[start * 2 + 1] == coords[(end - 1) * 2 + 1]) {
         count--;
       }
+      final given = count;
       var pts = coords, o = start * 2;
       if (rounding > 0) {
         pts = roundRing(
@@ -256,6 +282,21 @@ class ExtrusionBuilder {
         roof();
         polygonStart = 0;
         area += a;
+        if (windowed != null) {
+          var x = 0.0, y = 0.0;
+          if (middles == null) {
+            for (var i = start; i < start + given; i++) {
+              x += coords[i * 2];
+              y += coords[i * 2 + 1];
+            }
+            x /= given;
+            y /= given;
+          } else {
+            x = middles[r * 2];
+            y = middles[r * 2 + 1];
+          }
+          (seedX, seedY) = _seeded(x, y, cut, height);
+        }
         for (var i = 0; i < count; i++) {
           sx += pts[o + i * 2] * a / count;
           sy += pts[o + i * 2 + 1] * a / count;
@@ -288,9 +329,11 @@ class ExtrusionBuilder {
       // are, which a pattern wraps around the walls by, counted from the
       // end of a wall back to its start and started over past 16384.
       var along = 0.0;
+      final bare = windowed == null ? null : _narrow(perps, count, windowed!);
       for (var i = 0; i < count; i++) {
         final nx = perps[i * 2], ny = perps[i * 2 + 1];
         if (nx == 0 && ny == 0) continue;
+        _bare.add(bare != null && bare[i] ? 1 : 0);
         final j = i + 1 == count ? 0 : i + 1;
         _walls.add4(
           pts[o + i * 2],
@@ -341,6 +384,58 @@ class ExtrusionBuilder {
       ..add4(color.r * color.a, color.g * color.a, color.b * color.a, 1);
   }
 
+  /// Which of a ring's [count] walls, by the normals in [perps] as long as
+  /// they are, belong to a front under four metres wide. Walls that turn
+  /// by less than 30 degrees, as around a tower, are one front.
+  static List<bool> _narrow(Float64List perps, int count, double metre) {
+    final lengths = List<double>.generate(count, (i) {
+      final x = perps[i * 2], y = perps[i * 2 + 1];
+      return math.sqrt(x * x + y * y);
+    });
+    bool bends(int i, int j) {
+      final dot =
+          perps[i * 2] * perps[j * 2] + perps[i * 2 + 1] * perps[j * 2 + 1];
+      return dot < 0.866 * lengths[i] * lengths[j];
+    }
+
+    final narrow = List<bool>.filled(count, false);
+    var first = 0;
+    while (first < count && !bends(first == 0 ? count - 1 : first - 1, first)) {
+      first++;
+    }
+    if (first == count) return narrow;
+    for (var i = 0; i < count;) {
+      var width = lengths[(first + i) % count], n = 1;
+      while (i + n < count &&
+          !bends((first + i + n - 1) % count, (first + i + n) % count)) {
+        width += lengths[(first + i + n) % count];
+        n++;
+      }
+      if (width < 4 * metre) {
+        for (var k = i; k < i + n; k++) {
+          narrow[(first + k) % count] = true;
+        }
+      }
+      i += n;
+    }
+    return narrow;
+  }
+
+  /// The middle to write for a building with windows about ([x], [y]). Its
+  /// windows are placed from it and drawn by the number in it, so both are
+  /// the same in every tile the building is in, however deep: the nearest
+  /// point of a grid 32 units of the tile it was [cut] from wide, and past
+  /// it a number from 0 to 7, in fours of a tile unit, on each axis.
+  static (double, double) _seeded(double x, double y, int cut, double height) {
+    final grid = 32.0 * cut;
+    final gx = (x / grid + 0.5).floor(), gy = (y / grid + 0.5).floor();
+    final dx = (x / cut).floor() - gx * 32 + 16;
+    final dy = (y / cut).floor() - gy * 32 + 16;
+    final seed = (dx * 37 + dy * 101 + height.round() * 59) ~/ 3 % 64;
+    double at(int g) => (g * grid).clamp(-2048, 6112).toDouble();
+    return (at(gx) + seed % 8 * 4, at(gy) + seed ~/ 8 * 4);
+  }
+
   /// The buildings collected. Without [vertices] they carry no vertices
   /// for the GPU, for a renderer that draws them from their walls. With
   /// [cells], the triangles are cut along a grid that many cells across the
@@ -367,29 +462,68 @@ class ExtrusionBuilder {
     );
   }
 
-  _BuildingWriter _write() {
-    var triangles = 0;
+  /// The parts of the walls to draw, as [CoveredWalls.parts] gives them:
+  /// all of each without [windows].
+  Float64List _parts() {
+    final walls = _walls.length ~/ 4;
+    final feet = Float64List(walls), tops = Float64List(walls);
     for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
-      triangles += _info[i + 5].toInt() * 6 + _info[i + 7].toInt();
+      final first = _info[i + 4].toInt(), end = first + _info[i + 5].toInt();
+      feet.fillRange(first, end, _info[i + 1]);
+      tops.fillRange(first, end, _info[i]);
+    }
+    final metre = windowed;
+    if (metre != null && _patterns.isEmpty) {
+      return CoveredWalls(_walls.toFloat32List(), feet, tops, metre).parts();
+    }
+    final parts = Float64List(walls * 5);
+    for (var i = 0; i < walls; i++) {
+      parts
+        ..[i * 5] = i.toDouble()
+        ..[i * 5 + 2] = 1
+        ..[i * 5 + 3] = feet[i]
+        ..[i * 5 + 4] = tops[i];
+    }
+    return parts;
+  }
+
+  _BuildingWriter _write() {
+    final metre = windowed;
+    final parts = _parts();
+    var triangles = parts.length ~/ 5 * 6;
+    for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
+      triangles += _info[i + 7].toInt();
     }
     final writer = _BuildingWriter(
-      _walls.length + _roof.length ~/ 2,
+      parts.length ~/ 5 * 4 + _roof.length ~/ 2,
       triangles,
       pieced: true,
     );
     final roofVertex = Int32List(_roof.length ~/ 2)
       ..fillRange(0, _roof.length ~/ 2, -1);
+    var part = 0;
     for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
+      double level(double z) => metre == null
+          ? z
+          : (z * 8).roundToDouble().clamp(0, 16383).toDouble() / 8;
       final top = _info[i], bottom = _info[i + 1];
       final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1;
       final rgb = pattern > 0 ? 0.0 : _rgb(i);
-      double shade(double t) =>
-          light.gradient(t: t, base: bottom, height: top, on: gradient);
-      final low = shade(0), high = shade(1);
-      final firstWall = _info[i + 4].toInt(), walls = _info[i + 5].toInt();
-      for (var j = firstWall; j < firstWall + walls; j++) {
-        final x0 = _walls[j * 4], y0 = _walls[j * 4 + 1];
-        final x1 = _walls[j * 4 + 2], y1 = _walls[j * 4 + 3];
+      double shade(double z) => light.gradient(
+        t: top > bottom ? (z - bottom) / (top - bottom) : 0,
+        base: bottom,
+        height: top,
+        on: gradient,
+      );
+      final low = shade(bottom),
+          high = light.gradient(t: 1, base: bottom, height: top, on: gradient);
+      final wallsEnd = _info[i + 4] + _info[i + 5];
+      for (; part < parts.length && parts[part] < wallsEnd; part += 5) {
+        final j = parts[part].toInt();
+        final from = parts[part + 1], to = parts[part + 2];
+        final foot = parts[part + 3], head = parts[part + 4];
+        var x0 = _walls[j * 4], y0 = _walls[j * 4 + 1];
+        var x1 = _walls[j * 4 + 2], y1 = _walls[j * 4 + 3];
         if (x0 == x1 && y0 == y1) continue;
         if (writer.full) {
           writer.startPiece();
@@ -401,16 +535,43 @@ class ExtrusionBuilder {
             _normals[n] == _normals[n + 2] && _normals[n + 1] == _normals[n + 3]
             ? n0
             : _BuildingWriter.turn(_normals[n + 2], _normals[n + 3]);
+        final dx = x1 - x0, dy = y1 - y0;
+        if (to < 1) {
+          x1 = x0 + dx * to;
+          y1 = y0 + dy * to;
+        }
+        if (from > 0) {
+          x0 += dx * from;
+          y0 += dy * from;
+        }
+        final reach = metre == null || _bare[j] == 1
+            ? 0
+            : _BuildingWriter.reach(x0, y0, x1, y1, metre);
+        double tall(double z, int end) =>
+            reach == 0 ? level(z) : -level(z) - (reach + end) * 2048.0;
+        final behind = _behind((x0 + x1) / 2, (y0 + y1) / 2);
+        if (metre != null && behind > 0) {
+          final by = behind * metre / math.sqrt(dx * dx + dy * dy);
+          x0 -= dy * by;
+          x1 -= dy * by;
+          y0 += dx * by;
+          y1 += dx * by;
+        }
         final e0 = pattern > 0 ? _edges[j * 2] : rgb;
         final e1 = pattern > 0 ? _edges[j * 2 + 1] : rgb;
         final middle = _BuildingWriter.middle(
           _wallMiddles[j * 2],
           _wallMiddles[j * 2 + 1],
         );
-        final a = writer.vertex(x0, y0, bottom, low, pattern, e0, middle, n0);
-        final b = writer.vertex(x1, y1, bottom, low, pattern, e1, middle, n1);
-        final c = writer.vertex(x1, y1, top, high, pattern, e1, middle, n1);
-        final d = writer.vertex(x0, y0, top, high, pattern, e0, middle, n0);
+        final l = foot == bottom ? low : shade(foot);
+        final h = head == top ? high : shade(head);
+        final bare = _bare[j] == 1;
+        final f0 = tall(foot, 0), f1 = tall(foot, 1);
+        final h0 = tall(head, 0), h1 = tall(head, 1);
+        final a = writer.vertex(x0, y0, f0, l, pattern, e0, middle, n0, bare);
+        final b = writer.vertex(x1, y1, f1, l, pattern, e1, middle, n1, bare);
+        final c = writer.vertex(x1, y1, h1, h, pattern, e1, middle, n1, bare);
+        final d = writer.vertex(x0, y0, h0, h, pattern, e0, middle, n0, bare);
         writer
           ..triangle(a, b, c)
           ..triangle(a, c, d);
@@ -422,7 +583,7 @@ class ExtrusionBuilder {
           roofVertex[v] = writer.vertex(
             _roof[v * 2],
             _roof[v * 2 + 1],
-            top,
+            level(top),
             1,
             pattern,
             rgb,
@@ -446,6 +607,13 @@ class ExtrusionBuilder {
     }
     return writer;
   }
+
+  /// How far a wall at [x], [y] stands back, in metres, for the same
+  /// wall of the tile whose ground it is on to hide it: nothing on this
+  /// tile's own, and past a corner, where three tiles draw it, a way of its
+  /// own in each.
+  static double _behind(double x, double y) =>
+      (x < 0 || x > tileExtent ? 0.7 : 0) + (y < 0 || y > tileExtent ? 1.4 : 0);
 
   double _rgb(int info) =>
       ((_info[info + 8] * 255).round() +
@@ -593,6 +761,18 @@ class _BuildingWriter {
     return (at < 0 ? at + turns : at) + 1;
   }
 
+  /// Twice the length of the wall from ([x0], [y0]) to ([x1], [y1]) in half
+  /// metres, [metre] tile units each, to which its second end adds one:
+  /// where the windows have to stop. Zero for a wall 256 metres long or
+  /// more, and for one the tile's edge cuts, which goes on in the next.
+  static int reach(double x0, double y0, double x1, double y1, double metre) {
+    bool cut(double v) => v <= 0 || v >= tileExtent;
+    if (cut(x0) || cut(y0) || cut(x1) || cut(y1)) return 0;
+    final dx = x1 - x0, dy = y1 - y0;
+    final halves = (math.sqrt(dx * dx + dy * dy) / metre * 2).round();
+    return halves > 511 ? 0 : math.max(halves, 1) * 2;
+  }
+
   static int middle(double x, double y) {
     int q(double v) => (v / 4).round().clamp(-512, 1535) + 512;
     return q(x) + q(y) * 2048;
@@ -600,7 +780,7 @@ class _BuildingWriter {
 
   /// Adds a vertex and returns its number. [fourth] is its colour, or how
   /// far round the building it is when [pattern], one more than the index
-  /// of its pattern, is not zero.
+  /// of its pattern, is not zero. A [bare] wall has no windows.
   int vertex(
     double x,
     double y,
@@ -609,14 +789,16 @@ class _BuildingWriter {
     int pattern,
     double fourth,
     int middle,
-    int turn,
-  ) {
+    int turn, [
+    bool bare = false,
+  ]) {
     const codes = GpuGeometry.positionCodes;
     final gradient = (shade * 127).round().clamp(0, 127);
+    final column = GpuGeometry.packPosition(x) + gradient * codes;
     final row = GpuGeometry.packPosition(y) + (turn & 127) * codes;
     out
       ..add4(
-        (GpuGeometry.packPosition(x) + gradient * codes).toDouble(),
+        (bare ? -column : column).toDouble(),
         (turn >= 512 ? -row : row).toDouble(),
         z,
         pattern == 0

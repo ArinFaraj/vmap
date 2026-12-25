@@ -26,27 +26,39 @@ class MapLook {
 
   static const key = 'vmap:look';
 
+  /// The look in [metadata], or null where there is none or it is not
+  /// whole, as in a document written for another version.
   static MapLook? of(Object? metadata) {
     if (metadata is! Map || metadata[key] is! Map) return null;
     final json = metadata[key]! as Map;
-    List<double> light(String name) => [
-      for (final v in json[name]! as List) (v as num).toDouble(),
-    ];
-    double number(String name) => (json[name]! as num).toDouble();
-    (double, double) pair(String name) {
-      final [a, b] = light(name);
-      return (a, b);
+    var whole = true;
+    T missing<T>(T value) {
+      whole = false;
+      return value;
     }
 
-    final context = EvalContext();
-    Rgba color(String name) =>
-        Rgba.of(compileExpr(json[name])(context)) ?? const Rgba(0, 0, 0, 1);
-    return MapLook(
+    List<double> light(String name) => switch (json[name]) {
+      [final num r, final num g, final num b] => [
+        r.toDouble(),
+        g.toDouble(),
+        b.toDouble(),
+      ],
+      _ => missing(const [0, 0, 0]),
+    };
+    double number(String name) => switch (json[name]) {
+      final num v => v.toDouble(),
+      _ => missing(0),
+    };
+    (double, double) pair(String name) => switch (json[name]) {
+      [final num a, final num b] when a < b => (a.toDouble(), b.toDouble()),
+      _ => missing((0, 1)),
+    };
+    final look = MapLook(
       sun: light('sun'),
       sky: light('sky'),
       bounce: light('bounce'),
       tint: light('tint'),
-      shade: color('shade'),
+      shade: Rgba.of(json['shade']) ?? missing(Rgba.black),
       window: light('window'),
       shadow: number('shadow'),
       occlusion: number('occlusion'),
@@ -55,11 +67,15 @@ class MapLook {
       hazeFrom: number('haze-from'),
       hazeTo: number('haze-to'),
       thinRim: json['thin-rim'] == true,
-      buildings: json['buildings']! as String,
+      buildings: switch (json['buildings']) {
+        final String id => id,
+        _ => missing(''),
+      },
       zooms: pair('building-zooms'),
       pitches: pair('building-pitches'),
       hills: pair('hill-pitches'),
     );
+    return whole && look.hazeFrom < look.hazeTo ? look : null;
   }
 
   /// Linear light: the sun's, the sky's and what the ground throws back.

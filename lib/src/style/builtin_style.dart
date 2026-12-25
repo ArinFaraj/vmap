@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show Color;
+
 import 'hills.dart';
 import 'look.dart';
 import 'palette.dart';
@@ -415,12 +418,10 @@ Map<String, Object?> builtInStyle(
         'interpolate',
         ['linear'],
         ['get', 'render_height'],
-        0,
-        '#f3ece1',
-        60,
-        '#eeeae4',
-        200,
-        '#e6ebf1',
+        for (final (height, color) in _walls(palette.building, night)) ...[
+          height,
+          color,
+        ],
       ],
       'fill-extrusion-height': ['get', 'render_height'],
       'fill-extrusion-base': ['get', 'render_min_height'],
@@ -639,6 +640,41 @@ Map<String, Object?> builtInStyle(
     'layers': layers,
   };
 }
+
+/// The colour of buildings standing up by how tall they are, for the
+/// palette's colour of [building]s lying flat. The walls stand in the light
+/// of day or night, so they are brighter than the flat colour, by night far
+/// more. The package's own palettes have walls of paper.
+List<(int, String)> _walls(Color building, bool night) {
+  const paper = [
+    (0, [243, 236, 225]),
+    (60, [238, 234, 228]),
+    (200, [230, 235, 241]),
+  ];
+  final own = night ? VmapPalette.dark.building : VmapPalette.light.building;
+  double lit(double part) => night
+      ? 243 * math.sqrt(part / VmapPalette.dark.building.b)
+      : 243 * part / VmapPalette.light.building.r;
+  var low = [lit(building.r), lit(building.g), lit(building.b)];
+  final most = low.reduce(math.max);
+  if (most > 255) low = [for (final part in low) part * 255 / most];
+  return [
+    for (final (height, wall) in paper)
+      (
+        height,
+        _hex([
+          for (final (i, part) in wall.indexed)
+            building == own ? part : low[i] * part / paper.first.$2[i],
+        ]),
+      ),
+  ];
+}
+
+String _hex(List<num> parts) => [
+  '#',
+  for (final part in parts)
+    part.round().clamp(0, 255).toRadixString(16).padLeft(2, '0'),
+].join();
 
 const _air = [
   'interpolate',

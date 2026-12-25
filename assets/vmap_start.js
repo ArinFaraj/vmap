@@ -17,7 +17,10 @@
     const all = window.vmapWorkers = [];
     for (let index = 0; index < workers; index++) {
       const started = new Worker(worker);
-      started.onerror = () => all.splice(all.indexOf(started), 1);
+      started.onerror = () => {
+        const at = all.indexOf(started);
+        if (at >= 0) all.splice(at, 1);
+      };
       started.postMessage({
         style: named ? new URL(style, document.baseURI).href : null,
         document: named ? null : JSON.stringify(style),
