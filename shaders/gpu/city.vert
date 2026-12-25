@@ -61,9 +61,10 @@ out vec4 v_color;
 // The place in the near light map, the height over the ground in metres and
 // the distance from the camera, 1 at the map's middle.
 out vec4 v_place;
-// Metres along the wall and up it, a number of the building's own and its
-// height.
+// Metres along the wall and up it, a number of the building's own and how
+// long the wall is, zero where it has no windows.
 out vec4 v_wall;
+// The way it faces, and how far from its start along the wall.
 out vec4 v_normal;
 
 // The two numbers packed in v, the second in units of [unit]. Some phone GPUs
@@ -94,11 +95,24 @@ float height_at(vec2 p) {
 }
 
 void main() {
-  vec2 px = halves(words.x, 131072.0);
+  vec2 px = halves(abs(words.x), 131072.0);
   vec2 py = halves(abs(words.y), 131072.0);
   vec3 position = vec3(vec2(px.x, py.x) / 8.0 - 8192.0, words.z);
+  // How far along the wall this end of it is and how long the wall is, in
+  // metres: far from any end where it has none to keep windows from.
+  vec2 along = vec2(5e3, 1e4);
+  if (words.z < 0.0) {
+    vec2 high = halves(-words.z * 8.0, 16384.0);
+    vec2 end = halves(high.y, 2.0);
+    position.z = high.x / 8.0;
+    along = vec2(end.x * end.y, end.y) / 2.0;
+  }
   vec2 rest = halves(more, 4194304.0);
-  vec2 middle = (halves(rest.x, 2048.0) - 512.0) * 4.0;
+  // The lowest three bits of each are the number the windows are drawn by.
+  vec2 cells = floor(halves(rest.x, 2048.0) + 0.5);
+  vec2 eighths = floor((cells + 0.5) / 8.0);
+  vec2 number = cells - eighths * 8.0;
+  vec2 middle = (eighths * 8.0 - 512.0) * 4.0;
   float turn = py.y + rest.y * 128.0 + (words.y < 0.0 ? 512.0 : 0.0);
   bool roof = turn < 0.5;
   float angle = (turn - 1.0) / 1020.0 * 2.0 * PI;
@@ -121,11 +135,10 @@ void main() {
   v_color = vec4(unpack_rgb(max(words.w, 0.0)), frame_info.fade.x);
   v_place = vec4(place_info.place.xy + position.xy * place_info.place.z,
       position.z, gl_Position.w);
-  float seed = fract(sin(dot(floor(middle / 4.0 + 0.5), vec2(12.9898, 78.233))) * 43758.5453);
-  seed = floor(seed * 255.0);
-  v_wall = vec4(dot(position.xy, vec2(-sin(angle), cos(angle))) * place_info.place.w,
-      position.z, seed, 1e4);
-  v_normal = vec4(normal, 0.0);
+  float seed = (number.x + number.y * 8.0) * 4.0;
+  v_wall = vec4(dot(position.xy - middle, vec2(-sin(angle), cos(angle))) * place_info.place.w,
+      position.z, seed, words.x < 0.0 ? 0.0 : along.y);
+  v_normal = vec4(normal, along.x);
   if (risen <= 0.0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }
