@@ -847,7 +847,7 @@ Future<void> tileWorkerMain(
   final recent = <int, Uint8List>{};
   final storeReady = Completer<void>();
   void useTemplate(String template) {
-    if (def is! TiledSource) return;
+    if (def is! TiledSource || store?.template == template) return;
     store?.close();
     store = TileStore.vector(template, cover: def.cover, config: setup.config);
     recent.clear();
