@@ -595,7 +595,11 @@ class LabelEngine {
       }
       if (cached == null) {
         rasterized++;
-        if (resized) work.resized++;
+        if (resized) {
+          work.resized++;
+          // The one it had is gone, for every label that shares it.
+          _aimWaited = _aimWaits;
+        }
       }
       st
         ..resize = false
