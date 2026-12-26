@@ -1132,6 +1132,18 @@ class LabelEngine {
   /// does (`collision_index.ts`, `perspectiveRatioCutoff`).
   static const _perspectiveCutoff = 0.6;
 
+  /// Whether the name of a road, at the point just projected, is one that
+  /// [LabelRules.lostToTilt] leaves out.
+  bool _lostToTilt(LabelCandidate c, double styleZoom, double slant) =>
+      c.road != null &&
+      (_style.symbolOf(c)?.textOnGround ?? false) &&
+      _style.rules.lostToTilt(
+        _style.size(c, styleZoom),
+        _view.ratio,
+        slant,
+        shown: c.state?.placed ?? false,
+      );
+
   /// Grows or shrinks [st] to its text size in this frame, as MapLibre's
   /// shaders size labels by the zoom and the distance in each frame, where
   /// placement weighed it at the size of its last pass: its text, the part
@@ -1201,6 +1213,8 @@ class LabelEngine {
     // A road name drawn as an image is not laid on tilted ground.
     final tilted = _view.tilted;
     final noRoads = !_glyphText && (tilted.pitch > 0 || tilted.globe != null);
+    final slant = math.cos(tilted.pitch * math.pi / 180);
+    final tooFlat = _style.rules.leastRoadHeight > 0 && tilted.pitch > 0;
     for (; _gatherList < _toGather.length; _gatherList++, _gatherAt = 0) {
       final list = _toGather[_gatherList];
       while (_gatherAt < list.length) {
@@ -1218,6 +1232,7 @@ class LabelEngine {
         final sy = _view.y;
         if (_view.ratio < _perspectiveCutoff) continue;
         if (noRoads && c.road != null) continue;
+        if (tooFlat && _lostToTilt(c, styleZoom, slant)) continue;
         if (sx < -margin ||
             sy < -margin ||
             sx > size.width + margin ||
