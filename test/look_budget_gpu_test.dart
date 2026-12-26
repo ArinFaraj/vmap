@@ -62,6 +62,7 @@ RenderFrame _frame(
   double pitch = 50,
   Terrain? terrain,
   bool buildings = true,
+  List<List<RasterPiece>> rasters = const [],
 }) {
   const id = TileId(14, 6553, 6553);
   final view = MapView(
@@ -105,10 +106,60 @@ RenderFrame _frame(
     states: const [null],
     labelsVisible: false,
     terrain: terrain,
+    rasters: rasters,
   );
 }
 
 void main() {
+  test(
+    'a flat map comes to rest after a globe left with its ground half drawn',
+    skip: gpuSkip,
+    () async {
+      final (library, _) = await gpuDevice();
+      final heap = GpuHeap();
+      final map = GpuMap.withShaders(library, heap);
+      addTearDown(map.dispose);
+      Future<bool> paint(RenderFrame frame) async {
+        final canvas = ui.Canvas(ui.PictureRecorder());
+        final again = await paintAfterGpu(map, heap, canvas, frame);
+        map.presentUntil(canvas, frame.sheet.runs.length);
+        return again;
+      }
+
+      final flat = _frame(_sheet(look: false), buildings: false);
+      for (var i = 0; i < 6; i++) {
+        await paint(flat);
+      }
+      expect(await paint(flat), isFalse);
+
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawPaint(ui.Paint());
+      final image = await recorder.endRecording().toImage(4, 4);
+      addTearDown(image.dispose);
+      final globe = _frame(
+        _sheet(look: false),
+        globeness: 1,
+        buildings: false,
+        rasters: [
+          [
+            (
+              image: image,
+              source: const ui.Rect.fromLTWH(0, 0, 4, 4),
+              target: const ui.Rect.fromLTWH(-1e5, -1e5, 2e5, 2e5),
+              opacity: 1.0,
+              filter: const ui.ColorFilter.linearToSrgbGamma(),
+              smooth: true,
+              shade: null,
+              meanwhile: null,
+            ),
+          ],
+        ],
+      );
+      expect(await paint(globe), isTrue);
+      expect(await paint(flat), isFalse);
+    },
+  );
+
   test(
     'the shadows are let go when the map shows the globe or another style',
     skip: gpuSkip,

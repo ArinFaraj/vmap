@@ -267,6 +267,7 @@ class Drape {
   /// [_lingers] frames, so a map that went from the globe or from raised
   /// ground to flat ground does not hold it.
   void rest() {
+    sending = false;
     if (_atlas == null || ++_unused < _lingers) return;
     _letGo();
   }
