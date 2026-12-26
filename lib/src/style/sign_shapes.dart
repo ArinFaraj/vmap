@@ -283,15 +283,15 @@ abstract final class SignShapes {
   /// The sheet's premultiplied pixels: white, with the distance to the
   /// shape's edge in the alpha, as MapLibre reads a sprite's field.
   static Uint8List draw() {
-    final out = Uint8List(width * height * 4);
+    final out = Uint32List(width * height);
     const side = cell * ratio;
     for (final (i, (names, shape)) in _cells.indexed) {
       final plate = names.first == road;
       final left = i % across * side, top = i ~/ across * side;
       for (var row = 0; row < side; row++) {
         final y = (row + 0.5) / ratio - _middle;
-        var at = ((top + row) * width + left) * 4;
-        for (var column = 0; column < side; column++, at += 4) {
+        var at = (top + row) * width + left;
+        for (var column = 0; column < side; column++, at++) {
           final x = (column + 0.5) / ratio - _middle;
           final double away;
           if (plate) {
@@ -304,12 +304,13 @@ abstract final class SignShapes {
                 ? disc
                 : math.max(disc, math.min(-shape(x, y), 0.8));
           }
-          final field = ((0.75 - away / 8) * 255).round().clamp(0, 255);
-          out.fillRange(at, at + 4, field);
+          final field = 191.75 - away * 31.875;
+          if (field < 1) continue;
+          out[at] = (field < 255 ? field.toInt() : 255) * 0x01010101;
         }
       }
     }
-    return out;
+    return out.buffer.asUint8List();
   }
 
   static _Shape _dot(double cx, double cy, double r) => (x, y) {
