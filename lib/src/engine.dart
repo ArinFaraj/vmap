@@ -85,7 +85,7 @@ class VmapEngine extends ChangeNotifier {
          overlay,
          edits,
          pins,
-         text ?? textStyle,
+         newer(textStyle, const VmapTextStyle(), text),
          labels,
          configOf(config, network: network, rendering: rendering, fonts: fonts),
          featureStates,
@@ -300,10 +300,18 @@ class VmapEngine extends ChangeNotifier {
   VmapError? get error {
     if (_styleError != null) return _styleError;
     for (final s in _sources) {
-      if (s.pool.startError case final e?) return _startError(s.def, e);
+      if (s.pool.startError case final e?) {
+        final told = _sourceError;
+        return told != null && identical(told.cause, e)
+            ? told
+            : _sourceError = _startError(s.def, e);
+      }
     }
     return null;
   }
+
+  /// What [error] last told of a source, given again while it lasts.
+  VmapError? _sourceError;
 
   static VmapError _startError(VectorSource source, Object error) => VmapError(
     VmapErrorKind.tiles,
@@ -313,7 +321,10 @@ class VmapEngine extends ChangeNotifier {
       GeoJsonSource(:final data) => data is String ? data : null,
     },
     source: source.name,
-    willRetry: true,
+    willRetry: switch (source) {
+      GeoJsonSource(:final data) => data is String,
+      _ => true,
+    },
   );
 
   VmapError? _styleError;
@@ -330,6 +341,7 @@ class VmapEngine extends ChangeNotifier {
     if (_disposed) return;
     if (_styleError != null) {
       _loadStyle();
+      notifyListeners();
       return;
     }
     final failed = [
@@ -516,6 +528,12 @@ class VmapEngine extends ChangeNotifier {
         !VmapStyleEdit.same(edits, _edits);
     if (!another && !added && !edited) return;
     final base = _base, drawn = _drawn;
+    // The style drawn, asked for again before another had loaded.
+    final back = another && drawn != null && style.sameBase(drawn);
+    if (back) {
+      _styleLoad.cancel();
+      _styleError = null;
+    }
     final before = base == null ? null : _document(base, drawn!);
     _style = style;
     _data = List.unmodifiable(data);
@@ -523,9 +541,9 @@ class VmapEngine extends ChangeNotifier {
     _edits = List.unmodifiable(edits);
     if (added) _useImages();
     // A style at hand is applied, with all this, before the next frame.
-    if (base != null && !(another && style.url == null)) {
+    if (base != null && (back || !(another && style.url == null))) {
       final from = style.sameBase(drawn!) ? style : drawn;
-      if (added || edited) {
+      if (added || edited || back) {
         _apply(
           base,
           from,
@@ -536,7 +554,7 @@ class VmapEngine extends ChangeNotifier {
         );
       }
     }
-    if (another) _loadStyle();
+    if (another && !back) _loadStyle();
   }
 
   void _useImages() =>

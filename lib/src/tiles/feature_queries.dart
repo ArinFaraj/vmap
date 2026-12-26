@@ -41,26 +41,27 @@ class FeatureQueries {
     final styleZoom = camera.zoom - 1 + sheet.zoomOffset;
     final found = <(int, VmapFeature)>[];
     await Future.wait([
-      for (final s in List.of(_sources()))
-        () async {
-          final z = tileZoomAt(camera.zoom, s.pool.maxZoom);
-          final n = 1 << z;
-          final x = (wx * n).floor().clamp(0, n - 1);
-          final y = (wy * n).floor().clamp(0, n - 1);
-          final unit = tileExtent / (256.0 * math.pow(2, camera.zoom - z));
-          final hits = await s.pool.query(
-            TileId(z, x, y),
-            (wx * n - x) * tileExtent,
-            (wy * n - y) * tileExtent,
-            radius * unit,
-            styleZoom,
-          );
-          for (final hit in hits) {
-            final order = ranks == null ? hit.order : _topmost(hit, ranks);
-            if (order == null) continue;
-            found.add((order, _feature(s.def.name, TileId(z, x, y), hit)));
-          }
-        }(),
+      for (final (i, s) in List.of(_sources()).indexed)
+        if (ranks == null || _draws(sheet, ranks, i))
+          () async {
+            final z = tileZoomAt(camera.zoom, s.pool.maxZoom);
+            final n = 1 << z;
+            final x = (wx * n).floor().clamp(0, n - 1);
+            final y = (wy * n).floor().clamp(0, n - 1);
+            final unit = tileExtent / (256.0 * math.pow(2, camera.zoom - z));
+            final hits = await s.pool.query(
+              TileId(z, x, y),
+              (wx * n - x) * tileExtent,
+              (wy * n - y) * tileExtent,
+              radius * unit,
+              styleZoom,
+            );
+            for (final hit in hits) {
+              final order = ranks == null ? hit.order : _topmost(hit, ranks);
+              if (order == null) continue;
+              found.add((order, _feature(s.def.name, TileId(z, x, y), hit)));
+            }
+          }(),
     ]);
     found.sort((a, b) => b.$1 - a.$1);
     return [for (final f in found) f.$2];
@@ -74,6 +75,16 @@ class FeatureQueries {
     for (final (i, symbol) in sheet.symbols.indexed)
       if (layers.contains(symbol.id)) symbol.id: sheet.layers.length + i,
   };
+
+  /// Whether any of [ranks]' layers draws from source [source].
+  static bool _draws(StyleSheet sheet, Map<String, int> ranks, int source) =>
+      ranks.values.any((rank) {
+        final symbol = rank - sheet.layers.length;
+        return source ==
+            (symbol < 0
+                ? sheet.buckets[sheet.layers[rank].bucket].source
+                : sheet.symbols[symbol].source);
+      });
 
   /// The rank of the topmost of [ranks]' layers that draws [hit], or null
   /// when none does.
