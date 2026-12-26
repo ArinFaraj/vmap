@@ -12,18 +12,43 @@ use flutter_map.
   `Vmap`, with the same glide.
 
 ```dart
-FlutterMap(
-  options: const MapOptions(initialCenter: LatLng(36.19, 44.01)),
-  children: [
-    VmapLayer(
-      style: const VmapStyle.url('https://tiles.openfreemap.org/styles/liberty'),
-      config: const VmapConfig(userAgent: 'com.example.app'),
-      markers: markers,
+import 'package:flutter/widgets.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:vmap/vmap.dart';
+import 'package:vmap_flutter_map/vmap_flutter_map.dart';
+
+class MapPage extends StatelessWidget {
+  const MapPage({required this.markers, super.key});
+
+  final List<NamedMarker> markers;
+
+  @override
+  Widget build(BuildContext context) => FlutterMap(
+    options: const MapOptions(
+      initialCenter: LatLng(36.19, 44.01),
+      initialZoom: 15,
     ),
-    MarkerLayer(markers: markers),
-  ],
-)
+    children: [
+      VmapLayer(
+        style: const VmapStyle.url(
+          'https://tiles.openfreemap.org/styles/liberty',
+        ),
+        config: const VmapConfig(userAgent: 'com.example.app'),
+        markers: markers,
+      ),
+      MarkerLayer(markers: markers),
+      SimpleAttributionLayer.singleLink(
+        text: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+      ),
+    ],
+  );
+}
 ```
+
+Flutter GPU has to be switched on in the app, as vmap's
+[first guide](https://github.com/ArinFaraj/vmap/blob/main/doc/guides/show-a-map.md)
+shows. The layer draws no credit for the map, so add one, as with a
+`TileLayer`. flutter_map takes the taps: `onTap` of a `VmapData` is not called.
 
 The layer takes the style, data, labels and config that `Vmap` takes. To keep
 loaded tiles across pages, make a `VmapEngine` with them yourself and pass it
@@ -33,6 +58,8 @@ labels keep clear of them.
 For vmap's gestures, switch flutter_map's off and wrap the map:
 
 ```dart
+final controller = MapController(); // in the state, disposed of there
+
 VmapGestures(
   controller: controller,
   child: FlutterMap(
@@ -41,7 +68,7 @@ VmapGestures(
       initialCenter: LatLng(36.19, 44.01),
       interactionOptions: InteractionOptions(flags: InteractiveFlag.none),
     ),
-    children: [...],
+    children: const [VmapLayer()],
   ),
 )
 ```
