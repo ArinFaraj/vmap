@@ -155,6 +155,15 @@ class Globe {
   bool faces(double x, double y, double z) =>
       plane[0] * x + plane[1] * y + plane[2] * z + plane[3] >= 0;
 
+  /// How squarely the camera sees the ground at fractions [mx], [my] of the
+  /// mercator world: 1 from straight above, 0 at the edge of the globe, less
+  /// behind it.
+  double facing(double mx, double my) {
+    final (x, y, z) = surface(mx, my);
+    final dx = camera[0] - x, dy = camera[1] - y, dz = camera[2] - z;
+    return (dx * x + dy * y + dz * z) / math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+
   /// Where [projectTo] put the last point, in logical pixels, its clip w,
   /// and whether it faces the camera.
   double outX = 0, outY = 0, outW = 1;
