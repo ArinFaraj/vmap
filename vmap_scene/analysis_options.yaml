@@ -1,0 +1,9 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+  errors:
+    # The shader bundle asset is written by hook/build.dart when an app
+    # builds, so a fresh checkout does not have it.
+    asset_does_not_exist: ignore
