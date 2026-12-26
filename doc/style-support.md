@@ -54,7 +54,8 @@ and halo and an icon's size, colour and opacity, and all of them may read
 - A `line-pattern` stretched along the line between whole zooms. vmap keeps
   the image's shape.
 - A heatmap seen through opaque layers drawn above it, which MapLibre shows.
-- Vertical CJK names along steep roads.
+- Sizes and colours of the sections of a formatted Arabic or Kurdish name,
+  where vmap shapes it with its own fonts.
 - 3D under flutter_map: its camera does not tilt, so the adapter draws flat
   buildings.
 - On the canvas renderer, the fallback where Flutter GPU does not run:
@@ -63,9 +64,9 @@ and halo and an icon's size, colour and opacity, and all of them may read
 The [roadmap](../ROADMAP.md) lists the kinds of render tests that still
 fail.
 
-A style is changed while it is shown with `styleEdits`: a paint or layout
+A style is changed while it is shown with the `edits` of a `VmapStyle`: a paint or layout
 property, a filter, or the zoom range of a layer named by its `id`. Adding
-and removing layers and sources is done with the overlay.
+and removing layers and sources is done with the map's `data`.
 
 ## How it draws
 
