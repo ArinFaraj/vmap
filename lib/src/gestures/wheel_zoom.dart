@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/animation.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../render/page_frames.dart';
 import 'gesture_target.dart';
 
 /// One wheel event as MapLibre GL JS reads it: [deltaY] in pixels, or in
@@ -24,6 +24,9 @@ class WheelZoom {
   WheelZoom(this._target, {required this.onEnd});
 
   final MapGestureTarget Function() _target;
+
+  /// The frames the map moves in.
+  MapFrames frames = MapFrames();
 
   /// Told when a zoom has come to rest.
   final VoidCallback onEnd;
@@ -47,9 +50,7 @@ class WheelZoom {
   static const _defaultEasing = Cubic(0.25, 0.1, 0.25, 1);
 
   /// Milliseconds on the clock frames are drawn by.
-  static double get _now =>
-      SchedulerBinding.instance.currentSystemFrameTimeStamp.inMicroseconds /
-      1000;
+  double get _now => frames.now.inMicroseconds / 1000;
 
   _Device? _type;
   double _lastValue = 0;
@@ -118,8 +119,7 @@ class WheelZoom {
     _requestFrame();
   }
 
-  void _requestFrame() =>
-      SchedulerBinding.instance.scheduleFrameCallback((_) => _renderFrame());
+  void _requestFrame() => frames.next(_renderFrame);
 
   void _renderFrame() {
     if (!_needsRerender) return;

@@ -1,5 +1,7 @@
 import 'dart:ui' show VoidCallback;
 
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
+
 import 'page_frames_none.dart'
     if (dart.library.js_interop) 'page_frames_web.dart';
 
@@ -16,8 +18,11 @@ final PageFrames? pageFrames = switch (askForFrame) {
 class PageFrames {
   PageFrames(this._ask);
 
-  /// Calls back in the page's next frame.
-  final void Function(VoidCallback run) _ask;
+  /// Calls back in the page's next frame, with the time it began.
+  final void Function(void Function(Duration now) run) _ask;
+
+  /// When the last frame began, on the clock of Flutter's frames.
+  Duration now = Duration.zero;
 
   List<VoidCallback> _first = [], _paints = [];
   bool _asked = false, _beginning = false;
@@ -40,7 +45,8 @@ class PageFrames {
     _ask(_frame);
   }
 
-  void _frame() {
+  void _frame(Duration now) {
+    this.now = now;
     _asked = false;
     final first = _first;
     _first = [];
@@ -57,5 +63,27 @@ class PageFrames {
         run();
       }
     }
+  }
+}
+
+/// The frames a map moves in: Flutter's, or the page's own while the map
+/// needs nothing of Flutter's.
+class MapFrames {
+  bool onPage = false;
+
+  /// Calls [run] as the next frame begins.
+  void next(VoidCallback run) {
+    if (onPage) {
+      pageFrames!.begin(run);
+    } else {
+      SchedulerBinding.instance.scheduleFrameCallback((_) => run());
+    }
+  }
+
+  /// When the last frame of either began.
+  Duration get now {
+    final flutters = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+    final pages = pageFrames?.now ?? Duration.zero;
+    return pages > flutters ? pages : flutters;
   }
 }

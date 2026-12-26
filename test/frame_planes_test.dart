@@ -76,7 +76,7 @@ void main() {
   });
 
   group('frames of a page', () {
-    late List<ui.VoidCallback> asked;
+    late List<void Function(Duration now)> asked;
     late PageFrames frames;
     late List<String> ran;
     setUp(() {
@@ -88,7 +88,7 @@ void main() {
       final now = [...asked];
       asked.clear();
       for (final run in now) {
-        run();
+        run(const Duration(milliseconds: 7));
       }
     }
 
@@ -101,6 +101,7 @@ void main() {
       expect(ran, ['begin', 'paint']);
       frame();
       expect(ran, hasLength(2));
+      expect(frames.now, const Duration(milliseconds: 7));
     });
 
     test('paint what changed as they begin, and what changed later next', () {

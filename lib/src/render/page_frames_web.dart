@@ -1,8 +1,11 @@
 import 'dart:js_interop';
-import 'dart:ui' show VoidCallback;
 
 import 'package:web/web.dart' as web;
 
 /// Calls back in the browser's next frame.
-void Function(VoidCallback run)? get askForFrame =>
-    (run) => web.window.requestAnimationFrame(((JSNumber _) => run()).toJS);
+void Function(void Function(Duration now) run)? get askForFrame =>
+    (run) => web.window.requestAnimationFrame(
+      ((JSNumber ms) => run(
+        Duration(microseconds: (ms.toDartDouble * 1000).round()),
+      )).toJS,
+    );
