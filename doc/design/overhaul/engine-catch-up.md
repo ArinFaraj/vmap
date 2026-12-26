@@ -20,7 +20,7 @@ its fixes to the WebGL2 layer do.
 | 2 | MapLibre holds [less texture memory](../../versus-maplibre.md) than vmap on the web | 14 to 165 MB a map [M] | web only; pictures the same [M] | done |
 | 3 | flutter_scene [recovers a lost WebGL context](https://github.com/bdero/flutter_scene/commit/228a6129); [MapLibre](https://github.com/maplibre/maplibre-gl-js/pull/8491) rebuilds after lost workers too | a map that stayed on the slow canvas until the page was loaded again | small; tried in Chrome only | contexts done, workers open |
 | 4 | Flutter GPU [state set again is ignored](https://github.com/flutter/flutter/commit/b0868b355b), [bindings cached](https://github.com/flutter/flutter/commit/f538bd753d), [pipeline state plain data](https://github.com/flutter/flutter/pull/197190) | less time a draw call [J] | none in vmap | comes with 3.50 and later |
-| 5 | MapLibre [covers the screen once](https://github.com/maplibre/maplibre-gl-js/pull/9436) for sources alike, with [fewer allocations](https://github.com/maplibre/maplibre-gl-js/pull/9435) | less garbage a frame on the UI thread | small | see below |
+| 5 | MapLibre [covers the screen once](https://github.com/maplibre/maplibre-gl-js/pull/9436) for sources alike, with [fewer allocations](https://github.com/maplibre/maplibre-gl-js/pull/9435) | less garbage a frame on the UI thread [M] | small; the garbage was vmap's own, not in the cover alone | done |
 | 6 | Flutter GPU [narrow vertex formats](https://github.com/flutter/flutter/pull/198089) (after 3.50.4) | smaller tiles on the GPU [J] | a higher least Flutter, new shaders | proposal |
 | 7 | Flutter GPU [BindingSet](https://github.com/flutter/flutter/commit/4d5c68ba9a) (3.50) | fewer calls a draw [J] | a higher least Flutter than 3.47.1, or two paths | proposal |
 | 8 | flutter_scene's WebGPU backend | nothing yet: it copies each frame, and needs shaders compiled a second time [R] | large | leave |
@@ -68,6 +68,33 @@ as before.
 Taken away by `WEBGL_lose_context` in Erbil, Zermatt with shade and the globe,
 the map is whole again within three seconds in the first two and the same as
 before to 0.1% of the pixels in all [M]. Not tried: Safari, Firefox, a phone.
+
+## Garbage on the UI thread
+
+The slowest frames on the UI thread are partly garbage collections, which come
+sooner the more objects a frame makes. Compiled Dart makes an object of a number
+that is handed to a closure or to a function with named arguments, put in a
+record, or compared with `compareTo`. Label placing, the tile cover and the draw
+loop did so thousands of times a frame.
+
+Objects of the map in one moving frame, 1280 by 800, profile build on Linux,
+means of 80 to 344 frames without a collection [M]:
+
+| View | Objects before | after | KB before | after | Numbers before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| zurich-flat | 10,000 | 7,400 | 255 | 197 | 6,140 | 4,100 |
+| zurich-flat, no labels | 3,000 | 2,000 | 101 | 71 | 530 | 310 |
+| erbil | 7,800 | 6,200 | 189 | 152 | 5,470 | 4,230 |
+
+- Tilted Paris went from 6,600 numbers a frame to 5,600, but its frames were not
+  the same ones in both runs, so it is only roughly comparable.
+- What is left is mostly numbers in the placing of labels, and the 1,000 to
+  1,500 pointers Flutter GPU makes for its own calls in a flat view.
+- Whether the slowest frames got shorter must be measured on a device [J]: a
+  collection is rarer now and not shorter.
+- In Chrome the map's own code takes 2 to 7% less time a moving frame, in 8
+  turns of old and new code; the first picture did not change beyond the spread
+  of the runs [M].
 
 ## Proposals
 

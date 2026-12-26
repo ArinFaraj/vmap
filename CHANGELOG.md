@@ -42,7 +42,7 @@ faster start on the web, and tiles half the size.
   Chrome instead of 1033 (MapLibre GL JS 420) and 648 in Firefox instead of 1307
   (677). WebKit is still slower than MapLibre GL JS: 601 ms instead of 1149, to
   its 326.
-  Without a GPU, over seven views in Chrome, it took 1.0 to 1.6 times as long as
+  Without a GPU, over seven views in Chrome, it took 1.0 to 1.8 times as long as
   MapLibre GL JS's, down from 1.8 to 3.1.
 - `vmap_start.js`, an optional script for the page, has the first view's tiles
   built while Flutter loads. With it the same picture takes 349 ms in Chrome,
