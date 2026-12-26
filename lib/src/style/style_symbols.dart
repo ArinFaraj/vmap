@@ -164,6 +164,11 @@ class SymbolLayer {
   /// Everything the tile builder reads from the layer.
   final SymbolBuild build;
 
+  /// The same number for layers that differ only in paint, as one written
+  /// twice for a glow, and zero for one like no other. MapLibre places the
+  /// labels of such layers once and draws them for each.
+  int twins = 0;
+
   int get source => build.source;
   String get sourceLayer => build.sourceLayer;
   bool Function(EvalContext) get filter => build.filter;

@@ -1,7 +1,7 @@
 # What vmap reads from a MapLibre style
 
 The measure is MapLibre's own render tests: CI draws them on the GPU and
-1,417 of the 1,778 that apply to vmap pass, against MapLibre GL JS 6.23.1. The
+1,437 of the 1,778 that apply to vmap pass, against MapLibre GL JS 6.23.1. The
 tests left out, each with its reason, are in
 `tool/render_suite_out_of_scope.tsv`. The ones that apply but do not have to
 pass yet are in `tool/render_suite_exceptions.tsv`, and count as failed here.

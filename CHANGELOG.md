@@ -111,6 +111,8 @@ after this one.
   that lie too flat to read; they showed as dark dashes in the haze.
 - Chinese and Japanese names stand upright down steep roads, with their images
   and sizes.
+- Two layers that differ only in paint both draw their names, as for a glow
+  under a text. The second used to make way for the first.
 - A name is drawn whole when the style's glyphs lack one of its letters.
 - Overlapping labels of a layer with a sort key are drawn one by one, halo and
   all.

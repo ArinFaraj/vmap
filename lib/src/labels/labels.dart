@@ -1285,6 +1285,7 @@ class LabelEngine {
     _boxes
       ..clear()
       ..group = 0
+      ..twin = 0
       ..grid = (-100, -100, size.width + 100, size.height + 100);
     _points.debugBoxes?.clear();
     _road.debugCircles = _points.debugBoxes == null ? null : <double>[];
@@ -1349,6 +1350,7 @@ class LabelEngine {
         ..group = crossSourceCollisions || c is! TileLabel
             ? 0
             : symbols[c.tile.layer].source + 1
+        ..twin = _twin(c)
         // MapLibre's 16 tile units to the pixel, seen through the tilt.
         ..quantum = _style.rules.quantizesPoints && c.point != null
             ? st.perspective / 16
@@ -1448,6 +1450,15 @@ class LabelEngine {
       _stateCount += same.length;
       return same.isEmpty;
     });
+  }
+
+  /// What [c] shares with its like in a layer that differs only in paint.
+  int _twin(LabelCandidate c) {
+    if (c is! TileLabel) return 0;
+    final layer = c.tile.layer, twins = symbols[layer].twins;
+    if (twins == 0) return 0;
+    _boxes.layer = layer;
+    return Object.hash(twins, c.worldX, c.worldY, c.text) | 1;
   }
 
   /// Whether [st]'s name along [road] is to be written downwards. One that
