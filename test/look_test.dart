@@ -1,6 +1,7 @@
 import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/src/style/expr.dart';
 import 'package:vmap/src/style/palette.dart';
 import 'package:vmap/src/style/style.dart';
 import 'package:vmap/src/style/style_model.dart';
@@ -26,7 +27,80 @@ void main() {
     expect(StyleSheet.compile(document).raises(0, 14, 0), isTrue);
   });
 
-  test('street names of the built in styles hide behind buildings', () {
+  group('the built in style', () {
+    final layers = {
+      for (final layer
+          in (VmapStyle.light.document!['layers']! as List)
+              .cast<Map<String, Object?>>())
+        layer['id']! as String: layer,
+    };
+    EvalContext at(double zoom, Map<String, Object?> props, {String? type}) =>
+        EvalContext()
+          ..zoom = zoom
+          ..props = props
+          ..geometryType = type ?? 'Point';
+    Object? layout(String id, String name, EvalContext context) =>
+        compileExpr((layers[id]!['layout']! as Map)[name])(context);
+    bool shows(String id, EvalContext context) =>
+        compileFilter(layers[id]!['filter'])(context);
+
+    test('writes a great city larger than a small one beside it', () {
+      double size(int rank) =>
+          layout('city', 'text-size', at(10, {'rank': rank}))! as double;
+      expect(size(1), greaterThan(size(5)));
+      expect(size(5), greaterThan(size(14)));
+    });
+
+    test('names stations and sights before clinics and offices', () {
+      bool named(double zoom, String kind, String subclass, [int rank = 1]) =>
+          shows(
+            'poi',
+            at(zoom, {'class': kind, 'subclass': subclass, 'rank': rank}),
+          );
+      expect(named(15, 'railway', 'station'), isTrue);
+      expect(named(15, 'museum', 'museum'), isTrue);
+      expect(named(15, 'hospital', 'clinic'), isFalse);
+      expect(named(15, 'restaurant', 'restaurant'), isFalse);
+      expect(named(16.5, 'restaurant', 'restaurant'), isTrue);
+      expect(named(17.5, 'hospital', 'clinic'), isFalse);
+      expect(named(17.5, 'office', 'company'), isFalse);
+      expect(named(18, 'office', 'company'), isTrue);
+    });
+
+    test('draws a road in a tunnel once, and not as one on the ground', () {
+      for (final brunnel in [null, 'bridge', 'tunnel']) {
+        final road = at(14, {
+          'class': 'primary',
+          'brunnel': ?brunnel,
+        }, type: 'LineString');
+        expect(
+          [
+            for (final id in ['tunnel', 'primary', 'primary-bridge'])
+              if (shows(id, road)) id,
+          ],
+          [
+            switch (brunnel) {
+              'tunnel' => 'tunnel',
+              'bridge' => 'primary-bridge',
+              _ => 'primary',
+            },
+          ],
+        );
+      }
+    });
+
+    test('names a sea of many names by one', () {
+      Object? name(Map<String, Object?> names) =>
+          layout('sea', 'text-field', at(4, names)).toString();
+      expect(
+        name({'name': 'North Sea / Nordsee', 'name:en': 'North Sea'}),
+        'North Sea',
+      );
+      expect(name({'name': 'Black Sea', 'name:en': 'x'}), 'Black Sea');
+    });
+  });
+
+  test('names along lines of the built in styles hide behind buildings', () {
     for (final style in [VmapStyle.light, VmapStyle.dark]) {
       final sheet = StyleSheet.compile(style.document!);
       expect(
@@ -34,7 +108,14 @@ void main() {
           for (final s in sheet.symbols)
             if (s.hiddenByBuildings) s.id,
         },
-        {'road-minor', 'road-secondary', 'road-primary', 'road-highway'},
+        {
+          'road-minor',
+          'road-secondary',
+          'road-primary',
+          'road-highway',
+          'water-name-line',
+          'river',
+        },
       );
     }
   });
