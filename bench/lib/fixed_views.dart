@@ -263,7 +263,9 @@ class _Run {
   }
 
   /// The median of what a moving frame adds to the Dart heap, less what
-  /// asking for the heap adds.
+  /// asking for the heap adds. The heap is counted a piece at a time, so
+  /// that every second frame may seem to add twice what it does: two frames
+  /// are counted together.
   Future<int> _heapPerFrame() async {
     final frame = <int>[], asking = <int>[];
     for (var i = 0; i < _heapFrames; i++) {
@@ -277,8 +279,10 @@ class _Run {
       await _finish();
     }
     asking.sort();
-    frame.sort();
-    return frame[_heapFrames ~/ 2] - asking[_heapFrames ~/ 2];
+    final pairs = [
+      for (var i = 0; i + 1 < frame.length; i++) frame[i] + frame[i + 1],
+    ]..sort();
+    return pairs[pairs.length ~/ 2] ~/ 2 - asking[_heapFrames ~/ 2];
   }
 
   static final HttpClient _client = HttpClient();
