@@ -80,6 +80,11 @@ class GpuPipelines {
     _compositeFragment = shader('CompositeFragment');
     compositeInfo = _compositeFragment.getUniformSlot('CompositeInfo');
     compositeLayer = _compositeFragment.getUniformSlot('layer');
+
+    _globeSkyFragment = shader('GlobeSkyFragment');
+    globeSkyInfo = _globeSkyFragment.getUniformSlot('SkyInfo');
+    _airFragment = shader('AirFragment');
+    airInfo = _airFragment.getUniformSlot('AirInfo');
   }
 
   final gpu.ShaderLibrary _library;
@@ -154,7 +159,9 @@ class GpuPipelines {
       _stencilFragment,
       _heatVertex,
       _heatFragment,
-      _compositeFragment;
+      _compositeFragment,
+      _globeSkyFragment,
+      _airFragment;
 
   // Each pipeline is made the first time it is drawn with, as making one
   // compiles its shaders on the thread that asks.
@@ -243,11 +250,23 @@ class GpuPipelines {
     _compositeFragment,
   );
 
+  /// The sky around the globe, and the air over it.
+  late final gpu.RenderPipeline globeSky = _onPositions(
+    _heatVertex,
+    _globeSkyFragment,
+  );
+  late final gpu.RenderPipeline air = _onPositions(_heatVertex, _airFragment);
+
   /// Makes every pipeline not made yet: each is a late final field, made
   /// the first time it is read. [flatWide] and [hillshade] wait for a style
   /// that needs them, and so do those of [makeLight].
   void makeAll() {
     [flat, buildings, ground, globe, stencil, heat, composite];
+  }
+
+  /// Makes the pipelines of the globe's sky and air.
+  void makeAir() {
+    [globeSky, air];
   }
 
   /// Makes the pipelines of a style's own light.
@@ -303,7 +322,9 @@ class GpuPipelines {
       heatDensity,
       heatRamp,
       compositeInfo,
-      compositeLayer;
+      compositeLayer,
+      globeSkyInfo,
+      airInfo;
 
   /// A tile's square in tile units, two triangles.
   final gpu.DeviceBuffer quad = _triangles(const [

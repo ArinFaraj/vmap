@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 
-import 'canvas/atmosphere.dart';
 import 'canvas/backdrop.dart';
 import 'canvas/canvas_map.dart';
 import 'camera/camera.dart';
@@ -11,6 +10,7 @@ import 'style/expr.dart';
 import 'tiles/feature_states.dart';
 import 'render/custom_layer.dart';
 import 'render/frame_planes.dart';
+import 'render/globe_air.dart';
 import 'render/map_renderer.dart';
 import 'render/noting_canvas.dart';
 import 'labels/label_state.dart';
@@ -171,7 +171,6 @@ class FramePainter {
   double _lastZoom = 0;
   (double, ui.Offset, double, double)? _lastAt;
   final ZoomHistory _zoomHistory = ZoomHistory();
-  final Atmosphere _atmosphere = Atmosphere();
   late final Backdrop _backdrop = Backdrop(_context);
 
   /// Draws one frame of [sheet] as [camera] sees it; with [labelsVisible]
@@ -202,7 +201,6 @@ class FramePainter {
     _drawBelowLabels(f);
     _drawLabels(f);
     _drawAboveLabels(f);
-    _drawAtmosphere(f);
     _layersOnCanvas = _putsLayersOnCanvas(f);
     _finishFrame(f);
   }
@@ -388,7 +386,7 @@ class FramePainter {
     if (!f.waiting) _prepareBackdrop(f.camera.zoom);
   }
 
-  /// The sky above the horizon of a tilted map, or around the globe.
+  /// The sky above the horizon of a tilted map, or space around the globe.
   void _drawSky(_Frame f) {
     final view = f.view, canvas = f.canvas, size = f.camera.size;
     final sky = f.sheet.sky;
@@ -414,33 +412,31 @@ class FramePainter {
       canvas.restore();
       return;
     }
-    if (f.sheet.look != null) {
-      canvas.drawRect(
-        ui.Offset.zero & size,
-        ui.Paint()
-          ..color = ui.Color.fromRGBO(6, 10, 26, view.globeness.clamp(0, 1)),
-      );
-    }
-    _unroll(canvas, view);
-    final top = Rgba.of(sky.skyColor(_context)) ?? Rgba.transparent;
-    if (!_atmosphere.sky(
-      canvas,
+    if (f.sheet.look == null) return;
+    final space = ui.Color.fromRGBO(6, 10, 26, view.globeness.clamp(0, 1));
+    f.known((
+      space,
       size,
-      ui.Rect.fromLTRB(b.left, b.top, b.right, b.bottom),
-      globe,
+    ), () => canvas.drawRect(ui.Offset.zero & size, ui.Paint()..color = space));
+  }
+
+  /// The sky around the globe and the air over it, which the renderer draws.
+  GlobeAir? _airOf(_Frame f) {
+    final view = f.view, sky = f.sheet.sky;
+    if (sky == null || view.globe == null) return null;
+    final top = Rgba.of(sky.skyColor(_context)) ?? Rgba.transparent;
+    return GlobeAir(
+      view,
       top: top,
       low: Rgba.of(sky.horizonColor(_context)) ?? top,
       band:
           (asNumber(sky.skyHorizonBlend(_context)) ?? 0).toDouble() *
-          size.height /
+          f.camera.size.height /
           2,
-      horizonY: view.horizonY,
-      atmosphereBlend:
-          asNumber(sky.atmosphereBlend(_context))?.toDouble() ?? 0.8,
-    )) {
-      f.waiting = true;
-    }
-    canvas.restore();
+      blend: asNumber(sky.atmosphereBlend(_context))?.toDouble() ?? 0.8,
+      light: f.sheet.light,
+      thin: f.sheet.look?.thinRim ?? false,
+    );
   }
 
   /// The style's layers below its labels, and the buildings.
@@ -479,6 +475,7 @@ class FramePainter {
         },
         before: f.before,
         custom: _custom,
+        air: _airOf(f),
       ),
     )) {
       f.waiting = true;
@@ -738,29 +735,6 @@ class FramePainter {
     _drawRuns(f, sheet.labelsRun, sheet.runs.length);
     _present(f, sheet.runs.length);
     _uncut(f);
-  }
-
-  /// The air in front of the globe.
-  void _drawAtmosphere(_Frame f) {
-    final globe = f.view.globe;
-    final sky = f.sheet.sky;
-    if (globe == null || sky == null) return;
-    final blend = asNumber(sky.atmosphereBlend(_context))?.toDouble() ?? 0.8;
-    if (blend <= 0) return;
-    _unroll(f.canvas, f.view);
-    final b = f.view.unrolledBounds;
-    if (!_atmosphere.paint(
-      f.canvas,
-      f.camera.size,
-      ui.Rect.fromLTRB(b.left, b.top, b.right, b.bottom),
-      globe,
-      blend,
-      f.sheet.light,
-      thin: f.sheet.look?.thinRim ?? false,
-    )) {
-      f.waiting = true;
-    }
-    f.canvas.restore();
   }
 
   /// Counts what the frame drew and spent, ends finished transitions, asks

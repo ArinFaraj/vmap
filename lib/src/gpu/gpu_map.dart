@@ -451,6 +451,9 @@ class GpuMap extends MapRenderer {
     // The raised ground holds every vector layer, laid after the
     // backgrounds and rasters under the labels.
     if (raised) layers.splits.add((sheet.labelsRun - 1, 0));
+    gpu.BufferView? uniforms(Float32List? values) =>
+        values == null ? null : host.emplace(ByteData.sublistView(values));
+    final sky = uniforms(f.air?.sky), air = uniforms(f.air?.air);
     traced('vmap.gpu.draw', () {
       if (!raised) return _layOut(layers, f, heats, _Layout.flat, custom);
       // The flat layers are in the drape; the ground and buildings stand
@@ -459,6 +462,7 @@ class GpuMap extends MapRenderer {
       // the sphere.
       layers.each((into) {
         final pass = into.renderPass;
+        if (sky != null) into.fill(p.globeSky, p.globeSkyInfo, sky);
         if (globe != null) {
           drape.drawGlobe(pass, globe, view, origin, clip);
         } else {
@@ -501,6 +505,7 @@ class GpuMap extends MapRenderer {
         buffers,
         _heap,
         textRun: sheet.labelsRun,
+        over: air == null ? null : (pass) => pass.fill(p.air, p.airInfo, air),
         snapshot: f.planes == null,
       ),
     );
@@ -642,6 +647,10 @@ class GpuMap extends MapRenderer {
   /// its result, so the frames' schedule in [_paint] finds them made.
   void _startPipelines(GpuDevice device, SdfTextGpu sdf) {
     device.pipelines.makeAll();
+    if (_in?.sheet case final sheet?
+        when sheet.sky != null && sheet.projection.globeAt(0) > 0) {
+      device.pipelines.makeAir();
+    }
     if (_in?.labelsVisible ?? false) sdf.start();
   }
 
