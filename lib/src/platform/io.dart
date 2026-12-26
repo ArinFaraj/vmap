@@ -176,12 +176,17 @@ Future<Uint8List> readFile(String path) => File(path).readAsBytes();
 int _writes = 0;
 
 /// Writes [bytes] at [path], whole or not at all: an app stopped half way
-/// through leaves no cut off file to be read as a tile or a style later.
-Future<void> writeFile(String path, List<int> bytes) async {
+/// through leaves no cut off file to be read as a tile or a style later. A
+/// device that loses its power may, unless [flush] waits for the disk.
+Future<void> writeFile(
+  String path,
+  List<int> bytes, {
+  bool flush = false,
+}) async {
   await File(path).parent.create(recursive: true);
   final part = File('$path.${Isolate.current.hashCode}-${_writes++}.part');
   try {
-    await part.writeAsBytes(bytes);
+    await part.writeAsBytes(bytes, flush: flush);
     await part.rename(path);
   } on FileSystemException {
     await deleteFile(part.path);
