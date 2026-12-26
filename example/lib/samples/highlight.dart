@@ -10,67 +10,43 @@ class HighlightSample extends StatefulWidget {
 }
 
 class _HighlightSampleState extends State<HighlightSample> {
-  VmapFeature? _picked;
+  static const _areas = [0, 1, 2];
+
+  int? _picked;
 
   @override
   Widget build(BuildContext context) => Vmap(
     initialCamera: const VmapCamera(center: LatLng(36.19, 44.01), zoom: 13),
     data: [
-      VmapData.json(
-        sources: {
-          'areas': {
-            'type': 'geojson',
-            'data': {
-              'type': 'FeatureCollection',
-              'features': [for (var i = 0; i < 3; i++) _area(i)],
-            },
-          },
-        },
+      VmapData.areas(
+        'areas',
+        _areas,
+        outline: _outline,
+        idOf: (area) => area,
         layers: const [
-          {
-            'id': 'areas',
-            'type': 'fill',
-            'source': 'areas',
-            'paint': {
-              'fill-opacity': 0.5,
-              'fill-color': [
-                'case',
-                [
-                  '==',
-                  ['feature-state', 'picked'],
-                  true,
-                ],
-                '#E5484D',
-                '#1A73E8',
-              ],
-            },
-          },
+          VmapFillLayer(
+            opacity: VmapValue(0.5),
+            color: VmapValue.when(
+              'picked',
+              yes: Color(0xFFE5484D),
+              no: Color(0xFF1A73E8),
+            ),
+          ),
         ],
-        onTap: (feature, _) => setState(() => _picked = feature),
+        states: {
+          ?_picked: const {'picked'},
+        },
+        onTap: (area, _) => setState(() => _picked = area),
       ),
-    ],
-    featureStates: [
-      if (_picked case final picked?)
-        VmapFeatureState.of(picked, const {'picked': true}),
     ],
     onTap: (_) => setState(() => _picked = null),
   );
 }
 
-Map<String, Object?> _area(int i) {
-  final west = 43.98 + i * 0.022;
-  return {
-    'type': 'Feature',
-    'id': i + 1,
-    'properties': <String, Object?>{},
-    'geometry': {
-      'type': 'Polygon',
-      'coordinates': [
-        [
-          for (final (x, y) in [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)])
-            [west + x * 0.018, 36.183 + y * 0.014],
-        ],
-      ],
-    },
-  };
+List<LatLng> _outline(int area) {
+  final west = 43.98 + area * 0.022;
+  return [
+    for (final (x, y) in const [(0, 0), (1, 0), (1, 1), (0, 1)])
+      LatLng(36.183 + y * 0.014, west + x * 0.018),
+  ];
 }
