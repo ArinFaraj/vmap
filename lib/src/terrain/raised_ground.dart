@@ -27,6 +27,18 @@ class RaisedGround {
 
   double _centre = 0, _rise = 1;
 
+  /// Whether the map's middle keeps the height it has while the ground under
+  /// it rises and falls, so a drag moves the map alone. Heights still on
+  /// their way are waited for first.
+  bool held = false;
+  bool _stands = false;
+
+  /// Has the map's middle stand [by] metres higher from now on.
+  void lift(double by) {
+    _centre += by;
+    terrain = terrain?.from(_centre);
+  }
+
   /// Raises the ground by [layer]'s heights, or lays it flat for null.
   void use(TerrainLayer? layer) {
     if (layer?.signature == tiles?.layer.signature) {
@@ -60,6 +72,7 @@ class RaisedGround {
     if (_rise > 0) _centre *= rise / _rise;
     _rise = rise;
     if (terrain == null || rise == 0) {
+      _stands = false;
       terrain?.want(const []);
       this.terrain = null;
       return (view: view, easing: false);
@@ -83,8 +96,12 @@ class RaisedGround {
     // otherwise reach the camera's near plane: everything sinks instead, as
     // MapLibre lifts its camera over terrain.
     final near = view.height / 50;
+    final holds = held && _stands;
     final under = math.max(
-      terrain.heights.heightAt(view.centerX, view.centerY, zoom) * exaggeration,
+      holds
+          ? _centre
+          : terrain.heights.heightAt(view.centerX, view.centerY, zoom) *
+                exaggeration,
       belowEye + (near - eye.height) / perMetre,
     );
     // Eased, so an arriving tile of heights does not make the map jump.
@@ -94,6 +111,7 @@ class RaisedGround {
         : _centre += (under - _centre) * (ease ? 0.15 : 1);
     final easing = fixed == null && (under - centre).abs() > 0.5;
     final centreTile = terrain.heights.locate(view.centerX, view.centerY, zoom);
+    if (!holds) _stands = centreTile != null && !easing;
     var highest = centreTile?.$1.max ?? 0;
     for (final p in [(x: eye.x, y: eye.y), ...view.ground().skip(2)]) {
       final near = terrain.heights.locate(

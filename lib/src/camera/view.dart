@@ -324,15 +324,16 @@ class MapView {
     final amount = globe.transition;
     var sx = globe.outX, sy = globe.outY;
     var depth = globe.outW / cameraToCenterDistance;
-    if (!globe.outFaces) {
-      sx = sy = -1e6;
-    }
+    // Mixed before the division by depth, as the shaders mix the two: mixed
+    // after it, a place behind the flat map's camera landed on the screen.
     if (amount < 1) {
-      _projectFlat(x, y, h);
-      sx = outX + (sx - outX) * amount;
-      sy = outY + (sy - outY) * amount;
-      depth = outDepth + (depth - outDepth) * amount;
+      _projectFlat(x, y, h, rolls: false);
+      final flat = outDepth * (1 - amount), round = depth * amount;
+      depth = flat + round;
+      sx = (outX * flat + sx * round) / depth;
+      sy = (outY * flat + sy * round) / depth;
     }
+    if (!globe.outFaces) sx = sy = -1e6;
     if (roll != 0 && sx > -1e5) {
       final dx = sx - _sx, dy = sy - _sy;
       sx = dx * _cosR + dy * _sinR + _sx;
@@ -364,15 +365,20 @@ class MapView {
       ..[11] = _sy;
   }
 
-  void _projectFlat(double x, double y, double h) {
+  void _projectFlat(double x, double y, double h, {bool rolls = true}) {
     final dx = x - _cx, dy = y - _cy;
     final u = _cosB * dx + _sinB * dy;
     final v = -_sinB * dx + _cosB * dy;
     final w = 1 - _k * v - h * _cosP / cameraToCenterDistance;
     final ox = u / w, oy = (_cosP * v - _sinP * h) / w;
+    outDepth = w;
+    if (!rolls) {
+      outX = ox + _sx;
+      outY = oy + _sy;
+      return;
+    }
     outX = ox * _cosR + oy * _sinR + _sx;
     outY = -ox * _sinR + oy * _cosR + _sy;
-    outDepth = w;
   }
 
   /// Where a ground point lands on the screen, in logical pixels.
@@ -438,6 +444,33 @@ class MapView {
       y: _cy + _sinB * u + _cosB * v,
       height: eyeH + (-ry * _sinP - eyeH) * t,
     );
+  }
+
+  /// How many pixels of ground a drag moves for one pixel of the finger, at
+  /// most: nearer the horizon a pixel is worth more than anyone can steer.
+  static const _mostGrip = 30.0;
+
+  /// The point under screen point [sx], [sy] on a plane [height] world
+  /// pixels above the ground at the centre, for a drag that holds it. Close
+  /// to the horizon and above it, where there is no such point, it goes on
+  /// from the last one at an even pace.
+  WorldPoint grip(double sx, double sy, double height) {
+    final dx = sx - _sx, dy = sy - _sy;
+    final rx = dx * _cosR - dy * _sinR, ry = dx * _sinR + dy * _cosR;
+    final d = cameraToCenterDistance;
+    final eyeV = d * _sinP, eyeH = d * _cosP;
+    final above = eyeH - math.min(height, eyeH * 0.8);
+    final nearest = math.sqrt(above * d / _mostGrip);
+    final sinks = eyeH + ry * _sinP;
+    final held = math.max(sinks, nearest);
+    final heldY = _sinP == 0 ? ry : (held - eyeH) / _sinP;
+    final t = above / held;
+    final u = rx * t;
+    final v =
+        eyeV +
+        (heldY * _cosP - eyeV) * t +
+        (ry - heldY) * above * d / (held * held);
+    return (x: _cx + _cosB * u - _sinB * v, y: _cy + _sinB * u + _cosB * v);
   }
 
   /// [unproject] for an offset from the screen's centre in the unrolled

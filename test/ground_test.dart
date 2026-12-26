@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/camera/ground.dart';
@@ -95,5 +96,49 @@ void main() {
     expect(GroundView(view, ridge).showing(0.62, 0.39), 1);
     expect(GroundView(view, (_, _) => 0).showing(0.62, y), 1);
     expect(GroundView(view).showing(0.62, y), 1);
+  });
+
+  test('a globe turning flat puts places where the shaders draw them', () {
+    MapView view(double globeness, double roll) => MapView(
+      centerX: 0.55,
+      centerY: 0.4,
+      zoom: 5.5,
+      width: 1000,
+      height: 640,
+      pitch: 30,
+      roll: roll,
+      globeness: globeness,
+    );
+    for (final roll in [0.0, 15.0]) {
+      final flat = view(0, roll), round = view(1, roll);
+      final turning = view(0.7, roll), ground = GroundView(turning);
+      final world = flat.worldSize;
+      var seen = 0;
+      for (var x = 0.4; x < 0.7; x += 0.002) {
+        for (var y = 0.25; y < 0.65; y += 0.002) {
+          round.projectAt(x * world, y * world, 0);
+          if (round.outX < -1e5) continue;
+          flat.projectAt(x * world, y * world, 0);
+          final a = flat.outDepth * 0.3, b = round.outDepth * 0.7;
+          final at = Offset(
+            (flat.outX * a + round.outX * b) / (a + b),
+            (flat.outY * a + round.outY * b) / (a + b),
+          );
+          final drawn =
+              a + b > 0 && (Offset.zero & const Size(1000, 640)).contains(at);
+          final put = ground.toScreen(x, y);
+          if (drawn) {
+            seen++;
+            expect((put! - at).distance, lessThan(0.01));
+          } else if (put != null) {
+            expect(
+              (Offset.zero & const Size(1000, 640)).contains(put),
+              isFalse,
+            );
+          }
+        }
+      }
+      expect(seen, greaterThan(100));
+    }
   });
 }
