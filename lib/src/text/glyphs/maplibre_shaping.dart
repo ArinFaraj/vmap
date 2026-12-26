@@ -94,10 +94,7 @@ ShapedText? layoutRanges(
   final stands = vertical && alongLine ? _standAlongLine(codes) : null;
   bool uprightAt(int i) => stands != null
       ? stands[i]
-      : vertical &&
-            imageAt(i) == null &&
-            !_whitespace(codes[i]) &&
-            !_shapedAsWords(codes[i]);
+      : vertical && !_whitespace(codes[i]) && !_shapedAsWords(codes[i]);
   double stepAt(int i, double advance) =>
       uprightAt(i) ? em * scaleOf(runOf[i]) : advance;
 
@@ -112,6 +109,10 @@ ShapedText? layoutRanges(
   final scales = <double>[];
   final colors = <int>[];
   final upright = <bool>[];
+
+  // How far MapLibre's getGlyphQuads pulls each glyph of text written down
+  // the page back across its line, to stand in the line's middle.
+  final across = <double>[];
   var scaled = false;
   var maxLength = 0.0;
   var y = 0.0;
@@ -135,7 +136,10 @@ ShapedText? layoutRanges(
     // it pushes the next line down.
     var tallestImage = 0.0, imageOffset = 0.0;
     for (var i = start; i < end; i++) {
-      if (imageAt(i) case (_, final h)) {
+      if (imageAt(i) case (final w, final tall)) {
+        // Lying across the line, an image written down the page is as tall
+        // there as it is wide.
+        final h = uprightAt(i) ? w : tall;
         tallestImage = math.max(tallestImage, h);
         imageOffset = math.max(
           imageOffset,
@@ -144,6 +148,7 @@ ShapedText? layoutRanges(
       }
     }
     final content = math.max(lineScale * em, tallestImage * perImagePixel);
+    final lineOffset = math.max(imageOffset, (lineScale - 1) * em);
     if (lineScale != 1 || imageOffset > 0) scaled = true;
     final glyphs = <double>[];
     var x = 0.0;
@@ -155,6 +160,23 @@ ShapedText? layoutRanges(
       final align = section?.align ?? 1;
       if (imageAt(i) case (final w, final h)) {
         final s = scaleOf(r) * perImagePixel;
+        if (uprightAt(i)) {
+          glyphs.addAll([
+            -1,
+            r.toDouble(),
+            x,
+            y + shapingOffset + content - h * s,
+            h * s,
+          ]);
+          scales.add(s);
+          colors.add(0);
+          upright.add(true);
+          // As getGlyphQuads, moved to the middle of the line.
+          final room = (em - w * s) / 2;
+          across.add(lineOffset / 2 + room + em / 2 - h * s / 2);
+          x += h * s + spacing;
+          continue;
+        }
         glyphs.addAll([
           -1,
           r.toDouble(),
@@ -165,13 +187,14 @@ ShapedText? layoutRanges(
         scales.add(s);
         colors.add(0);
         upright.add(false);
+        across.add(vertical ? lineOffset / 2 : 0);
         x += w * s + spacing;
         continue;
       }
       final g = glyphOf(faceOf(r), c);
       if (g == null) continue;
       final scale = scaleOf(r);
-      final lift = (content - scale * em) * align;
+      final lift = (content - scale * em) * (uprightAt(i) ? 1 : align);
       glyphs.addAll([
         faceOf(r).toDouble(),
         c.toDouble(),
@@ -182,6 +205,7 @@ ShapedText? layoutRanges(
       scales.add(scale);
       colors.add(section?.color ?? 0);
       upright.add(uprightAt(i));
+      across.add(vertical ? lineOffset / 2 - (scale - 1) * em : 0);
       x += stepAt(i, g.advance * scale) + spacing;
     }
     if (glyphs.isNotEmpty) {
@@ -243,7 +267,7 @@ ShapedText? layoutRanges(
     // One lying on its side is only turned with the label.
     final turns = Uint8List(out.length ~/ 5);
     for (var i = 0; i < out.length; i += 5) {
-      final x = out[i + 2] * em, yy = out[i + 3] * em;
+      final x = out[i + 2] * em, yy = out[i + 3] * em - across[i ~/ 5];
       if (!upright[i ~/ 5]) {
         turns[i ~/ 5] = 1;
         out[i + 2] = (y - yy) / em;

@@ -3,6 +3,7 @@ import '../text/glyphs/glyph_ranges.dart';
 import '../text/glyphs/glyph_pbf.dart';
 import '../text/glyphs/arabic_forms.dart';
 import '../text/glyphs/glyph_layout.dart';
+import '../text/glyphs/maplibre_shaping.dart';
 import '../style/format.dart';
 import '../style/style_model.dart';
 
@@ -40,6 +41,7 @@ class LabelMeasure {
     String text, [
     List<Object?>? format,
     double textSize = 16,
+    bool alongLine = false,
   ]) {
     final ranges = symbol.fontStack.isEmpty ? null : this.ranges;
     if (format != null && ranges != null) {
@@ -49,6 +51,30 @@ class LabelMeasure {
     final plain = plainText(text);
     final label = symbol.uppercase ? plain.toUpperCase() : plain;
     final spacing = letterSpacingFor(label, symbol.letterSpacing);
+    if (alongLine &&
+        symbol.keepUpright &&
+        !symbol.glyphsUpright &&
+        allowsVerticalText(label)) {
+      // As MapLibre, a name that may be written down its line is as long as
+      // it is written so, each upright character an em.
+      var width = -spacing;
+      for (final (piece, upright) in downwardPieces(label)) {
+        width += upright
+            ? 1 + spacing
+            : _lineEms(symbol, piece, piece, spacing, ranges) + spacing;
+      }
+      return width;
+    }
+    return _lineEms(symbol, text, label, spacing, ranges);
+  }
+
+  double _lineEms(
+    SymbolLayer symbol,
+    String text,
+    String label,
+    double spacing,
+    GlyphRanges? ranges,
+  ) {
     if (ranges != null) {
       final face = ranges.face(symbol.fontStack);
       final forms = [
