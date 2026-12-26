@@ -20,19 +20,18 @@ class BoxMap extends StatefulWidget {
 class _BoxMapState extends State<BoxMap> with SingleTickerProviderStateMixin {
   late final _turn = AnimationController(vsync: this)
     ..repeat(min: 0, max: 1, period: const Duration(seconds: 12));
-  late final _engine = VmapEngine()..customLayers = [BoxLayer(_turn)];
+  late final _layers = [BoxLayer(_turn)];
 
   @override
   void dispose() {
-    _engine.dispose();
     _turn.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => Vmap(
-    engine: _engine,
     initialCamera: const VmapCamera(center: _place, zoom: 16.7, pitch: 60),
+    customLayers: _layers,
   );
 }
 
