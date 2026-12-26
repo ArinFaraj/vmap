@@ -643,10 +643,7 @@ class _ShowcaseAppState extends State<ShowcaseApp> {
                     data: _data,
                     featureStates: _featureStates,
                     config: VmapConfig(
-                      cache: switch (widget.cacheDirectory) {
-                        final directory? => VmapCache(directory),
-                        null => null,
-                      },
+                      cache: VmapCache(widget.cacheDirectory),
                       userAgent: 'dev.vmap.bench',
                     ),
                     textStyle: VmapTextStyle(
