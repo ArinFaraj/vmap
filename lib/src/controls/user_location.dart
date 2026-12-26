@@ -58,16 +58,18 @@ enum VmapFollow {
 /// controller; it takes no taps.
 ///
 /// ```dart
+/// // In the state, made once.
+/// late final positions = Geolocator.getPositionStream().map(
+///   (p) => VmapPosition(
+///     LatLng(p.latitude, p.longitude),
+///     accuracy: p.accuracy,
+///     heading: p.heading,
+///   ),
+/// );
+///
 /// Stack(children: [
 ///   Vmap(controller: controller),
-///   VmapUserLocation(
-///     controller,
-///     positions: positions.map((p) => VmapPosition(
-///       LatLng(p.latitude, p.longitude),
-///       accuracy: p.accuracy,
-///       heading: p.heading,
-///     )),
-///   ),
+///   VmapUserLocation(controller, positions: positions),
 /// ])
 /// ```
 class VmapUserLocation extends StatefulWidget {

@@ -93,14 +93,15 @@ The layers of the built in style, from the bottom:
   `sand`, `cemetery`, `grass`, `park`, `wood`, `pitch`, `ice`, `hills` (with
   [hills](terrain.md)), `water`, `waterway`, `aeroway`, `runway`, `taxiway`,
   `pedestrian`, `building`
-- Roads: `path`, `service`, `minor`, `secondary`, `primary`, `trunk`,
-  `motorway` and `rail`. All but `path` and `rail` have an edge, such as
-  `minor-casing`, and all have a bridge, `minor-bridge`, with
-  `minor-bridge-casing` for the edge of one
+- Roads: `tunnel` for all that run below the ground, then `path`, `service`,
+  `minor`, `secondary`, `primary`, `trunk`, `motorway` and `rail`. All but
+  `path` and `rail` have an edge, such as `minor-casing`, and all have a
+  bridge, `minor-bridge`, with `minor-bridge-casing` for the edge of one
 - Over them: `boundary-region`, `boundary-country`, `building-3d`
-- Names: `poi`, `road-minor`, `road-secondary`, `road-primary`,
-  `road-highway`, `neighbourhood`, `water-name`, `suburb`, `village`, `town`,
-  `state`, `city`, `capital`, `country`
+- Names: `poi`, `airport`, `park-name`, `road-minor`, `road-secondary`,
+  `road-primary`, `road-highway`, `neighbourhood`, `sea`, `water-name`,
+  `water-name-line`, `river`, `suburb`, `village`, `town`, `state`, `city`,
+  `capital`, `country`
 
 For another style look at the `id`s in its document.
 
