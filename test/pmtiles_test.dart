@@ -138,6 +138,21 @@ void main() {
     expect(await archive.maxZoom, 1);
   }, testOn: 'vm');
 
+  test('a page in the place of an archive is no archive', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..write('<html>'.padRight(400))
+        ..close();
+    });
+    final archive = PmTiles(
+      'pmtiles://http://127.0.0.1:${server.port}/tiny.pmtiles',
+    );
+    addTearDown(archive.close);
+    await expectLater(archive.readHead(), throwsFormatException);
+  }, testOn: 'vm');
+
   test('only archives are taken for archives', () {
     expect(PmTiles.handles('pmtiles://https://example.org/a.pmtiles'), isTrue);
     expect(PmTiles.handles('https://example.org/planet'), isFalse);

@@ -61,16 +61,23 @@ typedef RegionStep = ({
   bool finished,
 });
 
-/// Runs a [RegionJob] on an isolate: it sends a [RegionStep] now and then
-/// and one that is finished at the end, or the error it stopped for. Any
-/// message calls it off.
+/// What a download sends once it knows what to fetch. It writes nothing
+/// until it is answered.
+const regionPlanned = 'planned';
+
+/// Runs a [RegionJob] on an isolate: it sends [regionPlanned], a
+/// [RegionStep] now and then and one that is finished at the end, or the
+/// error it stopped for. The first message lets it write, and the next calls
+/// it off.
 Future<void> regionMain(
   List<Object?> init,
   void Function(Object? message) send,
   Stream<Object?> inbox,
 ) async {
   final download = RegionDownload(init[0]! as RegionJob, send);
-  inbox.listen((_) => download.stop());
+  inbox.listen(
+    (_) => download.let.isCompleted ? download.stop() : download.let.complete(),
+  );
   try {
     await download.run();
   } on HttpFailure catch (e) {
@@ -122,12 +129,21 @@ class RegionDownload {
   final RegionRecords records;
   final Net _net;
 
+  /// For what is kept only as the server has it now.
+  late final Net _server = Net(userAgent: job.userAgent, perHost: 6);
+
+  /// Completes when the download may write.
+  final Completer<void> let = Completer();
+
   static const _lanes = 8;
 
-  /// How many tiles in a row may fail before the network counts as gone.
+  /// How many tiles in a row the network may fail before it counts as gone.
   static const _lost = 24;
 
   final Set<String> _files = {};
+
+  /// The style and what else was read to plan the download, by file.
+  final Map<String, Uint8List> _planned = {};
   final List<_Source> _sources = [];
   bool _stop = false;
   int? _since;
@@ -135,16 +151,24 @@ class RegionDownload {
   final Stopwatch _clock = Stopwatch()..start();
   int _toldAt = -1000;
 
-  void stop() => _stop = true;
+  void stop() {
+    _stop = true;
+    _close();
+  }
+
+  void _close() {
+    _net.close();
+    _server.close();
+    for (final s in _sources) {
+      s.store.close();
+    }
+  }
 
   Future<void> run() async {
     try {
       await _run();
     } finally {
-      _net.close();
-      for (final s in _sources) {
-        s.store.close();
-      }
+      _close();
     }
   }
 
@@ -155,8 +179,14 @@ class RegionDownload {
     _total = _sources.fold(0, (sum, s) => sum + _count(s));
     if (job.countOnly) return _tell(finished: true);
 
+    send(regionPlanned);
+    await let.future;
     final record = await _begin();
+    var ended = false;
     try {
+      for (final MapEntry(key: file, value: bytes) in _planned.entries) {
+        await _write(file, bytes);
+      }
       await _beside(sheet, text);
       await _inLanes(_tiles(), (tile) => _tile(sheet, text, tile));
       final ranges = text.urls;
@@ -165,10 +195,11 @@ class RegionDownload {
         await _keepFile(url, missing: true);
         _step();
       });
+      ended = !_stop && _failed == 0 && _done == _total;
     } finally {
       record
-        ..files = _files
-        ..complete = !_stop && _failed == 0 && _done == _total
+        ..files = ended ? _files : {...record.files, ..._files}
+        ..complete = ended
         ..updated = DateTime.now().millisecondsSinceEpoch
         ..tiles = _sources.fold(0, (sum, s) => sum + _count(s))
         ..bytes = _bytes;
@@ -196,7 +227,7 @@ class RegionDownload {
       area: job.area,
       maxZoom: job.maxZoom,
       sources: cover.tiles,
-      files: {...?had?.files},
+      files: {...?had?.files, ..._files},
       before: [
         for (final RegionCover past in had?.covers ?? const [])
           if (!RegionRecord.sameCover(past, cover)) past,
@@ -212,8 +243,13 @@ class RegionDownload {
   Future<StyleSheet> _style() async {
     var document = job.document;
     if (job.styleUrl case final url?) {
-      final bytes = await _document(url);
-      document = jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
+      document = await _document(
+        url,
+        (text) => switch (jsonDecode(text)) {
+          final Map<String, Object?> style => style,
+          _ => throw FormatException('The style at $url is not an object'),
+        },
+      );
     }
     return StyleSheet.compile(
       derefLayers(job.finish(document!)),
@@ -222,14 +258,20 @@ class RegionDownload {
     );
   }
 
-  /// What is at [url], the newest there is, kept when the region is.
-  Future<Uint8List> _document(String url) async {
-    final reply = await _retried(
+  /// What [read] makes of the text at [url], the newest there is, kept when
+  /// the region is.
+  Future<T> _document<T>(String url, T Function(String text) read) async {
+    final bytes = await _retried(
       () async => (await _net.get(url, job.headers)).okBody(url),
     );
-    if (!job.countOnly) await _write(records.at.file(url), reply);
+    final made = read(utf8.decode(bytes));
+    _plannedAt(url, bytes);
+    return made;
+  }
+
+  void _plannedAt(String url, Uint8List bytes) {
+    _planned[records.at.file(url)] = bytes;
     _files.add(RegionFiles.key(url));
-    return reply;
   }
 
   Future<void> _plan(StyleSheet sheet) async {
@@ -251,13 +293,12 @@ class RegionDownload {
         final archive = PmTiles(address, client: _net, headers: job.headers);
         if (archive.local) return;
         final head = await _retried(archive.readHead);
-        if (!job.countOnly) await _write(records.at.file(address), head);
-        _files.add(RegionFiles.key(address));
+        _plannedAt(address, head);
         deepest ??= PmTiles.maxZoomIn(head);
       } else if (tiles == null) {
-        final json = parseTileJson(
+        final json = await _document(
           address,
-          utf8.decode(await _document(address)),
+          (text) => parseTileJson(address, text),
         );
         template = json.template;
         deepest = json.maxZoom ?? deepest;
@@ -429,28 +470,24 @@ class RegionDownload {
       return bytes;
     }
     try {
-      final reply = await _retried(() async {
-        final reply = await _net.get(url, job.headers);
-        if (reply.status >= 500 || reply.status == 429) reply.okBody(url);
-        return reply;
-      });
-      if (missing && reply.status == 404) return null;
-      final bytes = reply.okBody(url);
+      final bytes = await _retried(
+        () async => (await _server.get(url, job.headers)).okBody(url),
+      );
       await _write(file, bytes);
       _bytes += bytes.length;
       return bytes;
     } on _Stopped {
       rethrow;
-    } catch (_) {
-      _failed++;
+    } catch (e) {
+      if (!(missing && e is HttpFailure && e.lacking)) _failed++;
       return null;
     }
   }
 
-  /// The size of [file] when it is here and new enough.
+  /// The size of [file] when it is here, whole and new enough.
   int? _has(String file) {
     final stat = fileStat(file);
-    if (stat == null) return null;
+    if (stat == null || stat.bytes == 0) return null;
     final since = _since;
     return since != null && stat.written.millisecondsSinceEpoch < since
         ? null
@@ -468,27 +505,31 @@ class RegionDownload {
     final reads = vector != null && text.reads(vector);
     Iterable<TileLayer>? layers;
     try {
-      if (_has(file) case final size?) {
-        _bytes += size;
-        if (reads) {
+      var size = _has(file);
+      if (size != null && reads) {
+        try {
           final bytes = await readKept(file);
           if (bytes != null) layers = _decode(sheet, vector, bytes);
+        } catch (_) {
+          size = null;
         }
-      } else {
+      }
+      if (size == null) {
         final bytes = await _retried(
-          () => source.store.forRegion(z, x, y, fresh: job.refresh),
+          () => source.store.forRegion(z, x, y, fresh: _since != null),
         );
         if (vector != null && bytes != null) {
           layers = _decode(sheet, vector, bytes);
         }
         final kept = bytes == null
             ? noTile
-            : vector != null && bytes.isNotEmpty
+            : vector != null || bytes.isEmpty
             ? packedBytes(bytes)
             : bytes;
         await _write(file, kept);
-        _bytes += kept.length;
+        size = kept.length;
       }
+      _bytes += size;
       if (reads && layers != null) {
         final deepest = z == source.tiles.to;
         text.addTile(
@@ -503,7 +544,8 @@ class RegionDownload {
       rethrow;
     } catch (e) {
       _failed++;
-      if (++_inRow >= _lost) throw _Stopped(e);
+      _inRow = _passing(e) ? _inRow + 1 : 0;
+      if (_inRow >= _lost) throw _Stopped(e);
     }
     _step();
   }
@@ -532,16 +574,19 @@ class RegionDownload {
       try {
         return await fetch();
       } catch (e) {
-        final forGood =
-            e is HttpFailure &&
-            e.status < 500 &&
-            e.status != 429 &&
-            e.status != 408;
-        if (forGood || rest > 4 || _stop || _inRow > 0) rethrow;
+        if (!_passing(e) || rest > 4 || _stop || _inRow > 0) rethrow;
       }
       await Future<void>.delayed(Duration(milliseconds: 500 * rest));
     }
   }
+
+  /// Whether [error] is of the network, or of a server that may recover, and
+  /// not of what the server answered.
+  static bool _passing(Object error) => switch (error) {
+    HttpFailure(:final passing) => passing,
+    FormatException() || Error() => false,
+    _ => true,
+  };
 
   void _step() {
     _done++;

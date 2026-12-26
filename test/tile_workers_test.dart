@@ -2,6 +2,7 @@
 library;
 
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/net/net.dart';
@@ -59,8 +60,9 @@ void main() {
     TileWorkers workers,
     Map<String, Object?> style,
     int source,
-    Map<int, int> dots,
-  ) {
+    Map<int, int> dots, [
+    void Function(Object error)? onStartFailed,
+  ]) {
     final sheet = StyleSheet.compile(style);
     final made = TilePool(
       const VmapNetworkOptions(),
@@ -74,6 +76,8 @@ void main() {
         (sum, m) => sum + m.chunk.indices.length,
       ),
       onFailed: (id, failure) => fail('$failure'),
+      onStartFailed: onStartFailed,
+      rest: (_) => const Duration(milliseconds: 50),
     );
     addTearDown(made.close);
     return made..want(const [TileId(0, 0, 0)]);
@@ -148,5 +152,66 @@ void main() {
     expect((a.load, b.load), (5, 5));
     a.close();
     expect(b.load, 3);
+  });
+
+  WorkerSetup setup(TileLook look, int source, Object? data) => WorkerSetup(
+    template: 'geojson',
+    config: const VmapNetworkOptions(),
+    look: look,
+    source: source,
+    data: data,
+  );
+
+  test('data that cannot be read is told, and stops no other source', () async {
+    final shared = workers(1);
+    final bad = _points(2);
+    ((bad['features']! as List).first as Map)['geometry'] = {
+      'type': 'Point',
+      'coordinates': [double.nan, 0.1],
+    };
+    final style = _style({'a': _points(1), 'b': bad});
+    ((style['sources']! as Map)['b'] as Map)['cluster'] = true;
+    final dots = <int, int>{};
+    final told = <Object>[];
+    pool(shared, style, 0, dots);
+    pool(shared, style, 1, {}, told.add);
+    await _until(() => told.isNotEmpty);
+    dots.clear();
+    pool(shared, style, 0, dots);
+    await _until(() => dots.isNotEmpty);
+    expect(told, hasLength(1));
+  });
+
+  test('a worker that dies is told of and replaced', () async {
+    final shared = workers(1);
+    final style = _style({'a': _points(1)});
+    final dots = <int, int>{};
+    final told = <Object>[];
+    final first = pool(shared, style, 0, dots, told.add);
+    await _until(() => dots.isNotEmpty);
+    expect(told, isEmpty);
+    dots.clear();
+    // The style has no such source.
+    await shared.open(setup(shared.lookOf(style), 9, null), (_, _) {});
+    await _until(() => told.isNotEmpty);
+    expect('${told.single}', contains('died'));
+    first.want(const [TileId(0, 0, 0)]);
+    await _until(() => dots.isNotEmpty);
+    expect(shared.running, 1);
+  });
+
+  test('a style that could not be sent is sent with the next source', () async {
+    final shared = workers(1);
+    pool(shared, _style({'a': _points(1)}), 0, {});
+    final style = _style({'a': _points(1), 'b': _points(2)});
+    final receive = ReceivePort();
+    addTearDown(receive.close);
+    await expectLater(
+      shared.open(setup(shared.lookOf(style), 1, receive), (_, _) {}),
+      throwsArgumentError,
+    );
+    final dots = <int, int>{};
+    pool(shared, style, 1, dots);
+    await _until(() => dots.isNotEmpty);
   });
 }
