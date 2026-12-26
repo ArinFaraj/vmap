@@ -477,6 +477,7 @@ class Drape {
         (frame.styleZoom * 16).floor(),
         (frame.dashFade.mix * 32).round(),
         identityHashCode(_device.sprites.sheet),
+        identityHashCode(_device.sprites.texture),
         Object.hashAll([for (final s in frame.states) identityHashCode(s)]),
         frame.transitioning ? _frame : 0,
         vectorsInAtlas,
