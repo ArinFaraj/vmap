@@ -1,7 +1,7 @@
 #version 460 core
 // A tile's slopes, lit as MapLibre lights them.
 #include <flutter/runtime_effect.glsl>
-#include "slope_light.glsl"
+#include "gpu/slope_light.glsl"
 
 precision highp float;
 
