@@ -129,6 +129,7 @@ class StyleResources {
   late final SharedFetches shared = SharedFetches(
     userAgent: _config.userAgent,
     headers: _config.headers,
+    directory: _config.cacheDirectory,
   );
 
   /// Loads the sprite [sheets], each its images' prefix and its address,

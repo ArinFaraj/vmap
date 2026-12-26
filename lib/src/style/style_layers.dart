@@ -53,6 +53,9 @@ class VectorLayers {
   final StringBuffer shape;
   final Map<String, int> _bucketIndex = {};
 
+  /// The first symbol layer of each source, filter, zooms and layout.
+  final Map<String, SymbolLayer> _firstLike = {};
+
   /// Whether a layer of [type] is one of these.
   static bool draws(Object? type) => switch (type) {
     'symbol' || 'heatmap' || 'circle' || 'line' => true,
@@ -129,147 +132,162 @@ class VectorLayers {
       SymbolBuild.iconRotateKey: layout['icon-rotate'] ?? 0,
       SymbolBuild.paintKeysKey: paintKeys.toList()..sort(),
     });
-    symbols.add(
-      SymbolLayer(
-        id: layer.id,
-        build: build,
-        size: exprOr(layout['text-size'], 16),
-        color: exprOr(paint['text-color'], '#000000'),
-        opacity: exprOr(paint['text-opacity'], 1),
-        haloColor: compileExpr(paint['text-halo-color']),
-        haloWidth: exprOr(paint['text-halo-width'], 0),
-        weight: fontWeightOf(font),
-        italic: font.contains('italic') || font.contains('oblique'),
-        fontStack: hasText ? fontStackOf(layout['text-font']) : const [],
-        uppercase: layout['text-transform'] == 'uppercase',
-        layoutAt: SymbolLayout(
-          transform:
-              varying('text-transform') ??
-              (layout['text-transform'] == 'lowercase'
-                  ? compileExpr('lowercase')
-                  : null),
-          letterSpacing: varying('text-letter-spacing'),
-          maxWidth: varying('text-max-width'),
-          justify: varying('text-justify'),
-          anchor: varying('text-anchor'),
-          rotate: varying('text-rotate'),
-          font: varying('text-font'),
-        ),
-        writingModes: placement == 'point'
-            ? switch (layout['text-writing-mode']) {
-                final List modes => [
-                  for (final m in modes)
-                    if (m == 'vertical' || m == 'horizontal') m == 'vertical',
-                ],
-                _ => const [],
-              }
-            : const [],
-        letterSpacing: asNumber(layout['text-letter-spacing']) ?? 0,
-        lineHeight: asNumber(layout['text-line-height']),
-        justify: switch (layout['text-justify']) {
-          'left' => ui.TextAlign.left,
-          'right' => ui.TextAlign.right,
-          _ => ui.TextAlign.center,
-        },
-        justifyAuto: layout['text-justify'] == 'auto',
-        textPadding: asNumber(layout['text-padding']),
-        textAlongMap: layout['text-rotation-alignment'] == 'map',
-        glyphsUpright: layout['text-rotation-alignment'] == 'viewport-glyph',
-        iconAlongMap: layout['icon-rotation-alignment'] == 'map',
-        iconPadding: asNumber(layout['icon-padding']),
-        iconPaddings: sidesOf(layout['icon-padding']),
-        textIgnored: layout['text-ignore-placement'] == true,
-        iconOnGround: switch (layout['icon-pitch-alignment']) {
-          'map' => true,
-          'viewport' => false,
-          _ => switch (layout['icon-rotation-alignment']) {
-            'map' => true,
-            'viewport' => false,
-            _ => placement is String && placement.startsWith('line'),
-          },
-        },
-        textOnGround: switch (layout['text-pitch-alignment']) {
-          'map' => true,
-          'viewport' => false,
-          _ => switch (layout['text-rotation-alignment']) {
-            'map' => true,
-            'viewport' || 'viewport-glyph' => false,
-            _ => placement is String && placement.startsWith('line'),
-          },
-        },
-        keepUpright: layout['text-keep-upright'] != false,
-        iconIgnored: layout['icon-ignore-placement'] == true,
-        haloBlur: exprOr(paint['text-halo-blur'], 0),
-        maxWidth: asNumber(layout['text-max-width']) ?? 10,
-        iconSize: exprOr(layout['icon-size'], 1),
-        iconOpacity: exprOr(paint['icon-opacity'], 1),
-        iconColor: exprOr(paint['icon-color'], '#000000'),
-        textRotate: asNumber(layout['text-rotate']) ?? 0,
-        anchor: anchor is String ? anchor : 'center',
-        offsetX: offset.$1,
-        offsetY: offset.$2,
-        offsetBy: isPair(layout['text-offset'])
-            ? null
-            : compileExpr(layout['text-offset']),
-        textOptional: layout['text-optional'] == true,
-        iconOptional: layout['icon-optional'] == true,
-        iconOverlaps: overlapOf(layout, 'icon') == 'always',
-        textOverlaps: overlapOf(layout, 'text') == 'always',
-        iconCooperative: overlapOf(layout, 'icon') == 'cooperative',
-        textCooperative: overlapOf(layout, 'text') == 'cooperative',
-        drawnByScreenY: drawnByScreenY(layout),
-        placedByScreenY: layout['symbol-z-order'] == 'viewport-y',
-        drawnByKey: layout['symbol-sort-key'] != null,
-        iconSizeByFeature: readsAny(layout['icon-size']),
-        textFit: (layout['icon-text-fit'] ?? 'none') != 'none',
-        iconTextFit: switch (layout['icon-text-fit']) {
-          final String fit => fit,
-          _ => 'none',
-        },
-        iconTextFitPadding: switch (layout['icon-text-fit-padding']) {
-          [final num t, final num r, final num b, final num l] => [
-            t.toDouble(),
-            r.toDouble(),
-            b.toDouble(),
-            l.toDouble(),
-          ],
-          _ => const [0, 0, 0, 0],
-        },
-        anchors: anchors,
-        anchorOffsets: anchorOffsets,
-        radialOffset: asNumber(layout['text-radial-offset'])?.toDouble(),
-        iconAnchor: iconAnchor is String ? iconAnchor : 'center',
-        iconAnchorBy: iconAnchor is List || iconAnchor is Map
-            ? compileExpr(iconAnchor)
-            : null,
-        iconOffsetX: iconOffset.$1,
-        iconOffsetBy: isPair(layout['icon-offset'])
-            ? null
-            : compileExpr(layout['icon-offset']),
-        iconOffsetY: iconOffset.$2,
-        textTranslate: exprOrNull(paint['text-translate']),
-        textTranslateOnScreen: paint['text-translate-anchor'] == 'viewport',
-        iconHaloColor: exprOrNull(paint['icon-halo-color']),
-        iconHaloWidth: exprOrNull(paint['icon-halo-width']),
-        iconTranslate: exprOrNull(paint['icon-translate']),
-        iconHaloBlur: exprOrNull(paint['icon-halo-blur']),
-        iconTranslateOnScreen: paint['icon-translate-anchor'] == 'viewport',
-        heightOffset: switch (layout['symbol-height-offset']) {
-          null || 0 => null,
-          final offset => compileExpr(offset),
-        },
-        heightFromSea: layout['symbol-height-anchor'] == 'absolute',
-        hiddenByBuildings: switch (layer.raw['metadata']) {
-          final Map metadata =>
-            metadata[SymbolLayer.hiddenByBuildingsKey] == true,
-          _ => false,
-        },
-        maxBend: switch (asNumber(layout['text-max-angle'])) {
-          final degrees? => degrees * math.pi / 180,
-          null => null,
-        },
+    final made = SymbolLayer(
+      id: layer.id,
+      build: build,
+      size: exprOr(layout['text-size'], 16),
+      color: exprOr(paint['text-color'], '#000000'),
+      opacity: exprOr(paint['text-opacity'], 1),
+      haloColor: compileExpr(paint['text-halo-color']),
+      haloWidth: exprOr(paint['text-halo-width'], 0),
+      weight: fontWeightOf(font),
+      italic: font.contains('italic') || font.contains('oblique'),
+      fontStack: hasText ? fontStackOf(layout['text-font']) : const [],
+      uppercase: layout['text-transform'] == 'uppercase',
+      layoutAt: SymbolLayout(
+        transform:
+            varying('text-transform') ??
+            (layout['text-transform'] == 'lowercase'
+                ? compileExpr('lowercase')
+                : null),
+        letterSpacing: varying('text-letter-spacing'),
+        maxWidth: varying('text-max-width'),
+        justify: varying('text-justify'),
+        anchor: varying('text-anchor'),
+        rotate: varying('text-rotate'),
+        font: varying('text-font'),
       ),
+      writingModes: placement == 'point'
+          ? switch (layout['text-writing-mode']) {
+              final List modes => [
+                for (final m in modes)
+                  if (m == 'vertical' || m == 'horizontal') m == 'vertical',
+              ],
+              _ => const [],
+            }
+          : const [],
+      letterSpacing: asNumber(layout['text-letter-spacing']) ?? 0,
+      lineHeight: asNumber(layout['text-line-height']),
+      justify: switch (layout['text-justify']) {
+        'left' => ui.TextAlign.left,
+        'right' => ui.TextAlign.right,
+        _ => ui.TextAlign.center,
+      },
+      justifyAuto: layout['text-justify'] == 'auto',
+      textPadding: asNumber(layout['text-padding']),
+      textAlongMap: layout['text-rotation-alignment'] == 'map',
+      glyphsUpright: layout['text-rotation-alignment'] == 'viewport-glyph',
+      iconAlongMap: layout['icon-rotation-alignment'] == 'map',
+      iconPadding: asNumber(layout['icon-padding']),
+      iconPaddings: sidesOf(layout['icon-padding']),
+      textIgnored: layout['text-ignore-placement'] == true,
+      iconOnGround: switch (layout['icon-pitch-alignment']) {
+        'map' => true,
+        'viewport' => false,
+        _ => switch (layout['icon-rotation-alignment']) {
+          'map' => true,
+          'viewport' => false,
+          _ => placement is String && placement.startsWith('line'),
+        },
+      },
+      textOnGround: switch (layout['text-pitch-alignment']) {
+        'map' => true,
+        'viewport' => false,
+        _ => switch (layout['text-rotation-alignment']) {
+          'map' => true,
+          'viewport' || 'viewport-glyph' => false,
+          _ => placement is String && placement.startsWith('line'),
+        },
+      },
+      keepUpright: layout['text-keep-upright'] != false,
+      iconIgnored: layout['icon-ignore-placement'] == true,
+      haloBlur: exprOr(paint['text-halo-blur'], 0),
+      maxWidth: asNumber(layout['text-max-width']) ?? 10,
+      iconSize: exprOr(layout['icon-size'], 1),
+      iconOpacity: exprOr(paint['icon-opacity'], 1),
+      iconColor: exprOr(paint['icon-color'], '#000000'),
+      textRotate: asNumber(layout['text-rotate']) ?? 0,
+      anchor: anchor is String ? anchor : 'center',
+      offsetX: offset.$1,
+      offsetY: offset.$2,
+      offsetBy: isPair(layout['text-offset'])
+          ? null
+          : compileExpr(layout['text-offset']),
+      textOptional: layout['text-optional'] == true,
+      iconOptional: layout['icon-optional'] == true,
+      iconOverlaps: overlapOf(layout, 'icon') == 'always',
+      textOverlaps: overlapOf(layout, 'text') == 'always',
+      iconCooperative: overlapOf(layout, 'icon') == 'cooperative',
+      textCooperative: overlapOf(layout, 'text') == 'cooperative',
+      drawnByScreenY: drawnByScreenY(layout),
+      placedByScreenY: layout['symbol-z-order'] == 'viewport-y',
+      drawnByKey: layout['symbol-sort-key'] != null,
+      iconSizeByFeature: readsAny(layout['icon-size']),
+      textFit: (layout['icon-text-fit'] ?? 'none') != 'none',
+      iconTextFit: switch (layout['icon-text-fit']) {
+        final String fit => fit,
+        _ => 'none',
+      },
+      iconTextFitPadding: switch (layout['icon-text-fit-padding']) {
+        [final num t, final num r, final num b, final num l] => [
+          t.toDouble(),
+          r.toDouble(),
+          b.toDouble(),
+          l.toDouble(),
+        ],
+        _ => const [0, 0, 0, 0],
+      },
+      anchors: anchors,
+      anchorOffsets: anchorOffsets,
+      radialOffset: asNumber(layout['text-radial-offset'])?.toDouble(),
+      iconAnchor: iconAnchor is String ? iconAnchor : 'center',
+      iconAnchorBy: iconAnchor is List || iconAnchor is Map
+          ? compileExpr(iconAnchor)
+          : null,
+      iconOffsetX: iconOffset.$1,
+      iconOffsetBy: isPair(layout['icon-offset'])
+          ? null
+          : compileExpr(layout['icon-offset']),
+      iconOffsetY: iconOffset.$2,
+      textTranslate: exprOrNull(paint['text-translate']),
+      textTranslateOnScreen: paint['text-translate-anchor'] == 'viewport',
+      iconHaloColor: exprOrNull(paint['icon-halo-color']),
+      iconHaloWidth: exprOrNull(paint['icon-halo-width']),
+      iconTranslate: exprOrNull(paint['icon-translate']),
+      iconHaloBlur: exprOrNull(paint['icon-halo-blur']),
+      iconTranslateOnScreen: paint['icon-translate-anchor'] == 'viewport',
+      heightOffset: switch (layout['symbol-height-offset']) {
+        null || 0 => null,
+        final offset => compileExpr(offset),
+      },
+      heightFromSea: layout['symbol-height-anchor'] == 'absolute',
+      hiddenByBuildings: switch (layer.raw['metadata']) {
+        final Map metadata =>
+          metadata[SymbolLayer.hiddenByBuildingsKey] == true,
+        _ => false,
+      },
+      maxBend: switch (asNumber(layout['text-max-angle'])) {
+        final degrees? => degrees * math.pi / 180,
+        null => null,
+      },
     );
+    symbols.add(made);
+    final first = _firstLike.putIfAbsent(
+      jsonText([
+        source,
+        sourceLayer,
+        filter,
+        layer.minZoom,
+        layer.maxZoom,
+        layout,
+      ]),
+      () => made,
+    );
+    if (!identical(first, made)) {
+      made.twins = first.twins = first.twins == 0
+          ? symbols.length
+          : first.twins;
+    }
     shape.write(jsonText(['s', build.signature]));
   }
 

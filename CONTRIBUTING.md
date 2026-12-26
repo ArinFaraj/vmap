@@ -6,7 +6,8 @@ issue first so the approach can be agreed before the work starts.
 ## Setting up
 
 vmap needs Flutter 3.47.1 or newer. CI tests it on that version and on the
-latest stable release.
+latest stable release, and the Platforms workflow draws a map on every platform
+each week, on stable and on beta.
 
 ```sh
 git clone https://github.com/ArinFaraj/vmap.git
@@ -27,6 +28,7 @@ code. `tool/check.sh` builds it too.
 | run what CI checks: formatting, the analyzer, every package's tests and the publish dry run | `tool/check.sh`, with `--gpu` on a Mac or Linux for the Flutter GPU tests too |
 | run the unit and golden tests | `flutter test` |
 | run the tests that draw with Flutter GPU, on a Mac or Linux | `flutter test --enable-impeller --enable-flutter-gpu --tags gpu` |
+| draw a map with the example app on a device or desktop | `flutter test integration_test -d <device>`, in `example/`, after the web worker is built |
 | build the web worker | `dart run tool/build_web_worker.dart` |
 | run the example app | `flutter run`, in `example/` |
 | run the demo | `flutter run -d chrome --wasm`, in `demo/` |
@@ -36,6 +38,7 @@ code. `tool/check.sh` builds it too.
 | play a tilt and a dive frame by frame in Chrome and fail when the picture jumps | `tool/steady.sh` |
 | measure the table of target numbers, with that checkout | `tool/targets.sh` |
 | check that every name in the MapLibre style spec is read or listed | `dart run tool/check_spec.dart` |
+| measure what moving many points of an app's own costs | `tool/data_updates.sh` |
 | draw real styles next to MapLibre GL JS | `tool/compare_style.sh` |
 | draw the pictures in the README | `tool/readme_shots.sh` |
 | see the notes a release of version X.Y.Z will get | `tool/release_notes.sh X.Y.Z` |
@@ -58,6 +61,7 @@ code. `tool/check.sh` builds it too.
 | --- | --- |
 | `assets/vmap_worker.js` (not in git) | `dart run tool/build_web_worker.dart` |
 | `lib/src/text/unicode_data.g.dart` | `dart run tool/gen_unicode.dart <ucd dir>` |
+| `lib/src/data/layers.g.dart` | `dart run tool/gen_layers.dart`, after a new version of the style spec or a change to `tool/style_spec_gaps.tsv` |
 | `test/fixtures/shaping.json` | `dart run tool/gen_shaping_fixtures.dart` |
 | `lib/src/gpu/gpu_shim/web/shader_bundle_generated.dart` | `tool/gen_shader_bundle.sh`, with flatc 24.3.25. The Generated code workflow checks every week that the file is what it writes from the current stable Flutter's schema. |
 

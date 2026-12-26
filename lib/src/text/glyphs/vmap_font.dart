@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart' show rootBundle;
 
 /// A font labels may be shaped with: a TrueType or OpenType file with
@@ -19,4 +20,13 @@ class VmapFont {
   /// The font in the app's assets at [key].
   static Future<VmapFont> asset(String family, String key) async =>
       VmapFont(family, (await rootBundle.load(key)).buffer.asUint8List());
+
+  @override
+  bool operator ==(Object other) =>
+      other is VmapFont &&
+      other.family == family &&
+      listEquals(other.bytes, bytes);
+
+  @override
+  int get hashCode => Object.hash(family, bytes.length);
 }

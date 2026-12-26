@@ -3,11 +3,13 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import '../camera/camera.dart';
+import '../camera/ground.dart';
 import '../camera/mercator.dart';
 import '../camera/view.dart';
 import '../style/expr.dart';
 import '../terrain/terrain.dart';
 import 'label_path.dart';
+import 'label_state.dart';
 import 'sdf_text.dart';
 
 /// Where points of the world land on the screen for one frame, through the
@@ -150,28 +152,11 @@ class LabelView {
       still ? (at * devicePixelRatio).roundToDouble() / devicePixelRatio : at;
 
   /// Whether raised ground stands between the camera and the point [wx],
-  /// [wy] of the world, in fractions of it, at the height it is projected
-  /// at: the
-  /// line of sight is walked over the heights, as MapLibre reads its
-  /// terrain depth. Its last tenth is left out, or a label on a slope would
-  /// hide behind the slope it stands on.
-  bool behindHill(double wx, double wy) {
-    final height = ground;
-    if (height == null) return false;
-    final view = tilted;
-    final w = view.worldSize;
-    final (x: ex, y: ey, height: eh) = view.eye;
-    final px = wx * w, py = wy * w, ph = heightAt(wx, wy);
-    final dx = px - ex, dy = py - ey, dh = ph - eh;
-    final margin = 0.002 * math.sqrt(dx * dx + dy * dy + dh * dh);
-    const steps = 32;
-    for (var i = 2; i < steps - 2; i++) {
-      final t = i / steps;
-      final x = ex + dx * t, y = ey + dy * t;
-      if (height(x / w, y / w) > eh + dh * t + margin) return true;
-    }
-    return false;
-  }
+  /// [wy] of the world, in fractions of it, at the height it is projected at.
+  bool behindHill(double wx, double wy) => switch (ground) {
+    final height? => hiddenByGround(tilted, height, wx, wy, heightAt(wx, wy)),
+    null => false,
+  };
 
   /// How much larger text laid on the ground is at [wy] on the globe, as
   /// MapLibre's getPitchedTextCorrection: a world unit there is smaller on
@@ -218,30 +203,58 @@ class LabelView {
   }
 
   /// Whether a line through [wx], [wy] at [angle] on the flat map runs
-  /// leftwards on the screen.
-  bool runsLeft(double wx, double wy, double angle) {
+  /// leftwards on the screen, or with [down], up it.
+  bool runsBack(double wx, double wy, double angle, {bool down = false}) {
     final view = tilted;
     final keepX = x, keepY = y, keepRatio = ratio, keepDepth = depth;
     final step = 8 / view.worldSize;
     final dx = math.cos(angle) * step, dy = math.sin(angle) * step;
     project(wx - dx, wy - dy);
-    final from = x;
+    final from = down ? y : x;
     project(wx + dx, wy + dy);
-    final left = x < from;
+    final back = (down ? y : x) < from;
     x = keepX;
     y = keepY;
     ratio = keepRatio;
     depth = keepDepth;
-    return left;
+    return back;
+  }
+
+  /// Whether [st]'s name runs leftwards on the screen from its first letter
+  /// to its last, or up it when written downwards.
+  bool readsBack(LabelState st) {
+    if (st.curve == null) {
+      return runsBack(st.worldX, st.worldY, st.angle, down: st.vertical);
+    }
+    final keepX = x, keepY = y, keepRatio = ratio, keepDepth = depth;
+    project(st.headX, st.headY);
+    final from = st.vertical ? y : x, front = depth > 0;
+    project(st.tailX, st.tailY);
+    final back = (st.vertical ? y : x) < from, whole = front && depth > 0;
+    x = keepX;
+    y = keepY;
+    ratio = keepRatio;
+    depth = keepDepth;
+    return whole
+        ? back
+        : runsBack(st.worldX, st.worldY, st.angle, down: st.vertical);
   }
 
   /// [screenAngle] turned by half a turn where needed so text along it
   /// reads left to right: between minus and plus a quarter turn. With
-  /// [keep] false it is only brought between minus and plus a half turn.
-  double uprightAngle(double wx, double wy, double angle, {bool keep = true}) {
+  /// [keep] false it is only brought between minus and plus a half turn, and
+  /// with [down] so text along it reads from top to bottom.
+  double uprightAngle(
+    double wx,
+    double wy,
+    double angle, {
+    bool keep = true,
+    bool down = false,
+  }) {
     var turn = screenAngle(wx, wy, angle) % (2 * math.pi);
     if (turn > math.pi) turn -= 2 * math.pi;
     if (!keep) return turn;
+    if (down) return turn < 0 ? turn + math.pi : turn;
     if (turn > math.pi / 2) turn -= math.pi;
     if (turn < -math.pi / 2) turn += math.pi;
     return turn;

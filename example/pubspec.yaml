@@ -1,5 +1,5 @@
 name: vmap_example
-description: "A map with vmap: styles, markers, taps and 3D."
+description: "Small samples of a map with vmap: markers, data, camera, styles, 3D."
 publish_to: none
 version: 1.0.0
 
@@ -11,12 +11,15 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.11.0
+  path_provider: ^2.1.0
   vmap:
     path: ..
 
 dev_dependencies:
   flutter_lints: ^6.0.0
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
 
 flutter:

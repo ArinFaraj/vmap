@@ -7,3 +7,6 @@ analyzer:
     - macos/**
     - web/**
     - linux/**
+  errors:
+    # Written by hook/build.dart when the bench builds.
+    asset_does_not_exist: ignore

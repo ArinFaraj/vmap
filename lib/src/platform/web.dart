@@ -39,7 +39,9 @@ Future<web.Response?> _fetchedEarly(String url, Duration timeout) async {
 }
 
 class Net {
-  Net({String userAgent = 'vmap', int? perHost});
+  Net({String userAgent = 'vmap', int? perHost, this.directory});
+
+  final String? directory;
 
   /// A browser sets these itself and refuses them from a page.
   static const _refused = {'user-agent', 'accept-encoding'};
@@ -93,9 +95,31 @@ bool fileExists(String path) => false;
 Future<Uint8List> readFile(String path) =>
     throw UnsupportedError('There are no files in a browser');
 
-Future<void> writeFile(String path, List<int> bytes) async {}
+Future<void> writeFile(
+  String path,
+  List<int> bytes, {
+  bool flush = false,
+}) async {}
 
 Future<void> deleteFile(String path) async {}
+
+({int bytes, DateTime written})? fileStat(String path) => null;
+
+Future<void> fileUsed(String path) async {}
+
+Future<void> pinFile(String path) async {}
+
+int trimFiles(
+  String directory,
+  int bytes, {
+  required RegExp mine,
+  required RegExp last,
+  int? to,
+}) => 0;
+
+void deleteIfEmpty(String path) {}
+
+List<String> filesIn(String path) => const [];
 
 Future<void> deleteCached(
   String directory,
@@ -120,6 +144,8 @@ Future<Uint8List> gunzip(Uint8List bytes) async {
   final buffer = await web.Response(unpacked).arrayBuffer().toDart;
   return buffer.toDart.asUint8List();
 }
+
+Uint8List packedBytes(Uint8List bytes) => bytes;
 
 /// Labels are drawn as text every frame. Making an image of one stalls the
 /// JavaScript renderer for milliseconds, far more when the machine is busy.
@@ -274,16 +300,18 @@ Future<(int, int)?> _sizeOf(ui.Image image) async {
 /// [bitmap]'s premultiplied RGBA pixels.
 ByteData _read(web.ImageBitmap bitmap) {
   final width = bitmap.width, height = bitmap.height;
+  final canvas = web.OffscreenCanvas(width, height);
   final context =
-      web.OffscreenCanvas(
-            width,
-            height,
-          ).getContext('2d', {'willReadFrequently': true}.jsify())!
+      canvas.getContext('2d', {'willReadFrequently': true}.jsify())!
           as web.OffscreenCanvasRenderingContext2D;
   context.drawImage(bitmap, 0, 0);
   final pixels = Uint8List.sublistView(
     context.getImageData(0, 0, width, height).data.toDart,
   );
+  // Its memory goes now, not when the browser next collects garbage.
+  canvas
+    ..width = 0
+    ..height = 0;
   for (var i = 0; i < pixels.length; i += 4) {
     final a = pixels[i + 3];
     if (a == 255) continue;
@@ -351,7 +379,7 @@ Uint8ClampedList _straight(Uint8List pixels) {
 }
 
 /// A browser page has one thread for Dart, so the work runs where it is.
-Future<T> runAside<T>(T Function() work) async => work();
+Future<T> runAside<T>(FutureOr<T> Function() work) async => work();
 
 /// [data] to post to another worker, in a buffer of its own: posting part of
 /// one sends the whole buffer.
@@ -456,17 +484,26 @@ class Worker {
 /// Runs [body] in a worker when [script] names one, which then has to
 /// be the tile worker's script, and otherwise on the page's own thread
 /// between frames. A script the browser refuses or that does not load is
-/// replaced by the page's thread, with what it was sent so far.
+/// replaced by the page's thread, with what it was sent so far. [onDied] is
+/// told of an error in one that ran, which is closed.
 Future<Worker> startWorker(
   WorkerBody body,
   List<Object?> init,
   void Function(Object? message) onMessage, {
+  void Function(Object error)? onDied,
   String? script,
   String? debugName,
 }) async {
   final worker = Worker();
+  void died(Object error) {
+    if (worker._closed) return;
+    if (onDied == null) throw error;
+    worker.close();
+    onDied(error);
+  }
+
   if (script == null) {
-    _onPage(worker, body, init, onMessage);
+    _onPage(worker, body, init, onMessage, died);
     return worker;
   }
   final web.Worker real;
@@ -474,7 +511,7 @@ Future<Worker> startWorker(
     real = _workerOf(script, debugName);
     worker.ahead = _ahead[real] ?? false;
   } on Object {
-    _onPage(worker, body, init, onMessage);
+    _onPage(worker, body, init, onMessage, died);
     return worker;
   }
   var answered = false;
@@ -486,9 +523,15 @@ Future<Worker> startWorker(
     if (message != null && !worker._closed) onMessage(message);
   }).toJS;
   real.onerror = ((web.Event event) {
-    if (answered || worker._closed) return;
+    if (worker._closed || (answered && onDied == null)) return;
+    if (answered) {
+      final why = event.isA<web.ErrorEvent>()
+          ? (event as web.ErrorEvent).message
+          : 'an error';
+      return died(StateError('${debugName ?? 'A worker'} died: $why'));
+    }
     real.terminate();
-    _onPage(worker, body, init, onMessage);
+    _onPage(worker, body, init, onMessage, died);
     for (final message in unanswered) {
       worker.send(message);
     }
@@ -509,6 +552,7 @@ void _onPage(
   WorkerBody body,
   List<Object?> init,
   void Function(Object? message) onMessage,
+  void Function(Object error) died,
 ) {
   // Each message is a task of its own, as it would be in a worker, so a
   // frame can be drawn between two of them.
@@ -523,6 +567,6 @@ void _onPage(
       Timer.run(() {
         if (!worker._closed) onMessage(message);
       });
-    }, inbox.stream),
+    }, inbox.stream).catchError(died),
   );
 }

@@ -1,12 +1,155 @@
 import 'package:flutter/foundation.dart';
 
+import 'text/glyphs/vmap_font.dart';
+
+/// Keeps what the map downloads in [directory] between runs: tiles, the
+/// style, its sprites and glyph ranges. Browsers have no such directory and
+/// ignore it.
+@immutable
+class VmapCache {
+  /// A cache in [directory], of [maxBytes] at most.
+  const VmapCache(this.directory, {this.maxBytes = 256 << 20});
+
+  /// Where the files are kept, an absolute path of the app's own such as
+  /// one of `path_provider`'s.
+  final String directory;
+
+  /// The most bytes kept, 256 MB unless you say otherwise. What was used
+  /// longest ago goes first. Regions kept with `VmapOffline` do not count
+  /// and are never dropped. Null keeps everything.
+  final int? maxBytes;
+
+  @override
+  bool operator ==(Object other) =>
+      other is VmapCache &&
+      other.directory == directory &&
+      other.maxBytes == maxBytes;
+
+  @override
+  int get hashCode => Object.hash(directory, maxBytes);
+}
+
+/// What a map is made with and keeps for as long as it lives: where it
+/// stores what it loads, what it tells servers, what draws it, and its
+/// fonts.
+///
+/// Configs are compared by content, so one written in `build` is fine. A
+/// `Vmap` given a different one starts afresh with it, loading its tiles
+/// again; everything else a `Vmap` takes changes on the live map.
+@immutable
+class VmapConfig {
+  /// The defaults keep nothing on disk and draw on the GPU.
+  const VmapConfig({
+    this.cache,
+    this.userAgent = 'vmap',
+    this.headers = const {},
+    this.workers = 2,
+    this.spritePixelRatio,
+    this.rendering = const VmapRenderOptions(),
+    this.fonts = const [],
+  });
+
+  /// Keeps what the map downloads between runs. Null keeps nothing.
+  final VmapCache? cache;
+
+  /// Sent as the user agent, which tile servers such as OpenStreetMap's ask
+  /// apps to set to their own name.
+  final String userAgent;
+
+  /// Sent with every request for a style, its tiles and its pictures, for a
+  /// server that wants a key or a token in a header.
+  final Map<String, String> headers;
+
+  /// Background isolates building tiles, on platforms that have isolates.
+  final int workers;
+
+  /// Above 1 the style's double density sprite sheet is loaded, as MapLibre
+  /// picks it. Null takes the screen's.
+  final double? spritePixelRatio;
+
+  /// What draws the map, and how much of it.
+  final VmapRenderOptions rendering;
+
+  /// Fonts labels may be shaped with, beyond the app's own.
+  final List<VmapFont> fonts;
+
+  @override
+  bool operator ==(Object other) =>
+      other is VmapConfig &&
+      other.cache == cache &&
+      other.userAgent == userAgent &&
+      mapEquals(other.headers, headers) &&
+      other.workers == workers &&
+      other.spritePixelRatio == spritePixelRatio &&
+      other.rendering == rendering &&
+      listEquals(other.fonts, fonts);
+
+  @override
+  int get hashCode => Object.hash(
+    cache,
+    userAgent,
+    Object.hashAllUnordered(headers.entries.map((e) => (e.key, e.value))),
+    workers,
+    spritePixelRatio,
+    rendering,
+    Object.hashAll(fonts),
+  );
+}
+
+/// The network's part of a config, as the engine hands it on; not part of
+/// the public API.
+extension VmapConfigNetwork on VmapConfig {
+  VmapNetworkOptions get network => VmapNetworkOptions(
+    cacheDirectory: cache?.directory,
+    maxCacheBytes: cache?.maxBytes,
+    userAgent: userAgent,
+    headers: headers,
+    workers: workers,
+    spritePixelRatio: spritePixelRatio,
+  );
+}
+
+/// The config that says what the separate options of 0.31 say; not part of
+/// the public API.
+VmapConfig configOf(
+  VmapConfig config, {
+  VmapNetworkOptions? network,
+  VmapRenderOptions? rendering,
+  List<VmapFont>? fonts,
+}) {
+  if (network == null && rendering == null && fonts == null) return config;
+  const usual = VmapConfig();
+  final directory = network?.cacheDirectory;
+  return VmapConfig(
+    cache:
+        config.cache ??
+        (directory == null
+            ? null
+            : VmapCache(directory, maxBytes: network!.maxCacheBytes)),
+    userAgent: newer(config.userAgent, usual.userAgent, network?.userAgent),
+    headers: config.headers.isEmpty
+        ? network?.headers ?? const {}
+        : config.headers,
+    workers: newer(config.workers, usual.workers, network?.workers),
+    spritePixelRatio: config.spritePixelRatio ?? network?.spritePixelRatio,
+    rendering: newer(config.rendering, usual.rendering, rendering),
+    fonts: config.fonts.isEmpty ? fonts ?? const [] : config.fonts,
+  );
+}
+
+/// What an option is set to where it may have been set by its [old] name
+/// too: [now], unless that is only the [usual]; not part of the public API.
+T newer<T>(T now, T usual, T? old) => now != usual ? now : old ?? now;
+
 /// How the map fetches what it loads (the style, tiles, sprites, glyphs)
 /// and keeps it between runs.
+@Deprecated('Use VmapConfig, which has the same settings and a VmapCache')
 @immutable
 class VmapNetworkOptions {
   /// Network settings; the defaults fetch with no disk cache.
   const VmapNetworkOptions({
     this.cacheDirectory,
+    this.maxCacheBytes,
     this.userAgent = 'vmap',
     this.headers = const {},
     this.workers = 2,
@@ -16,6 +159,9 @@ class VmapNetworkOptions {
   /// What the map downloads is kept here between runs: tiles, the style,
   /// its sprites and glyph ranges. Null disables the disk cache.
   final String? cacheDirectory;
+
+  /// The most bytes kept in [cacheDirectory], or null for no limit.
+  final int? maxCacheBytes;
 
   /// Sent as the user agent, which tile servers such as OpenStreetMap's ask
   /// apps to set to their own name.
@@ -36,6 +182,7 @@ class VmapNetworkOptions {
   bool operator ==(Object other) =>
       other is VmapNetworkOptions &&
       other.cacheDirectory == cacheDirectory &&
+      other.maxCacheBytes == maxCacheBytes &&
       other.userAgent == userAgent &&
       mapEquals(other.headers, headers) &&
       other.workers == workers &&
@@ -44,6 +191,7 @@ class VmapNetworkOptions {
   @override
   int get hashCode => Object.hash(
     cacheDirectory,
+    maxCacheBytes,
     userAgent,
     Object.hashAllUnordered(headers.entries.map((e) => (e.key, e.value))),
     workers,
@@ -166,6 +314,7 @@ class VmapLabelOptions {
     this.visible = true,
     this.curved = true,
     this.crossSourceCollisions = true,
+    this.maxTextScale = 1.5,
   });
 
   /// Whether the map writes labels at all.
@@ -180,13 +329,19 @@ class VmapLabelOptions {
   /// keep clear of their own.
   final bool crossSourceCollisions;
 
+  /// Labels grow with the text size the user has set for the system, up to
+  /// this many times what the style asks for. 1 keeps them as they are.
+  final double maxTextScale;
+
   @override
   bool operator ==(Object other) =>
       other is VmapLabelOptions &&
       other.visible == visible &&
       other.curved == curved &&
-      other.crossSourceCollisions == crossSourceCollisions;
+      other.crossSourceCollisions == crossSourceCollisions &&
+      other.maxTextScale == maxTextScale;
 
   @override
-  int get hashCode => Object.hash(visible, curved, crossSourceCollisions);
+  int get hashCode =>
+      Object.hash(visible, curved, crossSourceCollisions, maxTextScale);
 }

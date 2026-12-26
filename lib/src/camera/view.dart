@@ -419,6 +419,27 @@ class MapView {
     return _unprojectUnrolled(dx * _cosR - dy * _sinR, dx * _sinR + dy * _cosR);
   }
 
+  /// The point [t] of the way along the line of sight through a screen
+  /// point: 0 is the camera, 1 as far as the point the camera looks at.
+  /// It is in world pixels, its height above the ground at the centre.
+  ({double x, double y, double height}) alongSight(
+    double sx,
+    double sy,
+    double t,
+  ) {
+    final dx = sx - _sx, dy = sy - _sy;
+    final rx = dx * _cosR - dy * _sinR, ry = dx * _sinR + dy * _cosR;
+    final eyeV = cameraToCenterDistance * _sinP;
+    final eyeH = cameraToCenterDistance * _cosP;
+    final u = rx * t;
+    final v = eyeV + (ry * _cosP - eyeV) * t;
+    return (
+      x: _cx + _cosB * u - _sinB * v,
+      y: _cy + _sinB * u + _cosB * v,
+      height: eyeH + (-ry * _sinP - eyeH) * t,
+    );
+  }
+
   /// [unproject] for an offset from the screen's centre in the unrolled
   /// picture.
   WorldPoint? _unprojectUnrolled(double rx, double ry) {

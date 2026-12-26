@@ -128,6 +128,11 @@ abstract class SdfText {
   /// After [recall], queues what number [label] was, as it was left.
   void carry(int label);
 
+  /// Has what is queued next, until told otherwise, drawn after a layer's
+  /// text of another [group], halos and all, as MapLibre draws the labels
+  /// of one `symbol-sort-key` over those of the last.
+  set group(int group);
+
   /// Lets go of what is kept, for this frame to queue every label.
   void restart();
 
@@ -206,7 +211,7 @@ abstract class SdfText {
   /// after it.
   ui.Canvas layKept(ui.Canvas canvas) => canvas;
 
-  /// Whether a glyph is still on its way to the GPU.
+  /// Whether a glyph or the icons are still on their way to the GPU.
   bool get loading;
 }
 

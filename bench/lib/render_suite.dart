@@ -318,15 +318,17 @@ class _Session {
   VmapEngine _make() =>
       VmapEngine(
           style: VmapStyle.json(_localize(_document) as Map<String, Object?>),
-          network: VmapNetworkOptions(spritePixelRatio: ratio),
-          rendering: VmapRenderOptions(
-            renderer: _gpu ? VmapRenderer.gpu : VmapRenderer.canvas,
-            antialias: _multisample,
-            maxCachedTiles: 200,
-            farBuildings: false,
-            // MapLibre shows a vector tile the frame it is ready, and a
-            // test's wait ends on that frame.
-            tileFade: Duration.zero,
+          config: VmapConfig(
+            spritePixelRatio: ratio,
+            rendering: VmapRenderOptions(
+              renderer: _gpu ? VmapRenderer.gpu : VmapRenderer.canvas,
+              antialias: _multisample,
+              maxCachedTiles: 200,
+              farBuildings: false,
+              // MapLibre shows a vector tile the frame it is ready, and a
+              // test's wait ends on that frame.
+              tileFade: Duration.zero,
+            ),
           ),
           labels: VmapLabelOptions(
             crossSourceCollisions: crossSourceCollisions,
@@ -416,10 +418,14 @@ class _Session {
           pixelRatio: (options['pixelRatio'] as num? ?? 1).toDouble(),
           sdf: options['sdf'] == true,
         );
-        _engine.overlay = VmapOverlay(images: {..._images});
+        _engine.data = [
+          VmapData.json(images: {..._images}),
+        ];
       case 'removeImage':
         _images.remove(o[1]);
-        _engine.overlay = VmapOverlay(images: {..._images});
+        _engine.data = [
+          VmapData.json(images: {..._images}),
+        ];
       case 'setGlobalStateProperty':
         _edit(VmapStyleEdit.state(o[1] as String, o[2]));
       case 'setPaintProperty':

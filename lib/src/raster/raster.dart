@@ -180,7 +180,11 @@ sealed class RasterDrawing<L extends RasterLayer> {
   final void Function() onLoaded;
   final void Function(Object error)? onError;
 
-  late final Net _client = Net(userAgent: config.userAgent, perHost: 4);
+  late final Net _client = Net(
+    userAgent: config.userAgent,
+    perHost: 4,
+    directory: config.cacheDirectory,
+  );
   @protected
   final ui.Paint layerPaint = ui.Paint()..filterQuality = ui.FilterQuality.low;
   @protected
@@ -495,7 +499,12 @@ abstract class TileDrawing<L extends TiledRasterLayer>
   void _use(String template, TileCover cover) {
     urlTemplate = template;
     tileStore?.close();
-    tileStore = TileStore.raster(template, cover: cover, config: config);
+    tileStore = TileStore.raster(
+      template,
+      cover: cover,
+      config: config,
+      source: layer.tiles ?? layer.tileJsonUrl,
+    );
   }
 
   /// Fetches tile [z]/[x]/[y] into the cache directory unless it is there

@@ -31,10 +31,7 @@ final _frameSize = Size(
 /// `style`, `icons` or `layers`.
 const _openMenu = String.fromEnvironment('MENU');
 const _pins = bool.fromEnvironment('PINS', defaultValue: true);
-const _names = String.fromEnvironment(
-  'NAMES',
-  defaultValue: 'name:en,name:latin,name',
-);
+const _names = String.fromEnvironment('NAMES', defaultValue: 'en,latin');
 const _centre = LatLng(
   int.fromEnvironment('LAT', defaultValue: 36188900) / 1e6,
   int.fromEnvironment('LON', defaultValue: 44007600) / 1e6,
@@ -104,12 +101,12 @@ class MapLook {
   final bool dark;
 }
 
-final _nameKeys = _names.split(',');
+final _languages = _names.split(',');
 
 const _live = bool.fromEnvironment('LIVE');
 
 final _liveLayers = <Map<String, Object?>>[
-  ..._overlay.layers,
+  ..._walk.layers,
   {
     'id': 'walker',
     'type': 'circle',
@@ -125,8 +122,8 @@ final _liveLayers = <Map<String, Object?>>[
 
 /// The demo overlay with a dot that is [step] steps into the walk, to show
 /// data that changes while the map is up.
-VmapOverlay _walking(int step) {
-  final walk = _overlay.sources['walk']! as Map;
+VmapData _walking(int step) {
+  final walk = _walk.sources['walk']! as Map;
   final line =
       ((((walk['data'] as Map)['features'] as List).first as Map)['geometry']
               as Map)['coordinates']
@@ -135,9 +132,9 @@ VmapOverlay _walking(int step) {
   final from = line[at.floor()] as List;
   final to = line[at.floor() + 1] as List;
   final t = at - at.floor();
-  return VmapOverlay(
+  return VmapData.json(
     sources: {
-      ..._overlay.sources,
+      ..._walk.sources,
       'walker': {
         'type': 'geojson',
         'data': {
@@ -159,10 +156,10 @@ VmapOverlay _walking(int step) {
 
 /// A few hundred made up points around the city, gathered into clusters, to
 /// show a clustered source.
-VmapOverlay _crowd() {
+VmapData _crowd() {
   final random = math.Random(7);
   double spread() => (random.nextDouble() + random.nextDouble() - 1) * 0.035;
-  return VmapOverlay(
+  return VmapData.json(
     sources: {
       'crowd': {
         'type': 'geojson',
@@ -249,7 +246,7 @@ VmapOverlay _crowd() {
   );
 }
 
-final _crowdOverlay = _crowd();
+final _crowdData = _crowd();
 
 /// Red for the feature that was tapped, blue for the rest.
 const _picked = [
@@ -265,7 +262,7 @@ const _picked = [
 
 /// A walk through the old town and the square in front of the citadel, to
 /// show an overlay of the app's own data.
-const _overlay = VmapOverlay(
+const _walk = VmapData.json(
   sources: {
     'walk': {
       'type': 'geojson',
@@ -368,10 +365,10 @@ final looks = [
         jsonDecode(File(_styleFile).readAsStringSync()) as Map<String, Object?>,
       ),
     ),
-  MapLook('Default', VmapStyle.builtIn(nameKeys: _nameKeys)),
+  MapLook('Default', VmapStyle.builtIn(languages: _languages)),
   MapLook(
     'Night',
-    VmapStyle.builtIn(palette: VmapPalette.dark, nameKeys: _nameKeys),
+    VmapStyle.builtIn(palette: VmapPalette.dark, languages: _languages),
     dark: true,
   ),
   _openFreeMap('Liberty', 'liberty'),
@@ -492,16 +489,10 @@ class _ShowcaseAppState extends State<ShowcaseApp> {
     }
   }
 
-  /// The overlays switched on, drawn as one.
-  VmapOverlay? get _overlayShown {
-    final shown = [if (_route) _walking(_step), if (_clusters) _crowdOverlay];
-    if (shown.isEmpty) return null;
-    if (shown.length == 1) return shown.single;
-    return VmapOverlay(
-      sources: {for (final o in shown) ...o.sources},
-      layers: [for (final o in shown) ...o.layers],
-    );
-  }
+  List<VmapData> get _data => [
+    if (_route) _walking(_step),
+    if (_clusters) _crowdData,
+  ];
 
   void _northUp() =>
       _map.moveAndRotate(_map.camera.center, _map.camera.zoom, 0);
@@ -644,28 +635,25 @@ class _ShowcaseAppState extends State<ShowcaseApp> {
                   VmapLayer(
                     key: _layer,
                     markers: markers,
-                    options: VmapEngineOptions(
-                      style: look.style,
-                      labels: VmapLabelOptions(curved: _curved),
-                      pins: _icons == PlaceIcons.custom
-                          ? VmapPins.standard
-                          : null,
-                      styleEdits: _styleEdits,
-                      overlay: _overlayShown,
-                      featureStates: _featureStates,
-                      network: VmapNetworkOptions(
-                        cacheDirectory: widget.cacheDirectory,
-                        userAgent: 'dev.vmap.bench',
-                      ),
-                      textStyle: VmapTextStyle(
-                        fontFamily: 'GoogleSansFlex',
-                        fontFamilyFallback: const ['Vazirmatn'],
-                        markerSize: 12,
-                        markerWeight: 500,
-                        markerColor: look.dark
-                            ? const Color(0xFFE8EAED)
-                            : const Color(0xFF30343A),
-                      ),
+                    style: look.style.copyWith(edits: _styleEdits),
+                    labels: VmapLabelOptions(curved: _curved),
+                    pins: _icons == PlaceIcons.custom
+                        ? VmapPins.standard
+                        : null,
+                    data: _data,
+                    featureStates: _featureStates,
+                    config: VmapConfig(
+                      cache: VmapCache(widget.cacheDirectory),
+                      userAgent: 'dev.vmap.bench',
+                    ),
+                    textStyle: VmapTextStyle(
+                      fontFamily: 'GoogleSansFlex',
+                      fontFamilyFallback: const ['Vazirmatn'],
+                      markerSize: 12,
+                      markerWeight: 500,
+                      markerColor: look.dark
+                          ? const Color(0xFFE8EAED)
+                          : const Color(0xFF30343A),
                     ),
                   ),
                   if (markers.isNotEmpty) MarkerLayer(markers: markers),

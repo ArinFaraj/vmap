@@ -5,6 +5,13 @@ import 'paint_defaults.dart';
 /// Paint properties on their way from one value to another after a style
 /// changed, as MapLibre animates a changed paint property.
 class PaintTransitions {
+  /// What MapLibre changes at once, as the spec has no transition for it.
+  static const _atOnce = {
+    'hillshade-illumination-direction',
+    'hillshade-illumination-altitude',
+    'hillshade-method',
+  };
+
   /// The document last applied, before its transitions were written in.
   Map<String, Object?>? _applied;
 
@@ -45,7 +52,7 @@ class PaintTransitions {
         final paint = l['paint'] is Map ? l['paint'] as Map : const {};
         final prior = was['paint'] is Map ? was['paint'] as Map : const {};
         for (final key in {...paint.keys, ...prior.keys}) {
-          if ('$key'.endsWith('-transition')) continue;
+          if ('$key'.endsWith('-transition') || _atOnce.contains(key)) continue;
           final a = prior[key] ?? paintDefaults[key];
           final b = paint[key] ?? paintDefaults[key];
           if (a == null || b == null || jsonEquals(a, b)) continue;
