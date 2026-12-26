@@ -19,6 +19,10 @@ mkdirSync(out, {recursive: true});
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const found = (...paths) => paths.find((path) => path && existsSync(path));
 
+const chromeFile = process.env.CHROME || found(
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable');
+
 // How much of a picture may be nowhere near Chrome's. Text is drawn by each
 // browser's own canvas and the odd label stands elsewhere.
 const most = 0.03;
@@ -45,9 +49,7 @@ const harmless = /^warn: Cannot render platform views/;
 
 async function chrome() {
   const browser = await puppeteer.launch({
-    executablePath: process.env.CHROME ?? found(
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'),
+    executablePath: chromeFile,
     headless: true,
     args: ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--touch-events=enabled',
       ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])],
@@ -187,7 +189,7 @@ async function webDriver(command, args, capabilities, make = {}) {
 
 const browsers = {
   chrome,
-  firefox: () => webDriver(process.env.GECKODRIVER ?? 'geckodriver',
+  firefox: () => webDriver(process.env.GECKODRIVER || 'geckodriver',
     (port) => ['--port', `${port}`], {
       'moz:firefoxOptions': {
         ...process.env.FIREFOX ? {binary: process.env.FIREFOX} : {},
@@ -198,7 +200,7 @@ const browsers = {
         },
       },
     }),
-  webkit: () => webDriver(process.env.WEBKITDRIVER ?? 'WebKitWebDriver',
+  webkit: () => webDriver(process.env.WEBKITDRIVER || 'WebKitWebDriver',
     (port) => [`--port=${port}`], {
       'webkitgtk:browserOptions': {
         binary: found(process.env.WEBKIT,
@@ -333,7 +335,7 @@ async function reopens(b) {
 
 const judge = await (async () => {
   const browser = await puppeteer.launch({
-    executablePath: process.env.CHROME, headless: true,
+    executablePath: chromeFile, headless: true,
     args: process.getuid?.() === 0 ? ['--no-sandbox'] : [],
   });
   const page = await browser.newPage();
