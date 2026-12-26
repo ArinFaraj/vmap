@@ -18,14 +18,25 @@ typedef DrawnGlyphs = ({
 /// A [GlyphRasterizer] in a worker of its own, so glyphs never cost a
 /// frame: an isolate, or in a browser, the worker vmap ships, or failing
 /// that the page's own thread, a batch at a time.
+///
+/// It starts with the first glyphs asked for, or with [start] before them: a
+/// style with glyphs of its own may never need it, and in a browser it holds
+/// a few megabytes and compiles its script.
 class GlyphRasterWorker {
-  GlyphRasterWorker(GlyphFonts fonts) {
+  GlyphRasterWorker(this._fonts);
+
+  final GlyphFonts _fonts;
+  bool _started = false;
+
+  void start() {
+    if (_started || _disposed) return;
+    _started = true;
     startWorker(
       glyphWorkerMain,
       [
         glyphWorkerTag,
-        [for (final b in fonts.faceBytes) pack(b)],
-        fonts.familyNames,
+        [for (final b in _fonts.faceBytes) pack(b)],
+        _fonts.familyNames,
       ],
       _reply,
       script: workerScript,
@@ -33,8 +44,8 @@ class GlyphRasterWorker {
     ).then((worker) {
       if (_disposed) return worker.close();
       _worker = worker;
-      for (final m in _queued) {
-        worker.send(m);
+      for (final request in _queued) {
+        worker.send(request.wire);
       }
       _queued.clear();
     }, onError: (Object _) => _fail());
@@ -55,7 +66,7 @@ class GlyphRasterWorker {
 
   bool _dead = false;
   final Map<int, Completer<List<Object?>>> _waiting = {};
-  final List<List<Object?>> _queued = [];
+  final List<_Request> _queued = [];
   Worker? _worker;
   int _next = 0;
   bool _disposed = false;
@@ -66,6 +77,7 @@ class GlyphRasterWorker {
     if (_dead) {
       return Future.error(StateError('vmap glyphs: the worker did not start'));
     }
+    start();
     final id = _next++;
     final done = _waiting[id] = Completer<List<Object?>>();
     _send(make(id));
@@ -96,7 +108,7 @@ class GlyphRasterWorker {
     if (_disposed) return;
     final worker = _worker;
     if (worker == null) {
-      _queued.add(request.wire);
+      _queued.add(request);
     } else {
       worker.send(request.wire);
     }
@@ -110,6 +122,7 @@ class GlyphRasterWorker {
   void dispose() {
     _disposed = true;
     _worker?.close();
+    _queued.clear();
     _waiting.clear();
   }
 }
