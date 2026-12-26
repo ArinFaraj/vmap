@@ -116,6 +116,9 @@ after this one.
   from 4.7 (canvas renderer, a server with 400 ms of delay and 150 kB/s).
 - Fixed: a fast fling up a tilted map could jump back or speed up.
 - Fixed: a drag that the system takes away went on to coast.
+- Fixed: taps and drags missed the ground across the 180 degree line as the globe
+  turns flat.
+- Fixed: a rolled map much wider than tall threw an error in its frames.
 
 **The built in styles**
 
@@ -123,6 +126,10 @@ after this one.
   and grey, stations, parks and sights come before shops, and names take a
   colour by kind. Seas, rivers and airports are named, and road tunnels are
   see-through.
+- Main roads show their numbers on signs and places have an icon, day and night,
+  in the colours of the palette. The package draws both, and nothing more is
+  fetched.
+- Flat buildings have a thin edge.
 - No place at the very edge of the globe is named.
 - The credit is dark on a dark map. `VmapCredit` in `package:vmap/host.dart`
   shows it over other map widgets.
@@ -172,6 +179,10 @@ after this one.
   the app.
 - Fixed: names and markers slid beside their places as the globe turns flat on a
   tilted map.
+- Icons that are distance fields, and icons fitted to their text, cost a moving
+  map no more than other icons.
+- Fixed: a map whose labels may stand on several sides of their place could go
+  on for ever between two of them.
 - Fixed: the icons of a style with only labels could be drawn without the GPU,
   or in the wrong size.
 - Fixed: a view crowded with labels could go on asking for frames and never

@@ -125,7 +125,8 @@ class GroundView {
   ({double x, double y})? _onGlobe(Offset at) {
     final start = view.globe!.unproject(at.dx, at.dy);
     if (start == null) return null;
-    var x = start.x, y = start.y;
+    final aside = start.x - view.centerX;
+    var x = view.centerX + aside - aside.roundToDouble(), y = start.y;
     final step = 0.5 / view.worldSize;
     for (var i = 0; i < 12; i++) {
       final here = toScreen(x, y);

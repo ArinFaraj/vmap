@@ -191,8 +191,12 @@ final class FillLayer extends MeshLayer implements PatternedLayer {
   final Expr? patternTint;
 
   /// The colour of the outline MapLibre draws round an antialiased fill
-  /// that names no `fill-outline-color`; null for none.
+  /// that names no `fill-outline-color`; null for none. A layer may give it a
+  /// colour of its own under [edgeKey] in its `metadata`, which costs nothing,
+  /// where `fill-outline-color` is drawn as wide lines. It is not seen where
+  /// the map is multisampled, which leaves the outline out.
   final Expr? outline;
+  static const edgeKey = 'vmap:fill-edge-color';
 
   /// The flat stand-in of a `fill-extrusion` layer, left out where the
   /// buildings are drawn standing.
