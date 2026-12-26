@@ -11,8 +11,8 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
   OpenGL ES, an iPhone, a Mac, and in Chrome, Safari and Firefox. Windows
   and Linux are built by CI but not run yet. Where each platform stands,
   with sources: [doc/platform-support.md](doc/platform-support.md).
-- **Correctness.** The GPU renderer passes 1,417 of the 1,778 render
-  tests of MapLibre GL JS 6.23.1 in scope (80%; 1,423 of all 1,873,
+- **Correctness.** The GPU renderer passes 1,439 of the 1,778 render
+  tests of MapLibre GL JS 6.23.1 in scope (81% on Linux; 1,445 of all 1,873,
   including ones out of scope). Earlier versions of this page gave 92%,
   which left the tests listed as exceptions out of the count; the 6.14.0
   suite counted this way stood at 86%. On 2026-11-10, over the 21 views of
@@ -36,8 +36,8 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 - **GPU first.** All new work is on the GPU renderer. The canvas renderer is
   frozen: kept so a map still draws on Android 9 and older, Vivante devices,
   browsers without WebGL2 and in `flutter test`, but given no new features.
-  Standing 3D buildings, globe and terrain are GPU only; the canvas draws a
-  tilted map with its buildings flat.
+  Globe and terrain are GPU only; the canvas draws a tilted map with its
+  buildings.
 - **flutter_map is optional.** Its layer is the `vmap_flutter_map` adapter
   package beside the engine, so apps that do not use flutter_map do not
   pull it in.
@@ -48,19 +48,14 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 
 ## Still to decide
 
-- **One list of engine options.** `Vmap` and `VmapEngine` take the style,
-  overlay, labels and the rest one by one, as `VmapEngineOptions` holds
-  them, so the list is written out in `Vmap`, `VmapEngineOptions` and
-  the engine's constructor. Taking a `VmapEngineOptions` in both would
-  leave one, but breaks every app that builds a `Vmap`: for a release that
-  breaks the API anyway.
 - **Whether the canvas renderer goes entirely**, once we know whether
   `flutter test` can run Flutter GPU and how Impeller's OpenGL ES backend
   copes on old phones.
 
 ## Next: steady on real devices
 
-- **Windows and Linux** run on real machines.
+- **Windows and Linux** run on real machines. CI draws a map on both, in
+  software.
 - **Impeller's OpenGL ES backend.** Force it on an Android phone with
   `io.flutter.embedding.android.ImpellerBackend=opengles` and run everything:
   depth and stencil, multisampling, buildings, terrain, globe.
@@ -79,13 +74,13 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 What makes the engine more than a MapLibre port: apps adding their own 3D
 content to the map.
 
-- **Custom GPU layers.** A layer that draws with Flutter GPU in the map's
-  render pass, between style layers, with the camera's matrices and the depth
-  buffer, as MapLibre's custom layers do in WebGL.
+- **Custom GPU layers.** Done: `package:vmap/custom_layer.dart` draws with
+  Flutter GPU in the map's render pass, between style layers, with the camera's
+  matrices and the depth buffer, as MapLibre's custom layers do in WebGL.
 - **3D models on the map.** Place glTF models from flutter_scene at a place,
   with height, heading and scale, lit and depth tested with the buildings.
-- **Moving things.** Animated models and markers that follow a path, with the
-  camera able to follow them.
+- **Moving things.** Animated models and markers that follow a path. The camera
+  follows a place already, with `controller.follow`.
 - **Custom shaders** for a style layer or a whole tile, and styling hooks the
   MapLibre spec does not have.
 
@@ -93,12 +88,10 @@ content to the map.
 
 Render tests that still fail and could matter to some styles:
 
-- Vertical CJK names along steep roads (about 8 tests).
 - A gradient texture per tile for very fine steps on continent long lines.
 - Image sources that are not north up, draped on the globe and on terrain.
 - Patterned buildings drawn in MapLibre's two passes, depth then colour once
   per pixel, so overlapping copies at tile edges do not stack.
-- Halos and glyphs drawn label by label for sort-key layers.
 - Which line names flip to stay upright, decided as MapLibre does.
 - Line label collisions that tie with MapLibre's to a fraction of a pixel.
 - The globe and terrain tests (about 47).
@@ -139,7 +132,7 @@ Render tests that still fail and could matter to some styles:
 - `tool/render_suite.sh ~/projects/maplibre-gl-js <out> "" --gpu`: MapLibre's
   render tests, hidden, with the exceptions and out-of-scope lists in `tool/`.
   CI runs it on the GPU on macOS and Linux against MapLibre 6.23.1 and fails
-  below `tool/render_suite_floor.txt`, seven under the 1,417 of macOS: that
+  below `tool/render_suite_floor.txt`, seven under the 1,439 of Linux: that
   many tests pass or fail with timing, among them
   `regressions/mapbox-gl-js#2762` and `#2769`,
   `icon-halo-color/property-function` and

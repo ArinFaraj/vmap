@@ -61,16 +61,19 @@ class RoadPlacement {
     final (:fontSize, width: textW, height: textH, :textPad, iconPad: _) = size;
     // A fit worked out on the text's estimated width is worked out again
     // once its glyphs are laid out.
-    // The offset and anchor's move along the road, turned round with a name
-    // kept upright that reads against the road.
-    final flips = (layer?.keepUpright ?? true) && _roads.flipsAt(road);
-    var shift = 0.0;
+    final flips =
+        (layer?.keepUpright ?? true) && _roads.flipsAt(road, down: st.vertical);
+    // The move along the road of a name that may read against it: its anchor
+    // goes by the text, its offset by the road, as MapLibre's lineOffsetX.
+    var shift = 0.0, offset = 0.0;
     if (_style.lineShift(road) case (final alignX, _, final offsetX, _)) {
-      shift = alignX * textW + offsetX * fontSize;
-      if (flips) shift = -shift;
+      offset = offsetX * fontSize;
+      shift = (flips ? -alignX : alignX) * textW + offset;
     }
+    final (first, last) = _ends(sprite, textW, fontSize);
     var key = sprite == null ? -1 - fitKey : fitKey;
     if (shift < 0) key = ~key;
+    key = key * 2 + (st.vertical ? 1 : 0);
     if (st.roadFitKey != key) {
       st
         ..roadFitKey = key
@@ -79,10 +82,14 @@ class RoadPlacement {
           road,
           textW,
           textH,
-          road.tileSpan * _view.world / tileExtent,
+          road.tileSpan *
+              _view.world /
+              tileExtent *
+              (layer?.textOnGround ?? false ? _groundRatio(st) : 1),
           maxBend: layer?.maxBend,
           mapLibre: _style.rules.roadsAsMapLibre,
           shift: shift,
+          inset: (textW - (last - first)) / 2,
         );
     }
     if (!st.roadFits) return false;
@@ -121,13 +128,23 @@ class RoadPlacement {
       st.worldY,
       st.angle,
       keep: st.keepUpright,
+      down: st.vertical,
     );
     st.screenAngle = turn;
     final lift = (_style.lineShift(st.candidate)?.$4 ?? 0) * fontSize;
+    var crossed = lift, aside = 0.0;
     if (st.curve != null) {
       st.roadLift = lift;
     } else {
       st.roadLift = 0;
+      // As MapLibre, the offset stays on its side of the line when the name
+      // is turned over to read upright.
+      if (mapLibre && !st.onGround && (lift != 0 || offset != 0) && flips) {
+        aside = -2 * offset;
+        roadX += math.sin(turn) * lift * 2 + math.cos(turn) * aside;
+        roadY += math.sin(turn) * aside - math.cos(turn) * lift * 2;
+        crossed = -lift;
+      }
       // Text shaped from glyphs carries its text-offset; an image of it is
       // moved by it across the text, as MapLibre shapes the offset in.
       if (sprite is! GlyphSprite) {
@@ -141,10 +158,10 @@ class RoadPlacement {
         sprite,
         size,
         styleZoom,
-        sx: sx,
-        sy: sy,
+        sx: sx + math.cos(turn) * aside,
+        sy: sy + math.sin(turn) * aside,
         turn: turn,
-        lift: lift,
+        lift: crossed,
         check: !overlaps,
         add: !ignored,
       )) {
@@ -203,6 +220,14 @@ class RoadPlacement {
     return true;
   }
 
+  /// Pixels of [st]'s text on the screen to one on the ground it lies on.
+  double _groundRatio(LabelState st) {
+    _view.project(st.worldX, st.worldY);
+    return math.max(st.perspective, 1e-6) /
+        (0.5 + 0.5 * _view.depth) /
+        _view.groundScale(st.worldY);
+  }
+
   /// Five points of the ground the name [st] lies on, its middle first, x
   /// and y in turn in fractions of the world.
   Float64List alongName(LabelState st) {
@@ -235,6 +260,24 @@ class RoadPlacement {
   static const _spots = [0.0, -0.45, 0.45, -0.9, 0.9];
   final Float64List _ground = Float64List(10);
 
+  /// The middles of a name's first and last glyphs, from the text's middle.
+  static (double, double) _ends(
+    LabelSprite? sprite,
+    double textW,
+    double fontSize,
+  ) {
+    if (sprite is GlyphSprite && sprite.shaped.glyphs.isNotEmpty) {
+      final g = sprite.shaped.glyphs, b = g.length - 5;
+      final em = sprite.shaped.width > 0 ? textW / sprite.shaped.width : 0.0;
+      return (
+        (g[2] + g[4] / 2) * em - textW / 2,
+        (g[b + 2] + g[b + 4] / 2) * em - textW / 2,
+      );
+    }
+    final first = math.min(0.0, fontSize * 0.3 - textW / 2);
+    return (first, -first);
+  }
+
   /// Whether a name along a line clears what is placed, weighed as
   /// MapLibre's `placeCollisionCircles` weighs it, and with [add] takes the
   /// room: a row of circles as tall as its text at its layout size, from
@@ -261,21 +304,7 @@ class RoadPlacement {
     final radius =
         math.max(10, glyphH) * layoutSize / GlyphPbf.em / 2 * st.perspective +
         textPad;
-    // The first and last glyphs' middles, from the text's middle.
-    var first = -textW / 2 + fontSize * 0.3, last = -first;
-    if (sprite is GlyphSprite) {
-      final g = sprite.shaped.glyphs;
-      final em = sprite.shaped.width > 0 ? textW / sprite.shaped.width : 0.0;
-      int? a, b;
-      for (var i = 0; i < g.length; i += 5) {
-        a ??= i;
-        b = i;
-      }
-      if (a != null && b != null) {
-        first = (g[a + 2] + g[a + 4] / 2) * em - textW / 2;
-        last = (g[b + 2] + g[b + 4] / 2) * em - textW / 2;
-      }
-    }
+    final (first, last) = _ends(sprite, textW, fontSize);
     // The path from the first glyph's middle to the last's on the screen:
     // laid on the ground and projected for text pitched with the map, as
     // MapLibre lays it in its label plane, else along the road on screen.

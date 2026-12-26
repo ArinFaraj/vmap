@@ -173,6 +173,7 @@ Future<int> _drawn(
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
   }
+  await gpuFinished();
   final image = await recorder.endRecording().toImage(
     _side.toInt(),
     _side.toInt(),

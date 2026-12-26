@@ -9,12 +9,16 @@ import 'package:latlong2/latlong.dart';
 
 import '../engine.dart';
 import '../camera/bounds.dart';
+import '../camera/ground.dart';
+import '../camera/limits.dart';
 import '../gestures/gesture_target.dart';
 import '../camera/map_camera.dart';
 import '../camera/mercator.dart';
 import '../options.dart';
 import '../tiles/query.dart';
 import '../camera/view.dart';
+
+part 'follow.dart';
 
 /// How fast the camera moves, per second: the centre in fractions of the
 /// world, zoom levels, and degrees of bearing and pitch.
@@ -36,6 +40,15 @@ double _turn(double from, double to) {
   return d > 180 ? d - 360 : d;
 }
 
+/// What moves a camera.
+enum VmapMoveReason {
+  /// The user: a touch, the mouse, a key, or the glide after a release.
+  gesture,
+
+  /// The app, through a [VmapController].
+  code,
+}
+
 /// Moves a [Vmap] and reads where it looks. Give one to a [Vmap] to move
 /// it from code; a map without one makes its own.
 class VmapController extends ChangeNotifier {
@@ -53,22 +66,35 @@ class VmapController extends ChangeNotifier {
   /// animation then adds only its own change of the frame.
   VmapCamera? _motionLeft, _motionWas;
   bool _motionMoved = false;
+  VmapMoveReason _motionReason = VmapMoveReason.code;
   Ticker? _ticker;
   Size _size = Size.zero;
   bool _flat = true;
-  double _minZoom = 0, _maxZoom = 22, _maxPitch = 60;
+  VmapLimits _limits = const VmapLimits();
+  bool _animates = true;
+
+  /// The area to open on, until a map has laid this controller out.
+  ({VmapBounds bounds, EdgeInsets padding, double? maxZoom})? _opening;
   final _clock = Stopwatch()..start();
   final _samples = <(int, VmapCamera)>[];
   VmapEngine? _engine;
+  int _followers = 0;
 
   /// Where the map looks.
   VmapCamera get camera => _camera;
 
   /// Jumps to [to] at once, stopping any animation.
   set camera(VmapCamera to) {
-    stop();
-    _set(to);
+    _keepsFollowing(to) ? _halt() : stop();
+    _set(to, VmapMoveReason.code);
   }
+
+  /// What moved the camera last, so an app that follows something can stop
+  /// once the user takes the map: read it in `Vmap.onCameraMove`, or hear of
+  /// each change through `Vmap.onCameraMoveStarted`.
+  VmapMoveReason get moveReason => _reason;
+  VmapMoveReason _reason = VmapMoveReason.code;
+  bool _placed = false;
 
   /// What draws the map this controller moves, once the map is built.
   VmapEngine? get engine => _engine;
@@ -108,31 +134,24 @@ class VmapController extends ChangeNotifier {
 
   MapView get _view => _camera.view(_size.width, _size.height);
 
+  GroundView get _ground =>
+      _engine?.groundOf(_camera, _size) ?? GroundView(_view);
+
   /// Where [point] is on the map, in logical pixels from its top left, or
   /// null when it is not in front of the camera or no map has laid this
-  /// controller out yet.
-  Offset? toScreen(LatLng point) {
-    if (_size.isEmpty) return null;
-    final view = _view;
-    view.projectTo(
-      worldX(point.longitude) * view.worldSize,
-      worldY(point.latitude) * view.worldSize,
-    );
-    if (view.outDepth <= 0 || view.outX < -1e5) return null;
-    return Offset(view.outX, view.outY);
-  }
+  /// controller out yet. Over raised ground it is where the ground there is
+  /// drawn, as a marker stands on it.
+  Offset? toScreen(LatLng point) => _size.isEmpty
+      ? null
+      : _ground.toScreen(worldX(point.longitude), worldY(point.latitude));
 
   /// The place on the ground at [position] on the map, or null where the
   /// screen shows sky or no map has laid this controller out yet.
   LatLng? toLatLng(Offset position) {
     if (_size.isEmpty) return null;
-    final view = _view;
-    final g = view.unproject(position.dx, position.dy);
-    if (g == null) return null;
-    return LatLng(
-      latitudeAt(g.y / view.worldSize),
-      longitudeAt(g.x / view.worldSize - (g.x / view.worldSize).floor()),
-    );
+    final at = _ground.toGround(position);
+    if (at == null) return null;
+    return LatLng(latitudeAt(at.y), longitudeAt(at.x - at.x.floorToDouble()));
   }
 
   /// What the map shows at [point]: the features the style draws within
@@ -178,9 +197,9 @@ class VmapController extends ChangeNotifier {
 
   /// Fetches every tile the style draws inside [bounds] at zooms [minZoom]
   /// to [maxZoom] into the map's cache directory, so that part of the map
-  /// shows without a network: see [VmapEngine.downloadRegion]. Needs
-  /// [VmapNetworkOptions.cacheDirectory], and a map that has loaded its
-  /// style.
+  /// shows without a network: see [VmapEngine.downloadRegion]. Needs a
+  /// [VmapCache], and a map that has loaded its style.
+  @Deprecated('Use VmapOffline, which needs no map and keeps terrain too')
   Future<VmapDownload> downloadRegion(
     VmapBounds bounds, {
     required double minZoom,
@@ -201,12 +220,33 @@ class VmapController extends ChangeNotifier {
     );
   }
 
-  void _set(VmapCamera to) {
-    var clamped = to.copyWith(
-      zoom: to.zoom.clamp(_minZoom, _maxZoom),
-      pitch: to.pitch.clamp(0, math.min(_maxPitch, MapView.maxPitch)),
-    );
-    if (_flat && _size.height > 0) clamped = clamped.constrained(_size.height);
+  /// [to] kept to the limits, and to the world.
+  VmapCamera _allowed(VmapCamera to) {
+    var kept = _clamped(to);
+    if (_size.height <= 0) return kept;
+    if (_flat) kept = kept.constrained(_size.height);
+    return _inBounds(kept);
+  }
+
+  VmapCamera _clamped(VmapCamera to) => to.copyWith(
+    zoom: to.zoom.clamp(_limits.minZoom, _limits.maxZoom),
+    pitch: to.pitch.clamp(0, math.min(_limits.maxPitch, MapView.maxPitch)),
+  );
+
+  VmapCamera _inBounds(VmapCamera camera) => switch (_limits.bounds) {
+    final bounds? => camera.within(
+      bounds,
+      width: _size.width,
+      height: _size.height,
+      maxZoom: _limits.maxZoom,
+      flat: _flat,
+    ),
+    null => camera,
+  };
+
+  void _set(VmapCamera to, VmapMoveReason reason) {
+    _opening = null;
+    final clamped = _allowed(to);
     final now = _clock.elapsedMicroseconds;
     _samples.add((now, clamped));
     while (_samples.length > 2 && now - _samples.first.$1 > 100000) {
@@ -214,14 +254,18 @@ class VmapController extends ChangeNotifier {
     }
     if (clamped == _camera) return;
     _camera = clamped;
+    _reason = reason;
     notifyListeners();
   }
 
   /// Flies to [to] along a path that rises over long distances, as
   /// MapLibre's `flyTo` does. A camera already moving carries its speed
-  /// into the flight. Completes when the camera arrives or another move or
-  /// a touch stops it.
-  Future<void> flyTo(VmapCamera to, {Duration? duration}) {
+  /// into the flight. Completes with true when the camera arrives, and with
+  /// false when another move or a touch stops it on the way.
+  ///
+  /// Where the system asks for less motion it jumps there instead, as the
+  /// other animated moves do.
+  Future<bool> flyTo(VmapCamera to, {Duration? duration}) {
     final path = FlyPath(
       _camera,
       to,
@@ -237,8 +281,9 @@ class VmapController extends ChangeNotifier {
   }
 
   /// Eases straight to [to]: every part of the camera together, along
-  /// [curve], MapLibre's default easing unless given.
-  Future<void> easeTo(
+  /// [curve], MapLibre's default easing unless given. Completes as [flyTo]
+  /// does.
+  Future<bool> easeTo(
     VmapCamera to, {
     Duration duration = const Duration(milliseconds: 500),
     Curve curve = Curves.ease,
@@ -261,23 +306,30 @@ class VmapController extends ChangeNotifier {
           fieldOfView: mix(from.fieldOfView, to.fieldOfView),
         );
       }),
+      following: _keepsFollowing(to),
     );
   }
 
   /// Moves the camera so [bounds] fills the map inside [padding], on top of
   /// the camera's own padding, looking straight down with the bearing it
   /// has, no deeper than [maxZoom]. With a [duration] it eases there, else
-  /// it jumps.
-  Future<void> fitBounds(
+  /// it jumps. Completes as [flyTo] does.
+  ///
+  /// Called before the map is on screen, the map opens on [bounds]:
+  /// `VmapController()..fitBounds(city)`.
+  Future<bool> fitBounds(
     VmapBounds bounds, {
     EdgeInsets padding = EdgeInsets.zero,
     double? maxZoom,
     Duration? duration,
   }) {
     final to = cameraFor(bounds, padding: padding, maxZoom: maxZoom);
-    if (duration == null) {
+    if (duration == null || _size.isEmpty) {
       camera = to;
-      return Future.value();
+      if (_size.isEmpty) {
+        _opening = (bounds: bounds, padding: padding, maxZoom: maxZoom);
+      }
+      return Future.value(true);
     }
     return easeTo(to, duration: duration);
   }
@@ -306,7 +358,7 @@ class VmapController extends ChangeNotifier {
       math.log(width / math.max(turnedX * 512, 1e-9)) / math.ln2,
       math.log(height / math.max(turnedY * 512, 1e-9)) / math.ln2,
     );
-    zoom = math.min(zoom, maxZoom ?? _maxZoom);
+    zoom = math.min(zoom, maxZoom ?? _limits.maxZoom);
     // The camera looks at the middle inside its own padding; the bounds go
     // to the middle inside both paddings, this far from it on the screen.
     final ox = (padding.left - padding.right) / 2;
@@ -326,7 +378,8 @@ class VmapController extends ChangeNotifier {
   /// [from] moved by [step].
   VmapCamera _stepped(VmapCamera from, MapGestureStep step) {
     var at = from;
-    if (step.from case final a?) {
+    final follows = isFollowing;
+    if (step.from case final a? when !follows) {
       final b = step.to!;
       at = at.panned(
         at.view(_size.width, _size.height),
@@ -337,7 +390,7 @@ class VmapController extends ChangeNotifier {
       );
     }
     if (step.zoomBy != 0 || step.turn != 0) {
-      final anchor = step.anchor;
+      final anchor = follows ? null : step.anchor;
       at = anchor == null
           ? at.copyWith(
               zoom: at.zoom + step.zoomBy,
@@ -355,25 +408,84 @@ class VmapController extends ChangeNotifier {
     return at;
   }
 
-  /// Stops any animation where it is.
+  _Following? _following;
+
+  /// Whether the map goes along with something: see [follow].
+  bool get isFollowing => _following != null;
+
+  /// Keeps [place] in the middle of the map as it moves, and with [bearing]
+  /// turns the map that way up, in degrees clockwise from north. It eases
+  /// there first, and then stands where they say each time they change: for
+  /// a smooth ride let them change every frame, as an animation from one
+  /// known place to the next does.
+  ///
+  /// The user can zoom, tilt and turn meanwhile, around the middle, and so
+  /// can the app, by [easeTo] or [camera] with the centre the camera has. The
+  /// future completes once the map no longer follows: the user dragged it
+  /// away, the app moved it elsewhere or called [stop], or the map is gone.
+  Future<void> follow(
+    ValueListenable<LatLng> place, {
+    ValueListenable<double>? bearing,
+  }) {
+    stop();
+    final following = _following = _Following(this, place, bearing);
+    unawaited(following.start());
+    return following.ended.future;
+  }
+
+  /// Whether [to] leaves the middle of the map to the place followed.
+  bool _keepsFollowing(VmapCamera to) =>
+      (_following?._there ?? false) && to.center == _camera.center;
+
+  void _unfollow({bool quietly = false}) {
+    final following = _following;
+    if (following == null) return;
+    _following = null;
+    following.end();
+    if (!quietly) notifyListeners();
+  }
+
+  /// Asks again at once for what could not be loaded, rather than after the
+  /// rest the map takes: for a button beside an error.
+  void retry() => _engine?.retry();
+
+  void _told() {
+    _placed = true;
+    notifyListeners();
+    _placed = false;
+  }
+
+  /// Stops any animation where it is, and following with [follow].
   void stop() {
+    _unfollow();
+    _halt();
+  }
+
+  void _halt({bool quietly = false}) {
     final motion = _motion;
     if (motion == null) return;
     _motion = null;
     _ticker?.stop();
-    if (!motion.done.isCompleted) motion.done.complete();
-    notifyListeners();
+    if (!motion.done.isCompleted) motion.done.complete(false);
+    if (!quietly) notifyListeners();
   }
 
-  Future<void> _run(_Motion motion, {bool carry = true}) {
-    final speed = carry ? _velocity : _still;
-    stop();
+  Future<bool> _run(
+    _Motion motion, {
+    VmapMoveReason reason = VmapMoveReason.code,
+    bool carry = true,
+    bool following = false,
+  }) {
+    final speed = carry && !isFollowing ? _velocity : _still;
+    if (reason == VmapMoveReason.code && !following) _unfollow();
+    _halt();
     final ticker = _ticker;
-    if (ticker == null || motion.duration == Duration.zero) {
-      _set(motion.at(1));
-      return Future.value();
+    if (ticker == null || !_animates || motion.duration == Duration.zero) {
+      _set(motion.at(1), reason);
+      return Future.value(true);
     }
     final running = _motion = _isStill(speed) ? motion : motion.carrying(speed);
+    _motionReason = reason;
     _motionLeft = _camera;
     _motionWas = running.at(0);
     _motionMoved = false;
@@ -394,9 +506,14 @@ class VmapController extends ChangeNotifier {
     final was = _motionWas ?? next;
     _motionWas = next;
     if (_camera != _motionLeft) _motionMoved = true;
-    _set(_motionMoved ? _movedBy(_camera, was, next) : next);
+    _set(
+      _motionMoved ? _movedBy(_camera, was, next) : next,
+      _motionMoved ? _reason : _motionReason,
+    );
     _motionLeft = _camera;
-    if (t >= 1) stop();
+    if (t < 1) return;
+    if (!motion.done.isCompleted) motion.done.complete(true);
+    if (identical(motion, _motion)) _halt();
   }
 
   /// [camera] moved as the animation's path moved from [from] to [to] in
@@ -423,7 +540,8 @@ class VmapController extends ChangeNotifier {
 
   @override
   void dispose() {
-    stop();
+    _unfollow(quietly: true);
+    _halt(quietly: true);
     super.dispose();
   }
 }
@@ -432,30 +550,78 @@ class VmapController extends ChangeNotifier {
 extension VmapControllerHost on VmapController {
   void attach({
     required Ticker? ticker,
-    required double minZoom,
-    required double maxZoom,
-    required double maxPitch,
+    required VmapLimits limits,
+    required bool animates,
     required VmapEngine? engine,
   }) {
+    if (!identical(ticker, _ticker)) {
+      _ticker?.stop();
+      if (_motion case final motion?) {
+        _motion = null;
+        if (!motion.done.isCompleted) motion.done.complete(false);
+        _afterFrame(_told);
+      }
+    }
     _ticker = ticker;
-    _minZoom = minZoom;
-    _maxZoom = maxZoom;
-    _maxPitch = maxPitch;
+    _animates = animates;
     _engine = engine;
+    if (limits == _limits) return;
+    _limits = limits;
+    if (!_size.isEmpty) _afterFrame(() => _set(_camera, _reason));
   }
 
-  void detach() {
-    stop();
+  void _afterFrame(VoidCallback then) =>
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (_engine != null) then();
+      });
+
+  /// Leaves the map [ticker] is of, unless another map has the controller
+  /// already.
+  void detach(Ticker ticker) {
+    if (!identical(ticker, _ticker)) return;
+    _unfollow(quietly: true);
+    _halt(quietly: true);
     _ticker = null;
     _engine = null;
   }
 
+  /// Notes the map's [size]. It may turn out where the camera opens, or
+  /// that it now shows more than the limits allow: the map drawn next has it
+  /// right, and listeners, which cannot be told while widgets are built,
+  /// hear after the frame.
   void layout(Size size, {required bool flat}) {
+    if (size == _size && flat == _flat) return;
+    final first = _size.isEmpty;
     _size = size;
     _flat = flat;
+    if (size.isEmpty) return;
+    final before = _camera;
+    if (first) _camera = _clamped(_camera);
+    if (_opening case final opening?) {
+      _opening = null;
+      _camera = _allowed(
+        cameraFor(
+          opening.bounds,
+          padding: opening.padding,
+          maxZoom: opening.maxZoom,
+        ),
+      );
+    } else {
+      _camera = _inBounds(_camera);
+    }
+    if (_camera != before) _afterFrame(_told);
   }
 
-  MapView get view => _view;
+  /// Whether listeners are hearing of a place the map's size gave the camera,
+  /// which is nobody's move.
+  bool get placed => _placed;
+
+  GroundView get ground => _ground;
+
+  /// How many of vmap's own controls follow places of the map, as markers
+  /// do.
+  int get followers => _followers;
+  set followers(int value) => _followers = value;
   void tick(Duration elapsed) => _tick(elapsed);
 
   /// What gestures on the map move.
@@ -480,19 +646,27 @@ class _GestureTarget implements MapGestureTarget {
   double get zoom => _c._camera.zoom;
 
   @override
-  double get minZoom => _c._minZoom;
+  double get minZoom => _c._limits.minZoom;
 
   @override
-  double get maxZoom => _c._maxZoom;
+  double get maxZoom => _c._limits.maxZoom;
 
   @override
   bool get isMoving => _c.isMoving;
 
   @override
-  void stop() => _c.stop();
+  void stop() {
+    _c._following?.held();
+    _c._halt();
+  }
 
   @override
-  void jump(MapGestureStep step) => _c._set(_c._stepped(_c._camera, step));
+  void jump(MapGestureStep step) {
+    if (_c._following case final following? when !following.gives(step)) {
+      _c._unfollow();
+    }
+    _c._set(_c._stepped(_c._camera, step), VmapMoveReason.gesture);
+  }
 
   @override
   void ease(
@@ -507,16 +681,19 @@ class _GestureTarget implements MapGestureTarget {
           duration,
           (t) => _c._stepped(start, step.scaled(curve.transform(t))),
         ),
+        reason: VmapMoveReason.gesture,
       ),
     );
   }
 
   @override
   void glide(MapGlide glide) {
+    if (!_c._animates || _c.isFollowing) return;
     final start = _c._camera;
     unawaited(
       _c._run(
         _Motion(glide.duration, (t) => _c._stepped(start, glide.at(t))),
+        reason: VmapMoveReason.gesture,
         carry: false,
       ),
     );
@@ -528,7 +705,7 @@ class _Motion {
 
   final Duration duration;
   final VmapCamera Function(double t) at;
-  final done = Completer<void>();
+  final done = Completer<bool>();
 
   /// The same motion, with the speed the camera had when it began fading
   /// out of it: it leaves at that speed and arrives exactly where it would

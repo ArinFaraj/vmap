@@ -260,15 +260,15 @@ class _CompareMapState extends State<_CompareMap> {
         children: [
           Vmap(
             style: widget.style,
-            maxPitch: 85,
+            limits: const VmapLimits(maxPitch: 85),
             labels: VmapLabelOptions(visible: widget.labels),
-            rendering: VmapRenderOptions(
-              farBuildings: widget.farBuildings,
-              effects: widget.effects,
+            config: VmapConfig(
+              workers: widget.workers ?? 2,
+              rendering: VmapRenderOptions(
+                farBuildings: widget.farBuildings,
+                effects: widget.effects,
+              ),
             ),
-            network: widget.workers == null
-                ? const VmapNetworkOptions()
-                : VmapNetworkOptions(workers: widget.workers!),
             controller: _controller,
             onCameraMove: _moved,
             onStyleLoaded: () => _mark('style'),

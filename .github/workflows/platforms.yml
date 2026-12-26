@@ -1,0 +1,105 @@
+name: Platforms
+
+# Builds the example and draws a map with it on every platform, each week on
+# the current stable Flutter and on beta, where a change that breaks vmap shows
+# before it reaches a stable release. Run by hand it takes any versions.
+on:
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      flutter:
+        description: A JSON list of channels and versions
+        default: '["stable", "beta", "3.47.1"]'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  draws:
+    strategy:
+      fail-fast: false
+      matrix:
+        flutter: ${{ fromJSON(inputs.flutter || '["stable", "beta"]') }}
+        platform: [linux, windows, macos, ios, android]
+    name: ${{ matrix.platform }} on ${{ matrix.flutter }}
+    runs-on: ${{ matrix.platform == 'windows' && 'windows-latest' || contains('macos ios', matrix.platform) && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: example
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ matrix.flutter == 'beta' && 'beta' || 'stable' }}
+          flutter-version: ${{ !contains('stable beta', matrix.flutter) && matrix.flutter || '' }}
+      - name: What a Linux build needs, a display and a software GPU
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev xvfb libegl1 libgl1-mesa-dri mesa-vulkan-drivers
+      - uses: actions/setup-java@v6
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - run: flutter pub get && dart run tool/build_web_worker.dart
+        working-directory: .
+      - name: The package's own tests
+        if: matrix.platform == 'linux'
+        working-directory: .
+        run: |
+          flutter test
+          flutter test --enable-impeller --enable-flutter-gpu --tags gpu
+
+      - name: Build
+        run: |
+          case "${{ matrix.platform }}" in
+            ios) flutter build ios --release --no-codesign ;;
+            android) flutter build apk --release ;;
+            *) flutter build "${{ matrix.platform }}" --release ;;
+          esac
+
+      - name: Start a simulator
+        if: matrix.platform == 'ios'
+        run: |
+          phone=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone[^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$phone"
+          xcrun simctl bootstatus "$phone"
+          echo "DEVICE=$phone" >> "$GITHUB_ENV"
+      - name: The map draws
+        if: matrix.platform != 'android'
+        run: |
+          run=()
+          if [ "${{ matrix.platform }}" = linux ]; then run=(xvfb-run -a); fi
+          "${run[@]}" flutter test integration_test -d "${DEVICE:-${{ matrix.platform }}}" | tee "$RUNNER_TEMP/draws.txt"
+
+      - name: Let the emulator use the processor
+        if: matrix.platform == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: The map draws on Android
+        if: matrix.platform == 'android'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          working-directory: example
+          script: |
+            bash -o pipefail -c 'flutter test integration_test -d emulator-5554 | tee "$RUNNER_TEMP/draws.txt"' || { adb logcat -d | grep -iE 'flutter|impeller' | grep -A4 ERROR: | cut -c1-400 | head -200; exit 1; }
+
+      - name: What was drawn, beside the run
+        if: always()
+        run: |
+          grep -hoE 'map_draws: .*' "$RUNNER_TEMP/draws.txt" | sed 's/^/::notice::/' || true

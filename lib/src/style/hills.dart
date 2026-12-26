@@ -9,11 +9,11 @@ enum VmapHeights {
   mapbox,
 }
 
-/// Hills for the built in style: the ground is shaded, and rises when the
-/// map tilts, by tiles of heights.
+/// Hills for a style: the ground rises when the map tilts, by tiles of
+/// heights, and the built in style shades it too.
 ///
-/// They come from a server the style asks for nothing else, so the built in
-/// style has no hills until it is given these. Name your own source of
+/// They come from a server the style asks for nothing else, so there are
+/// none until a style is given these. Name your own source of
 /// heights with [tiles]; the default is the open Terrain Tiles data set, read
 /// from Amazon S3.
 @immutable
@@ -27,6 +27,7 @@ class VmapHills {
     this.tileSize = 512,
     this.maxZoom = 13,
     this.raised = true,
+    this.exaggeration,
     this.attribution =
         '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">'
         'Terrain Tiles</a>',
@@ -51,6 +52,20 @@ class VmapHills {
   /// shaded, which takes less memory.
   final bool raised;
 
+  /// How much taller than they are the hills stand. Null is 1.25 for the
+  /// built in style and 1 for others.
+  final double? exaggeration;
+
+  /// The source of the style the heights are read as.
+  Map<String, Object?> get source => {
+    'type': 'raster-dem',
+    'tiles': [tiles],
+    'encoding': heights.name,
+    'tileSize': tileSize,
+    'maxzoom': maxZoom,
+    'attribution': ?attribution,
+  };
+
   /// Whom the heights are credited to, shown with the map's other credits.
   final String? attribution;
 
@@ -62,9 +77,17 @@ class VmapHills {
       other.tileSize == tileSize &&
       other.maxZoom == maxZoom &&
       other.raised == raised &&
+      other.exaggeration == exaggeration &&
       other.attribution == attribution;
 
   @override
-  int get hashCode =>
-      Object.hash(tiles, heights, tileSize, maxZoom, raised, attribution);
+  int get hashCode => Object.hash(
+    tiles,
+    heights,
+    tileSize,
+    maxZoom,
+    raised,
+    exaggeration,
+    attribution,
+  );
 }

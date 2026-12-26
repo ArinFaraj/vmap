@@ -1,0 +1,186 @@
+@Tags(['gpu'])
+library;
+
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/src/gpu/gpu_buffers.dart';
+import 'package:vmap/src/gpu/gpu_map.dart';
+import 'package:vmap/vmap.dart';
+
+import 'support/gpu.dart';
+
+const _summit = LatLng(45.9764, 7.6585);
+const _dim = 256;
+
+/// A tile of heights in Terrarium's encoding: a cone of 3,000 metres about
+/// the middle of the tile, so nowhere on it is flat.
+Future<List<int>> _cone() async {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  final paint = ui.Paint()..isAntiAlias = false;
+  for (var y = 0; y < _dim; y += 2) {
+    for (var x = 0; x < _dim; x += 2) {
+      final far = (Offset(x + 1, y + 1) - const Offset(128, 128)).distance;
+      final v = (3000 - far * 16).clamp(0, 3000).round() + 32768;
+      canvas.drawRect(
+        ui.Rect.fromLTWH(x * 1.0, y * 1.0, 2, 2),
+        paint..color = ui.Color.fromARGB(255, v ~/ 256, v % 256, 0),
+      );
+    }
+  }
+  final image = await recorder.endRecording().toImage(_dim, _dim);
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  return data!.buffer.asUint8List();
+}
+
+Future<ui.Image> _dot() {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawColor(const ui.Color(0xFF00FF00), ui.BlendMode.src);
+  return recorder.endRecording().toImage(12, 12);
+}
+
+/// The middle of what is drawn green, which only the label is.
+Offset? _green(ByteData pixels, int width) {
+  var n = 0, sx = 0.0, sy = 0.0;
+  for (var i = 0; i < pixels.lengthInBytes; i += 4) {
+    if (pixels.getUint8(i + 1) < 200 ||
+        pixels.getUint8(i) > 60 ||
+        pixels.getUint8(i + 2) > 60) {
+      continue;
+    }
+    final at = i ~/ 4;
+    n++;
+    sx += at % width + 0.5;
+    sy += at ~/ width + 0.5;
+  }
+  return n == 0 ? null : Offset(sx / n, sy / n);
+}
+
+void main() {
+  testWidgets(
+    'over raised ground a marker stands where a label of the map does',
+    skip: !hasGpu,
+    (tester) async {
+      HttpOverrides.global = null;
+      final (server, dot, library) = (await tester.runAsync(() async {
+        final cone = await _cone();
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.listen((request) {
+          request.response
+            ..add(cone)
+            ..close();
+        });
+        return (server, await _dot(), (await gpuDevice()).$1);
+      }))!;
+      addTearDown(() => server.close(force: true));
+
+      final controller = VmapController(
+        const VmapCamera(center: _summit, zoom: 11, pitch: 60, bearing: 40),
+      );
+      addTearDown(controller.dispose);
+      final shot = GlobalKey();
+      for (final place in const [
+        LatLng(45.985, 7.70),
+        LatLng(45.95, 7.62),
+        LatLng(46.01, 7.66),
+      ]) {
+        final engine = VmapEngine(
+          style: VmapStyle.json(
+            const {
+              'version': 8,
+              'sources': <String, Object?>{},
+              'layers': [
+                {
+                  'id': 'land',
+                  'type': 'background',
+                  'paint': {'background-color': '#999999'},
+                },
+              ],
+            },
+            hills: VmapHills(
+              tiles: 'http://127.0.0.1:${server.port}/{z}/{x}/{y}.png',
+              attribution: null,
+            ),
+          ),
+          data: [
+            VmapData.json(
+              sources: {
+                'mine': {
+                  'type': 'geojson',
+                  'data': {
+                    'type': 'Feature',
+                    'properties': const <String, Object?>{},
+                    'geometry': {
+                      'type': 'Point',
+                      'coordinates': [place.longitude, place.latitude],
+                    },
+                  },
+                },
+              },
+              layers: const [
+                {
+                  'id': 'mine',
+                  'type': 'symbol',
+                  'source': 'mine',
+                  'layout': {
+                    'icon-image': 'dot',
+                    'icon-allow-overlap': true,
+                    'icon-ignore-placement': true,
+                  },
+                },
+              ],
+              images: {'dot': VmapImage(dot)},
+            ),
+          ],
+
+          debugRenderer: GpuMap.withShaders(library, GpuHeap()),
+        );
+        addTearDown(engine.dispose);
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: shot,
+            child: Vmap(
+              controller: controller,
+              engine: engine,
+              attribution: false,
+              markers: [
+                VmapMarker(
+                  point: place,
+                  width: 4,
+                  height: 4,
+                  child: const SizedBox(key: ValueKey('marker')),
+                ),
+              ],
+            ),
+          ),
+        );
+        Offset? label;
+        for (var i = 0; i < 60; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        final box =
+            shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        await tester.runAsync(() async {
+          final image = await box.toImage();
+          label = _green((await image.toByteData())!, image.width);
+        });
+        final marker = tester.getCenter(find.byKey(const ValueKey('marker')));
+        expect(controller.engine!.drawingWith, VmapRenderer.gpu);
+        expect(label, isNotNull);
+        final flat = controller.camera;
+        expect((marker - label!).distance, lessThan(1), reason: '$place $flat');
+        final read = controller.toLatLng(marker)!;
+        expect(read.latitude, closeTo(place.latitude, 2e-4));
+        expect(read.longitude, closeTo(place.longitude, 2e-4));
+      }
+    },
+  );
+}

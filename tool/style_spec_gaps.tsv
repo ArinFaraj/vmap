@@ -13,7 +13,6 @@ $root.bearing	unused	the app sets the camera
 $root.pitch	unused	the app sets the camera
 $root.roll	unused	the app sets the camera
 $root.name	unused	only names the style
-metadata	unused	notes for editors
 font-faces	missing	text is shaped from the app's fonts or the style's glyph ranges
 ambient-color	missing	light on faces turned away from the light
 ambient-intensity	missing	light on faces turned away from the light

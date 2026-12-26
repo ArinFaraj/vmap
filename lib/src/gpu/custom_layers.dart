@@ -16,6 +16,8 @@ import 'gpu_device.dart';
 class CustomLayers {
   final Map<VmapCustomLayer, _State> _held = Map.identity();
 
+  void Function(Object error)? _fail;
+
   /// Whether a layer is still loading.
   bool get loading => _held.values.contains(_State.loading);
 
@@ -34,6 +36,7 @@ class CustomLayers {
     required void Function() onReady,
   }) {
     if (f.custom.isEmpty && _held.isEmpty) return null;
+    _fail = device.fail;
     final wanted = Set<VmapCustomLayer>.identity()..addAll(f.custom);
     for (final layer in [..._held.keys]) {
       if (!wanted.contains(layer)) _unload(layer);
@@ -90,7 +93,7 @@ class CustomLayers {
       bool current() => identical(_tokens[layer], token);
       loading.then(
         (_) {
-          if (!current()) return layer.unload();
+          if (!current()) return _letGo(layer);
           loaded();
           ready();
         },
@@ -109,7 +112,17 @@ class CustomLayers {
 
   void _unload(VmapCustomLayer layer) {
     _tokens[layer] = null;
-    if (_held.remove(layer) != _State.loading) layer.unload();
+    if (_held.remove(layer) != _State.loading) _letGo(layer);
+  }
+
+  /// One that failed to load may lack what it would let go of, and throw: the
+  /// map draws on all the same.
+  void _letGo(VmapCustomLayer layer) {
+    try {
+      layer.unload();
+    } catch (error) {
+      _fail?.call(error);
+    }
   }
 
   /// Runs [draw]. A layer that throws is reported once and left out from then

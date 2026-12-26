@@ -481,7 +481,7 @@ class TileBuilder {
           priority: base + (symbol.build.sortKey == null ? 50 : order),
           text: text,
           spacing: spacing,
-          labelLength: _measure.textEms(symbol, text, format, size) * em,
+          labelLength: _measure.textEms(symbol, text, format, size, true) * em,
           em: em,
           maxBend: symbol.maxBend ?? math.pi / 4,
           props: carried,
