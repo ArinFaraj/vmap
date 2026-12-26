@@ -528,26 +528,36 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   /// Gives a tap to the data whose layer is topmost under it, else to the
   /// map.
   Future<void> _dataTap(LatLng point) async {
-    final features = await _c.featuresAt(
-      point,
-      layers: [
-        for (final d in widget.data)
-          if (d.onTap != null)
-            for (final layer in d.layers)
-              if (layer['id'] case final String id) id,
-      ],
-    );
+    // A feature found is one of the data asked about, which may have changed
+    // by the time the answer is here.
+    final byLayer = {
+      for (final d in widget.data)
+        if (d.onTap != null)
+          for (final layer in d.layers)
+            if (layer['id'] case final String id) id: d,
+    };
+    final features = await _c.featuresAt(point, layers: [...byLayer.keys]);
     if (!mounted) return;
     for (final feature in features) {
       for (final id in feature.layers) {
-        for (final d in widget.data) {
-          final onTap = d.onTap;
-          if (onTap == null || !d.layers.any((l) => l['id'] == id)) continue;
-          return onTap(feature, point);
-        }
+        final data = byLayer[id];
+        if (data == null) continue;
+        data.onTap!(feature, point);
+        if (data.zoomsTo(feature)) await _comeApart(feature);
+        return;
       }
     }
     _mapTap(point);
+  }
+
+  /// Moves the camera to where the cluster [feature] comes apart.
+  Future<void> _comeApart(VmapFeature feature) async {
+    final id = feature.properties['cluster_id'];
+    final at = feature.geometry.firstOrNull?.firstOrNull;
+    if (id is! int || at == null) return;
+    final zoom = await _c.clusterExpansionZoom(feature.source, id);
+    if (!mounted || zoom == null) return;
+    await _c.easeTo(_c.camera.copyWith(center: at, zoom: zoom));
   }
 
   Future<void> _featureTap(LatLng point) async {

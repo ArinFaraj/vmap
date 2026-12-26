@@ -1,7 +1,8 @@
 /// Holds vmap to every name in the MapLibre style spec: each one is read
 /// somewhere in lib, or listed in tool/style_spec_gaps.tsv with why not. A
 /// name counts as read when lib holds it as a string, so it cannot tell a
-/// name read well from one read badly.
+/// name read well from one read badly. Generated files do not count: they
+/// are written from the spec itself.
 ///
 ///     dart run tool/check_spec.dart [version]
 ///
@@ -9,19 +10,22 @@
 /// `latest` checks the newest on npm.
 library;
 
-import 'dart:convert';
 import 'dart:io';
 
+import 'style_spec.dart';
+
 Future<void> main(List<String> args) async {
-  final tool = File.fromUri(Platform.script).parent.path;
-  final version = args.isNotEmpty
-      ? args.first
-      : File('$tool/style_spec_version.txt').readAsStringSync().trim();
-  final spec = await _fetch(version);
+  final version = args.isNotEmpty ? args.first : pinnedStyleSpec();
+  final spec = await fetchStyleSpec(version);
   final names = _names(spec);
   final source = [
-    for (final file in Directory('$tool/../lib').listSync(recursive: true))
-      if (file is File && file.path.endsWith('.dart')) file.readAsStringSync(),
+    for (final file in Directory(
+      '$toolFolder/../lib',
+    ).listSync(recursive: true))
+      if (file is File &&
+          file.path.endsWith('.dart') &&
+          !file.path.endsWith('.g.dart'))
+        file.readAsStringSync(),
   ].join('\n');
   final endings = {
     for (final m in RegExp(
@@ -37,10 +41,7 @@ Future<void> main(List<String> args) async {
             endings.contains(name.substring(type.length)),
       );
 
-  final gaps = {
-    for (final line in File('$tool/style_spec_gaps.tsv').readAsLinesSync())
-      if (line.contains('\t')) line.split('\t').first,
-  };
+  final gaps = styleSpecGaps();
   bool listed(String name, String place) =>
       gaps.contains(name) ||
       gaps.contains('$place.$name') ||
@@ -87,10 +88,10 @@ Map<String, Set<String>> _names(Map<String, Object?> spec) {
         key.startsWith(RegExp('source_|layout_|paint_')),
   );
   for (final group in groups) {
-    for (final MapEntry(key: name, :value) in _map(spec[group]).entries) {
+    for (final MapEntry(key: name, :value) in jsonMap(spec[group]).entries) {
       if (name == '*') continue;
       add(name, group);
-      final values = _map(value)['values'];
+      final values = jsonMap(value)['values'];
       if (values is Map) {
         for (final v in values.keys) {
           add('$v', 'value of $name');
@@ -98,54 +99,16 @@ Map<String, Set<String>> _names(Map<String, Object?> spec) {
       }
     }
   }
-  for (final name in _map(_map(spec['expression_name'])['values']).keys) {
+  for (final name in jsonMap(jsonMap(spec['expression_name'])['values']).keys) {
     add(name, 'expression');
   }
-  for (final name in _map(_map(spec['interpolation_name'])['values']).keys) {
+  for (final name in jsonMap(
+    jsonMap(spec['interpolation_name'])['values'],
+  ).keys) {
     add(name, 'interpolation');
   }
-  for (final name in _map(_map(spec['filter_operator'])['values']).keys) {
+  for (final name in jsonMap(jsonMap(spec['filter_operator'])['values']).keys) {
     add(name, 'filter');
   }
   return names;
-}
-
-Map<String, Object?> _map(Object? value) =>
-    value is Map<String, Object?> ? value : const {};
-
-/// The spec's latest.json, out of its npm package.
-Future<Map<String, Object?>> _fetch(String version) async {
-  const registry =
-      'https://registry.npmjs.org/@maplibre/maplibre-gl-style-spec';
-  final about = jsonDecode(utf8.decode(await _get('$registry/$version')));
-  final tar = gzip.decode(
-    await _get(_map(_map(about)['dist'])['tarball']! as String),
-  );
-  for (var at = 0; at + 512 <= tar.length && tar[at] != 0;) {
-    final header = tar.sublist(at, at + 512);
-    String field(int from, int length) => ascii.decode(
-      header.sublist(from, from + length).takeWhile((c) => c != 0).toList(),
-    );
-    final size = int.parse(field(124, 12).trim(), radix: 8);
-    if (field(0, 100) == 'package/dist/latest.json') {
-      return _map(
-        jsonDecode(utf8.decode(tar.sublist(at + 512, at + 512 + size))),
-      );
-    }
-    at += 512 + (size + 511) ~/ 512 * 512;
-  }
-  throw StateError('no dist/latest.json in $version');
-}
-
-Future<List<int>> _get(String url) async {
-  final client = HttpClient()..findProxy = HttpClient.findProxyFromEnvironment;
-  try {
-    final response = await (await client.getUrl(Uri.parse(url))).close();
-    if (response.statusCode != 200) {
-      throw HttpException('${response.statusCode}', uri: Uri.parse(url));
-    }
-    return [for (final chunk in await response.toList()) ...chunk];
-  } finally {
-    client.close();
-  }
 }
