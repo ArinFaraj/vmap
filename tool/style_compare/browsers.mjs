@@ -42,8 +42,10 @@ const scenes = [
   {name: 'tilted', as: 'reopened', act: reopens},
 ];
 
-// Flutter says so of a page's element that went while its frame was drawn.
-const harmless = /^warn: Cannot render platform views/;
+// What Flutter's own renderer in Chrome says now and then: of a page's element
+// that went while its frame was drawn, and in about one start in 25, on a worker
+// it has not made yet. The map draws all the same.
+const harmless = /^warn: Cannot render platform views|'postMessage'\) at \S+\/skwasm\.js/;
 
 // ---- browsers
 
