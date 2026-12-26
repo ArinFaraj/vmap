@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Opens the map in several browsers, scene by scene: the built in style by day
-# and by night, flat, tilted, with hills and as a globe, layers of an app's own,
+# and by night, flat, tilted, with hills, from above and as a globe, layers of an app's own,
 # routes, models, data, controls, gestures, a lost WebGL context, and a map
 # closed and opened again. Fails on any error in the console, on a picture far
 # from the first browser's, and on a gesture or a tap that does nothing.

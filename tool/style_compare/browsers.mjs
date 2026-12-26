@@ -27,10 +27,12 @@ const scenes = [
   {name: 'flat'}, {name: 'flat', night: 1},
   {name: 'tilted'}, {name: 'tilted', night: 1},
   {name: 'hills'}, {name: 'hills', night: 1},
+  {name: 'above'}, {name: 'above', night: 1},
   {name: 'globe'}, {name: 'globe', night: 1},
   {name: 'box'}, {name: 'moving'}, {name: 'models'},
   {name: 'data', act: tapsData}, {name: 'controls', act: turnsNorth},
   {name: 'two'},
+  {name: 'play', act: plays},
   {name: 'flat', as: 'gestures', act: gestures},
   {name: 'tilted', as: 'lost', act: losesContext},
   {name: 'tilted', as: 'reopened', act: reopens},
@@ -303,6 +305,17 @@ async function losesContext(b) {
   await rests(b);
   const live = await b.run('seen.map.filter((c) => !c.isContextLost()).length');
   check(live === 1, `${live} contexts draw the map after its own was lost`);
+}
+
+// Flies from hills to a city, the globe and back while markers come and go.
+async function plays(b) {
+  await rests(b);
+  await b.run('vmapAsk("play")');
+  const end = Date.now() + 90000;
+  while (await b.run('vmapAsk("played")') !== 'true') {
+    check(Date.now() < end, 'the flight did not end');
+    await wait(300);
+  }
 }
 
 async function reopens(b) {
