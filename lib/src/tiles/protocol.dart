@@ -371,10 +371,11 @@ sealed class WorkerReply {
     return switch (wire[1]) {
       'built' => TileBuilt(job, BuiltTile.fromMessage(body! as List<Object?>)),
       'failed' => switch (body! as List) {
-        [final String message, final bool corrupt] => TileNotBuilt(
-          job,
-          TileFailure(message, corrupt: corrupt),
-        ),
+        [final String message, final bool corrupt, final bool unanswered] =>
+          TileNotBuilt(
+            job,
+            TileFailure(message, corrupt: corrupt, unanswered: unanswered),
+          ),
         _ => throw FormatException('A failure the worker cannot send: $body'),
       },
       'found' => FeaturesFound(job, [
@@ -492,10 +493,17 @@ final class TileBuilt extends TileOutcome {
 /// A [corrupt] tile's data could not be read, so asking for it again soon
 /// will not help.
 final class TileFailure {
-  const TileFailure(this.message, {required this.corrupt});
+  const TileFailure(
+    this.message, {
+    required this.corrupt,
+    this.unanswered = false,
+  });
 
   final String message;
   final bool corrupt;
+
+  /// No server answered, as without a network.
+  final bool unanswered;
 
   @override
   String toString() => message;
@@ -510,7 +518,7 @@ final class TileNotBuilt extends TileOutcome {
   List<Object?> toWire() => [
     job,
     'failed',
-    [failure.message, failure.corrupt],
+    [failure.message, failure.corrupt, failure.unanswered],
   ];
 }
 

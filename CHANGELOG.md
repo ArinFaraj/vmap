@@ -33,14 +33,16 @@ after this one.
   drags the map. The user and the app can zoom, turn and tilt meanwhile.
 - `VmapLimits(bounds:)` keeps the map inside an area.
 - `initialBounds`, or `fitBounds` on a controller not yet on a map, opens the
-  map on an area.
+  map on an area, with `initialPadding` around it. A controller made without a
+  camera opens where the map's `initialCamera` or `initialBounds` says.
 - `flyTo`, `easeTo` and `fitBounds` answer whether the move arrived.
 - `onCameraMoveStarted` and `controller.moveReason` say whether the user or the
   app moves the map.
 - `statusBuilder` covers the map while it loads and hears what is in the way,
   and `controller.retry()` asks again. It replaces `loadingBuilder`.
 - Mistakes in the app's own layers and edits reach `onError` once, with the
-  `layer` and `source`. `VmapError.willRetry` says whether the map asks again.
+  `layer` and `source`, as does a state for a feature without an id.
+  `VmapError.willRetry` says whether the map asks again.
 - Markers stand on raised ground and on the globe, and one behind a hill shows
   as a trace. They take `onTap`, and `VmapMarker.fitted` is as large as its
   child.
@@ -65,6 +67,8 @@ after this one.
   draws from it without a network. It replaces `controller.downloadRegion`.
 - Where a tile cannot be had, the tile over it is asked for and drawn enlarged,
   so a region also shows closer than its `maxZoom`.
+- Without a network `onError` hears once of tiles that are not on the device, and
+  nothing of a source that is. It heard of each tile.
 - The disk cache drops what was used longest ago past `VmapCache.maxBytes`,
   256 MB unless set.
 - All sources of a map share `VmapConfig.workers` isolates. New GeoJSON data

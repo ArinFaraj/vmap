@@ -52,12 +52,16 @@ enum VmapMoveReason {
 /// Moves a [Vmap] and reads where it looks. Give one to a [Vmap] to move
 /// it from code; a map without one makes its own.
 class VmapController extends ChangeNotifier {
-  /// A controller starting at [camera].
-  VmapController([
-    VmapCamera camera = const VmapCamera(center: LatLng(0, 0), zoom: 1),
-  ]) : _camera = camera;
+  /// A controller starting at [camera], or where the map it is given to
+  /// opens.
+  VmapController([VmapCamera? camera])
+    : _camera = camera ?? const VmapCamera(center: LatLng(0, 0), zoom: 1),
+      _unplaced = camera == null;
 
   VmapCamera _camera;
+
+  /// Whether nothing has said yet where the camera is.
+  bool _unplaced;
   _Motion? _motion;
 
   /// Where the animation under way left the camera on its last frame, and
@@ -246,6 +250,7 @@ class VmapController extends ChangeNotifier {
 
   void _set(VmapCamera to, VmapMoveReason reason) {
     _opening = null;
+    _unplaced = false;
     final clamped = _allowed(to);
     final now = _clock.elapsedMicroseconds;
     _samples.add((now, clamped));
@@ -583,6 +588,24 @@ extension VmapControllerHost on VmapController {
     _halt(quietly: true);
     _ticker = null;
     _engine = null;
+  }
+
+  /// Opens the map at [to], or on [bounds] inside [padding], unless the
+  /// controller has a place of its own already.
+  void openAt(
+    VmapCamera to, {
+    VmapBounds? bounds,
+    EdgeInsets padding = EdgeInsets.zero,
+  }) {
+    if (!_unplaced) return;
+    _unplaced = false;
+    final before = _camera;
+    _camera = to;
+    if (bounds != null) {
+      _camera = cameraFor(bounds, padding: padding);
+      _opening = (bounds: bounds, padding: padding, maxZoom: null);
+    }
+    if (_camera != before) _afterFrame(_told);
   }
 
   /// Notes the map's [size]. It may turn out where the camera opens, or
