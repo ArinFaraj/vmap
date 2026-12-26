@@ -1,0 +1,30 @@
+name: vmap_scene
+description: >-
+  glTF models on vmap's maps: cars, trees and towers that buildings hide and
+  that hide what is behind them, lit by the map's own light.
+version: 0.1.0
+publish_to: none
+repository: https://github.com/ArinFaraj/vmap/tree/main/vmap_scene
+issue_tracker: https://github.com/ArinFaraj/vmap/issues
+
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+  flutter: ">=3.47.1"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_gpu_shaders: ^0.5.2
+  hooks: ^2.0.0
+  vector_math: ^2.2.0
+  vmap:
+    path: ..
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  assets:
+    - build/shaderbundles/vmap_scene.shaderbundle

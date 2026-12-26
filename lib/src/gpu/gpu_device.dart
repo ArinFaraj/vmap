@@ -1,3 +1,4 @@
+import '../moving/pipelines.dart';
 import '../tiles/tiles.dart' show TileDraw;
 import 'gpu_buffers.dart';
 import 'gpu_pipelines.dart';
@@ -50,6 +51,9 @@ class GpuDevice {
   final GroundHeights heights = GroundHeights();
   late final LineRamps ramps = LineRamps(fail);
   late final SpriteTextures sprites = SpriteTextures(ramps, fail);
+
+  /// What routes and moving things draw with, made with the first of them.
+  late final MovingPipelines moving = MovingPipelines(pipelines.shader);
   late final LayerSlots paints = LayerSlots(ramps, sprites);
 
   /// The format a frame is drawn in.

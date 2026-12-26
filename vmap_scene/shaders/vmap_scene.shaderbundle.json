@@ -1,0 +1,8 @@
+{
+  "ModelVertex": {"type": "vertex", "file": "shaders/model.vert"},
+  "ModelFragment": {"type": "fragment", "file": "shaders/model.frag"},
+  "FallVertex": {"type": "vertex", "file": "shaders/fall.vert"},
+  "FallFragment": {"type": "fragment", "file": "shaders/fall.frag"},
+  "ShadowVertex": {"type": "vertex", "file": "shaders/shadow.vert"},
+  "ShadowFragment": {"type": "fragment", "file": "shaders/shadow.frag"}
+}
