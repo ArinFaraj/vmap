@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -9,6 +10,7 @@ import 'package:vmap/src/labels/label_state.dart';
 import 'package:vmap/src/labels/labels.dart';
 import 'package:vmap/src/labels/text_style.dart';
 import 'package:vmap/src/style/style_model.dart';
+import 'package:vmap/src/text/glyphs/glyph_layout.dart';
 import 'package:vmap/src/tiles/built_tile.dart';
 
 const _size = ui.Size(400, 400);
@@ -194,6 +196,64 @@ void main() {
     expect(pending, isFalse);
     expect(engine.placedKeys, {'high'});
   });
+
+  for (final fonts in [false, true]) {
+    test(
+      'names take a new colour and halo, ${fonts ? 'ours' : "Flutter's"}',
+      () {
+        List<SymbolLayer> inked(String color, String halo) =>
+            StyleSheet.compile({
+              'version': 8,
+              'sources': {
+                'places': {
+                  'type': 'vector',
+                  'url': 'https://example.org/planet',
+                },
+              },
+              'layers': [
+                {
+                  'id': 'names',
+                  'type': 'symbol',
+                  'source': 'places',
+                  'source-layer': 'place',
+                  'layout': {
+                    'text-field': ['get', 'name'],
+                    'text-size': 14,
+                  },
+                  'paint': {
+                    'text-color': color,
+                    'text-halo-color': halo,
+                    'text-halo-width': 1,
+                  },
+                },
+              ],
+            }).symbols;
+        final engine = _engine()
+          ..symbols = inked('#000000', '#ffffff')
+          ..first = true;
+        if (fonts) {
+          engine.glyphs.useFonts(
+            GlyphFonts([
+              File('assets/fonts/Vazirmatn-Variable.ttf').readAsBytesSync(),
+            ]),
+          );
+        }
+        final names = [_place('a', 100, 200), _place('b', 300, 200)];
+        void settle() {
+          for (var i = 0; _paint(engine, names) && i < 60; i++) {}
+        }
+
+        settle();
+        const day = (0xFF000000, 0xFFFFFFFF), night = (0xFFFFFFFF, 0xFF112233);
+        expect(engine.shownInks, {'a': day, 'b': day});
+        engine
+          ..symbols = inked('#ffffff', '#112233')
+          ..restyle();
+        settle();
+        expect(engine.shownInks, {'a': night, 'b': night});
+      },
+    );
+  }
 
   test('the first picture shows its labels in full at once', () {
     final engine = _engine()..first = true;

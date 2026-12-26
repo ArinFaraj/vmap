@@ -346,6 +346,14 @@ class LabelEngine {
       if (st.opacity > 0) st.candidate.key,
   };
 
+  /// The colour and halo of the text of each label showing, by its key.
+  @visibleForTesting
+  Map<String, (int, int?)> get shownInks => {
+    for (final st in _live)
+      if (st.sprite case final sprite?)
+        st.candidate.key: (sprite.ink.$1, sprite.ink.$2),
+  };
+
   /// The state [c] carries on from. A key names a text in a coarse cell of
   /// the world, so a place keeps its state as it shifts a little between
   /// zoom levels; within the cell, states are told apart by distance, as
@@ -581,7 +589,9 @@ class LabelEngine {
     if (dressing) _undressed = false;
     for (final st in dressing ? _frameStates : const <LabelState>[]) {
       if (st.sprite?.dropped ?? false) {
-        st.sprite = _sprites[_style.spriteKey(st)];
+        st
+          ..sprite = _sprites[_style.spriteKey(st)]
+          ..resize = false;
       }
       if (!st.placed || st.seenPass < _pass) continue;
       if (!st.candidate.hasText || !st.showText) continue;
@@ -1094,6 +1104,15 @@ class LabelEngine {
     _textLayer = LabelOrder.layerOf(st.candidate);
   }
 
+  /// Gives [sprite], shared by the labels of [c]'s text, the ink its layer
+  /// has at [styleZoom]. False when it has to be drawn anew for that.
+  bool _inked(LabelSprite sprite, LabelCandidate c, double styleZoom) {
+    final ink = _style.sharedInk(c, styleZoom);
+    if (ink == null || ink == sprite.ink) return true;
+    _held = false;
+    return sprite.recolour(ink);
+  }
+
   /// Gives [st] the sprite [cached], else one drawn now for [key] at
   /// [zoom]; false while its glyph ranges are on their way, whose arrival
   /// repaints. A label given its sprite is placed again at its real size,
@@ -1105,6 +1124,7 @@ class LabelEngine {
     double zoom,
     int background,
   ) {
+    if (cached != null && !_inked(cached, st.candidate, zoom)) cached = null;
     final sprite = cached ?? _rasterize(st, zoom, background);
     if (sprite == null) return false;
     if (st.sprite == null && st.opacity == 0) {
@@ -1559,7 +1579,9 @@ class LabelEngine {
       ..placedSize = fontSize
       ..moveX = 0
       ..moveY = 0;
-    st.resize = sprite is GlyphSprite
+    st.resize = sprite != null && !_inked(sprite, c, styleZoom)
+        ? true
+        : sprite is GlyphSprite
         ? false
         : _zooming
         ? st.scale < 0.7 || st.scale > 1.4
@@ -1680,9 +1702,7 @@ class LabelEngine {
         color: color,
         halo: halo,
         haloWidth: haloWidth,
-        haloBlur: symbol == null
-            ? 0.0
-            : math.max(0.0, asNumber(symbol.haloBlur(_style.context)) ?? 0),
+        haloBlur: symbol == null ? 0.0 : _style.haloBlur(symbol),
         weight: weight,
         italic: symbol?.italic ?? false,
         letterSpacing: letterSpacing,
