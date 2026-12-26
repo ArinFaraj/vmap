@@ -8,6 +8,7 @@ import 'occlusion.dart' show RoofUnder;
 import 'sdf_text.dart';
 import '../style/pins.dart';
 import '../style/sprites.dart';
+import '../text/glyphs/maplibre_shaping.dart' show allowsVerticalText;
 import '../tiles/built_tile.dart';
 
 /// A label a tile or a marker offers, which the label engine may place.
@@ -52,6 +53,9 @@ sealed class LabelCandidate {
   Object? sizeLayer;
 
   late final bool hasText = text.isNotEmpty;
+
+  /// Whether some of the text stands upright when written downwards.
+  late final bool mayRunDown = allowsVerticalText(text);
 
   /// Whether the text reads right to left, so its first letter is at its
   /// right edge.
@@ -293,6 +297,9 @@ class LabelState {
   double angle = 0;
   double screenAngle = 0;
 
+  /// Where the first and last letters of a bent name lie on the map.
+  double headX = 0, headY = 0, tailX = 0, tailY = 0;
+
   /// How far it is to fade, set as a placement ends and as the zoom passes
   /// an edge of its layer's.
   double target = 0;
@@ -404,6 +411,10 @@ class LabelState {
   bool drawnByKey = false;
   bool drawnByScreenY = false;
 
+  /// Whether it may lie over others of its layer and is drawn over those of
+  /// a lower sort key, halo and all.
+  bool layered = false;
+
   /// Its layer's `text-keep-upright`, for a name along a road.
   bool keepUpright = true;
 
@@ -413,7 +424,8 @@ class LabelState {
   /// Its icon drawn lying on the ground of a tilted map.
   bool iconOnGround = false;
 
-  /// Written down the page, in the vertical writing mode.
+  /// Written down the page, in the vertical writing mode: a point's text, or
+  /// a name along a line steep on the screen.
   bool vertical = false;
 
   /// Whether the glyph ranges its text is drawn from have been asked for.
@@ -482,6 +494,6 @@ class LabelState {
     }
     final long = widest * fontSize;
     final across = (1.35 + (lines - 1) * 1.2) * fontSize;
-    return vertical ? (across, long) : (long, across);
+    return vertical && candidate.road == null ? (across, long) : (long, across);
   }
 }

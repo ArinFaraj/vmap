@@ -110,3 +110,9 @@ class GlyphRanges implements PbfGlyphs {
     _net?.close();
   }
 }
+
+final _unseen = RegExp(r'[\s\p{C}\p{M}\p{Z}]', unicode: true);
+
+/// Whether character [c] is a letter or sign of its own: no space, control
+/// or mark, which a font may well leave out.
+bool standsAlone(int c) => !_unseen.hasMatch(String.fromCharCode(c));
