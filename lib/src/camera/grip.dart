@@ -59,6 +59,18 @@ class CameraGrip {
       final hold = ((globe.facing(place.x, place.y) - 0.1) / (_square - 0.1))
           .clamp(0.0, 1.0);
       if (hold == 0) return next;
+      final seen = _see(next), then = seen.view;
+      if (then.globe == null) {
+        final height = seen.heightAt(place.x, place.y);
+        final b = then.grip(about.dx, about.dy, height);
+        final x = place.x - b.x / then.worldSize;
+        final y = place.y - b.y / then.worldSize;
+        return cameraMovedTo(
+          next,
+          next.worldX + (x - x.roundToDouble()) * hold,
+          next.worldY + y * hold,
+        );
+      }
       final to = _placing(next, place, about);
       if (to == null) return next;
       return _GlobeTurn.between(next, to).applied(next, _see(next), hold);

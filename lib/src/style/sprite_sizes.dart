@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../net/net.dart';
+import 'sign_shapes.dart';
 
 /// The size each image of the style's sprite [sheets] is drawn at, in
 /// logical pixels, by its name: the prefix of its sheet and its own name.
@@ -13,6 +14,13 @@ Future<Map<String, (double, double)>> spriteSizes(
 ) async {
   final out = <String, (double, double)>{};
   for (final (prefix, url) in sheets) {
+    if (url == builtInSigns) {
+      const side = SignShapes.cell + 0.0;
+      for (final name in SignShapes.places.keys) {
+        out['$prefix$name'] = (side, side);
+      }
+      continue;
+    }
     final query = url.indexOf('?');
     final stem = query < 0 ? url : url.substring(0, query);
     final tail = query < 0 ? '' : url.substring(query);

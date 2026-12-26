@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'expr.dart' show imageChoice;
 import '../net/net.dart' show cacheKey;
 import '../platform.dart';
+import 'sign_shapes.dart';
 
 /// A picture of the app's own for the style to draw by name, as an icon or
 /// a pattern, as if it were in the style's sprite sheet.
@@ -225,6 +226,7 @@ class SpriteSheet {
     Map<String, String> headers = const {},
     double? pixelRatio,
   }) async {
+    if (url == builtInSigns) return _signs();
     final ratio =
         pixelRatio ??
         ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ??
@@ -261,6 +263,46 @@ class SpriteSheet {
       cacheDirectory,
     );
     return fetched == null ? null : _decode(fetched.$1, fetched.$2);
+  }
+
+  /// The road sign and place icons that come with the package.
+  static Future<SpriteSheet> _signs() async {
+    const side = SignShapes.cell * SignShapes.ratio + 0.0;
+    const middle = side / 2;
+    const flat = SignShapes.plateX - SignShapes.plateCorner;
+    final image = await imageFromRgba(
+      SignShapes.draw(),
+      SignShapes.width,
+      SignShapes.height,
+      readable: true,
+    );
+    return SpriteSheet(image, {
+      for (final MapEntry(key: name, value: (x, y))
+          in SignShapes.places.entries)
+        name: SpriteImage(
+          ui.Rect.fromLTWH(x * side, y * side, side, side),
+          side / SignShapes.ratio,
+          side / SignShapes.ratio,
+          SignShapes.ratio + 0.0,
+          sdf: true,
+          stretchX: name == SignShapes.road
+              ? const [
+                  (
+                    middle - flat * SignShapes.ratio,
+                    middle + flat * SignShapes.ratio,
+                  ),
+                ]
+              : null,
+          content: name == SignShapes.road
+              ? const [
+                  middle - SignShapes.plateX * SignShapes.ratio,
+                  middle - SignShapes.plateY * SignShapes.ratio,
+                  middle + SignShapes.plateX * SignShapes.ratio,
+                  middle + SignShapes.plateY * SignShapes.ratio,
+                ]
+              : null,
+        ),
+    });
   }
 
   static Future<(String, Uint8List)?> _download(

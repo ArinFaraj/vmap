@@ -98,6 +98,37 @@ void main() {
     expect(GroundView(view).showing(0.62, y), 1);
   });
 
+  test('a rolled map of any shape finds its ground', () {
+    for (final (width, height) in [
+      (1200.0, 30.0),
+      (900.0, 1.5),
+      (0.5, 700.0),
+      (0.3, 0.3),
+      (800.0, 600.0),
+    ]) {
+      for (var pitch = 5.0; pitch <= 85; pitch += 5) {
+        for (var roll = -180.0; roll <= 180; roll += 7.5) {
+          for (final beyond in [0.0, 200.0]) {
+            final corners = MapView(
+              centerX: 0.62,
+              centerY: 0.39,
+              zoom: 13,
+              width: width,
+              height: height,
+              pitch: pitch,
+              roll: roll,
+            ).ground(beyond: beyond);
+            expect(
+              corners.every((c) => c.x.isFinite && c.y.isFinite),
+              isTrue,
+              reason: '$width by $height, pitch $pitch, roll $roll',
+            );
+          }
+        }
+      }
+    }
+  });
+
   test('a globe turning flat puts places where the shaders draw them', () {
     MapView view(double globeness, double roll) => MapView(
       centerX: 0.55,
