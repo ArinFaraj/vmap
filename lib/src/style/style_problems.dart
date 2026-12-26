@@ -70,7 +70,7 @@ List<VmapError> styleProblems(
       ]) {
         if (layer[part] case final Map<Object?, Object?> set) {
           for (final name in set.keys) {
-            if (!_has(known, name)) {
+            if (!_has(known, name, part)) {
               report('A $type layer has no $part "$name"', layer: id);
             }
           }
@@ -93,7 +93,7 @@ List<VmapError> styleProblems(
       'paint' => names.paint,
       _ => null,
     };
-    if (known != null && !_has(known, edit.name)) {
+    if (known != null && !_has(known, edit.name, edit.part)) {
       report('A $type layer has no ${edit.part} "${edit.name}"', layer: id);
     }
   }
@@ -102,8 +102,15 @@ List<VmapError> styleProblems(
 
 String? _text(Object? value) => value is String ? value : null;
 
-bool _has(String names, Object? name) =>
-    '$name'.startsWith('vmap:') || ' $names '.contains(' $name ');
+bool _has(String names, Object? name, String part) {
+  var asked = '$name';
+  if (asked.startsWith('vmap:')) return true;
+  const timing = '-transition';
+  if (part == 'paint' && asked.endsWith(timing)) {
+    asked = asked.substring(0, asked.length - timing.length);
+  }
+  return ' $names '.contains(' $asked ');
+}
 
 /// The properties of each type of layer in version 27.7.0 of the MapLibre
 /// style spec. One text for each, as `tool/check_spec.dart` takes a name in
