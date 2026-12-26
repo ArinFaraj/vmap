@@ -10,12 +10,26 @@ const _path = [
 ];
 
 /// A line through places of the app's own, with the map opening on it.
-class RouteSample extends StatelessWidget {
+class RouteSample extends StatefulWidget {
   const RouteSample({super.key});
 
   @override
+  State<RouteSample> createState() => _RouteSampleState();
+}
+
+class _RouteSampleState extends State<RouteSample> {
+  final _controller = VmapController()
+    ..fitBounds(VmapBounds.around(_path), padding: const EdgeInsets.all(48));
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => Vmap(
-    initialBounds: VmapBounds.around(_path),
+    controller: _controller,
     data: [
       VmapData.json(
         sources: {

@@ -254,6 +254,7 @@ void main() {
             config: _canvas,
             style: _land,
             initialBounds: _city,
+            onCameraMoveStarted: (_) => fail('nobody moved the map'),
             onCameraMove: moves.add,
           ),
         ),
