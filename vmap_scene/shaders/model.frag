@@ -4,12 +4,15 @@ in vec3 v_sun;
 in vec3 v_up;
 in vec2 v_uv;
 in vec4 v_color;
+in float v_height;
 
 uniform SceneInfo {
   // Linear light: the sun's, the sky's and what the ground throws back.
   vec4 sun_light;
   vec4 sky_light;
   vec4 ground_light;
+  // The lamps of the street, which light what is low.
+  vec4 street_light;
 }
 scene_info;
 
@@ -38,7 +41,8 @@ vec3 linear(vec3 color) {
 }
 
 vec3 light_from(vec3 way, vec3 up) {
-  return mix(scene_info.ground_light.rgb, scene_info.sky_light.rgb, dot(way, up) * 0.5 + 0.5);
+  return mix(scene_info.ground_light.rgb, scene_info.sky_light.rgb, dot(way, up) * 0.5 + 0.5) +
+      scene_info.street_light.rgb * exp(-max(v_height, 0.0) / 8.0);
 }
 
 void main() {

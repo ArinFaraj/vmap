@@ -6,8 +6,8 @@ in vec4 clip_w;
 in vec3 sun;
 in vec3 up;
 // How high the model stands over the ground, and how high over the ground its
-// shadow is drawn, in the model's own measure.
-in vec2 lift;
+// shadow is drawn, in the model's own measure; then how many times its size.
+in vec3 lift;
 
 uniform ShadowInfo {
   // The middle of the model's ball, and how far a picture reaches from it.
