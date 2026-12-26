@@ -41,6 +41,7 @@ code. `tool/check.sh` builds it too.
 | measure the table of target numbers, with that checkout | `tool/targets.sh` |
 | check that every name in the MapLibre style spec is read or listed | `dart run tool/check_spec.dart` |
 | measure what moving many points of an app's own costs | `tool/data_updates.sh` |
+| try to break the map on Linux: cut flights, odd sizes, swapped styles, the background, damaged tiles | `tool/robust.sh` |
 | draw real styles next to MapLibre GL JS | `tool/compare_style.sh` |
 | draw the pictures in the README | `tool/readme_shots.sh` |
 | see the notes a release of version X.Y.Z will get | `tool/release_notes.sh X.Y.Z` |
