@@ -56,15 +56,11 @@ suite passes 1,439 of 1,778, the same number as before.
 1. Names in the language of the app. The built in look writes the local name,
    so a reader of one script cannot read most of the globe; `languages` changes
    it. A default taken from the app's locale would change every map at once.
-2. Edges of fills as thin lines that share the fill's corners, which would make
-   building edges cheap. It touches the drape, the multisampled pass and a
-   shader.
-3. Shields for road numbers and icons for places. The built in look has no
-   sprite, as it makes no request the tiles do not need; both would have to be
-   drawn by the package.
-4. `VmapStyle.copyWith` cannot take hills or languages away, only replace them.
-5. `Vmap.engine` ignores the settings the engine already has, without a word.
-6. The credit is not a link.
+2. Done since, see [signs.md](signs.md): edges of fills, road signs and icons
+   for places.
+3. `VmapStyle.copyWith` cannot take hills or languages away, only replace them.
+4. `Vmap.engine` ignores the settings the engine already has, without a word.
+5. The credit is not a link.
 
 ## Not checked
 
