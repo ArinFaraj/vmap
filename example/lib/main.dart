@@ -11,6 +11,7 @@ import 'samples/look.dart';
 import 'samples/markers.dart';
 import 'samples/offline.dart';
 import 'samples/route.dart';
+import 'samples/taps.dart';
 import 'samples/terrain.dart';
 
 void main() => runApp(const ExampleApp());
@@ -22,6 +23,7 @@ final samples = <String, WidgetBuilder>{
   'Markers': (_) => const MarkersSample(),
   'Points in clusters': (_) => const ClustersSample(),
   'A route': (_) => const RouteSample(),
+  'What is under a tap': (_) => const TapsSample(),
   'Highlight what was tapped': (_) => const HighlightSample(),
   'Move the camera': (_) => const CameraSample(),
   'Compass, scale and location': (_) => const ControlsSample(),

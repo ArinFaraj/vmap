@@ -21,7 +21,7 @@ class NamedMarker extends Marker {
 }
 
 /// A flutter_map layer that draws any MapLibre style. Put it where a
-/// `TileLayer` would go.
+/// `TileLayer` would go, with a layer that credits the map's sources over it.
 class VmapLayer extends StatefulWidget {
   const VmapLayer({
     this.style = VmapStyle.light,
@@ -79,7 +79,7 @@ class VmapLayer extends StatefulWidget {
 
   /// The markers drawn above the map: pass the list given to `MarkerLayer`.
   /// Map labels keep clear of them, and a [NamedMarker] gets its name written
-  /// beside it.
+  /// beside it. A marker sized in metres counts as if its size were in pixels.
   final List<Marker> markers;
 
   /// Told of everything the layer could not load or draw. Only for the

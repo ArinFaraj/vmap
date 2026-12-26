@@ -39,21 +39,33 @@ class OfflinePage extends StatefulWidget {
 }
 
 class _OfflinePageState extends State<OfflinePage> {
+  late final _offline = VmapOffline(widget.config);
   String _text = 'Not downloaded';
+
+  @override
+  void initState() {
+    super.initState();
+    _look();
+  }
+
+  Future<void> _look() async {
+    for (final kept in await _offline.regions()) {
+      if (mounted && kept.name == region.name) _show(kept);
+    }
+  }
+
+  void _show(VmapKeptRegion kept) => setState(
+    () => _text = kept.complete
+        ? 'Kept, ${kept.bytes ~/ 1000000} MB'
+        : 'Not all of it is here, download again',
+  );
 
   Future<void> _download() async {
     try {
-      final offline = VmapOffline(widget.config);
-      await for (final p in offline.download(region)) {
+      await for (final p in _offline.download(region)) {
         if (!mounted) return;
         setState(() => _text = '${(p.fraction * 100).round()}%');
-        if (p.region case final kept?) {
-          setState(
-            () => _text = kept.complete
-                ? 'Kept, ${kept.bytes ~/ 1000000} MB'
-                : '${p.failed} files are missing, try again',
-          );
-        }
+        if (p.region case final kept?) _show(kept);
       }
     } on VmapError catch (e) {
       if (mounted) setState(() => _text = '${e.cause}');
