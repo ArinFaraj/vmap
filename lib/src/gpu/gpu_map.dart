@@ -47,8 +47,11 @@ class GpuMap extends MapRenderer {
 
   /// A renderer drawing with [library], its frames counted in [heap].
   @visibleForTesting
-  factory GpuMap.withShaders(gpu.ShaderLibrary library, GpuHeap heap) =>
-      GpuMap._(false, heap)
+  factory GpuMap.withShaders(
+    gpu.ShaderLibrary library,
+    GpuHeap heap, {
+    bool multisample = false,
+  }) => GpuMap._(multisample, heap)
         .._context = gpu.gpuContext
         .._library = library;
 
