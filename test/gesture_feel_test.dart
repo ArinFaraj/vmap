@@ -122,6 +122,29 @@ void main() {
     await fingers.up(2);
   });
 
+  testWidgets('a pinch coasts about the place between its fingers', (
+    tester,
+  ) async {
+    final c = await _pump(tester);
+    final fingers = Fingers(tester);
+    await fingers.down(1, const Offset(350, 300));
+    await fingers.down(2, const Offset(450, 300));
+    for (var i = 1; i <= 10; i++) {
+      await fingers.frame();
+      await fingers.move(1, Offset(350.0 - 10 * i, 300));
+      await fingers.move(2, Offset(450.0 + 10 * i, 300));
+    }
+    await fingers.up(1);
+    fingers.now += const Duration(milliseconds: 8);
+    await fingers.up(2);
+    final released = c.camera.zoom;
+    await fingers.frame();
+    await fingers.frame(3000);
+    expect(c.camera.zoom, greaterThan(released + 0.2));
+    expect(c.camera.center.longitude, closeTo(44.01, 1e-7));
+    expect(c.camera.center.latitude, closeTo(36.19, 1e-7));
+  });
+
   testWidgets('a wheel notch on a map at rest eases over many frames', (
     tester,
   ) async {

@@ -33,8 +33,11 @@ class _Rate {
 
   void reset() => _samples.clear();
 
+  /// Two fingers that move at once come as two events of one time, of which
+  /// only the last knows where both are.
   void add(Duration at, double value) {
     final t = at.inMicroseconds;
+    if (_samples.isNotEmpty && _samples.last.$1 == t) _samples.removeLast();
     _samples.add((t, value));
     while (_samples.length > 2 && t - _samples.first.$1 > 100000) {
       _samples.removeAt(0);
@@ -140,6 +143,9 @@ class MapGestureRecognizer {
 
   var _gesture = _Gesture.undecided;
   Offset _lastFocal = Offset.zero;
+
+  /// Where the ground that lay between the fingers of the last pinch is.
+  Offset _pinched = Offset.zero;
   double _lastSpan = 0;
   double _lastAngle = 0;
   double _spanAtStart = 0;
@@ -367,6 +373,7 @@ class MapGestureRecognizer {
       case _Gesture.pan:
         if (options.dragPan) {
           _panTotal += focal - _lastFocal;
+          _pinched += focal - _lastFocal;
           target.jump(MapGestureStep(from: _lastFocal, to: focal));
         }
       case _Gesture.turnTilt:
@@ -470,6 +477,7 @@ class MapGestureRecognizer {
         turn: turn,
       ),
     );
+    _pinched = focal;
     _lastSpan = span;
     _lastAngle = angle;
   }
@@ -524,7 +532,7 @@ class MapGestureRecognizer {
         if (!_caught) onTap?.call(e.localPosition);
         onSettle?.call();
       case _Release.fling:
-        _coast(focal, end);
+        _coast(focal, end, most: most);
         onSettle?.call();
     }
   }
@@ -555,13 +563,17 @@ class MapGestureRecognizer {
 
   /// Lets every part of the movement coast together at the speed it had:
   /// a pan that was zooming keeps zooming as it slides.
-  void _coast(Offset focal, Duration end) {
+  void _coast(Offset focal, Duration end, {int most = 1}) {
     if (!options.inertia) return;
+    final zoom = _zoomRate.perSecond(end), turn = _turnRate.perSecond(end);
+    // The fingers of a pinch never lift at quite the same time: it coasts
+    // about the place between them, not about the last one.
+    final pinched = most > 1 && (zoom != 0 || turn != 0);
     final glide = MapGlide.of(
-      focal: focal,
+      focal: pinched ? _pinched : focal,
       pan: Offset(_focalX.perSecond(end), _focalY.perSecond(end)),
-      zoom: _zoomRate.perSecond(end),
-      turn: _turnRate.perSecond(end),
+      zoom: zoom,
+      turn: turn,
       tilt: _tiltRate.perSecond(end),
     );
     if (glide == null) return;
