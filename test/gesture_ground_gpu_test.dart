@@ -159,7 +159,7 @@ void main() {
           c.zoom -
           math.log(math.cos(c.center.latitude * math.pi / 180)) / math.ln2;
       expect(size(north), closeTo(size(far), 1e-6));
-      await play(far, const Offset(400, 200), right);
+      await play(far, const Offset(400, 200), const Offset(8, 0));
       await play(far, const Offset(560, 300), -right);
       await play(far, const Offset(480, 220), Offset.zero, pinch: true);
       await play(
