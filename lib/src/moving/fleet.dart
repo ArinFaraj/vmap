@@ -368,7 +368,6 @@ class VmapFleet<T extends Object> extends MapLayer {
   }
 
   final _Copies _records = _Copies(), _heights = _Copies();
-  Float32List _high = Float32List(0);
   final GroundBlock _block = GroundBlock();
   final List<gpu.BufferView> _draws = [];
   gpu.BufferView? _what, _ground;
@@ -393,25 +392,12 @@ class VmapFleet<T extends Object> extends MapLayer {
     things
       ..allChanged = false
       ..changed.clear();
-    if (_high.length < count ||
-        terrain == null && _high.isNotEmpty && _raised) {
-      _high = Float32List(things.records.length ~/ Things.floats);
-      _raised = false;
-      _ground = _heights.send(_high, 1, _high.length);
-    }
-    if (terrain != null) {
-      _raised = true;
-      final zoom = view.zoom.floor();
-      for (var i = 0; i < count; i++) {
-        final x = things.xOf(i);
-        _high[i] = terrain.at(x - x.floorToDouble(), things.yOf(i), zoom);
-      }
-      _ground = _heights.send(_high, 1, count);
-    }
+    _ground = _lift(view, terrain);
     _hidden = frame.buildings && _behind > 0;
     _block
       ..own[0] = _behind.clamp(0.0, 1.0)
       ..own[1] = perMetreAt(view)
+      ..own[2] = terrain?.centre ?? 0
       ..write(
         view,
         frame.origin,
@@ -432,7 +418,51 @@ class VmapFleet<T extends Object> extends MapLayer {
     }
   }
 
-  bool _raised = false;
+  /// The height of the ground under each thing, in metres above the sea, and
+  /// the place each was looked up at. One looked up is good until the thing is
+  /// half a pixel on or [_ups] changes.
+  Float32List _high = Float32List(0);
+  Float64List _highAt = Float64List(0);
+  Object? _ups;
+  final Set<int> _risen = {};
+
+  gpu.BufferView _lift(MapView view, Terrain? terrain) {
+    final count = _things.count;
+    final zoom = view.zoom.floor();
+    final ups = terrain == null
+        ? null
+        : (
+            terrain.heights,
+            terrain.heights.version,
+            terrain.exaggeration,
+            terrain.zoomFor(zoom),
+          );
+    final room = _things.records.length ~/ Things.floats;
+    final all = room != _high.length || ups != _ups;
+    if (all) {
+      _ups = ups;
+      _high = Float32List(room);
+      _highAt = Float64List(terrain == null ? 0 : room * 2)
+        ..fillRange(0, terrain == null ? 0 : room * 2, double.infinity);
+    }
+    _risen.clear();
+    if (terrain != null) {
+      final near = 0.5 / view.worldSize;
+      for (var i = 0; i < count; i++) {
+        final x = _things.xOf(i), y = _things.yOf(i);
+        if ((x - _highAt[2 * i]).abs() < near &&
+            (y - _highAt[2 * i + 1]).abs() < near) {
+          continue;
+        }
+        _highAt
+          ..[2 * i] = x
+          ..[2 * i + 1] = y;
+        _high[i] = terrain.at(x - x.floorToDouble(), y, zoom) + terrain.centre;
+        _risen.add(i);
+      }
+    }
+    return _heights.send(_high, 1, count, changed: all ? null : _risen);
+  }
 
   @override
   @internal
@@ -474,6 +504,7 @@ class VmapFleet<T extends Object> extends MapLayer {
   void unload() {
     _loading = _atlas = _shapes = _what = _ground = null;
     _high = Float32List(0);
+    _ups = null;
     _records.letGo();
     _heights.letGo();
   }
