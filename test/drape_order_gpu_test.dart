@@ -11,6 +11,7 @@ import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
 import 'package:vmap/src/gpu/gpu_shim/gpu.dart' as gpu;
 import 'package:vmap/src/gpu/terrain_drape.dart';
+import 'package:vmap/src/moving/map_layer.dart';
 import 'package:vmap/src/platform.dart';
 import 'package:vmap/src/raster/raster_dem.dart' show pictureOfSlopes;
 import 'package:vmap/src/raster/shade_light.dart';
@@ -30,6 +31,21 @@ import 'support/mvt_fixture.dart' show polygon, tile;
 const _red = 0xFFFF0000, _green = 0xFF00FF00, _blue = 0xFF0000FF;
 
 const _side = 64.0;
+
+class _Laid implements LaidLayer {
+  @override
+  int stampOver(ui.Rect ground, double pixel) => 0;
+
+  @override
+  void drawOnGround(
+    gpu.RenderPass pass,
+    MapView view,
+    ui.Offset origin,
+    Float64List clip,
+    ui.Rect ground,
+    double pixel,
+  ) {}
+}
 
 Map<String, Object?> _fill(String id, String color, [Object? whole]) => {
   'id': id,
@@ -309,13 +325,16 @@ void main() {
       final picture = await _picture();
       final (_, device) = await gpuDevice();
       final drape = Drape(device);
-      int height(List<Map<String, Object?>> layers) {
+      int height(
+        List<Map<String, Object?>> layers, [
+        List<LaidLayer> laid = const [],
+      ]) {
         final frame = _frame(_sheet(layers, globe: true), picture, globe: true);
         device.blocks.frame
           ..[26] = 1
           ..[27] = 1;
         device.paints.begin(frame);
-        drape.drawAtlas(<gpu.CommandBuffer>[], frame);
+        drape.drawAtlas(<gpu.CommandBuffer>[], frame, laid);
         return drape.atlasHeight;
       }
 
@@ -328,6 +347,7 @@ void main() {
       expect(drape.holdsVectors, isFalse);
       expect(height([sea, _shade, _fill('a', '#f00')]), greaterThan(512));
       expect(height([sea, _fill('a', '#f00')]), lessThan(64));
+      expect(height([sea], [_Laid()]), greaterThan(512));
     },
   );
 
