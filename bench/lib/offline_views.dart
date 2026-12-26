@@ -94,9 +94,7 @@ class _View {
     final errors = <String>{};
     final engine = VmapEngine(
       style: style,
-      network: VmapNetworkOptions(
-        cacheDirectory: phase == 'offline' ? config.cache!.directory : null,
-      ),
+      config: phase == 'offline' ? config : const VmapConfig(),
     )..onError = (error) => errors.add('$error');
     final clock = Stopwatch()..start();
     ui.Image? last;

@@ -1,13 +1,19 @@
 /// Maps for Flutter in any MapLibre style, drawn on the GPU.
 ///
-/// [Vmap] is the map widget and [VmapController] moves it. A [VmapStyle]
-/// says what to draw: a MapLibre style by address or as JSON, or the
-/// built in one, which needs no key. [VmapOverlay] adds the app's own
-/// sources and layers, [VmapMarker] places widgets on the map, and
-/// [VmapController.featuresAt] tells what is under a tap.
+/// [Vmap] is the map widget and [VmapController] moves it. What a map takes
+/// is grouped by how long it lasts:
 ///
-/// Statistics for benchmarks are in `package:vmap/debug.dart`; the
-/// flutter_map layer is the `vmap_flutter_map` package.
+/// - [VmapConfig] is what it is made with: cache, headers, renderer, fonts.
+/// - [VmapStyle] is the base map: a MapLibre style by address or as JSON, or
+///   the built in one, which needs no key, with its languages, hills and
+///   edits.
+/// - [VmapData] is the app's own sources and layers, with taps on them, and
+///   [VmapMarker] places widgets on the map.
+/// - [VmapLimits] is where the camera may go.
+///
+/// Statistics for benchmarks are in `package:vmap/debug.dart`, and what
+/// another map widget needs to draw with vmap in `package:vmap/host.dart`.
+/// The flutter_map layer is the `vmap_flutter_map` package.
 library;
 
 export 'package:latlong2/latlong.dart' show LatLng;

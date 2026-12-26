@@ -139,8 +139,9 @@ class _Session {
     }
     _look = _shared.look;
     _iconSizes = _look.iconSizes?.then((sizes) => _builder.iconSizes = sizes);
-    if (_def case final GeoJsonSource def)
+    if (_def case final GeoJsonSource def) {
       _geoJson = _readData(def, setup.data);
+    }
     if (setup.template.isNotEmpty) _useTemplate(setup.template);
   }
 

@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:vmap/gestures.dart';
+import 'package:vmap/host.dart';
 
 /// vmap's gestures for a [FlutterMap] whose own are switched off
 /// (`InteractiveFlag.none`): the same touches, mouse, trackpad and keys as

@@ -22,7 +22,7 @@ const tour = bool.fromEnvironment('TOUR');
 const dark = bool.fromEnvironment('DARK');
 const shotPath = String.fromEnvironment('SHOT');
 const startZoomTenths = int.fromEnvironment('ZOOM', defaultValue: 125);
-const nameKeys = String.fromEnvironment('NAMES');
+const languages = String.fromEnvironment('NAMES');
 
 /// An OpenFreeMap style name: liberty, positron, bright, dark or fiord. Empty
 /// draws vmap's built in style, and positron in vector_map_tiles.
@@ -148,38 +148,40 @@ class _BenchAppState extends State<BenchApp>
     with SingleTickerProviderStateMixin {
   final controller = MapController();
   final boundary = GlobalKey();
-  static final names = nameKeys.isEmpty ? null : nameKeys.split(',');
+  static final names = languages.isEmpty ? null : languages.split(',');
   late final engine = VmapEngine(
     style: flags['style_file'] != null
         ? VmapStyle.json(
             jsonDecode(File(flags['style_file']!).readAsStringSync())
                 as Map<String, Object?>,
-            nameKeys: names,
+            languages: names,
           )
         : styleName.isEmpty
         ? VmapStyle.builtIn(
             palette: dark ? VmapPalette.dark : VmapPalette.light,
-            nameKeys: names,
+            languages: names,
           )
         : VmapStyle.url(
             'https://tiles.openfreemap.org/styles/$styleName',
             zoomOffset: const int.fromEnvironment('ZOFF').toDouble(),
-            nameKeys: names,
+            languages: names,
           ),
-    network: VmapNetworkOptions(
-      cacheDirectory: widget.cacheDirectory,
-      userAgent: 'dev.vmap.bench',
-    ),
-    text: const VmapTextStyle(
+    textStyle: const VmapTextStyle(
       fontFamily: 'GoogleSansFlex',
       fontFamilyFallback: ['Vazirmatn'],
     ),
     labels: VmapLabelOptions(visible: flags['labels'] != 'off'),
-    rendering: VmapRenderOptions(
-      glyphs: flags['glyphs'] == 'fonts' ? VmapGlyphs.fonts : VmapGlyphs.style,
-      renderer: gpuRenderer && flags['renderer'] != 'canvas'
-          ? VmapRenderer.gpu
-          : VmapRenderer.canvas,
+    config: VmapConfig(
+      cache: VmapCache(widget.cacheDirectory),
+      userAgent: 'dev.vmap.bench',
+      rendering: VmapRenderOptions(
+        glyphs: flags['glyphs'] == 'fonts'
+            ? VmapGlyphs.fonts
+            : VmapGlyphs.style,
+        renderer: gpuRenderer && flags['renderer'] != 'canvas'
+            ? VmapRenderer.gpu
+            : VmapRenderer.canvas,
+      ),
     ),
   );
   late final Ticker ticker;
