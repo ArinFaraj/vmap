@@ -7,6 +7,8 @@ void main() {
     testWidgets('the sample "$name" shows a map', (tester) async {
       await tester.pumpWidget(const ExampleApp());
       await tester.scrollUntilVisible(find.text(name), 100);
+      await tester.ensureVisible(find.text(name));
+      await tester.pump();
       await tester.tap(find.text(name));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));

@@ -199,3 +199,40 @@ layers is a `style` error with its `layer` or `source`.
 
 What another map widget needs is in `package:vmap/host.dart`, apart from what
 apps use, and may change in a minor version.
+
+## D19. The app's own objects are packed, not turned into GeoJSON (2026-12-26)
+
+`VmapData.points`, `lines` and `areas` take a list of the app's objects and
+functions that read a place, an id and properties from one. `VmapData.path` is
+one line. Taps come back as the object, not as a feature.
+
+- The objects are read once, on the UI thread, into flat typed lists: places,
+  ends, ids and a column for each property. A tile worker cuts tiles from
+  those. A GeoJSON document is copied to the workers map by map, which holds
+  the UI thread; typed lists are copied as blocks.
+- The list is read again only when it is another list. A list changed in place
+  is not seen, as with a widget's children.
+- `states` name what an item is in, such as picked. A change of states only
+  repaints.
+- The layer classes and their properties are written from the MapLibre style
+  spec by `tool/gen_layers.dart`, so they cannot drift from it. They turn into
+  the same JSON as `VmapData.json` takes, and nothing below them knows of
+  them. Properties the engine does not draw are left out.
+- Their names end in `Layer` under `VmapDataLayer`, as `VmapLayer` is already
+  the layer for flutter_map.
+- `controller.follow` takes a listenable place, not a stream, as it needs the
+  value now and not only the next one.
+
+Measured with `tool/data_updates.sh` on Linux, a profile build with a software
+GPU, all points moved at once, medians of 20 updates and one run of each:
+
+| | 10,000 GeoJSON | 10,000 typed | 50,000 GeoJSON | 50,000 typed |
+| --- | --- | --- | --- | --- |
+| make the data and set it | 19.9 ms | 14.6 ms | 72.8 ms | 30.0 ms |
+| longest hold of the UI thread after | 44.1 ms | 4.1 ms | 219.6 ms | 5.1 ms |
+| until the map shows it | 261 ms | 212 ms | 689 ms | 334 ms |
+| the same data given again | 24.1 ms | 0.0 ms | 142.4 ms | 0.0 ms |
+
+So moving 10,000 points at once still costs about a frame of a 60 Hz screen.
+Peak memory varied too much between runs to compare. A phone has not been
+measured.

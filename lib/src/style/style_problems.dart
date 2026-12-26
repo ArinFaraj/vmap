@@ -31,6 +31,9 @@ List<VmapError> styleProblems(
   };
   final given = <String>{};
   for (final d in data) {
+    for (final (layer, what) in d.problems) {
+      report(what, layer: layer);
+    }
     for (final name in d.sources.keys) {
       if (!given.add(name)) {
         report('Two pieces of data have a source of this name', source: name);
