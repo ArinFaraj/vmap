@@ -11,28 +11,47 @@ import 'package:vmap/src/options.dart';
 import 'package:vmap/src/stats.dart';
 import 'package:vmap/src/text/glyphs/glyph_layout.dart';
 
-TextLook _look(String text, List<String> fontStack) => TextLook(
-  text: text,
-  fontSize: 16,
-  color: 0xFF000000,
-  halo: null,
-  haloWidth: 0,
-  haloBlur: 0,
-  weight: 400,
-  italic: false,
-  letterSpacing: 0,
-  lineHeight: 1.2,
-  align: ui.TextAlign.center,
-  rightToLeft: false,
-  road: false,
-  layoutWidth: 10 * 16,
-  fontFamily: null,
-  fontFamilyFallback: null,
-  fontStack: fontStack,
-);
+TextLook _look(String text, List<String> fontStack, {double size = 16}) =>
+    TextLook(
+      text: text,
+      fontSize: size,
+      color: 0xFF000000,
+      halo: null,
+      haloWidth: 0,
+      haloBlur: 0,
+      weight: 400,
+      italic: false,
+      letterSpacing: 0,
+      lineHeight: 1.2,
+      align: ui.TextAlign.center,
+      rightToLeft: false,
+      road: false,
+      layoutWidth: 10 * size,
+      fontFamily: null,
+      fontFamilyFallback: null,
+      fontStack: fontStack,
+    );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('no image of a text is larger than a GPU draws into', () {
+    final sprites = LabelSprites(
+      VmapLabelWork(),
+      LabelStyle(const VmapTextStyle(), LabelView()),
+      LabelGlyphs(),
+    );
+    final sprite =
+        sprites.draw(
+              'wide',
+              _look('REGION', const [], size: 800),
+              dpr: 3,
+              pass: 1,
+            )!
+            as ImageSprite;
+    expect(sprite.pixelW, inInclusiveRange(4000, 4097));
+    expect(sprite.width / sprite.pixelW, greaterThan(1 / 3));
+  });
 
   test('a name in a font the server lacks wraps at its width', () async {
     final glyphs = LabelGlyphs()

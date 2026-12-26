@@ -9,10 +9,6 @@ import 'gpu_shim/gpu.dart' as gpu;
 /// each draws with.
 class GpuPipelines {
   GpuPipelines(this._library) {
-    final library = _library;
-    gpu.Shader shader(String name) =>
-        library[name] ?? (throw StateError('the shader bundle lacks $name'));
-
     _mapVertex = shader('MapVertex');
     _mapFragment = shader('MapFragment');
     flatFrame = _mapVertex.getUniformSlot('FrameInfo');
@@ -87,6 +83,11 @@ class GpuPipelines {
   }
 
   final gpu.ShaderLibrary _library;
+
+  /// The shader called [name] in the bundle.
+  gpu.Shader shader(String name) =>
+      _library[name] ?? (throw StateError('the shader bundle lacks $name'));
+
   late final gpu.Shader _cityVertex,
       _cityFragment,
       _castVertex,
@@ -166,8 +167,7 @@ class GpuPipelines {
   /// As [flat] for a stream that is wide, whose shader reads one float more
   /// and declares the same uniforms, so it draws with [flat]'s slots.
   late final gpu.RenderPipeline flatWide = _packed(
-    _library['MapWideVertex'] ??
-        (throw StateError('the shader bundle lacks MapWideVertex')),
+    shader('MapWideVertex'),
     _mapFragment,
     strideInBytes: GpuStream.wideFloats * 4,
     more: const gpu.VertexAttribute(
