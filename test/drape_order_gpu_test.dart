@@ -150,6 +150,7 @@ Future<int> _drawn(List<Map<String, Object?>> layers) async {
     if (!again) break;
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
+  await gpuFinished();
   final image = await recorder.endRecording().toImage(
     _side.toInt(),
     _side.toInt(),

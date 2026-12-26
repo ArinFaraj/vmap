@@ -148,6 +148,7 @@ void main() {
     final recorder = ui.PictureRecorder();
     text.end(ui.Canvas(recorder)..scale(dpr));
     final w = (width * dpr).round();
+    await gpuFinished();
     final image = await recorder.endRecording().toImage(
       w,
       (height * dpr).round(),
