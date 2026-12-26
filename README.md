@@ -457,26 +457,39 @@ otherwise.
 ## Offline
 
 ```dart
-Vmap(
-  controller: controller,
-  config: VmapConfig(cache: VmapCache('${dir.path}/vmap')),
-)
+final config = VmapConfig(cache: VmapCache('${dir.path}/vmap'));
 
-final result = await controller.downloadRegion(
-  VmapBounds(const LatLng(36.10, 43.90), const LatLng(36.30, 44.15)),
-  minZoom: 10,
+Vmap(config: config)
+
+final offline = VmapOffline(config);
+final region = VmapRegion(
+  name: 'erbil',
+  bounds: VmapBounds(const LatLng(36.10, 43.90), const LatLng(36.30, 44.15)),
   maxZoom: 16,
-  onProgress: (done, total) => print('$done of $total'),
 );
+await for (final p in offline.download(region)) {
+  print('${(p.fraction * 100).round()}%');
+}
 ```
 
-With a cache, 256 MB of it unless `maxBytes` says otherwise, tiles, styles, sprites and the glyph ranges labels
-were written with are kept between runs, and the next start draws from disk
-at once while it checks the server for the style and its sprites.
-`downloadRegion` fetches every tile the style draws for an area ahead of
-time; the count grows fourfold with each zoom, so check the terms of your
-tile server first. An area over the 180th meridian has a west greater than
-its east.
+With a cache, tiles, styles, sprites and the glyph ranges labels were written
+with are kept between runs, and the next start draws from disk at once while
+it checks the server for the style and its sprites. It holds 256 MB unless
+`maxBytes` says otherwise; what was used longest ago goes first.
+
+A region is a part of the map kept until you delete it, whatever the cache
+drops: every tile of the style and of your `data` from the whole world down
+to `maxZoom`, the heights of its terrain, the style, its sprites and the
+glyphs its names are written in. It needs no map on screen, and a map with
+the same config draws from it by itself, also from a new start without a
+network. `count` tells how many tiles a region takes, `regions` lists them,
+and `delete` leaves what another region needs. A download that was stopped
+goes on where it was when asked for again; `refresh` fetches everything anew.
+The count grows fourfold with each zoom, so check the terms of your tile
+server first. An area over the 180th meridian has a west greater than its
+east. Give a directory for the app's own files, as the system may empty one
+for caches. A browser keeps no regions: `VmapOffline.supported` is false
+there.
 
 A source whose address starts with `pmtiles://` is read from a
 [PMTiles](https://docs.protomaps.com/pmtiles/) archive, on a server that

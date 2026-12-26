@@ -7,12 +7,11 @@ import 'package:latlong2/latlong.dart' show LatLng;
 import '../camera/map_camera.dart';
 import '../net/net.dart';
 import '../options.dart';
-import '../style/json_equals.dart';
 import '../style/style_model.dart';
 import 'protocol.dart';
 import 'tile_id.dart';
 import 'tile_slice.dart';
-import 'worker.dart';
+import 'tile_worker.dart';
 
 /// Which of [workers] workers builds tile [id] before the page asks. Tiles
 /// cut from one tile of data, which is as deep as [maxZoom], share it.
@@ -105,9 +104,10 @@ class AheadTiles {
     _setup = WorkerSetup(
       template: def.tiles ?? '',
       config: const VmapNetworkOptions(),
-      style: style,
-      nameKeys: null,
-      zoomOffset: sheet.zoomOffset,
+      look: TileLook(
+        style: TileLook.withoutData(style),
+        zoomOffset: sheet.zoomOffset,
+      ),
       source: source,
       gpu: true,
     );
@@ -173,6 +173,7 @@ class AheadTiles {
 
   void _answered(Object? message) {
     final wire = message! as List<Object?>;
+    if (wire[0] is! int) return _send(message);
     final job = wire[0]! as int;
     if (wire[1] == 'fetch') {
       // Fetched here, as the page is busy starting, and named to the page
@@ -223,17 +224,15 @@ class AheadTiles {
       return false;
     }
     final wanted = WorkerSetup.fromWire(setup);
+    final look = wanted.look!, ours = _setup.look!;
     _adopted =
         wanted.gpu &&
-        wanted.fonts == null &&
-        wanted.nameKeys == null &&
         wanted.config.headers.isEmpty &&
         wanted.source == _setup.source &&
-        wanted.zoomOffset == _setup.zoomOffset &&
         (wanted.template.isEmpty ||
             _template == null ||
             wanted.template == _template) &&
-        jsonEquals(wanted.style, _setup.style);
+        look.same(ours);
     if (!_adopted) {
       _refuse();
       return false;
