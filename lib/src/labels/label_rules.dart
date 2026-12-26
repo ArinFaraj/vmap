@@ -8,6 +8,7 @@ class LabelRules {
     required this.placesByTile,
     required this.quantizesPoints,
     required this.roadsAsMapLibre,
+    required this.leastRoadHeight,
   });
 
   /// vmap's look: lines a little tighter, icons on whole device pixels so
@@ -21,6 +22,7 @@ class LabelRules {
     placesByTile: false,
     quantizesPoints: false,
     roadsAsMapLibre: false,
+    leastRoadHeight: 2.5,
   );
 
   /// A style drawn as MapLibre draws it, with its own glyph ranges.
@@ -32,6 +34,7 @@ class LabelRules {
     placesByTile: true,
     quantizesPoints: true,
     roadsAsMapLibre: true,
+    leastRoadHeight: 0,
   );
 
   /// Line height in ems when the style gives none.
@@ -58,4 +61,23 @@ class LabelRules {
   /// own and weighed against the rest as MapLibre does: collision circles,
   /// the layer's overlap settings, and no extra room around it.
   final bool roadsAsMapLibre;
+
+  /// How many pixels tall an em of a name lying on a tilted map must stand
+  /// on the screen. Far off the ground is seen so nearly from the side that
+  /// a name on it is a dark dash nobody can read.
+  final double leastRoadHeight;
+
+  /// Whether a name lying on a tilted map, [size] an em, is seen too nearly
+  /// from the side to be read where the label scale is [ratio]. [slant] is
+  /// how tall the ground at the middle of the screen looks. One that is
+  /// [shown] stays a little longer, so a small move does not turn it on and
+  /// off.
+  bool lostToTilt(
+    double size,
+    double ratio,
+    double slant, {
+    required bool shown,
+  }) =>
+      size * ratio * slant * (2 * ratio - 1) <
+      leastRoadHeight * (shown ? 0.85 : 1);
 }

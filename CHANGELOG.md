@@ -31,6 +31,8 @@ faster start on the web, and tiles half the size.
   a moving map has fewer slow frames.
 - A symbol layer with `"vmap:hidden-by-buildings": true` in its `metadata`
   leaves out names along lines that buildings hide.
+- On a tilted map the built in styles leave out street names near the horizon
+  that lie too flat to read; they showed as dark dashes in the haze.
 - Fixed: a view crowded with labels could go on asking for frames and never
   come to rest.
 
