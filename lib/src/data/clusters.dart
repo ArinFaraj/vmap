@@ -62,7 +62,7 @@ class VmapClusters {
       textSize: VmapValue(13),
       textColor: VmapValue(Color(0xFFFFFFFF)),
       textAllowOverlap: VmapValue(true),
-      textIgnorePlacement: VmapValue(true),
+      textPadding: VmapValue(10),
     ),
   ];
 
