@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:vmap/src/camera/camera.dart';
 import 'package:vmap/src/camera/map_camera.dart';
+import 'package:vmap/src/camera/mercator.dart';
 import 'package:vmap/src/labels/label_state.dart';
 import 'package:vmap/src/labels/labels.dart';
 import 'package:vmap/src/labels/text_style.dart';
@@ -254,6 +255,63 @@ void main() {
       },
     );
   }
+
+  test('a name beside the camera is left out as the globe turns flat', () {
+    const size = ui.Size(1000, 640);
+    final flat = const VmapCamera(
+      center: LatLng(30, 20),
+      zoom: 5.8,
+      pitch: 40,
+    ).view(size.width, size.height);
+    final view = flat.withGlobe(0.47);
+    final world = view.worldSize;
+    TileLabel at(String name, double latitude, double longitude) => TileLabel(
+      name,
+      BuiltLabel(
+        0,
+        5,
+        name,
+        worldX(longitude) * tileExtent,
+        worldY(latitude) * tileExtent,
+        null,
+      ),
+      0,
+      0,
+      1,
+    );
+    final engine = _engine()..first = true;
+    final names = [
+      at('middle', 30, 20),
+      for (var lat = -20; lat < 20; lat++)
+        for (var lng = 0; lng < 60; lng += 2) at('$lat $lng', lat * 1, lng * 1),
+    ];
+    for (var i = 0; i < 4; i++) {
+      final recorder = ui.PictureRecorder();
+      engine.paint(
+        ui.Canvas(recorder),
+        MapFrame(
+          zoom: 6.8,
+          origin: ui.Offset(
+            view.centerX * world - size.width / 2,
+            view.centerY * world - size.height / 2,
+          ),
+          size: size,
+          rotation: 0,
+          devicePixelRatio: 1,
+          view: view,
+        ),
+        sources: [names],
+        sourcesKey: 1,
+        background: 0xFFFFFFFF,
+        dt: 1 / 60,
+        rasterBudgetMicros: 1000000,
+        zooming: false,
+      );
+      recorder.endRecording().dispose();
+    }
+    expect(engine.placedKeys, contains('middle'));
+    expect(engine.debugLargestText, lessThan(14 * 9));
+  });
 
   test('the first picture shows its labels in full at once', () {
     final engine = _engine()..first = true;

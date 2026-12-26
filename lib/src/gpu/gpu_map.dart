@@ -361,7 +361,7 @@ class GpuMap extends MapRenderer {
           _frames.multisamples &&
           (view.globe != null ||
               terrain != null ||
-              f.custom.isNotEmpty ||
+              CustomLayers.needSamples(f.custom) ||
               (view.pitch > 0 && sheet.extrusions.any(f.shows)));
     // Making a pipeline compiles its shaders on this thread, which on iOS
     // is the app's main thread. The first frame makes only the pipelines it
@@ -400,9 +400,17 @@ class GpuMap extends MapRenderer {
     );
     final globe = view.globe;
     final raised = terrain != null || globe != null;
+    final custom = _custom.begin(
+      f,
+      device,
+      clip,
+      sampled: _frames.sampled,
+      onReady: () => onNeedsFrame?.call(),
+    );
     // The drape is drawn before the frame's own pass, which samples it.
     if (raised) {
-      traced('vmap.gpu.drape', () => drape.drawAtlas(buffers, f));
+      final laid = terrain == null ? null : custom?.laid;
+      traced('vmap.gpu.drape', () => drape.drawAtlas(buffers, f, [...?laid]));
     } else {
       drape.rest();
     }
@@ -425,13 +433,6 @@ class GpuMap extends MapRenderer {
         lit &&
         traced('vmap.gpu.light', () => city.update(device, buffers, f, clip));
     final heats = _heats(device, buffers, f, clip);
-    final custom = _custom.begin(
-      f,
-      device,
-      clip,
-      sampled: _frames.sampled,
-      onReady: () => onNeedsFrame?.call(),
-    );
     final fadesFrom = f.before;
     final layers = _frames.begin(
       mix: fadesFrom?.mix,
@@ -507,6 +508,7 @@ class GpuMap extends MapRenderer {
         sprites.loading ||
         drape.sending ||
         _custom.loading ||
+        (custom?.moving ?? false) ||
         (f.labelsVisible && sdf.unbuilt) ||
         !_warm;
   }
