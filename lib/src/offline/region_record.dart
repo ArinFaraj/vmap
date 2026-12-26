@@ -190,24 +190,49 @@ class RegionRecords {
     }
   }
 
-  Future<void> write(RegionRecord record) =>
-      writeFile(at.region(record.name), utf8.encode(record.encode()));
+  Future<void> write(RegionRecord record) => writeFile(
+    at.region(record.name),
+    utf8.encode(record.encode()),
+    flush: true,
+  );
+
+  /// The records beside that of [name], or null when one cannot be read, and
+  /// so what its region needs is not known.
+  Future<List<RegionRecord>?> _others(String name) async {
+    final own = at.region(name);
+    final others = <RegionRecord>[];
+    for (final entry in filesIn(at.regions)) {
+      final file = '${at.regions}/$entry';
+      if (!entry.endsWith('.json') || file == own) continue;
+      final record = await _read(file);
+      if (record == null) return null;
+      others.add(record);
+    }
+    return others;
+  }
 
   /// Deletes the region called [name] with every file no other region needs.
-  /// Files beside the tiles stay for later while a download is [busy], as it
-  /// has yet to write down which it needs.
-  Future<void> delete(String name, {bool busy = false}) async {
-    final record = await named(name);
-    if (record == null) return;
-    // Known to be in pieces, should the app stop half way.
-    await write(record..complete = false);
-    final others = [
-      for (final r in await all())
-        if (r.name != name) r,
-    ];
-    await _release(record.covers, others);
-    await deleteFile(at.region(name));
-    if (!busy) await _sweep(others);
+  /// Files beside the tiles stay for later while another is incomplete, as
+  /// its download has yet to write down which it needs.
+  Future<void> delete(String name) async {
+    final file = at.region(name);
+    if (!fileExists(file)) return;
+    final record = await _read(file);
+    if (record != null && record.complete) {
+      // Known to be in pieces, should the app stop half way. A full disk has
+      // no room to say so.
+      try {
+        await write(record..complete = false);
+      } catch (_) {}
+    }
+    final others = await _others(name);
+    if (record != null && others != null) {
+      await _release(record.covers, others);
+    }
+    await deleteFile(file);
+    if (others != null && others.every((r) => r.complete)) {
+      await _sweep(others);
+    }
   }
 
   /// Lets go of what the region called [name] kept before it was asked for
@@ -215,13 +240,11 @@ class RegionRecords {
   Future<void> settle(String name) async {
     final record = await named(name);
     if (record == null || !record.complete || record.before.isEmpty) return;
+    final others = await _others(name);
+    if (others == null) return;
     final before = record.before;
     record.before = const [];
-    await _release(before, [
-      record,
-      for (final r in await all())
-        if (r.name != name) r,
-    ]);
+    await _release(before, [record, ...others]);
     await write(record);
   }
 
