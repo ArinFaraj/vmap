@@ -132,7 +132,7 @@ Render tests that still fail and could matter to some styles:
 - `tool/render_suite.sh ~/projects/maplibre-gl-js <out> "" --gpu`: MapLibre's
   render tests, hidden, with the exceptions and out-of-scope lists in `tool/`.
   CI runs it on the GPU on macOS and Linux against MapLibre 6.23.1 and fails
-  below `tool/render_suite_floor.txt`, seven under the 1,417 of macOS: that
+  below `tool/render_suite_floor.txt`, seven under the 1,439 of Linux: that
   many tests pass or fail with timing, among them
   `regressions/mapbox-gl-js#2762` and `#2769`,
   `icon-halo-color/property-function` and
