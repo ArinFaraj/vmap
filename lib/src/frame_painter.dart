@@ -12,6 +12,7 @@ import 'tiles/feature_states.dart';
 import 'render/custom_layer.dart';
 import 'render/frame_planes.dart';
 import 'render/map_renderer.dart';
+import 'render/noting_canvas.dart';
 import 'labels/label_state.dart';
 import 'labels/labels.dart';
 import 'raster/raster.dart';
@@ -404,12 +405,11 @@ class FramePainter {
       final bottom = view.roll == 0
           ? (view.horizonY * dpr).roundToDouble() / dpr
           : view.horizonY;
-      _backdrop.drawSky(
-        canvas,
-        sky,
-        size,
-        ui.Rect.fromLTRB(b.left, b.top, b.right, bottom),
-        horizonY: view.horizonY,
+      final area = ui.Rect.fromLTRB(b.left, b.top, b.right, bottom);
+      f.known(
+        f.planes == null ? null : _plainSky(sky, view, size, area),
+        () =>
+            _backdrop.drawSky(canvas, sky, size, area, horizonY: view.horizonY),
       );
       canvas.restore();
       return;
@@ -542,11 +542,15 @@ class FramePainter {
       canvas.transform(f.viewMatrix);
       switch (drawn) {
         case _CanvasRun.background:
-          _backdrop.drawBackground(
-            canvas,
-            sheet.backgrounds[run.background],
-            f.camera,
-            _resources.sprites,
+          final layer = sheet.backgrounds[run.background];
+          f.known(
+            f.planes == null ? null : _plainBackground(f, layer),
+            () => _backdrop.drawBackground(
+              canvas,
+              layer,
+              f.camera,
+              _resources.sprites,
+            ),
           );
         case _CanvasRun.raster:
           _rasters[run.raster].paint(
@@ -562,6 +566,39 @@ class FramePainter {
       }
       canvas.restore();
     }
+  }
+
+  Object _plainSky(SkyPaint sky, MapView view, ui.Size size, ui.Rect area) {
+    final (:top, :low, :band) = _backdrop.skyOf(sky, size);
+    final (:x, :y) = view.screenCenter;
+    return (
+      top.toArgb(),
+      low.toArgb(),
+      band,
+      area,
+      view.horizonY,
+      view.roll,
+      x,
+      y,
+    );
+  }
+
+  /// What background [layer] looks like where it is plain: its colour, and
+  /// the ground's outline on the screen, which it fills.
+  Object? _plainBackground(_Frame f, BackgroundLayer layer) {
+    final look = _backdrop.plainLook(layer), view = f.view;
+    if (look == null) return null;
+    final (:x, :y) = view.screenCenter;
+    return (
+      look,
+      f.camera.size,
+      math.max(view.unrolledBounds.top, view.groundTopY),
+      f.horizon,
+      f.canvasHorizon,
+      view.roll,
+      x,
+      y,
+    );
   }
 
   /// What the canvas draws for style run [run], between the renderer's
@@ -646,9 +683,10 @@ class FramePainter {
       _labels.placeNow();
     }
     final recorder = f.textInMap ? ui.PictureRecorder() : null;
+    final below = recorder == null ? null : NotingCanvas(ui.Canvas(recorder));
     _labels.first = !_settled;
     final moving = _labels.paint(
-      recorder == null ? f.canvas : ui.Canvas(recorder),
+      below ?? f.canvas,
       camera,
       sources: [_markerLabels]
           .followedBy(shown.map((d) => d.tile.labelsIn(_wrapOf(d, camera)))),
@@ -680,7 +718,12 @@ class FramePainter {
     if (f.planes?.canvas case final canvas?) f.canvas = canvas;
     if (recorder != null) {
       _present(f, sheet.labelsRun);
-      f.canvas.drawPicture(recorder.endRecording());
+      final picture = recorder.endRecording();
+      if (below!.drew) {
+        f.canvas.drawPicture(picture);
+      } else {
+        picture.dispose();
+      }
       if (f.renderer.sdfText case final sdf?) f.canvas = sdf.layKept(f.canvas);
     }
     f.animating = f.animating || moving;
@@ -937,6 +980,14 @@ class _Frame {
   /// 0 when nothing is.
   final double horizon, canvasHorizon;
   final Float64List viewMatrix;
+
+  /// Draws by [draw] what looks the same whenever [what] is the same, or,
+  /// where that is null, what does not say.
+  void known(Object? what, ui.VoidCallback draw) {
+    final planes = this.planes;
+    if (planes == null || what == null) return draw();
+    planes.known(what, draw);
+  }
 
   bool waiting = false;
   bool animating = false;

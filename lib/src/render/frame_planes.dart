@@ -1,7 +1,10 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import '../gpu/gpu_shim/shared/page_image.dart';
+import 'noting_canvas.dart';
 
 /// GPU images laid over each other as one page element, the whole moved
 /// by [warp] and cut to the polygon [clip], both in the map's logical
@@ -25,7 +28,24 @@ class FramePlanes {
   final List<ui.Picture> pictures = [];
   final List<GpuPlane> gpu = [];
   ui.PictureRecorder? _recorder;
-  ui.Canvas? _canvas;
+  NotingCanvas? _canvas;
+
+  /// What the pictures show, where all of it was drawn by [known], with a
+  /// null after each picture but the last.
+  List<Object?> _shows = [], _showed = [];
+  bool _unknown = true, _wasUnknown = true;
+
+  /// Whether the pictures look the same as the last frame's.
+  bool get same => !_unknown && !_wasUnknown && listEquals(_shows, _showed);
+
+  /// Draws by [draw] what looks the same whenever [what] is the same. A
+  /// frame with anything drawn otherwise is taken to look like no other.
+  void known(Object what, ui.VoidCallback draw) {
+    final canvas = _canvas!, drew = canvas.drew;
+    draw();
+    canvas.drew = drew;
+    _shows.add(what);
+  }
 
   /// Shows the GPU plane at [index] as soon as it is handed over: Safari
   /// blanks a bitmap taken from a canvas that is drawn into again before
@@ -47,17 +67,23 @@ class FramePlanes {
   ui.Canvas begin() {
     pictures.clear();
     gpu.clear();
+    final before = _showed..clear();
+    _showed = _shows;
+    _shows = before;
+    _wasUnknown = _unknown;
+    _unknown = false;
     clip = null;
     return _open();
   }
 
   ui.Canvas _open() {
     final recorder = _recorder = ui.PictureRecorder();
-    return _canvas = ui.Canvas(recorder);
+    return _canvas = NotingCanvas(ui.Canvas(recorder));
   }
 
   void _close() {
     final canvas = _canvas!;
+    if (canvas.drew) _unknown = true;
     while (canvas.getSaveCount() > 1) {
       canvas.restore();
     }
@@ -71,6 +97,7 @@ class FramePlanes {
     final plane = GpuPlane(images, warp: warp, clip: clip);
     onHand?.call(gpu.length, plane);
     gpu.add(plane);
+    _shows.add(null);
     return _open();
   }
 
