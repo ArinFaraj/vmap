@@ -72,7 +72,6 @@ Map<String, Object?> builtInStyle(
     bool thin = false,
     Object? blur,
     Object? opacity,
-    List<num>? dashes,
   }) {
     layers.add({
       'id': id,
@@ -94,7 +93,6 @@ Map<String, Object?> builtInStyle(
         'line-width': width,
         'line-blur': ?blur,
         'line-opacity': ?opacity,
-        'line-dasharray': ?dashes,
       },
     });
   }
@@ -314,10 +312,10 @@ Map<String, Object?> builtInStyle(
       'match',
       ['get', 'class'],
       ['motorway', 'trunk'],
-      _blend(palette.background, palette.trunk, 0.6),
+      tone(Tone.trunk),
       ['primary', 'secondary', 'tertiary'],
-      _blend(palette.background, palette.roadMajor, 0.6),
-      _blend(palette.background, palette.road, 0.6),
+      tone(Tone.roadMajor),
+      tone(Tone.road),
     ],
     _tunnel,
     filter: [
@@ -326,7 +324,7 @@ Map<String, Object?> builtInStyle(
       ['in', 'class', for (final (classes, _) in _tunnelWidths) ...classes],
     ],
     caps: false,
-    dashes: const [1.4, 0.5],
+    opacity: 0.45,
   );
 
   for (final (suffix, level) in [('', ground), ('-bridge', bridge)]) {

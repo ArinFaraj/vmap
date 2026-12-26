@@ -14,7 +14,7 @@ its users.
    had no names; a road tunnel under a river looked like a bridge [M, pictures].
    Now a city's name grows with its rank, countries are spaced and grey,
    stations, parks and sights come before shops, names take a colour by kind,
-   and tunnels are pale and dashed. Offices, clinics and bus stops are left
+   and tunnels are see-through. Offices, clinics and bus stops are left
    out until close up. Tunnels of service roads and tracks are not drawn.
 2. **The globe held 34 to 67 MB for one flat colour.** The atlas that lays the
    ground on the globe was full size even with nothing but colours in it. It is
@@ -47,6 +47,8 @@ suite passes 1,439 of 1,778, the same number as before.
 
 - An edge on flat buildings: it doubled the tiles in memory, 18.1 to 36.4 MB
   in Paris [M], as an edge of another colour becomes wide lines [R].
+- Dashes for tunnels: they moved along the road where a tile was replaced, which
+  `tool/steady.sh` caught in the turn at night [M].
 - Ferry lines: too many of them around harbours [J, pictures].
 
 ## Worth doing, not done
