@@ -15,9 +15,9 @@ const _dem = {
 /// What the demo adds to the style: raised ground, shaded under the style
 /// layer [shadeBefore] when there is one, and the earthquakes as a heatmap
 /// or in clusters.
-VmapOverlay overlayFor({
+VmapData demoData({
   required bool terrain,
-  required DataLayer data,
+  required DataLayer shown,
   required Map<String, Object?>? quakes,
   String? shadeBefore,
 }) {
@@ -52,11 +52,11 @@ VmapOverlay overlayFor({
     // Both are always there and only their opacity changes, so switching
     // between them fades instead of building every tile of the style again.
     if (quakes != null) ...[
-      _heatmap(data == DataLayer.heatmap ? 1 : 0),
-      ..._clusters(data == DataLayer.clusters ? 1 : 0),
+      _heatmap(shown == DataLayer.heatmap ? 1 : 0),
+      ..._clusters(shown == DataLayer.clusters ? 1 : 0),
     ],
   ];
-  return VmapOverlay(
+  return VmapData.json(
     sources: sources,
     layers: layers,
     terrain: terrain ? const {'source': 'dem', 'exaggeration': 1.5} : null,

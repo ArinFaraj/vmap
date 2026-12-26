@@ -60,7 +60,10 @@ Future<void> loadStyle(
     if (file != null) await writeFile(file, reply.bytes);
   } catch (e) {
     if (!cancel.cancelled) {
-      onError(VmapError(VmapErrorKind.style, e, url: url), drawn: drawn);
+      onError(
+        VmapError(VmapErrorKind.style, e, url: url, willRetry: !drawn),
+        drawn: drawn,
+      );
     }
   } finally {
     client.close();
