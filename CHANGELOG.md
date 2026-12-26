@@ -188,7 +188,7 @@ after this one.
 - `vmap_start.js`, an optional script for the page, has the first view's tiles
   built while Flutter loads. With it the same picture takes 349 ms in Chrome,
   483 in Firefox and 481 in WebKit. See the README.
-- A moving map in Chrome takes less than a third of the processor time: 3 ms a
+- A moving map in Chrome takes about a third of the processor time: 3 ms a
   frame over all threads in a flat Zurich instead of 10.5, and 4.5 in a tilted
   New York instead of 11.7 (MapLibre GL JS 6.7 and 8.9; Linux, software GPU). A
   map without markers or other widgets that follow it draws between Flutter's
