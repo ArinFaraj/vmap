@@ -138,6 +138,14 @@ class TilePool {
   List<TileId> _wanted = const [];
   int _urgent = 0;
 
+  /// The tiles wanted before all others, until each is here.
+  Set<TileId> _first = {};
+
+  /// A network that takes longer than this for a tile is slow: tiles asked
+  /// for together then arrive together, late. Beside the first ones only
+  /// [_besideFirst] others are asked for.
+  static const _slowMs = 400, _besideFirst = 2;
+
   /// Jobs loading a tile that was wanted for later when they began.
   final Set<int> _later = {};
   int _nextJob = 0;
@@ -175,11 +183,17 @@ class TilePool {
   /// never waits behind them all. Replaces the tiles wanted before. Tiles
   /// being loaded that stay out of both are called off, as MapLibre aborts
   /// the tiles it no longer keeps, so the view's own tiles get the
-  /// connection.
-  void want(List<TileId> now, {List<TileId> later = const []}) {
-    final ids = [...now, ...later];
+  /// connection. The [first] go before them all, and while they are on
+  /// their way over a slow network few others share it with them.
+  void want(
+    List<TileId> now, {
+    List<TileId> later = const [],
+    List<TileId> first = const [],
+  }) {
+    final ids = [...first, ...now, ...later];
+    _first = {...first};
     _wanted = ids;
-    _urgent = now.length;
+    _urgent = first.length + now.length;
     _starting ??= _start();
     if (_inflight.isNotEmpty) {
       final still = ids.toSet();
@@ -573,6 +587,12 @@ class TilePool {
     for (final (rank, id) in _wanted.indexed) {
       if (_inflightIds.contains(id)) continue;
       if (!_confirmed && !_onDisk(id)) continue;
+      if (_first.isNotEmpty &&
+          !_first.contains(id) &&
+          _latencyMs > _slowMs &&
+          _inflight.length >= _first.length + _besideFirst) {
+        break;
+      }
       final later = rank >= _urgent;
       if (later && _later.length >= room) break;
       final key = _dataKey(id);
@@ -672,6 +692,7 @@ class TilePool {
       _dispatch();
       return;
     }
+    _first.remove(id);
     final rank = _wanted.indexOf(id);
     if (rank >= 0) {
       _wanted = [..._wanted]..removeAt(rank);

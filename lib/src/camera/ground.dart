@@ -64,10 +64,17 @@ class GroundView {
     _ => 1,
   };
 
+  /// Whether hills raise the ground.
+  bool get isRaised => _height != null && view.globe == null;
+
+  /// The height of the ground at [wx], [wy] above the ground at the centre,
+  /// in world pixels.
+  double heightAt(double wx, double wy) => _height?.call(wx, wy) ?? 0;
+
   void _project(double wx, double wy) => view.projectAt(
     wx * view.worldSize,
     wy * view.worldSize,
-    _height?.call(wx, wy) ?? 0,
+    heightAt(wx, wy),
   );
 
   /// The place under screen point [at], in fractions of the world, or null

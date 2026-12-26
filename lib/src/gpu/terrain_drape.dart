@@ -273,6 +273,7 @@ class Drape {
   /// [_lingers] frames, so a map that went from the globe or from raised
   /// ground to flat ground does not hold it.
   void rest() {
+    sending = false;
     if (_atlas == null || ++_unused < _lingers) return;
     _letGo();
   }
@@ -476,6 +477,7 @@ class Drape {
         (frame.styleZoom * 16).floor(),
         (frame.dashFade.mix * 32).round(),
         identityHashCode(_device.sprites.sheet),
+        identityHashCode(_device.sprites.texture),
         Object.hashAll([for (final s in frame.states) identityHashCode(s)]),
         frame.transitioning ? _frame : 0,
         vectorsInAtlas,
