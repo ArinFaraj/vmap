@@ -506,6 +506,7 @@ class RegionDownload {
     Iterable<TileLayer>? layers;
     try {
       var size = _has(file);
+      if (size != null) source.store.serves = true;
       if (size != null && reads) {
         try {
           final bytes = await readKept(file);
