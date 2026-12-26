@@ -94,11 +94,11 @@ final route = VmapRoute(
 With what is passed transparent, as here, the route begins where the progress
 is. `parts` gives stretches a colour of their own, by metres along the route.
 
-Positions from a phone lie beside the road. `nearest` finds how far along the
+Positions from a phone lie beside the road, and come one at a time. `nearest` finds how far along the
 route one is, and `moveTo` glides there until the next is due:
 
 ```dart
-void onPosition(VmapRoute route, LatLng place) => route.moveTo(
+route.moveTo(
   route.nearest(place, from: route.progress - 50, to: route.progress + 500),
   over: const Duration(seconds: 1),
 );
@@ -109,16 +109,16 @@ void onPosition(VmapRoute route, LatLng place) => route.moveTo(
 ## Many things
 
 A `VmapFleet` holds thousands of vehicles, ships or aircraft, by ids of your
-own. Tell it a position when one comes in, with the time until the next, and
-each glides there:
+own. Tell it a position when one comes in, `over` the time until the next, and
+the thing glides there:
 
 ```dart
 final buses = VmapFleet<String>();
 
-void onBus(String id, LatLng place, double heading) => buses.move(
-  id,
+buses.move(
+  'line 7',
   place,
-  heading: heading,
+  heading: 90,
   over: const Duration(seconds: 5),
   color: Colors.amber,
 );
