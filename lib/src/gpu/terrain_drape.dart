@@ -297,6 +297,37 @@ class Drape {
   @visibleForTesting
   int get atlasHeight => _height;
 
+  /// Whether the last atlas holds the vector layers too. On the globe without
+  /// terrain they are laid on the sphere itself, as MapLibre draws them, which
+  /// is sharper; but over the atlas, so a style with a picture above one of
+  /// them has them all in it.
+  bool holdsVectors = true;
+
+  static bool _vectorsUnder(RenderFrame frame) {
+    final RenderFrame(:sheet, :styleZoom) = frame;
+    var under = false;
+    for (final run in sheet.runs) {
+      if (run.source >= 0) {
+        for (var at = run.first; !under && at < run.end; at++) {
+          under = sheet.layers[at].showsAt(styleZoom);
+        }
+        continue;
+      }
+      if (!under) continue;
+      final (from, to) = run.raster >= 0
+          ? (
+              sheet.rasters[run.raster].minZoom,
+              sheet.rasters[run.raster].maxZoom,
+            )
+          : (
+              sheet.backgrounds[run.background].minZoom,
+              sheet.backgrounds[run.background].maxZoom,
+            );
+      if (styleZoom >= from && styleZoom < to) return true;
+    }
+    return false;
+  }
+
   /// Draws the flat layers of every tile of ground under [view] into its
   /// slot, in a command buffer added to [buffers] ahead of the frame's.
   void drawAtlas(List<gpu.CommandBuffer> buffers, RenderFrame frame) {
@@ -396,7 +427,8 @@ class Drape {
         (math.min(l + w, left + span) - math.max(l, left)) *
         (math.min(t + h, top + span) - math.max(t, top)) /
         (span * span);
-    final vectorsInAtlas = !(view.globe != null && frame.terrain == null);
+    final vectorsInAtlas = holdsVectors =
+        view.globe == null || frame.terrain != null || _vectorsUnder(frame);
     // What slot [i] is drawn from: the tiles and pictures in it, as they
     // stand, and the style at this zoom, to a sixteenth of a level. Not
     // ready while a picture in it is still on its way to the GPU. Tiles are
@@ -416,6 +448,7 @@ class Drape {
         identityHashCode(_device.sprites.sheet),
         Object.hashAll([for (final s in frame.states) identityHashCode(s)]),
         frame.transitioning ? _frame : 0,
+        vectorsInAtlas,
       );
       if (vectorsInAtlas) {
         for (final (s, tiles) in ideal.indexed) {
@@ -616,8 +649,6 @@ class Drape {
       }
     }
 
-    // On the globe without terrain the vector layers are laid on the
-    // sphere directly, as MapLibre draws them.
     MapPass? vectorsIn(
       gpu.RenderPass pass,
       Float64List clip,
