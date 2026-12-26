@@ -111,6 +111,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - run: flutter pub get
+      - run: dart run tool/build_web_worker.dart
       - run: flutter build linux --debug
         working-directory: example
       - name: The map draws
@@ -124,6 +126,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - run: flutter pub get
+      - run: dart run tool/build_web_worker.dart
       - run: flutter build windows --debug
         working-directory: example
       - name: The map draws
@@ -137,6 +141,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - run: flutter pub get
+      - run: dart run tool/build_web_worker.dart
       - run: flutter build ios --debug --no-codesign
         working-directory: example
       - run: flutter build macos --debug

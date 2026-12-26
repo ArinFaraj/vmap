@@ -61,12 +61,12 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - run: flutter pub get && dart run tool/build_web_worker.dart
+        working-directory: .
       - name: The package's own tests
         if: matrix.platform == 'linux'
         working-directory: .
         run: |
-          flutter pub get
-          dart run tool/build_web_worker.dart
           flutter test
           flutter test --enable-impeller --enable-flutter-gpu --tags gpu
 
