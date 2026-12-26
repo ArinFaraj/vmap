@@ -342,14 +342,19 @@ class FrameBlocks {
     for (var i = 0; i < 28; i++) {
       out[i] = frame[i];
     }
-    final tilePixels = 512 * math.pow(2, zoom - id.z).toDouble();
-    final cornerX = (id.x * tilePixels).floor(),
-        cornerY = (id.y * tilePixels).floor();
+    // In doubles throughout, as an int made one is an object.
+    final tilePixels = zoom >= id.z
+        ? 512.0 * (1 << (zoom - id.z))
+        : 512.0 / (1 << (id.z - zoom));
+    final cornerX = (id.x * tilePixels).floorToDouble();
+    final cornerY = (id.y * tilePixels).floorToDouble();
+    final highX = (cornerX / 65536).floorToDouble();
+    final highY = (cornerY / 65536).floorToDouble();
     out
-      ..[56] = (cornerX >> 16).toDouble()
-      ..[57] = (cornerY >> 16).toDouble()
-      ..[58] = (cornerX & 0xFFFF).toDouble()
-      ..[59] = (cornerY & 0xFFFF).toDouble()
+      ..[56] = highX
+      ..[57] = highY
+      ..[58] = cornerX - highX * 65536
+      ..[59] = cornerY - highY * 65536
       ..[60] = outline ? 1 : 0
       ..[61] = dashMix
       ..[62] = rampRows.toDouble();
@@ -409,15 +414,9 @@ class LayerSlots {
   /// One layer's paint, in screen pixels, before a tile's scale.
   final Map<int, LayerPaint> _layerPaint = {};
 
-  /// The slots of segment [segment] of [data] at [scale], its layers shown
-  /// as at zoom [gate], which [write] gives where they are not kept.
-  gpu.BufferView written(
-    TileGpu data,
-    int segment,
-    double scale,
-    double gate,
-    ByteData Function() write,
-  ) {
+  /// The slots kept of [data] at [scale], its layers shown as at zoom
+  /// [gate].
+  TileSlots slotsOf(TileGpu data, double scale, double gate) {
     final first = data.paintsKept == _kept ? data.paints : null;
     var slots = first;
     while (slots != null && (slots.scale != scale || slots.gate != gate)) {
@@ -429,11 +428,12 @@ class LayerSlots {
         ..paints = slots
         ..paintsKept = _kept;
     }
-    return slots.views[segment] ??= _arena.emplace(
-      write(),
-      boundBytes: slotBytes.lengthInBytes,
-    );
+    return slots;
   }
+
+  /// Sends [filled], the slots of one segment, to be kept in [TileSlots].
+  gpu.BufferView write(ByteData filled) =>
+      _arena.emplace(filled, boundBytes: slotBytes.lengthInBytes);
 
   /// Begins frame [f], forgetting the paint kept when it no longer holds.
   void begin(RenderFrame f) {

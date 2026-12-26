@@ -63,6 +63,7 @@ class CollisionBoxes {
   }
 
   /// [offGrid] for a [w] by [h] box around [sx], [sy] with [pad] around it.
+  @pragma('vm:prefer-inline')
   bool offGridAround(
     double sx,
     double sy,
@@ -89,6 +90,7 @@ class CollisionBoxes {
 
   /// Takes the box from [l], [t] to [r], [b] as it is, and returns its
   /// number.
+  @pragma('vm:prefer-inline')
   int add(
     double l,
     double t,
@@ -96,7 +98,9 @@ class CollisionBoxes {
     double b, {
     bool never = true,
     bool circle = false,
-  }) {
+  }) => _add(l, t, r, b, never, circle);
+
+  int _add(double l, double t, double r, double b, bool never, bool circle) {
     if (_count + 4 > _boxes.length) {
       _boxes = Float32List(_boxes.length * 2)..setRange(0, _count, _boxes);
     }
@@ -131,6 +135,11 @@ class CollisionBoxes {
   /// Whether the box from [l], [t] to [r], [b] overlaps one taken, other
   /// than box number [except]. A [cooperative] box, as MapLibre's
   /// `*-overlap: cooperative`, only minds boxes that overlap nothing.
+  ///
+  /// The methods with named arguments are drawn into their callers: a call
+  /// with any makes an object of every number it is given, and a placement
+  /// makes thousands.
+  @pragma('vm:prefer-inline')
   bool hits(
     double l,
     double t,
@@ -138,7 +147,16 @@ class CollisionBoxes {
     double b, {
     int? except,
     bool cooperative = false,
-  }) {
+  }) => _hits(l, t, r, b, except ?? -1, cooperative);
+
+  bool _hits(
+    double l,
+    double t,
+    double r,
+    double b,
+    int except,
+    bool cooperative,
+  ) {
     if (_count == 0) return false;
     final boxes = _boxes;
     final query = ++_query;
@@ -178,6 +196,7 @@ class CollisionBoxes {
   }
 
   /// Takes the circle of radius [radius] around [x], [y].
+  @pragma('vm:prefer-inline')
   int addCircle(double x, double y, double radius, {bool never = true}) => add(
     x - radius,
     y - radius,
@@ -189,12 +208,15 @@ class CollisionBoxes {
 
   /// Whether the circle of radius [radius] around [x], [y] overlaps a box
   /// or circle taken, as MapLibre's `hitTestCircle`.
+  @pragma('vm:prefer-inline')
   bool hitsCircle(
     double x,
     double y,
     double radius, {
     bool cooperative = false,
-  }) {
+  }) => _hitsCircle(x, y, radius, cooperative);
+
+  bool _hitsCircle(double x, double y, double radius, bool cooperative) {
     if (_count == 0) return false;
     final boxes = _boxes;
     final query = ++_query;
@@ -251,6 +273,7 @@ class CollisionBoxes {
   /// Whether a [w] by [h] box around [sx], [sy], turned by [angle] and
   /// with [pad] of clear space around it, runs into one already taken other
   /// than box number [except]. A turned box is weighed as a row of squares.
+  @pragma('vm:prefer-inline')
   bool collides(
     double sx,
     double sy,
@@ -260,17 +283,21 @@ class CollisionBoxes {
     required double pad,
     int? except,
     bool cooperative = false,
-  }) {
+  }) => _collides(sx, sy, w, h, angle, pad, except ?? -1, cooperative);
+
+  bool _collides(
+    double sx,
+    double sy,
+    double w,
+    double h,
+    double angle,
+    double pad,
+    int except,
+    bool cooperative,
+  ) {
     if (angle == 0) {
       final hw = _cut(w / 2 + pad), hh = _cut(h / 2 + pad);
-      return hits(
-        sx - hw,
-        sy - hh,
-        sx + hw,
-        sy + hh,
-        except: except,
-        cooperative: cooperative,
-      );
+      return _hits(sx - hw, sy - hh, sx + hw, sy + hh, except, cooperative);
     }
     final count = math.max(1, (w / h).ceil());
     final cosA = math.cos(angle);
@@ -280,14 +307,7 @@ class CollisionBoxes {
       final d = count == 1 ? 0.0 : -w / 2 + h / 2 + (w - h) * i / (count - 1);
       final x = sx + cosA * d;
       final y = sy + sinA * d;
-      if (hits(
-        x - r,
-        y - r,
-        x + r,
-        y + r,
-        except: except,
-        cooperative: cooperative,
-      )) {
+      if (_hits(x - r, y - r, x + r, y + r, except, cooperative)) {
         return true;
       }
     }
@@ -295,6 +315,7 @@ class CollisionBoxes {
   }
 
   /// Takes the room [collides] weighs.
+  @pragma('vm:prefer-inline')
   void take(
     double sx,
     double sy,
@@ -303,10 +324,20 @@ class CollisionBoxes {
     double angle, {
     required double pad,
     bool never = true,
-  }) {
+  }) => _take(sx, sy, w, h, angle, pad, never);
+
+  void _take(
+    double sx,
+    double sy,
+    double w,
+    double h,
+    double angle,
+    double pad,
+    bool never,
+  ) {
     if (angle == 0) {
       final hw = _cut(w / 2 + pad), hh = _cut(h / 2 + pad);
-      add(sx - hw, sy - hh, sx + hw, sy + hh, never: never);
+      _add(sx - hw, sy - hh, sx + hw, sy + hh, never, false);
       return;
     }
     final count = math.max(1, (w / h).ceil());
@@ -317,7 +348,7 @@ class CollisionBoxes {
       final d = count == 1 ? 0.0 : -w / 2 + h / 2 + (w - h) * i / (count - 1);
       final x = sx + cosA * d;
       final y = sy + sinA * d;
-      add(x - r, y - r, x + r, y + r, never: never);
+      _add(x - r, y - r, x + r, y + r, never, false);
     }
   }
 

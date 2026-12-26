@@ -50,8 +50,15 @@ class LabelView {
       ground == null && tilted.globe == null && _lift == 0 && !_fromSea;
 
   /// The height in world pixels points at [wx], [wy] are projected at.
-  double heightAt(double wx, double wy) =>
-      (_fromSea ? seaLevel : ground?.call(wx, wy) ?? 0) + _lift;
+  double heightAt(double wx, double wy) {
+    if (_fromSea) return seaLevel + _lift;
+    return ground == null ? _lift : _raised(wx, wy);
+  }
+
+  /// Apart, as a number a closure is given is made an object, which on
+  /// flat ground would be for nothing.
+  @pragma('vm:never-inline')
+  double _raised(double wx, double wy) => ground!(wx, wy) + _lift;
 
   /// Where [project] put the last point, and the label scale there: 1 on a
   /// flat map, less farther from a tilted camera.
@@ -183,7 +190,7 @@ class LabelView {
   /// fractions of it, is on the upright screen.
   void project(double wx, double wy) {
     final view = tilted;
-    view.projectTo(wx * view.worldSize, wy * view.worldSize, heightAt(wx, wy));
+    view.projectAt(wx * view.worldSize, wy * view.worldSize, heightAt(wx, wy));
     x = view.outX;
     y = view.outY;
     ratio = 0.5 + 0.5 / view.outDepth;
@@ -276,7 +283,7 @@ class LabelView {
     EvalContext context, {
     (double, double)? at,
   }) {
-    if (translate == null) return (0, 0);
+    if (translate == null) return const (0.0, 0.0);
     final by = translate(context);
     if (by is! List || by.length != 2) return (0, 0);
     final x = asNumber(by[0]) ?? 0, y = asNumber(by[1]) ?? 0;

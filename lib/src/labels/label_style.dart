@@ -71,8 +71,14 @@ class LabelStyle {
   /// zoom; null when it reads their features.
   double? _layerSize(SymbolLayer symbol, double styleZoom) {
     if (styleZoom != _sizesZoom) {
+      // A placement spread over frames reads the zoom it began at in turn
+      // with the frames' own.
+      final sizes = _otherSizes, zoom = _otherZoom;
+      _otherSizes = _sizes;
+      _sizes = sizes;
+      _otherZoom = _sizesZoom;
       _sizesZoom = styleZoom;
-      _sizes.clear();
+      if (styleZoom != zoom) _sizes.clear();
     }
     final known = _sizes[symbol];
     if (known != null) return known.isNaN ? null : known;
@@ -90,8 +96,9 @@ class LabelStyle {
     return watch.read ? null : size;
   }
 
-  final Map<SymbolLayer, double> _sizes = Map.identity();
-  double _sizesZoom = -1;
+  Map<SymbolLayer, double> _sizes = Map.identity();
+  Map<SymbolLayer, double> _otherSizes = Map.identity();
+  double _sizesZoom = -1, _otherZoom = -1;
 
   bool inRange(LabelCandidate c, double styleZoom) => switch (symbolOf(c)) {
     null => true,

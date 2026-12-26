@@ -150,6 +150,9 @@ final class GlyphSprite extends LabelSprite {
 
   /// Its glyphs about its middle as the renderer keeps them.
   KeptText? kept;
+
+  /// How the renderer draws its text, once worked out.
+  SdfLook? shared;
   late final bool keepable = GroundTextPainter.keepable(shaped);
 
   /// Whether its glyphs can be drawn from [fields], which is asked for

@@ -228,27 +228,95 @@ class LabelState {
     : worldX = candidate.worldX,
       worldY = candidate.worldY;
 
+  // The numbers come first, those written in every frame before the rest: a
+  // double past the first 64 words of an object is an object of its own,
+  // made anew by each write.
+
+  double worldX;
+  double worldY;
+  double opacity = 0;
+
+  /// The label's size now over the size its image was drawn at.
+  double scale = 1;
+
+  /// The size its text is drawn at over the size [ground] was laid out at.
+  double drift = 1;
+
+  /// How much a tilted map shrinks the label where it stands, and what the
+  /// placement under way found it to be.
+  double perspective = 1, seenPerspective = 1;
+
+  /// Where the label sits relative to its anchor, in screen pixels, after
+  /// stepping aside for a reserved area.
+  double dx = 0;
+  double dy = 0;
+
+  /// The text size placement last weighed the label at, in pixels with its
+  /// perspective, and the part of [dx] and [dy] that is its translate,
+  /// which does not grow with the text. Between placements the label is
+  /// grown to its size in each frame from these.
+  double placedSize = 0;
+  double moveX = 0, moveY = 0;
+
+  /// How far across its road a road name drawn as an image is moved, in
+  /// pixels: its `text-offset` at its size, as placement weighed it.
+  double roadLift = 0;
+  double iconW = 0;
+  double iconH = 0;
+
+  /// How far the icon's middle is drawn from the point.
+  double iconDx = 0;
+  double iconDy = 0;
+
+  /// The icon's size, by which an icon fitted to the text scales with it.
+  double iconScale = 1;
+
+  /// The part of [iconDx] and [iconDy] that is the icon's translate, in
+  /// screen pixels, not turned or grown with the icon.
+  double iconMoveX = 0, iconMoveY = 0;
+
+  /// Where it falls in its layer's drawing order by screen y.
+  double drawY = 0;
+
+  /// Its tile's width and place down and across the turned screen. A
+  /// marker's name has no tile, and a width below zero.
+  double tileWidth = -1;
+  double tileRow = 0;
+  double tileColumn = 0;
+
+  /// Where it comes among labels of one rank, as one number.
+  double placeKey = 0;
+
+  /// The angle of the road the text runs along, on the map and on the
+  /// screen. The second follows the map's rotation and never reads upside
+  /// down.
+  double angle = 0;
+  double screenAngle = 0;
+
+  /// How far it is to fade, set as a placement ends and as the zoom passes
+  /// an edge of its layer's.
+  double target = 0;
+
+  /// Its text size before the distance's, when last given or grown.
+  double heldSize = 0;
+  double curveMid = 0;
+  double iconOpacity = 1;
+
+  /// How long the name of a road is on the screen, in logical pixels.
+  double nameLength = 0;
+  double keyZoom = 0;
+
   /// The engine whose label it is: two maps may show one candidate.
   final Object by;
 
   /// Its text laid on the ground, kept while it fits.
   GroundText? ground;
 
-  /// The size its text is drawn at over the size [ground] was laid out at.
-  double drift = 1;
-
   /// Whether [ground] was found to fit since the label was last placed.
   bool groundFits = false;
 
   /// No longer among the engine's states.
   bool gone = false;
-
-  /// Where it comes among labels of one rank, as one number.
-  double placeKey = 0;
-
-  /// How far across its road a road name drawn as an image is moved, in
-  /// pixels: its `text-offset` at its size, as placement weighed it.
-  double roadLift = 0;
 
   /// A name along a line whose glyphs stand upright on the screen, as
   /// `text-rotation-alignment: viewport-glyph` asks.
@@ -267,9 +335,7 @@ class LabelState {
   /// what it would make way for: a label that goes as it comes only blinks.
   bool fresh = false;
 
-  /// How far it is to fade, set as a placement ends and as the zoom passes
-  /// an edge of its layer's, and whether it is on its way there.
-  double target = 0;
+  /// Whether it is on its way to [target].
   bool fading = false;
 
   /// Whether it goes at once, out of its layer's zooms or no longer listed.
@@ -290,18 +356,12 @@ class LabelState {
   /// given again in every frame.
   bool loose = false;
 
-  /// Its text size before the distance's, when last given or grown.
-  double heldSize = 0;
-
   /// Hidden by a building, as last found.
   bool occluded = false;
 
   /// The [BuildingOcclusion.view] [occluded] was found for.
   int occludedFor = 0;
   final RoofUnder roof = RoofUnder();
-
-  /// How long the name of a road is on the screen, in logical pixels.
-  double nameLength = 0;
 
   LabelCandidate candidate;
   LabelSprite? sprite;
@@ -316,10 +376,8 @@ class LabelState {
   LabelCandidate? keyCandidate;
   String? keyBase;
   Object? keyLayer;
-  double keyZoom = 0;
   bool keyVertical = false;
   int keySide = 0;
-  double opacity = 0;
   bool placed = false;
 
   /// Whether the last placement came to it, rather than leaving it out
@@ -339,27 +397,12 @@ class LabelState {
   int compareToPlace(LabelState other) =>
       fresh != other.fresh ? (fresh ? -1 : 1) : compareListed(other);
 
-  /// Where it falls in its layer's drawing order by screen y.
-  double drawY = 0;
-
-  /// What the drawing order compares, set before each sort: its layer,
-  /// whether the layer orders by key or by screen y, and its tile's width
-  /// and place down and across the turned screen. A marker's name has no
-  /// tile, and a width below zero.
+  /// What the drawing order compares besides [tileWidth] and what follows
+  /// it, set before each sort: its layer, and whether the layer orders by
+  /// key or by screen y.
   int drawLayer = 0;
   bool drawnByKey = false;
   bool drawnByScreenY = false;
-  double tileWidth = -1;
-  double tileRow = 0;
-  double tileColumn = 0;
-  double worldX;
-  double worldY;
-
-  /// The angle of the road the text runs along, on the map and on the
-  /// screen. The second follows the map's rotation and never reads upside
-  /// down.
-  double angle = 0;
-  double screenAngle = 0;
 
   /// Its layer's `text-keep-upright`, for a name along a road.
   bool keepUpright = true;
@@ -377,40 +420,17 @@ class LabelState {
   bool glyphsAsked = false;
 
   /// For a name that follows a bend: the stretch of road it sits on, as x,y
-  /// pairs in fractions of the world, and how far along it the middle of the
-  /// text is. Null for a name written straight. The text is laid on it
+  /// pairs in fractions of the world, the middle of the text [curveMid]
+  /// along it. Null for a name written straight. The text is laid on it
   /// afresh every frame, so its letters keep their spacing through a zoom.
   Float64List? curve;
-  double curveMid = 0;
-
-  /// The label's size now over the size its image was drawn at.
-  double scale = 1;
-
-  /// How much a tilted map shrinks the label where it stands, and what the
-  /// placement under way found it to be.
-  double perspective = 1, seenPerspective = 1;
 
   /// Whether the last frame drew it.
   bool drawn = false;
 
-  /// The text size placement last weighed the label at, in pixels with its
-  /// perspective, and the part of [dx] and [dy] that is its translate,
-  /// which does not grow with the text. Between placements the label is
-  /// grown to its size in each frame from these.
-  double placedSize = 0;
-  double moveX = 0, moveY = 0;
-
-  /// The part of [iconDx] and [iconDy] that is the icon's translate, in
-  /// screen pixels, not turned or grown with the icon.
-  double iconMoveX = 0, iconMoveY = 0;
-
   /// The image is too far from the label's size and wants drawing again.
   bool resize = false;
 
-  /// Where the label sits relative to its anchor, in screen pixels, after
-  /// stepping aside for a reserved area.
-  double dx = 0;
-  double dy = 0;
   int roadFitKey = -1;
   bool roadFits = false;
 
@@ -419,16 +439,6 @@ class LabelState {
 
   /// The pin drawn in place of the icon.
   VmapPin? pin;
-  double iconW = 0;
-  double iconH = 0;
-  double iconOpacity = 1;
-
-  /// How far the icon's middle is drawn from the point.
-  double iconDx = 0;
-
-  /// The icon's size, by which an icon fitted to the text scales with it.
-  double iconScale = 1;
-  double iconDy = 0;
 
   /// Which of the layer's variable anchors the text took last.
   int side = 0;

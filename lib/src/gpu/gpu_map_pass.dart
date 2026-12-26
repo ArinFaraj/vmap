@@ -287,13 +287,18 @@ class MapPass {
   bool holds(StyleRun run) {
     final source = run.source;
     if (source < 0 || source >= _ideal.length) return false;
-    bool has(TileDraw d) {
-      final stream = _device.drawn(d)?.stream;
-      return stream != null &&
-          stream.layerFirst[run.first] != stream.layerFirst[run.end];
-    }
+    return _anyHas(_ideal[source], run) || _anyHas(_fallback[source], run);
+  }
 
-    return _ideal[source].any(has) || _fallback[source].any(has);
+  bool _anyHas(List<TileDraw> tiles, StyleRun run) {
+    for (final d in tiles) {
+      final stream = _device.drawn(d)?.stream;
+      if (stream != null &&
+          stream.layerFirst[run.first] != stream.layerFirst[run.end]) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Draws the paint layers of [runs] into this pass.
@@ -396,51 +401,51 @@ class MapPass {
   final Map<TileDraw, gpu.BufferView> _tileFrames = Map.identity();
   final Map<TileDraw, gpu.BufferView> _outlineFrames = Map.identity();
 
-  gpu.BufferView _tileFrame(TileDraw d, {bool outline = false}) =>
-      (outline ? _outlineFrames : _tileFrames)[d] ??= () {
-        final blocks = _device.blocks;
-        blocks.times(
-          _clip,
-          d.size / tileExtent,
-          raise ? _perMetre : 1,
-          d.left,
-          d.top,
-          1,
-        );
-        return _device.host.emplace(
-          blocks.mapFor(
-            globe,
-            d.tile.id,
-            _styleZoom.floor(),
-            dashMix: _frame.dashFade.mix,
-            rampRows: _device.ramps.rowCount,
-            outline: outline,
-          ),
-        );
-      }();
+  gpu.BufferView _tileFrame(TileDraw d, {bool outline = false}) {
+    final kept = outline ? _outlineFrames : _tileFrames;
+    if (kept[d] case final view?) return view;
+    final blocks = _device.blocks;
+    blocks.times(
+      _clip,
+      d.size / tileExtent,
+      raise ? _perMetre : 1,
+      d.left,
+      d.top,
+      1,
+    );
+    return kept[d] = _device.host.emplace(
+      blocks.mapFor(
+        globe,
+        d.tile.id,
+        _styleZoom.floor(),
+        dashMix: _frame.dashFade.mix,
+        rampRows: _device.ramps.rowCount,
+        outline: outline,
+      ),
+    );
+  }
 
   /// The slots of [data]'s segment [s], drawn [scale] pixels a tile unit.
   gpu.BufferView _slotsOf(TileDraw d, TileGpu data, int s, double scale) {
     final paints = _device.paints;
-    return paints.written(data, s, scale, d.gate(_styleZoom), () {
-      final stream = data.stream!;
-      final segments = stream.segments;
-      final next = s + GpuStream.segmentLength + 2;
-      final slotEnd = next < segments.length
-          ? segments[next]
-          : stream.slots.length;
-      return paints.fill(
+    final slots = paints.slotsOf(data, scale, d.gate(_styleZoom));
+    if (slots.views[s] case final view?) return view;
+    final stream = data.stream!;
+    final segments = stream.segments;
+    final next = s + GpuStream.segmentLength + 2;
+    return slots.views[s] = paints.write(
+      paints.fill(
         _sheet,
         d,
         data,
         segments[s + 2],
-        slotEnd,
+        next < segments.length ? segments[next] : stream.slots.length,
         scale,
         _context,
         _styleZoom,
         _view.bearing,
-      );
-    });
+      ),
+    );
   }
 
   /// Writes the frame block and the slots [runs] draw each tile with,
@@ -451,29 +456,36 @@ class MapPass {
     for (final run in runs) {
       final source = run.source;
       if (source < 0 || source >= _ideal.length) continue;
-      for (final d in _ideal[source].followedBy(_fallback[source])) {
-        final data = _device.drawn(d);
-        final stream = data?.stream;
-        if (data == null || stream == null) continue;
-        final from = stream.layerFirst[run.first];
-        final to = stream.layerFirst[run.end];
-        if (from == to) continue;
-        _tileFrame(d);
-        final scale = d.size / tileExtent;
-        final segments = stream.segments;
-        for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
-          if (segments[s] < to && segments[s] + segments[s + 1] > from) {
-            _slotsOf(d, data, s, scale);
-          }
-        }
-        if (sampled) continue;
-        final outlines = stream.outlines;
-        for (var o = 0; o < outlines.length; o += 4) {
-          if (outlines[o] < run.first || outlines[o] >= run.end) continue;
-          _tileFrame(d, outline: true);
-          _slotsOf(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
-        }
+      for (final d in _ideal[source]) {
+        _writeTile(d, run);
       }
+      for (final d in _fallback[source]) {
+        _writeTile(d, run);
+      }
+    }
+  }
+
+  void _writeTile(TileDraw d, StyleRun run) {
+    final data = _device.drawn(d);
+    final stream = data?.stream;
+    if (data == null || stream == null) return;
+    final from = stream.layerFirst[run.first];
+    final to = stream.layerFirst[run.end];
+    if (from == to) return;
+    _tileFrame(d);
+    final scale = d.size / tileExtent;
+    final segments = stream.segments;
+    for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
+      if (segments[s] < to && segments[s] + segments[s + 1] > from) {
+        _slotsOf(d, data, s, scale);
+      }
+    }
+    if (sampled) return;
+    final outlines = stream.outlines;
+    for (var o = 0; o < outlines.length; o += 4) {
+      if (outlines[o] < run.first || outlines[o] >= run.end) continue;
+      _tileFrame(d, outline: true);
+      _slotsOf(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
     }
   }
 
@@ -515,27 +527,7 @@ class MapPass {
           lengthInBytes: stream.vertexBytes,
         ),
       );
-    final segments = stream.segments;
-    var bound = -1;
-    void bindSegment(int s) {
-      if (s == bound) return;
-      bound = s;
-      renderPass.bindUniform(pipelines.flatSlots, _slotsOf(d, data, s, scale));
-    }
-
-    void drawIndices(int first, int count) =>
-        _drawIndices(stream, data, data.indexOffset, first, count);
-
-    void drawRange(int from, int to) {
-      for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
-        final first = math.max(segments[s], from);
-        final count = math.min(segments[s] + segments[s + 1], to) - first;
-        if (count <= 0) continue;
-        bindSegment(s);
-        drawIndices(first, count);
-      }
-    }
-
+    _boundSegment = -1;
     // As MapLibre, a fill's outline is drawn after the fill and before the
     // next layer: lines through the fill's own vertices.
     final outlines = stream.outlines;
@@ -545,19 +537,57 @@ class MapPass {
       if (layer < run.first || layer >= run.end) continue;
       final end = stream.layerFirst[layer + 1];
       if (end > done) {
-        drawRange(done, end);
+        _drawRange(d, data, stream, scale, done, end);
         done = end;
       }
-      bindSegment(outlines[o + 1] * GpuStream.segmentLength);
+      _bindSegment(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
       renderPass
         ..bindUniform(_device.pipelines.flatFrame, _tileFrame(d, outline: true))
         ..setPrimitiveType(gpu.PrimitiveType.line);
-      drawIndices(outlines[o + 2], outlines[o + 3]);
+      _drawIndices(
+        stream,
+        data,
+        data.indexOffset,
+        outlines[o + 2],
+        outlines[o + 3],
+      );
       renderPass
         ..setPrimitiveType(gpu.PrimitiveType.triangle)
         ..bindUniform(_device.pipelines.flatFrame, _tileFrame(d));
     }
-    if (to > done) drawRange(done, to);
+    if (to > done) _drawRange(d, data, stream, scale, done, to);
+  }
+
+  /// The segment of the tile being drawn whose slots are bound, or -1.
+  int _boundSegment = -1;
+
+  void _bindSegment(TileDraw d, TileGpu data, int s, double scale) {
+    if (s == _boundSegment) return;
+    _boundSegment = s;
+    renderPass.bindUniform(
+      _device.pipelines.flatSlots,
+      _slotsOf(d, data, s, scale),
+    );
+  }
+
+  /// Draws the indices [from] to [to] of [stream], each segment's with its
+  /// own slots.
+  void _drawRange(
+    TileDraw d,
+    TileGpu data,
+    GpuStream stream,
+    double scale,
+    int from,
+    int to,
+  ) {
+    final segments = stream.segments;
+    for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
+      final first = math.max(segments[s], from);
+      final count = math.min(segments[s] + segments[s + 1], to) - first;
+      if (count <= 0) continue;
+      _bindSegment(d, data, s, scale);
+      _drawIndices(stream, data, data.indexOffset, first, count);
+    }
   }
 
   /// Draws [count] of [geometry]'s indices from [first], which start at
@@ -605,13 +635,20 @@ class MapPass {
 
   /// Whether a tile in view shows [layer]'s buildings.
   bool showsBuildings(ExtrusionLayer layer) {
-    bool shows(TileDraw d) => _stands(layer, d);
+    final far = _far;
     for (var source = 0; source < _ideal.length; source++) {
-      if (_ideal[source].any(shows) ||
-          _fallback[source].any(shows) ||
-          (_far?[source].any(shows) ?? false)) {
+      if (_anyStands(layer, _ideal[source]) ||
+          _anyStands(layer, _fallback[source]) ||
+          (far != null && _anyStands(layer, far[source]))) {
         return true;
       }
+    }
+    return false;
+  }
+
+  bool _anyStands(ExtrusionLayer layer, List<TileDraw> tiles) {
+    for (final d in tiles) {
+      if (_stands(layer, d)) return true;
     }
     return false;
   }

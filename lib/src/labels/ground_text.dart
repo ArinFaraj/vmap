@@ -84,15 +84,16 @@ class GroundTextPainter {
     final text = sdf.keep(g.length ~/ 5);
     final pixel = unit / GlyphPbf.em;
     var whole = true;
-    _geometry.eachOnGround(st, sprite, unit, (i, px, py, tx, ty, nx, ny) {
+    final laid = _geometry.onGround(st, sprite, unit);
+    for (var i = 0, o = 0; i < g.length; i += 5, o += 6) {
       whole &= text.add(
         sprite.face(g[i].toInt()),
         g[i + 1].toInt(),
-        (px - st.worldX) / pixel,
-        (py - st.worldY) / pixel,
-        math.atan2(ty, tx),
+        (laid[o] - st.worldX) / pixel,
+        (laid[o + 1] - st.worldY) / pixel,
+        math.atan2(laid[o + 3], laid[o + 2]),
       );
-    });
+    }
     return whole ? GroundText(text, unit, sprite, st, flip) : null;
   }
 

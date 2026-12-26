@@ -33,6 +33,10 @@ class RoadPlacement {
   /// Nine points of the path being weighed, x and y in turn.
   final Float64List _path = Float64List(18);
 
+  /// The middles of the circles being weighed, x and y in turn.
+  Float64List _centres = Float64List(64);
+  final Float64List _at = Float64List(3);
+
   /// With the debug view on, the collision circles of names along lines as
   /// the last placement laid them: x, y, radius and 1 when the name ran
   /// into something.
@@ -213,7 +217,7 @@ class RoadPlacement {
     final curve = st.curve;
     final line = curve == null ? null : OffsetLine(curve, st.curveMid);
     final c = math.cos(st.angle), sn = math.sin(st.angle);
-    final at = Float64List(3);
+    final at = _at;
     for (var i = 0; i < 5; i++) {
       final along = _spots[i] * half;
       if (line != null) {
@@ -291,7 +295,7 @@ class RoadPlacement {
         ground = offsetPath(curve, st.curveMid, lift * k);
       }
       final c = math.cos(st.angle), sn = math.sin(st.angle);
-      final at = Float64List(3);
+      final at = _at;
       for (var q = 0; q <= samples; q++) {
         final along = (first + (last - first) * q / samples) * k;
         double wx, wy;
@@ -316,7 +320,7 @@ class RoadPlacement {
       _view.project(st.worldX, st.worldY);
       final shiftX = sx - _view.x, shiftY = sy - _view.y;
       final cos = math.cos(turn), sin = math.sin(turn);
-      final at = Float64List(3);
+      final at = _at;
       for (var q = 0; q <= samples; q++) {
         final along = first + (last - first) * q / samples;
         if (line != null) {
@@ -332,7 +336,8 @@ class RoadPlacement {
     // As MapLibre, only the stretches of the path inside the collision grid
     // carry circles; a path wholly outside it places nothing.
     final pad = radius * 0.25;
-    final centres = <double>[];
+    var centres = _centres;
+    var taken = 0;
     var hit = false;
     for (final piece in _boxes.clipToGrid(path)) {
       var length = 0.0;
@@ -343,7 +348,11 @@ class RoadPlacement {
       final count = length <= 0.5 * radius
           ? 1
           : ((length - 2 * pad) / (radius * 2.5)).ceil() + 1;
-      final at = Float64List(3);
+      if (taken + count * 2 > centres.length) {
+        centres = _centres = Float64List((taken + count * 2) * 2)
+          ..setRange(0, taken, centres);
+      }
+      final at = _at;
       for (var k = 0; k < count; k++) {
         final t = k / math.max(count - 1, 1);
         pointAlong(piece, pad + t * (length - 2 * pad), at);
@@ -354,19 +363,18 @@ class RoadPlacement {
           if (debugCircles == null) return false;
           hit = true;
         }
-        centres
-          ..add(x)
-          ..add(y);
+        centres[taken++] = x;
+        centres[taken++] = y;
       }
     }
     if (debugCircles case final debug?) {
-      for (var k = 0; k < centres.length; k += 2) {
+      for (var k = 0; k < taken; k += 2) {
         debug.addAll([centres[k], centres[k + 1], radius, hit ? 1 : 0]);
       }
     }
-    if (hit || centres.isEmpty) return false;
+    if (hit || taken == 0) return false;
     if (add) {
-      for (var k = 0; k < centres.length; k += 2) {
+      for (var k = 0; k < taken; k += 2) {
         _boxes.addCircle(centres[k], centres[k + 1], radius);
       }
     }
