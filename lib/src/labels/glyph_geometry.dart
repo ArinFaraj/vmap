@@ -19,10 +19,9 @@ class GlyphGeometry {
   double lift(GlyphSprite sprite) => sprite.look.lineShift?.$4 ?? 0;
 
   /// Whether [st]'s text reads backwards along its line on the screen and
-  /// is turned over to stay upright.
-  bool flipped(LabelState st) =>
-      st.keepUpright &&
-      _view.runsBack(st.worldX, st.worldY, st.angle, down: st.vertical);
+  /// is turned over to stay upright: a bent name by where its first and
+  /// last letters fall there, as MapLibre's `requiresOrientationChange`.
+  bool flipped(LabelState st) => st.keepUpright && _view.readsBack(st);
 
   /// How far glyph [i] of [shaped] is turned from its label, in radians.
   static double turnOfGlyph(ShapedText shaped, int i) =>

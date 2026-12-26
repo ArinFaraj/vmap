@@ -120,6 +120,7 @@ class LabelOrder {
       st
         ..drawLayer = layerOf(candidate)
         ..drawnByKey = symbol?.drawnByKey == true
+        ..layered = st.drawnByKey && symbol!.textOverlaps
         ..drawnByScreenY = symbol?.drawnByScreenY == true;
       if (candidate is! TileLabel) {
         st.tileWidth = -1;

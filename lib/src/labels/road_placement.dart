@@ -81,7 +81,10 @@ class RoadPlacement {
           road,
           textW,
           textH,
-          road.tileSpan * _view.world / tileExtent,
+          road.tileSpan *
+              _view.world /
+              tileExtent *
+              (layer?.textOnGround ?? false ? _groundRatio(st) : 1),
           maxBend: layer?.maxBend,
           mapLibre: _style.rules.roadsAsMapLibre,
           shift: shift,
@@ -127,10 +130,18 @@ class RoadPlacement {
     );
     st.screenAngle = turn;
     final lift = (_style.lineShift(st.candidate)?.$4 ?? 0) * fontSize;
+    var crossed = lift;
     if (st.curve != null) {
       st.roadLift = lift;
     } else {
       st.roadLift = 0;
+      // As MapLibre, the offset stays on its side of the line when the name
+      // is turned over to read upright.
+      if (mapLibre && !st.onGround && lift != 0 && flips) {
+        roadX += math.sin(turn) * lift * 2;
+        roadY -= math.cos(turn) * lift * 2;
+        crossed = -lift;
+      }
       // Text shaped from glyphs carries its text-offset; an image of it is
       // moved by it across the text, as MapLibre shapes the offset in.
       if (sprite is! GlyphSprite) {
@@ -147,7 +158,7 @@ class RoadPlacement {
         sx: sx,
         sy: sy,
         turn: turn,
-        lift: lift,
+        lift: crossed,
         check: !overlaps,
         add: !ignored,
       )) {
@@ -204,6 +215,14 @@ class RoadPlacement {
     }
     _roads.placed(st);
     return true;
+  }
+
+  /// Pixels of [st]'s text on the screen to one on the ground it lies on.
+  double _groundRatio(LabelState st) {
+    _view.project(st.worldX, st.worldY);
+    return math.max(st.perspective, 1e-6) /
+        (0.5 + 0.5 * _view.depth) /
+        _view.groundScale(st.worldY);
   }
 
   /// Five points of the ground the name [st] lies on, its middle first, x

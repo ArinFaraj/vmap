@@ -120,8 +120,12 @@ class RoadLabels {
     }
     st.curve = null;
     var angle = math.atan2(cy, cx);
-    if (angle > math.pi / 2) angle -= math.pi;
-    if (angle < -math.pi / 2) angle += math.pi;
+    // MapLibre's names keep the direction of their line, by whose side a
+    // text-offset goes.
+    if (!mapLibre) {
+      if (angle > math.pi / 2) angle -= math.pi;
+      if (angle < -math.pi / 2) angle += math.pi;
+    }
     // The anchor's point on the straight stretch, which the name, moved by
     // its offset in its layout, is drawn from.
     final at = to > from ? (middle - from) / (to - from) : 0.5;
@@ -220,6 +224,10 @@ class RoadLabels {
     }
     final last = (count - 1) * 3;
     st
+      ..headX = strips[0]
+      ..headY = strips[1]
+      ..tailX = strips[last]
+      ..tailY = strips[last + 1]
       ..angle = math.atan2(
         strips[last + 1] - strips[1],
         strips[last] - strips[0],
