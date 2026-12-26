@@ -170,6 +170,11 @@ class SpriteTextures {
   }
 }
 
+/// How the outlines of fills are drawn, as `outline_info.x` of `map.vert` has
+/// it: the quads among the fills, the lines after them, none, or the quads in
+/// one tile of raised ground's texture.
+enum FillEdges { quads, lines, none, quadsInPart }
+
 /// The uniform blocks the GPU renderer's shaders read, as their structs lay
 /// them out: the frame's, written once a frame and then per tile, the map
 /// shader's, and a tile's buildings'.
@@ -178,11 +183,17 @@ class FrameBlocks {
   late final ByteData frameBytes = ByteData.sublistView(frame);
   final Float32List map = Float32List(64);
   late final ByteData mapBytes = ByteData.sublistView(map);
-  final Float32List _buildingTile = Float32List(36);
-  late final ByteData _buildingTileBytes = ByteData.sublistView(_buildingTile);
 
-  /// The bytes of a tile's building block.
-  int get buildingTileLength => _buildingTileBytes.lengthInBytes;
+  /// The frame block of a tile's buildings: [frame], then what the tile gives
+  /// them, then at [place] where it lies in the light map.
+  final Float32List building = Float32List(80);
+  late final ByteData buildingBytes = ByteData.sublistView(building);
+  late final Float32List _buildingTile = Float32List.sublistView(
+    building,
+    40,
+    76,
+  );
+  static const place = 76;
 
   /// How far one screen pixel reaches across clip space, each way.
   (double, double) clipPerPixel = (0, 0);
@@ -255,15 +266,15 @@ class FrameBlocks {
     out[19] = clipPerPixel.$2;
   }
 
-  /// building.vert's TileInfo for tile [id], whose buildings have [sunk]
-  /// of their height yet to rise.
+  /// Writes [building] for tile [id], whose buildings have [sunk] of their
+  /// height yet to rise, in the frame [times] last wrote.
   ///
   /// On [globe] it holds where the tile lies on the sphere and the layer's
   /// translate [shiftX], [shiftY]. On the flat map it holds the camera at
   /// [eyeX], [eyeY], [eyeHeight] above the ground, and how far from it
   /// buildings stand, [reach]; a [reach] of zero lets every building
   /// stand. All in tile units.
-  ByteData buildingTile(
+  void buildingTile(
     Globe? globe,
     TileId id, {
     required double shiftX,
@@ -274,6 +285,7 @@ class FrameBlocks {
     required double reach,
     required double sunk,
   }) {
+    building.setAll(0, frame);
     final out = _buildingTile;
     if (globe == null) {
       out
@@ -283,7 +295,7 @@ class FrameBlocks {
         ..[33] = eyeY
         ..[34] = eyeHeight
         ..[35] = reach;
-      return _buildingTileBytes;
+      return;
     }
     out[35] = 0;
     final n = 1 << id.z;
@@ -323,20 +335,19 @@ class FrameBlocks {
       ..[28] = rx * lx + dx * ly + px * lz
       ..[29] = ry * lx + dy * ly + py * lz
       ..[30] = rz * lx + dz * ly + pz * lz;
-    return _buildingTileBytes;
   }
 
   /// The frame info block map.vert reads for a tile [id]: [frame]'s first
   /// 28 floats, then where it lays the tile on [globe], zero on the flat
   /// map, and the frame's dash cross-fade [dashMix] and ramp rows. With
-  /// [outline] the block is for the lines around the tile's fills.
+  /// [edges] is how the block has the outlines of the tile's fills drawn.
   ByteData mapFor(
     Globe? globe,
     TileId id,
     int zoom, {
     required double dashMix,
     required int rampRows,
-    bool outline = false,
+    FillEdges edges = FillEdges.quads,
   }) {
     final out = map;
     for (var i = 0; i < 28; i++) {
@@ -355,7 +366,7 @@ class FrameBlocks {
       ..[57] = highY
       ..[58] = cornerX - highX * 65536
       ..[59] = cornerY - highY * 65536
-      ..[60] = outline ? 1 : 0
+      ..[60] = edges.index.toDouble()
       ..[61] = dashMix
       ..[62] = rampRows.toDouble();
     if (globe == null) {

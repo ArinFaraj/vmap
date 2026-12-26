@@ -16,6 +16,7 @@ import '../trace.dart';
 
 import 'gpu_buffers.dart';
 import 'city_light.dart';
+import 'custom_layers.dart';
 import 'frame_layers.dart';
 import 'gpu_device.dart';
 import 'gpu_frames.dart';
@@ -46,10 +47,13 @@ class GpuMap extends MapRenderer {
 
   /// A renderer drawing with [library], its frames counted in [heap].
   @visibleForTesting
-  factory GpuMap.withShaders(gpu.ShaderLibrary library, GpuHeap heap) =>
-      GpuMap._(false, heap)
-        .._context = gpu.gpuContext
-        .._library = library;
+  factory GpuMap.withShaders(
+    gpu.ShaderLibrary library,
+    GpuHeap heap, {
+    bool multisample = false,
+  }) => GpuMap._(multisample, heap)
+    .._context = gpu.gpuContext
+    .._library = library;
 
   /// A renderer when this device runs Flutter GPU, otherwise null. With
   /// [multisample] false edges are cut at pixel centres, as MapLibre draws
@@ -76,6 +80,8 @@ class GpuMap extends MapRenderer {
     final sdf = _ready()?.sdf;
     return sdf != null && sdf.ready ? sdf : null;
   }
+
+  final CustomLayers _custom = CustomLayers();
 
   final VmapEffects _effects;
   final SlowGpu _slow = SlowGpu();
@@ -355,6 +361,7 @@ class GpuMap extends MapRenderer {
           _frames.multisamples &&
           (view.globe != null ||
               terrain != null ||
+              f.custom.isNotEmpty ||
               (view.pitch > 0 && sheet.extrusions.any(f.shows)));
     // Making a pipeline compiles its shaders on this thread, which on iOS
     // is the app's main thread. The first frame makes only the pipelines it
@@ -418,6 +425,13 @@ class GpuMap extends MapRenderer {
         lit &&
         traced('vmap.gpu.light', () => city.update(device, buffers, f, clip));
     final heats = _heats(device, buffers, f, clip);
+    final custom = _custom.begin(
+      f,
+      device,
+      clip,
+      sampled: _frames.sampled,
+      onReady: () => onNeedsFrame?.call(),
+    );
     final fadesFrom = f.before;
     final layers = _frames.begin(
       mix: fadesFrom?.mix,
@@ -437,7 +451,7 @@ class GpuMap extends MapRenderer {
     // backgrounds and rasters under the labels.
     if (raised) layers.splits.add((sheet.labelsRun - 1, 0));
     traced('vmap.gpu.draw', () {
-      if (!raised) return _layOut(layers, f, heats, _Layout.flat);
+      if (!raised) return _layOut(layers, f, heats, _Layout.flat, custom);
       // The flat layers are in the drape; the ground and buildings stand
       // in the frame with depth. With terrain MapLibre draws the map into
       // a texture laid over the ground, as the drape is; without, onto
@@ -457,9 +471,9 @@ class GpuMap extends MapRenderer {
           );
         }
       });
-      if (globe != null && terrain == null) {
+      if (!drape.holdsVectors) {
         layers.setUpPasses((pass) => pass.globe = globe);
-        _layOut(layers, f, heats, _Layout.globe);
+        _layOut(layers, f, heats, _Layout.globe, null);
       } else {
         // Circles and heatmaps stand on raised ground.
         layers.setUpPasses(
@@ -469,13 +483,14 @@ class GpuMap extends MapRenderer {
             ..standing = true
             ..globe = globe,
         );
-        _layOut(layers, f, heats, _Layout.standing);
+        _layOut(layers, f, heats, _Layout.standing, null);
       }
       for (final building in sheet.extrusions) {
         if (layers.showsBuildings(building)) {
           layers.each((into) => into.drawBuildings(building));
         }
       }
+      custom?.drawAll(layers);
     });
     traced(
       'vmap.gpu.submit',
@@ -491,6 +506,7 @@ class GpuMap extends MapRenderer {
     return lightWaits ||
         sprites.loading ||
         drape.sending ||
+        _custom.loading ||
         (f.labelsVisible && sdf.unbuilt) ||
         !_warm;
   }
@@ -502,13 +518,36 @@ class GpuMap extends MapRenderer {
     RenderFrame f,
     Map<StyleRun, Heat> heats,
     _Layout layout,
+    CustomDraws? custom,
   ) {
     final RenderFrame(:sheet, :context) = f;
     final flat = layout == _Layout.flat;
     final splits = flat ? _FlatSplits(layers, sheet.labelsRun) : null;
     var laid = !flat || sheet.look == null || !(_made?.city.lays ?? false);
+    // Under the labels, over all else: before what goes over the labels.
+    var topped = custom == null || !custom.holds(CustomDraws.top);
+    void top() {
+      if (topped) return;
+      topped = true;
+      splits?.drawn(sheet.labelsRun - 1);
+      custom!.drawAt(CustomDraws.top, layers);
+    }
+
     for (final (index, run) in sheet.runs.indexed) {
       final vector = run.source >= 0;
+      if (index >= sheet.labelsRun) {
+        if (!laid) {
+          laid = true;
+          layers
+            ..flush()
+            ..each((into) => into.layLight());
+        }
+        top();
+      }
+      if (vector && (custom?.holds(run.first) ?? false)) {
+        splits?.before(index, run);
+        custom!.drawAt(run.first, layers);
+      }
       final heat = heats[run];
       if (vector && heat == null && sheet.layers[run.first] is HeatmapLayer) {
         continue;
@@ -527,7 +566,7 @@ class GpuMap extends MapRenderer {
         continue;
       }
       splits?.before(index, run);
-      if (!laid && (building != null || index >= sheet.labelsRun)) {
+      if (!laid && building != null) {
         laid = true;
         layers
           ..flush()
@@ -547,14 +586,22 @@ class GpuMap extends MapRenderer {
       } else if (heat != null) {
         layers.heat(heat);
       } else {
+        var from = run.first;
+        for (var at = from + 1; custom != null && at < run.end; at++) {
+          if (!custom.holds(at)) continue;
+          layers.add(StyleRun.vector(run.source, from, at), null);
+          custom.drawAt(at, layers);
+          from = at;
+        }
         layers.add(
-          run,
+          from == run.first ? run : StyleRun.vector(run.source, from, run.end),
           layout == _Layout.standing ? null : sheet.runOpacity(run, context),
         );
       }
     }
     layers.flush();
     if (!laid) layers.each((into) => into.layLight());
+    top();
   }
 
   static const Map<StyleRun, Heat> _noHeats = {};
@@ -658,10 +705,9 @@ class GpuMap extends MapRenderer {
       ..setDepthWriteEnable(true)
       ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
       ..bindVertexBuffer(vertices)
-      ..bindUniform(p.buildingFrame, frame)
       ..bindUniform(
-        p.buildingTile,
-        host.emplace(ByteData(blocks.buildingTileLength)),
+        p.buildingFrame,
+        host.emplace(ByteData(blocks.buildingBytes.lengthInBytes)),
       )
       ..bindUniform(
         p.buildingPatterns,
@@ -743,6 +789,7 @@ class GpuMap extends MapRenderer {
     }
     _heap.clear();
     _made?.sdf.dispose();
+    _custom.clear();
     _made = null;
     _in = null;
     _frames.dispose();
@@ -760,6 +807,17 @@ class _FlatSplits {
   final int _labelsRun;
   bool _drawnSinceSplit = false, _underLabels = true;
 
+  /// Notes that something was drawn before run [index] + 1 that no run of the
+  /// style stands for.
+  void drawn(int index) {
+    if (_drawnSinceSplit) return;
+    _layers.splits.add((
+      index,
+      _layers.splits.isEmpty ? 0 : _layers.images.length - 1,
+    ));
+    _drawnSinceSplit = true;
+  }
+
   /// Ends the image drawn so far when the canvas draws between it and run
   /// [index], and notes each image's first vector run.
   void before(int index, StyleRun run) {
@@ -769,13 +827,7 @@ class _FlatSplits {
       _drawnSinceSplit = false;
     }
     _underLabels = !over;
-    if (run.source >= 0 && !_drawnSinceSplit) {
-      _layers.splits.add((
-        index,
-        _layers.splits.isEmpty ? 0 : _layers.images.length - 1,
-      ));
-      _drawnSinceSplit = true;
-    }
+    if (run.source >= 0) drawn(index);
   }
 }
 

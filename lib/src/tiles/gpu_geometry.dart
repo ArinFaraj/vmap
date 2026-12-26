@@ -146,6 +146,9 @@ class GeometryWriter {
     }
   }
 
+  /// Float [part] of a vertex written.
+  double at(int vertex, int part) => _floats[vertex * stride + part];
+
   /// Drops the vertices from [count] on.
   void dropVertices(int count) => _floatCount = count * stride;
 

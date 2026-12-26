@@ -1,6 +1,7 @@
 @Tags(['gpu'])
 library;
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -10,6 +11,9 @@ import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
 import 'package:vmap/src/gpu/gpu_shim/gpu.dart' as gpu;
 import 'package:vmap/src/gpu/terrain_drape.dart';
+import 'package:vmap/src/platform.dart';
+import 'package:vmap/src/raster/raster_dem.dart' show pictureOfSlopes;
+import 'package:vmap/src/raster/shade_light.dart';
 import 'package:vmap/src/render/map_renderer.dart';
 import 'package:vmap/src/stats.dart';
 import 'package:vmap/src/style/expr.dart';
@@ -41,24 +45,31 @@ Map<String, Object?> _fill(String id, String color, [Object? whole]) => {
 
 const _shade = {'id': 'shade', 'type': 'hillshade', 'source': 'dem'};
 
-StyleSheet _sheet(List<Map<String, Object?>> layers) => StyleSheet.compile({
-  'version': 8,
-  'sources': {
-    'mine': {
-      'type': 'vector',
-      'tiles': ['http://127.0.0.1:1/{z}/{x}/{y}'],
-    },
-    'dem': {
-      'type': 'raster-dem',
-      'tiles': ['http://127.0.0.1:1/{z}/{x}/{y}.png'],
-    },
-  },
-  'layers': layers,
-});
+StyleSheet _sheet(List<Map<String, Object?>> layers, {bool globe = false}) =>
+    StyleSheet.compile({
+      'version': 8,
+      if (globe) 'projection': {'type': 'globe'},
+      'sources': {
+        'mine': {
+          'type': 'vector',
+          'tiles': ['http://127.0.0.1:1/{z}/{x}/{y}'],
+        },
+        'dem': {
+          'type': 'raster-dem',
+          'tiles': ['http://127.0.0.1:1/{z}/{x}/{y}.png'],
+        },
+      },
+      'layers': layers,
+    });
 
 /// Flat ground under [sheet]'s layers, each covering the view, its raster
-/// layers all [picture].
-RenderFrame _frame(StyleSheet sheet, ui.Image picture) {
+/// layers all [picture], lit by [shade] when it is one of slopes.
+RenderFrame _frame(
+  StyleSheet sheet,
+  ui.Image picture, {
+  PieceShade? shade,
+  bool globe = false,
+}) {
   final view = MapView(
     centerX: 0.4,
     centerY: 0.4,
@@ -66,6 +77,7 @@ RenderFrame _frame(StyleSheet sheet, ui.Image picture) {
     width: _side,
     height: _side,
     pitch: 20,
+    globeness: globe ? 1 : 0,
   );
   final world = view.worldSize;
   final origin = ui.Offset(0.4 * world - _side / 2, 0.4 * world - _side / 2);
@@ -104,7 +116,7 @@ RenderFrame _frame(StyleSheet sheet, ui.Image picture) {
     styleZoom: 1,
     devicePixelRatio: 1,
     stats: VmapStats(),
-    terrain: Terrain(heights, 1, 0, 32896),
+    terrain: globe ? null : Terrain(heights, 1, 0, 32896),
     states: const [null],
     rasters: [
       for (final _ in sheet.rasters)
@@ -117,6 +129,7 @@ RenderFrame _frame(StyleSheet sheet, ui.Image picture) {
             filter: null,
             smooth: true,
             meanwhile: null,
+            shade: shade,
           ),
         ],
     ],
@@ -130,25 +143,35 @@ Future<ui.Image> _picture() {
   return recorder.endRecording().toImage(4, 4);
 }
 
-/// The colour in the middle of raised ground wearing [layers].
-Future<int> _drawn(List<Map<String, Object?>> layers) async {
+/// The colour in the middle of raised ground wearing [layers], or under
+/// [lights] in turn the slopes [picture] holds, once it wears the last.
+Future<int> _drawn(
+  List<Map<String, Object?>> layers, {
+  ui.Image? picture,
+  List<PieceShade?> lights = const [null],
+  bool globe = false,
+}) async {
   final (library, _) = await gpuDevice();
   final heap = GpuHeap();
   final map = GpuMap.withShaders(library, heap);
   addTearDown(map.dispose);
-  final frame = _frame(_sheet(layers), await _picture());
-  final clock = Stopwatch()..start();
-  for (final d in frame.ideal.single) {
-    while (!map.makeReady(d.tile, 1, clock, 1 << 40)) {}
-  }
+  final sheet = _sheet(layers, globe: globe);
+  final worn = picture ?? await _picture();
   late ui.PictureRecorder recorder;
-  for (var i = 0; i < 40; i++) {
-    recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder);
-    final again = await paintAfterGpu(map, heap, canvas, frame);
-    map.presentUntil(canvas, frame.sheet.runs.length);
-    if (!again) break;
-    await Future<void>.delayed(const Duration(milliseconds: 10));
+  for (final light in lights) {
+    final frame = _frame(sheet, worn, shade: light, globe: globe);
+    final clock = Stopwatch()..start();
+    for (final d in frame.ideal.single) {
+      while (!map.makeReady(d.tile, 1, clock, 1 << 40)) {}
+    }
+    for (var i = 0; i < 40; i++) {
+      recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      final again = await paintAfterGpu(map, heap, canvas, frame);
+      map.presentUntil(canvas, frame.sheet.runs.length);
+      if (!again) break;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
   }
   await gpuFinished();
   final image = await recorder.endRecording().toImage(
@@ -164,29 +187,81 @@ Future<int> _drawn(List<Map<String, Object?>> layers) async {
 }
 
 void main() {
-  test(
-    'over raised ground a raster layer keeps its place among the fills',
-    skip: gpuSkip,
-    () async {
-      expect(await _drawn([_fill('a', '#f00'), _shade]), _blue);
-      expect(await _drawn([_shade, _fill('a', '#f00')]), _red);
-      expect(
-        await _drawn([_fill('a', '#f00'), _shade, _fill('b', '#0f0')]),
-        _green,
-      );
-    },
-  );
+  for (final (name, globe) in [('raised ground', false), ('the globe', true)]) {
+    test(
+      'over $name a raster layer keeps its place among the fills',
+      skip: gpuSkip,
+      () async {
+        final red = _fill('a', '#f00'), green = _fill('b', '#0f0');
+        expect(await _drawn([red, _shade], globe: globe), _blue);
+        expect(await _drawn([_shade, red], globe: globe), _red);
+        expect(await _drawn([red, _shade, green], globe: globe), _green);
+      },
+    );
+
+    test(
+      'over $name a background keeps its place above a fill',
+      skip: gpuSkip,
+      () async {
+        const background = {
+          'id': 'ground',
+          'type': 'background',
+          'paint': {'background-color': '#00f'},
+        };
+        final layers = [_fill('a', '#f00'), background];
+        expect(await _drawn(layers, globe: globe), _blue);
+      },
+    );
+  }
 
   test(
-    'over raised ground a background keeps its place above a fill',
+    'over raised ground slopes are lit as ShadeLight lights them, and again '
+    'when the light turns',
     skip: gpuSkip,
     () async {
-      const background = {
-        'id': 'ground',
-        'type': 'background',
-        'paint': {'background-color': '#00f'},
-      };
-      expect(await _drawn([_fill('a', '#f00'), background]), _blue);
+      final slopes = await imageFromRgba(
+        pictureOfSlopes(
+          Uint8List.fromList([
+            for (var i = 0; i < 16; i++) ...[200, 100],
+          ]),
+        ),
+        4,
+        4,
+      );
+      for (final (method, name) in ShadeLight.methods.indexed) {
+        ShadeLight from(double direction) => ShadeLight(
+          method: method,
+          intensity: 0.6,
+          accent: const [0.1, 0.2, 0.05, 0.4],
+          lights: [
+            for (final more in [0, 100]) ...[
+              (direction + more) * math.pi / 180, 0.6, //
+              0.1, 0.05, 0.3, 0.8, //
+              0.9, 0.8, 0.5, 0.9, //
+            ],
+          ],
+        );
+        PieceShade over(ShadeLight light) => (light: light, north: 0, south: 0);
+        for (final lights in [
+          [from(300)],
+          [from(300), from(80)],
+        ]) {
+          final want = List.filled(4, 0.0);
+          lights.last.shade((200 - 128) / 255 * 8, (100 - 128) / 255 * 8, want);
+          final got = await _drawn(
+            [_shade],
+            picture: slopes,
+            lights: [for (final light in lights) over(light)],
+          );
+          for (final (k, shift) in [16, 8, 0, 24].indexed) {
+            expect(
+              got >> shift & 255,
+              closeTo(want[k].clamp(0, 1) * 255, 3),
+              reason: '$name channel $k',
+            );
+          }
+        }
+      }
     },
   );
 
