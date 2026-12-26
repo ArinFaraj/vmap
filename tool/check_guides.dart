@@ -134,6 +134,7 @@ const _before =
     "import 'package:flutter_map/flutter_map.dart' hide MapEvent;\n"
     "import 'package:material_ui/material_ui.dart';\n"
     "import 'package:path_provider/path_provider.dart';\n"
+    "import 'package:vmap/moving.dart';\n"
     "import 'package:vmap/vmap.dart';\n"
     "import 'package:vmap_flutter_map/vmap_flutter_map.dart';\n"
     "import 'names.dart';\n\n"
