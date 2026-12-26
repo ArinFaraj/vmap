@@ -8,6 +8,7 @@ import '../camera/view.dart';
 import '../style/expr.dart';
 import '../terrain/terrain.dart';
 import 'label_path.dart';
+import 'label_state.dart';
 import 'sdf_text.dart';
 
 /// Where points of the world land on the screen for one frame, through the
@@ -233,6 +234,26 @@ class LabelView {
     ratio = keepRatio;
     depth = keepDepth;
     return back;
+  }
+
+  /// Whether [st]'s name runs leftwards on the screen from its first letter
+  /// to its last, or up it when written downwards.
+  bool readsBack(LabelState st) {
+    if (st.curve == null) {
+      return runsBack(st.worldX, st.worldY, st.angle, down: st.vertical);
+    }
+    final keepX = x, keepY = y, keepRatio = ratio, keepDepth = depth;
+    project(st.headX, st.headY);
+    final from = st.vertical ? y : x, front = depth > 0;
+    project(st.tailX, st.tailY);
+    final back = (st.vertical ? y : x) < from, whole = front && depth > 0;
+    x = keepX;
+    y = keepY;
+    ratio = keepRatio;
+    depth = keepDepth;
+    return whole
+        ? back
+        : runsBack(st.worldX, st.worldY, st.angle, down: st.vertical);
   }
 
   /// [screenAngle] turned by half a turn where needed so text along it

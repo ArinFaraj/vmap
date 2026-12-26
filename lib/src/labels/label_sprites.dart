@@ -491,6 +491,39 @@ class LabelSprites {
     return vertical ? verticalPunctuation(joined) : joined;
   }
 
+  /// Whether the ranges have every letter of [text] that shows. MapLibre
+  /// draws the ones they lack with the page's own fonts; here the whole
+  /// label is, as a name of two fonts looks torn. One with an image in it
+  /// stays in the ranges, which alone can place that.
+  static bool _wholeIn(
+    GlyphRanges store,
+    int face,
+    List<RangeSection>? sections,
+    String text,
+  ) {
+    var at = face, marked = false, whole = true;
+    for (final c in text.runes) {
+      if (marked) {
+        marked = false;
+        final n = c - formatIndexBase;
+        at = sections != null && n >= 0 && n < sections.length
+            ? sections[n].face
+            : face;
+      } else if (c == formatMark) {
+        marked = true;
+      } else if (c == formatImage && sections != null) {
+        return true;
+      } else if (whole && store.glyph(at, c) == null && _shows(c)) {
+        whole = false;
+      }
+    }
+    return whole;
+  }
+
+  static final _unseen = RegExp(r'[\s\p{C}\p{M}\p{Z}]', unicode: true);
+
+  static bool _shows(int c) => !_unseen.hasMatch(String.fromCharCode(c));
+
   static String _formsText(List<int> forms) => String.fromCharCodes([
     for (final c in forms)
       if (c >= 0) c,
@@ -530,31 +563,33 @@ class LabelSprites {
         }
       }
       if (format == null && !store.ready(face, asked)) return null;
-      final laid = layoutRanges(
-        store.glyph,
-        face,
-        text,
-        sections: sections,
-        imageSize: (run) {
-          final spec = format?[run];
-          if (spec is! List || spec[4] is! String) return null;
-          final image = _style.sheet?.entries[spec[4]];
-          return image == null ? null : (image.width, image.height);
-        },
-        textSize: look.fontSize,
-        vertical: look.vertical,
-        alongLine: look.road,
-        letterSpacing: look.letterSpacing,
-        lineHeight: look.lineHeight,
-        maxWidth: look.road
-            ? double.infinity
-            : look.layoutWidth / look.fontSize,
-        justify: switch (look.align) {
-          ui.TextAlign.left || ui.TextAlign.start => -1,
-          ui.TextAlign.right || ui.TextAlign.end => 1,
-          _ => 0,
-        },
-      );
+      final laid = !_wholeIn(store, face, sections, text)
+          ? null
+          : layoutRanges(
+              store.glyph,
+              face,
+              text,
+              sections: sections,
+              imageSize: (run) {
+                final spec = format?[run];
+                if (spec is! List || spec[4] is! String) return null;
+                final image = _style.sheet?.entries[spec[4]];
+                return image == null ? null : (image.width, image.height);
+              },
+              textSize: look.fontSize,
+              vertical: look.vertical,
+              alongLine: look.road,
+              letterSpacing: look.letterSpacing,
+              lineHeight: look.lineHeight,
+              maxWidth: look.road
+                  ? double.infinity
+                  : look.layoutWidth / look.fontSize,
+              justify: switch (look.align) {
+                ui.TextAlign.left || ui.TextAlign.start => -1,
+                ui.TextAlign.right || ui.TextAlign.end => 1,
+                _ => 0,
+              },
+            );
       if (laid != null) return _keep(key, _glyphSprite(laid, look, pass, true));
     }
     // A label the fonts shape for a style with glyph ranges breaks where

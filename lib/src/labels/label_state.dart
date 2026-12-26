@@ -297,6 +297,9 @@ class LabelState {
   double angle = 0;
   double screenAngle = 0;
 
+  /// Where the first and last letters of a bent name lie on the map.
+  double headX = 0, headY = 0, tailX = 0, tailY = 0;
+
   /// How far it is to fade, set as a placement ends and as the zoom passes
   /// an edge of its layer's.
   double target = 0;
@@ -407,6 +410,10 @@ class LabelState {
   int drawLayer = 0;
   bool drawnByKey = false;
   bool drawnByScreenY = false;
+
+  /// Whether it may lie over others of its layer and is drawn over those of
+  /// a lower sort key, halo and all.
+  bool layered = false;
 
   /// Its layer's `text-keep-upright`, for a name along a road.
   bool keepUpright = true;

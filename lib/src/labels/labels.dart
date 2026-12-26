@@ -684,6 +684,7 @@ class LabelEngine {
         if (!st.drawn) continue;
         _style.stand(st.candidate);
         _grow(st, styleZoom);
+        sdfText?.group = st.layered ? st.rank : 0;
         final first = sdfText?.queued ?? 0;
         _drawIcon(canvas, st, styleZoom);
         final next = sdfText?.queued ?? 0;
