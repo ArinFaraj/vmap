@@ -470,8 +470,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   /// After each frame the map drew: the loading cover goes once tiles show,
   /// and [Vmap.onIdle] hears when nothing is left to do.
   void _painted() {
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+    _afterPainting(() {
       final stats = _engine.stats;
       if (_loading &&
           _engine.styleLoaded &&
@@ -489,20 +488,33 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     });
   }
 
-  void _missed() => SchedulerBinding.instance.addPostFrameCallback((_) {
-    if (mounted) _show();
-  });
+  void _missed() => _afterPainting(_show);
+
+  /// Runs [then] after the frame Flutter is painting, or at once when the
+  /// map was drawn between two of them.
+  void _afterPainting(VoidCallback then) {
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      return then();
+    }
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (mounted) then();
+    });
+  }
 
   void _show() {
-    if (_showingNow != _showing) setState(() {});
+    if (_showingNow != _showing || _alone != _aloneNow) setState(() {});
   }
+
+  /// Whether no widget follows the map frame by frame.
+  bool get _aloneNow => _engine.markers.isEmpty && _c.followers == 0;
+  bool _alone = false;
 
   /// Where the map's frames are shown. [build] decides it, and each frame
   /// asks for a build when it changed: a style or an option may move a
   /// layer to the canvas.
   MapShowing get _showingNow => mapShowing(
     mapOnCanvas: _engine.paintsMapOnCanvas,
-    widgetsOverMap: _engine.markers.isNotEmpty || _c.followers > 0,
+    widgetsOverMap: !_aloneNow,
   );
   MapShowing? _showing;
 
@@ -601,6 +613,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
         ? widget.statusBuilder?.call(context, VmapStatus(error: _failed))
         : null;
     final showing = _showing = _showingNow;
+    _alone = _aloneNow;
     if (showing != MapShowing.canvas) _paged = true;
     final view = LayoutBuilder(
       builder: (context, constraints) {
@@ -625,6 +638,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
                         controller: _c,
                         devicePixelRatio: dpr,
                         showing: showing,
+                        alone: _alone,
                         painted: _painted,
                         missed: _missed,
                       ),
@@ -673,21 +687,53 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
 }
 
 /// The credit the style's sources ask for, small in the bottom right.
-class _Attribution extends StatelessWidget {
+class _Attribution extends StatefulWidget {
   const _Attribution(this.engine);
 
   final VmapEngine engine;
 
+  @override
+  State<_Attribution> createState() => _AttributionState();
+}
+
+class _AttributionState extends State<_Attribution> {
   static final _tags = RegExp('<[^>]*>');
 
+  late final ValueNotifier<String> _text = ValueNotifier(_read());
+
+  String _read() => {
+    for (final a in widget.engine.attributions)
+      a.replaceAll(_tags, '').replaceAll('&copy;', '©').trim(),
+  }.where((a) => a.isNotEmpty).join(' ');
+
+  void _changed() => _text.value = _read();
+
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: engine,
-    builder: (context, _) {
-      final text = {
-        for (final a in engine.attributions)
-          a.replaceAll(_tags, '').replaceAll('&copy;', '©').trim(),
-      }.where((a) => a.isNotEmpty).join(' ');
+  void initState() {
+    super.initState();
+    widget.engine.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(_Attribution old) {
+    super.didUpdateWidget(old);
+    if (old.engine == widget.engine) return;
+    old.engine.removeListener(_changed);
+    widget.engine.addListener(_changed);
+    _changed();
+  }
+
+  @override
+  void dispose() {
+    widget.engine.removeListener(_changed);
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _text,
+    builder: (context, text, _) {
       if (text.isEmpty) return const SizedBox.shrink();
       return SafeArea(
         child: Align(
