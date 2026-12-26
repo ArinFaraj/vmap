@@ -74,9 +74,9 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 What makes the engine more than a MapLibre port: apps adding their own 3D
 content to the map.
 
-- **Custom GPU layers.** A layer that draws with Flutter GPU in the map's
-  render pass, between style layers, with the camera's matrices and the depth
-  buffer, as MapLibre's custom layers do in WebGL.
+- **Custom GPU layers.** Done: `package:vmap/custom_layer.dart` draws with
+  Flutter GPU in the map's render pass, between style layers, with the camera's
+  matrices and the depth buffer, as MapLibre's custom layers do in WebGL.
 - **3D models on the map.** Place glTF models from flutter_scene at a place,
   with height, heading and scale, lit and depth tested with the buildings.
 - **Moving things.** Animated models and markers that follow a path. The camera

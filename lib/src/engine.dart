@@ -68,6 +68,7 @@ class VmapEngine extends ChangeNotifier {
     VmapStyle style = VmapStyle.light,
     List<VmapData> data = const [],
     List<VmapFeatureState> featureStates = const [],
+    List<VmapCustomLayer> customLayers = const [],
     VmapPins? pins,
     VmapTextStyle textStyle = const VmapTextStyle(),
     VmapLabelOptions labels = const VmapLabelOptions(),
@@ -90,6 +91,7 @@ class VmapEngine extends ChangeNotifier {
          labels,
          configOf(config, network: network, rendering: rendering, fonts: fonts),
          featureStates,
+         customLayers,
          debugRenderer,
        );
 
@@ -105,6 +107,7 @@ class VmapEngine extends ChangeNotifier {
         options.labels,
         options.config,
         options.featureStates,
+        options.customLayers,
         null,
       );
 
@@ -118,6 +121,7 @@ class VmapEngine extends ChangeNotifier {
     VmapLabelOptions labels,
     this.config,
     List<VmapFeatureState> featureStates,
+    List<VmapCustomLayer> customLayers,
     MapRenderer? debugRenderer,
   ) : _data = List.unmodifiable(data),
       _edits = List.unmodifiable(edits),
@@ -150,7 +154,9 @@ class VmapEngine extends ChangeNotifier {
       shapeInWorkers: !_styleGlyphs,
     );
     _keepSources();
-    this.featureStates = featureStates;
+    this
+      ..featureStates = featureStates
+      ..customLayers = customLayers;
     _useStates();
     _useImages();
     _loadStyle();
@@ -170,7 +176,8 @@ class VmapEngine extends ChangeNotifier {
       ..pins = options.pins
       ..textStyle = options.textStyle
       ..labels = options.labels
-      ..featureStates = options.featureStates;
+      ..featureStates = options.featureStates
+      ..customLayers = options.customLayers;
   }
 
   /// What the engine was made with.

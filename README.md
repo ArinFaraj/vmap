@@ -58,7 +58,7 @@
 - [Get started](#get-started)
 - The map: [Styles](#styles), [The camera](#the-camera),
   [Gestures](#gestures), [3D, terrain and the globe](#3d-terrain-and-the-globe),
-  [Rendering options](#rendering-options)
+  [Your own 3D](#your-own-3d), [Rendering options](#rendering-options)
 - What is on it: [Taps and features](#taps-and-features),
   [Markers](#markers), [Compass, scale and location](#compass-scale-and-location),
   [Your own data](#your-own-data),
@@ -286,6 +286,35 @@ or that of a `VmapData.json`. Markers and labels stand on the raised ground.
 
 A style with `"projection": {"type": "globe"}` draws the globe at low zooms
 and the flat map up close.
+
+## Your own 3D
+
+A `VmapCustomLayer` draws with Flutter GPU in the map's own pass, so buildings
+and hills hide what it draws and it hides them:
+
+```dart
+import 'package:vmap/custom_layer.dart';
+
+class Tower extends VmapCustomLayer {
+  @override
+  Future<void> load() async {
+    // Make pipelines and buffers.
+  }
+
+  @override
+  void draw(VmapCustomFrame frame, RenderPass pass) {
+    final toClip = frame.matrixAt(place);
+    if (toClip == null) return;
+    // Bind and draw, in metres around the place.
+  }
+}
+```
+
+Keep one in a `State` and give it to the map with `customLayers: [tower]`. It
+lies over the buildings and under the labels, or under a style layer with
+`before:`, and `repaint:` takes an animation that moves it. The same layer draws
+on phones, desktops and the web, and the canvas renderer leaves it out.
+[A whole one](bench/lib/custom_layer.dart) is a hundred lines.
 
 ## Rendering options
 
@@ -685,8 +714,8 @@ sources.
 vmap is in its 0.x versions, so the API can still change between minor
 versions. The [changelog](CHANGELOG.md) says what changed in each.
 
-Next, in order: every platform run on real devices, custom GPU layers and
-3D models placed on the map, and the MapLibre render tests that still fail.
+Next, in order: every platform run on real devices, 3D models placed on
+the map, and the MapLibre render tests that still fail.
 The [roadmap](ROADMAP.md) has each step and the decisions behind them.
 
 ## Working on vmap

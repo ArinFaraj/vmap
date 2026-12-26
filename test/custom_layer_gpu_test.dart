@@ -43,11 +43,12 @@ class _Pane extends VmapCustomLayer {
     super.repaint,
     this.loaded,
     this.fails = false,
+    this.clings = false,
   });
 
   final LatLng at;
   final Future<void>? loaded;
-  final bool fails;
+  final bool fails, clings;
   int loads = 0, unloads = 0, draws = 0, samples = 0;
   ui.Offset middle = ui.Offset.zero;
   late gpu.RenderPipeline _pipeline;
@@ -113,7 +114,10 @@ class _Pane extends VmapCustomLayer {
   }
 
   @override
-  void unload() => unloads++;
+  void unload() {
+    unloads++;
+    if (clings) throw StateError('nothing to let go of');
+  }
 }
 
 StyleSheet _sheet(List<Map<String, Object?>> layers) => StyleSheet.compile({
@@ -321,13 +325,15 @@ void main() {
       addTearDown(map.map.dispose);
       final errors = <Object>[];
       map.map.onFailure = errors.add;
-      final bad = _Pane(_place(1950, 2100), fails: true);
+      final bad = _Pane(_place(1950, 2100), fails: true, clings: true);
       final good = _Pane(_place(2150, 2100));
       final pixels = await map.paint([bad, good]);
       expect(errors, hasLength(1));
       expect(bad.draws, 1);
       expect(_at(pixels, good.middle), 0);
       expect(_at(pixels, const ui.Offset(128, 250)), 0x800000FF);
+      expect(_at(await map.paint([good]), good.middle), 0);
+      expect(bad.unloads, 1);
     },
   );
 
