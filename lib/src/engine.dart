@@ -35,6 +35,7 @@ import 'style/style_loader.dart';
 import 'style/style_resources.dart';
 import 'terrain/raised_ground.dart';
 import 'terrain/terrain.dart' show perMetreAt;
+import 'tiles/disk_cache.dart';
 import 'tiles/offline.dart';
 import 'options.dart';
 import 'stats.dart';
@@ -398,6 +399,7 @@ class VmapEngine extends ChangeNotifier {
       r.close();
     }
     _rasters.clear();
+    _ground.use(null);
     _labels.clear();
     _sheet = null;
     _rasterKey = null;
@@ -406,14 +408,12 @@ class VmapEngine extends ChangeNotifier {
     _loadStyle();
   }
 
-  static final _kept = RegExp('^(style|sprite|raster|source|tiles|glyphs)-');
-
   /// Deletes what this map keeps in the cache directory, then loads it again
   /// from the network. Other files in the directory are left alone.
   Future<void> clearCache() async {
     final directory = _network.cacheDirectory;
     if (directory != null) {
-      await deleteCached(directory, _kept.hasMatch);
+      await deleteCached(directory, DiskCache.mine.hasMatch);
     }
     if (_disposed) return;
     _resources.forgetFetched();
