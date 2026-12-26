@@ -116,6 +116,9 @@ after this one.
   from 4.7 (canvas renderer, a server with 400 ms of delay and 150 kB/s).
 - Fixed: a fast fling up a tilted map could jump back or speed up.
 - Fixed: a drag that the system takes away went on to coast.
+- Fixed: taps and drags missed the ground across the 180 degree line as the globe
+  turns flat.
+- Fixed: a rolled map much wider than tall threw an error in its frames.
 
 **The built in styles**
 
