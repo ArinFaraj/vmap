@@ -233,7 +233,7 @@ class LabelTextPainter {
         cell,
         ox + c * lx - s * ly,
         oy + s * lx + c * ly,
-        turn,
+        turn + GlyphGeometry.turnOfGlyph(shaped, i),
         k,
         own == 0 ? ink : _faded(own, st.opacity),
         halo,
@@ -360,7 +360,7 @@ class LabelTextPainter {
         cell,
         cx + c * lx - s * ly,
         cy + s * lx + c * ly,
-        math.atan2(s, c),
+        math.atan2(s, c) + GlyphGeometry.turnOfGlyph(sprite.shaped, i),
         em / ems[i ~/ 5],
         ink,
         halo,
@@ -438,7 +438,7 @@ class LabelTextPainter {
   ) {
     var kept = sprite.kept;
     if (kept == null || !identical(kept.by, sdf)) {
-      final shaped = sprite.shaped, g = shaped.glyphs, turns = shaped.turns;
+      final shaped = sprite.shaped, g = shaped.glyphs;
       kept = sdf.keep(g.length ~/ 5);
       const px = GlyphPbf.em;
       final left = -shaped.width * px / 2, top = -shaped.height * px / 2;
@@ -448,7 +448,7 @@ class LabelTextPainter {
           g[i + 1].toInt(),
           left + g[i + 2] * px,
           top + g[i + 3] * px,
-          (turns?[i ~/ 5] ?? 0) == 1 ? math.pi / 2 : 0,
+          GlyphGeometry.turnOfGlyph(shaped, i),
         )) {
           return false;
         }
@@ -509,7 +509,9 @@ class LabelTextPainter {
         g[i + 1].toInt(),
         (ox - x) / u,
         (oy - y) / u,
-        upright ? 0 : math.atan2(s, c),
+        upright
+            ? 0
+            : math.atan2(s, c) + GlyphGeometry.turnOfGlyph(sprite.shaped, i),
       );
     });
     if (whole) sdf.label(text, look, layer, x, y, u, 0, 0, u, st.opacity);
@@ -628,8 +630,13 @@ class LabelTextPainter {
     void put(int i, double ox, double oy, double c, double s) {
       final run = scales?[i ~/ 5] ?? 1.0, u = em * run / GlyphPbf.em;
       var ax = c * u, ay = s * u, bx = -s * u, by = c * u;
-      // A glyph lying on its side in vertical text turns a quarter more.
-      if ((turns?[i ~/ 5] ?? 0) == 1) (ax, ay, bx, by) = (bx, by, -ax, -ay);
+      // In vertical text some glyphs stand a quarter off the rest.
+      switch (turns?[i ~/ 5]) {
+        case 1:
+          (ax, ay, bx, by) = (bx, by, -ax, -ay);
+        case 3:
+          (ax, ay, bx, by) = (-bx, -by, ax, ay);
+      }
       sdf.glyph(
         sprite.face(g[i].toInt()),
         g[i + 1].toInt(),

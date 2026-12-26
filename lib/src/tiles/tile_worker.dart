@@ -201,8 +201,8 @@ class _Session {
       filter: def.filter,
       buffer: def.buffer,
     );
-    if (data is! String) return tiles(data);
     try {
+      if (data is! String) return tiles(data);
       final reply = await _client.get(data, _config.headers);
       final json = jsonDecode(utf8.decode(reply.okBody(data)));
       if (json is! Map) throw FormatException('Not GeoJSON at $data');
@@ -210,7 +210,7 @@ class _Session {
       _answer(const DataRead(null));
       return read;
     } catch (e) {
-      // The pool ends this session and opens another after a rest.
+      // For data at an address, the pool opens another session after a rest.
       _answer(DataRead(e));
       return GeoJsonTiles(null);
     }

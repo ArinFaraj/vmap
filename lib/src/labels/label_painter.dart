@@ -286,20 +286,25 @@ class LabelPainter {
     final (fill, rim) = tint == null || symbol == null
         ? (null, null)
         : _tint(st, icon, symbol, tint);
-    final fit = symbol?.textFit ?? false;
     _view.project(st.worldX, st.worldY);
     final ax = _view.x, ay = _view.y;
-    final turn = switch (st.candidate) {
-      // An icon on a name along a line lies along the line at its anchor.
-      TileLabel(tile: BuiltLabel(line: _?)) => _view.screenAngle(
-        st.worldX,
-        st.worldY,
-        st.angle,
-      ),
-      TileLabel(tile: BuiltLabel(:final angle, :final turns)) =>
-        turns ? _view.screenAngle(st.worldX, st.worldY, angle) : angle,
-      MarkerName() => 0.0,
-    };
+    final fit = symbol?.textFit ?? false;
+    // An icon fitted to text written down the page is turned with it.
+    final down = fit && st.vertical && st.candidate.point != null;
+    final quarter = down ? math.pi / 2 : 0.0;
+    final turn =
+        quarter +
+        switch (st.candidate) {
+          // An icon on a name along a line lies along the line at its anchor.
+          TileLabel(tile: BuiltLabel(line: _?)) => _view.screenAngle(
+            st.worldX,
+            st.worldY,
+            st.angle,
+          ),
+          TileLabel(tile: BuiltLabel(:final angle, :final turns)) =>
+            turns ? _view.screenAngle(st.worldX, st.worldY, angle) : angle,
+          MarkerName() => 0.0,
+        };
     var basis = (
       math.cos(turn),
       math.sin(turn),
@@ -315,7 +320,7 @@ class LabelPainter {
               : angle - _view.mapTurn,
         MarkerName() => -_view.mapTurn,
       };
-      basis = _groundBasis(st, onMap);
+      basis = _groundBasis(st, onMap + quarter);
     }
     // As MapLibre's getIconQuads, an icon's offset and anchor are in its
     // own frame, turned and laid down with it; a fitted icon's follow its
@@ -324,21 +329,25 @@ class LabelPainter {
     final ox = st.iconDx - st.iconMoveX, oy = st.iconDy - st.iconMoveY;
     final ix = st.iconMoveX + ax + (fit ? ox : ux * ox + vx * oy);
     final iy = st.iconMoveY + ay + (fit ? oy : uy * ox + vy * oy);
-    final area = ui.Rect.fromLTWH(
-      -st.iconW / 2,
-      -st.iconH / 2,
-      st.iconW,
-      st.iconH,
+    final area = ui.Rect.fromCenter(
+      center: ui.Offset.zero,
+      width: down ? st.iconH : st.iconW,
+      height: down ? st.iconW : st.iconH,
     );
     final pieces = fit
         ? stretchedIcon(
             icon,
             area,
             st.iconScale,
-            anchor: ui.Offset(-st.iconDx, -st.iconDy),
+            anchor: down
+                ? ui.Offset(-st.iconDy, st.iconDx)
+                : ui.Offset(-st.iconDx, -st.iconDy),
           )
         : [(icon.source, area)];
-    final sampling = _sampling(st, icon, symbol, turn, pieces);
+    final upright = _sampling(st, icon, symbol, turn - quarter, pieces);
+    final sampling = down && upright == _IconSampling.texelForPixel
+        ? _IconSampling.nearest
+        : upright;
     final to0 = pieces.first.$2;
     // Where the icon's own origin is drawn: on the device pixel that puts
     // an unscaled icon's corner at or below the half, as MapLibre's nearest
@@ -368,7 +377,7 @@ class LabelPainter {
     _view.drewBelowText = true;
     for (final filter in [?rim, fill]) {
       _imagePaint.colorFilter = filter;
-      switch (sampling) {
+      switch (down && !st.iconOnGround ? _IconSampling.linear : sampling) {
         case _IconSampling.onGround:
           canvas
             ..save()

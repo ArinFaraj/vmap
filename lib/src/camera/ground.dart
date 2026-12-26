@@ -3,6 +3,31 @@ import 'dart:ui' show Offset;
 
 import 'view.dart';
 
+/// Whether the ground, [height] world pixels high at fractions of the world,
+/// stands between the camera of [view] and the point [wx], [wy] at height
+/// [at]: the line of sight is walked over the heights, as MapLibre reads its
+/// terrain depth. Its last tenth is left out, or what stands on a slope would
+/// hide behind that slope.
+bool hiddenByGround(
+  MapView view,
+  double Function(double wx, double wy) height,
+  double wx,
+  double wy,
+  double at,
+) {
+  final w = view.worldSize;
+  final (x: ex, y: ey, height: eh) = view.eye;
+  final dx = wx * w - ex, dy = wy * w - ey, dh = at - eh;
+  final margin = 0.002 * math.sqrt(dx * dx + dy * dy + dh * dh);
+  const steps = 32;
+  for (var i = 2; i < steps - 2; i++) {
+    final t = i / steps;
+    final x = ex + dx * t, y = ey + dy * t;
+    if (height(x / w, y / w) > eh + dh * t + margin) return true;
+  }
+  return false;
+}
+
 /// What a map's camera sees of the ground as it is drawn, raised by heights
 /// or bent into the globe: where places stand on the screen, and which
 /// place is under a point of it.
@@ -28,6 +53,16 @@ class GroundView {
     }
     return Offset(view.outX, view.outY);
   }
+
+  /// How much of what stands at [wx], [wy] shows: a hill in front leaves a
+  /// trace of it, as MapLibre's markers.
+  double showing(double wx, double wy) => switch (_height) {
+    final height?
+        when view.globe == null &&
+            hiddenByGround(view, height, wx, wy, height(wx, wy)) =>
+      0.2,
+    _ => 1,
+  };
 
   void _project(double wx, double wy) => view.projectAt(
     wx * view.worldSize,

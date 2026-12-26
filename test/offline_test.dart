@@ -14,6 +14,7 @@ import 'package:vmap/src/raster/raster.dart';
 import 'package:vmap/src/style/raster_style.dart';
 import 'package:vmap/src/style/style_model.dart';
 import 'package:vmap/src/tiles/tile_id.dart';
+import 'package:vmap/src/tiles/tile_store.dart';
 import 'package:vmap/src/tiles/worker.dart';
 import 'package:vmap/vmap.dart';
 
@@ -52,6 +53,30 @@ Set<String> _tilesIn(Directory folder) => {
   for (final f in folder.listSync(recursive: true).whereType<File>())
     if (f.path.contains('/tiles-')) f.path.substring(folder.path.length),
 };
+
+final class _FullDisk extends IOOverrides {
+  @override
+  File createFile(String path) =>
+      path.endsWith('.part') ? _NoRoom(path) : super.createFile(path);
+}
+
+class _NoRoom extends Fake implements File {
+  _NoRoom(this.path);
+
+  @override
+  final String path;
+
+  @override
+  Future<File> writeAsBytes(
+    List<int> bytes, {
+    FileMode mode = FileMode.write,
+    bool flush = false,
+  }) => throw FileSystemException('No space left on device', path);
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) =>
+      throw FileSystemException('No such file', path);
+}
 
 void main() {
   setUp(() => HttpOverrides.global = null);
@@ -226,7 +251,7 @@ void main() {
     await some.future;
     await expectLater(
       offline.download(wide),
-      emitsError(isA<StateError>()),
+      emitsError(isA<VmapError>()),
       reason: 'one download of a region at a time',
     );
     await download.cancel();
@@ -318,7 +343,200 @@ void main() {
     });
   });
 
-  test('regions need a cache to be kept in', () {
-    expect(VmapOffline(const VmapConfig()).regions(), throwsStateError);
+  test('regions need a cache to be kept in', () async {
+    final server = await RegionServer.start();
+    final offline = VmapOffline(const VmapConfig());
+    expect(offline.regions(), throwsStateError);
+    await expectLater(
+      offline.download(_region(server, 'a')),
+      emitsError(isA<VmapError>()),
+    );
+  });
+
+  test('a download that has just begun can be deleted', () async {
+    final server = await RegionServer.start();
+    final folder = await _folder();
+    final offline = VmapOffline(VmapConfig(cache: VmapCache(folder.path)));
+    server.delay = const Duration(milliseconds: 20);
+    final done = offline.download(_region(server, 'a')).drain<void>();
+    await offline.delete('a');
+    await done.timeout(const Duration(seconds: 5));
+    expect(await offline.regions(), isEmpty);
+    expect(_tilesIn(folder), isEmpty);
+  });
+
+  test('a silent server keeps no other call waiting', () async {
+    final server = await RegionServer.start();
+    final folder = await _folder();
+    final offline = VmapOffline(VmapConfig(cache: VmapCache(folder.path)));
+    await offline.download(_region(server, 'a')).drain<void>();
+    final silent = await RegionServer.start();
+    silent.silent = (_) => true;
+    final waiting = offline.download(_region(silent, 'b')).listen((_) {});
+    await _until(() => silent.asked.isNotEmpty);
+    await offline.delete('a').timeout(const Duration(seconds: 4));
+    expect(await offline.regions(), isEmpty);
+    await waiting.cancel().timeout(const Duration(seconds: 4));
+  });
+
+  test('a refresh that breaks off keeps the files of the region', () async {
+    final server = await RegionServer.start();
+    final folder = await _folder();
+    final offline = VmapOffline(VmapConfig(cache: VmapCache(folder.path)));
+    await offline.download(_region(server, 'a')).drain<void>();
+    await offline.download(_region(server, 'b')).drain<void>();
+    final records = RegionRecords(folder.path);
+    final whole = (await records.named('a'))!.files;
+    server.delay = const Duration(milliseconds: 20);
+    final begun = Completer<void>();
+    final refresh = offline
+        .download(_region(server, 'a'), refresh: true)
+        .listen((_) {
+          if (!begun.isCompleted) begun.complete();
+        });
+    await begun.future;
+    await refresh.cancel();
+    final left = (await records.named('a'))!;
+    expect(left.complete, isFalse);
+    expect(left.files, containsAll(whole));
+    await offline.delete('b');
+    for (final file in whole) {
+      expect(File('${records.at.files}/$file').existsSync(), isTrue);
+    }
+  });
+
+  test('a refresh that goes on takes no tile from the cache', () async {
+    final server = await RegionServer.start();
+    final folder = await _folder();
+    final config = VmapConfig(cache: VmapCache(folder.path));
+    final offline = VmapOffline(config);
+    await offline.download(_region(server, 'a')).drain<void>();
+    final cache = TileStore.vector(
+      '${server.address}/v1/{z}/{x}/{y}',
+      cover: const TileCover(),
+      config: config.network,
+    );
+    addTearDown(cache.close);
+    expect(await cache.keep(6, 39, 25), isTrue);
+    server
+      ..delay = const Duration(milliseconds: 30)
+      ..asked.clear();
+    final begun = Completer<void>();
+    final refresh = offline
+        .download(_region(server, 'a'), refresh: true)
+        .listen((_) {
+          if (!begun.isCompleted) begun.complete();
+        });
+    await begun.future;
+    await refresh.cancel();
+    expect(server.asked, isNot(contains('/v1/6/39/25')));
+    server.delay = Duration.zero;
+    final last = await offline.download(_region(server, 'a')).last;
+    expect(last.region!.complete, isTrue);
+    expect(server.asked, contains('/v1/6/39/25'));
+  });
+
+  test('a sign in page takes the place of nothing kept', () async {
+    final server = await RegionServer.start();
+    final folder = await _folder();
+    final offline = VmapOffline(VmapConfig(cache: VmapCache(folder.path)));
+    await offline.download(_region(server, 'a')).drain<void>();
+    final files = RegionFiles(folder.path);
+    for (final page in ['/style.json', '/tiles.json']) {
+      final file = File(files.file('${server.address}$page'));
+      final good = file.readAsStringSync();
+      server.instead = (path) => path == page ? (200, '<html>') : null;
+      await expectLater(
+        offline.download(_region(server, 'a')),
+        emitsError(isA<VmapError>()),
+      );
+      expect(file.readAsStringSync(), good);
+      expect((await offline.regions()).single.complete, isTrue);
+    }
+  });
+
+  test('tiles a server refuses do not stop a download', () async {
+    final server = await RegionServer.start();
+    final folder = await _folder();
+    final offline = VmapOffline(VmapConfig(cache: VmapCache(folder.path)));
+    bool tile(String path) => path.startsWith('/v1/');
+    server.instead = (path) => tile(path) ? (401, '') : null;
+    final wide = _region(
+      server,
+      'a',
+      bounds: const VmapBounds(LatLng(10, 10), LatLng(60, 80)),
+    );
+    final refused = await offline.download(wide).last;
+    expect(refused.failed, greaterThan(24));
+    expect(refused.region!.complete, isFalse);
+
+    server.instead = (path) => tile(path) ? (403, '') : null;
+    final lacking = await offline.download(wide).last;
+    expect(lacking.failed, 0);
+    expect(lacking.region!.complete, isTrue);
+
+    server.instead = (path) => tile(path) ? (503, '') : null;
+    await expectLater(
+      offline.download(wide, refresh: true),
+      emitsThrough(emitsError(isA<VmapError>())),
+    );
+  });
+
+  test('a tile the device lost is had from the server', () async {
+    final server = await RegionServer.start();
+    final folder = await _folder();
+    final config = VmapConfig(cache: VmapCache(folder.path));
+    final offline = VmapOffline(config);
+    await offline.download(_region(server, 'a')).drain<void>();
+    final source = '${server.address}/tiles.json';
+    final file = File(
+      RegionFiles.tile(RegionFiles(folder.path).tiles(source), 6, 39, 25),
+    );
+    final good = file.readAsBytesSync();
+    final store = TileStore.vector(
+      '${server.address}/v1/{z}/{x}/{y}',
+      cover: const TileCover(),
+      config: config.network,
+      source: source,
+    );
+    addTearDown(store.close);
+    final tile = await store.read(6, 39, 25);
+    server.asked.clear();
+    for (final bad in [<int>[], good.sublist(0, good.length - 9)]) {
+      file.writeAsBytesSync(bad);
+      expect(await store.read(6, 39, 25, fresh: false), tile);
+      await store.forget(6, 39, 25);
+      expect(file.existsSync(), isTrue, reason: 'it is the region\'s');
+    }
+    expect(server.asked, ['/v1/6/39/25', '/v1/6/39/25']);
+
+    await offline.download(_region(server, 'a')).drain<void>();
+    expect(file.readAsBytesSync(), good);
+  });
+
+  test('nothing is let go while a record cannot be read', () async {
+    final server = await RegionServer.start();
+    final folder = await _folder();
+    final offline = VmapOffline(VmapConfig(cache: VmapCache(folder.path)));
+    await offline.download(_region(server, 'a')).drain<void>();
+    await offline.download(_region(server, 'b')).drain<void>();
+    final tiles = _tilesIn(folder);
+    File(RegionFiles(folder.path).region('b')).writeAsStringSync('');
+    await offline.delete('a');
+    expect(await offline.regions(), isEmpty);
+    expect(_tilesIn(folder), tiles);
+  });
+
+  test('a region can be deleted when the disk is full', () async {
+    final server = await RegionServer.start();
+    final folder = await _folder();
+    final offline = VmapOffline(VmapConfig(cache: VmapCache(folder.path)));
+    await offline.download(_region(server, 'a')).drain<void>();
+    await IOOverrides.runWithIOOverrides(
+      () => RegionRecords(folder.path).delete('a'),
+      _FullDisk(),
+    );
+    expect(await offline.regions(), isEmpty);
+    expect(_tilesIn(folder), isEmpty);
   });
 }

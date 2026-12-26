@@ -286,11 +286,12 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   }
 
   VmapLimits get _limits {
+    const usual = VmapLimits();
     final limits = widget.limits;
     return VmapLimits(
-      minZoom: widget.minZoom ?? limits.minZoom,
-      maxZoom: widget.maxZoom ?? limits.maxZoom,
-      maxPitch: widget.maxPitch ?? limits.maxPitch,
+      minZoom: newer(limits.minZoom, usual.minZoom, widget.minZoom),
+      maxZoom: newer(limits.maxZoom, usual.maxZoom, widget.maxZoom),
+      maxPitch: newer(limits.maxPitch, usual.maxPitch, widget.maxPitch),
       bounds: limits.bounds,
     );
   }
@@ -312,11 +313,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     });
   }
 
-  void _error(VmapError error) {
-    widget.onError?.call(error);
-    if (_failed != null || _engine.error == null || !mounted) return;
-    setState(() => _failed = _engine.error);
-  }
+  void _error(VmapError error) => widget.onError?.call(error);
 
   /// Why the map shows nothing, while it does not.
   VmapError? _failed;
@@ -394,14 +391,14 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     if (!identical(before, after)) {
       before
         ?..removeListener(_cameraChanged)
-        ..detach();
+        ..detach(_ticker);
       after.addListener(_cameraChanged);
     }
     final drawnWith = _engine;
     _owner.update(options: _options, markers: _boxed, engine: widget.engine);
     if (!identical(drawnWith, _engine)) {
       _stylesSeen = 0;
-      _failed = null;
+      _failed = _engine.error;
       _loading = !_engine.styleLoaded;
     }
     _attach();
@@ -413,7 +410,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     _gestures.dispose();
     _c
       ..removeListener(_cameraChanged)
-      ..detach();
+      ..detach(_ticker);
     _ticker.dispose();
     _owner.dispose();
     _ownController?.dispose();
@@ -445,7 +442,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   }
 
   void _engineChanged() {
-    if (_failed != null && _engine.error != _failed && mounted) {
+    if (_engine.error != _failed) {
       _afterFrame(() => setState(() => _failed = _engine.error));
     }
     if (!_loading && !_engine.styleLoaded) {
@@ -498,7 +495,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   /// layer to the canvas.
   MapShowing get _showingNow => mapShowing(
     mapOnCanvas: _engine.paintsMapOnCanvas,
-    widgetsOverMap: _engine.markers.isNotEmpty,
+    widgetsOverMap: _engine.markers.isNotEmpty || _c.followers > 0,
   );
   MapShowing? _showing;
 
@@ -515,12 +512,16 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   void _tap(Offset at) {
     final point = _c.toLatLng(at);
     if (point == null) return;
-    if (widget.data.any((d) => d.onTap != null)) {
+    if (_data.any((d) => d.onTap != null)) {
       unawaited(_dataTap(point));
     } else {
       _mapTap(point);
     }
   }
+
+  /// The data drawn. The widget's own is asked for its taps, as an engine
+  /// keeps data that differs only in its `onTap`.
+  List<VmapData> get _data => widget.engine?.data ?? widget.data;
 
   void _mapTap(LatLng point) {
     widget.onTap?.call(point);
@@ -533,7 +534,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     // A feature found is one of the data asked about, which may have changed
     // by the time the answer is here.
     final byLayer = {
-      for (final d in widget.data)
+      for (final d in _data)
         if (d.onTap != null)
           for (final layer in d.layers)
             if (layer['id'] case final String id) id: d,
@@ -639,7 +640,11 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
                     child: Builder(builder: loading),
                   ),
                 ),
-              ?status,
+              if (status != null)
+                Listener(
+                  onPointerDown: (_) => _gestures.claimPointer(),
+                  child: status,
+                ),
             ],
           ),
         );
