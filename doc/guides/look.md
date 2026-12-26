@@ -98,10 +98,10 @@ The layers of the built in style, from the bottom:
   `path` and `rail` have an edge, such as `minor-casing`, and all have a
   bridge, `minor-bridge`, with `minor-bridge-casing` for the edge of one
 - Over them: `boundary-region`, `boundary-country`, `building-3d`
-- Names: `poi`, `airport`, `park-name`, `road-minor`, `road-secondary`,
-  `road-primary`, `road-highway`, `neighbourhood`, `sea`, `water-name`,
-  `water-name-line`, `river`, `suburb`, `village`, `town`, `state`, `city`,
-  `capital`, `country`
+- Names: `road-sign`, `poi`, `airport`, `park-name`, `road-minor`,
+  `road-secondary`, `road-primary`, `road-highway`, `neighbourhood`, `sea`,
+  `water-name`, `water-name-line`, `river`, `suburb`, `village`, `town`,
+  `state`, `city`, `capital`, `country`
 
 For another style look at the `id`s in its document.
 
