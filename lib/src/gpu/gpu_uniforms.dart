@@ -405,7 +405,7 @@ class LayerSlots {
   List<Map<Object, Map<String, Object?>>?> _states = const [];
   DashFade _dashFade = ZoomHistory.settled;
 
-  final Float32List slots = Float32List(GpuStream.slotsPerDraw * 12);
+  final Float32List slots = Float32List(240 * 4);
   late final ByteData slotBytes = ByteData.sublistView(slots);
 
   final UniformArena _arena = UniformArena(blockBytes: 128 << 10);
