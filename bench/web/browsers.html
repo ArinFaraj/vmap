@@ -20,7 +20,7 @@
       const ask = window.fetch.bind(window);
       window.fetch = (what, ...more) => ask(typeof what === 'string'
         ? what.replace('https://fonts.gstatic.com/', '/gstatic/') : what, ...more);
-      addEventListener('error', (e) => seen.errors.push(`uncaught: ${text(e.error ?? e.message)}`));
+      addEventListener('error', (e) => seen.errors.push(`uncaught: ${text(e.error ?? e.message)} at ${e.filename}:${e.lineno}:${e.colno}`));
       addEventListener('unhandledrejection', (e) => seen.errors.push(`unhandled: ${text(e.reason)}`));
       for (const type of [window.HTMLCanvasElement, window.OffscreenCanvas]) {
         if (!type) continue;
