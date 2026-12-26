@@ -2,7 +2,7 @@
   "width": 1280,
   "height": 800,
   "pixelRatio": 2,
-  "frames": 30,
+  "frames": 60,
   "views": [
     {"name": "zurich-flat", "style": ["sky"], "lat": 47.3769, "lng": 8.5417, "zoom": 16, "pitch": 0, "bearing": 20},
     {"name": "zurich-flat-nolabels", "style": ["sky", "nolabels"], "lat": 47.3769, "lng": 8.5417, "zoom": 16, "pitch": 0, "bearing": 20},

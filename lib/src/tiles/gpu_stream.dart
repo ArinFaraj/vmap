@@ -51,10 +51,12 @@ class GpuStream extends GpuGeometry {
 
   int get stride => (wide ? wideFloats : floatsPerVertex) * 4;
 
-  /// The outlines of fills, drawn as one pixel lines through the fills'
-  /// own vertices, after the triangles in [indices]: per run of them, its
-  /// style layer, the segment whose slots it reads, its first index and
-  /// its index count, two indices a line.
+  /// The outlines of fills with many edges, drawn as one pixel lines through
+  /// the fills' own vertices, after the triangles in [indices]: per run of
+  /// them, its style layer, the segment whose slots it reads, its first index
+  /// and its index count, two indices a line. Each is a draw of its own and
+  /// ends the one before it, so a layer with at most [joinedEdges] has them
+  /// among its triangles instead, as thin quads after its fills.
   final Int32List outlines;
 
   /// For each of the style's paint layers, the first index of its geometry,
@@ -69,6 +71,14 @@ class GpuStream extends GpuGeometry {
 
   static const _kinds = 7, _moved = 49;
 
+  /// The most points of a layer whose outline joins its triangles. An edge
+  /// takes 76 bytes more as a quad than as a line.
+  static const joinedEdges = 512;
+
+  /// Where a joined outline's vertex sits across its edge, zero being a
+  /// fill's own.
+  static const _edgeLeft = 1, _edgeRight = 2;
+
   /// Per slot: the style layer it paints and the feature values its paint
   /// reads, null when it reads none.
   final List<(int, Map<String, Object?>?)> slots;
@@ -80,7 +90,7 @@ class GpuStream extends GpuGeometry {
   static const segmentLength = 3;
 
   /// Slots one draw can name, the size of the shader's slot table.
-  static const slotsPerDraw = 80;
+  static const slotsPerDraw = 76;
 
   /// The packed form of a 2D vector for the shader.
   static double packPair(double x, double y) {
@@ -167,8 +177,9 @@ class GpuStream extends GpuGeometry {
     for (final s in shapes) {
       if (!s.isEmpty) (byBucket[s.bucket] ??= []).add(s);
     }
-    var vertices = 0, indices = 0;
+    var vertices = 0, indices = 0, joinedPoints = 0;
     var wide = false;
+    final joined = <PaintLayer>{};
     for (final layer in sheet.layers) {
       final kind = kindOf(layer);
       final drawn = byBucket[layer.bucket];
@@ -184,6 +195,13 @@ class GpuStream extends GpuGeometry {
           : (1, _outlined(layer) ? 5 : 3);
       vertices += points * v;
       indices += points * i;
+      if (kind == fill &&
+          fillCells == 0 &&
+          points <= joinedEdges &&
+          _outlined(layer)) {
+        joined.add(layer);
+        joinedPoints += points;
+      }
       final bucket = sheet.buckets[layer.bucket];
       wide |=
           isLine(kind) &&
@@ -191,6 +209,13 @@ class GpuStream extends GpuGeometry {
           (bucket.offset || _dashedRamp(layer));
     }
     if (vertices == 0) return null;
+    final joins =
+        vertices > GpuGeometry.shortVertices ||
+        vertices + joinedPoints * 4 <= GpuGeometry.shortVertices;
+    if (joins) {
+      vertices += joinedPoints * 4;
+      indices += joinedPoints * 4;
+    }
     final writer = _StreamWriter(
       wide,
       vertices,
@@ -215,6 +240,7 @@ class GpuStream extends GpuGeometry {
           writer.shapes(p, kind, layer, bucket, s);
         }
       }
+      if (joins && joined.contains(layer)) writer.joinEdges(p);
     }
     layerFirst[sheet.layers.length] = writer.out.indexCount;
     return writer.finish(layerFirst);
@@ -420,6 +446,49 @@ class _StreamWriter implements MeshSink {
       edgeEnd: edges?.length ?? 0,
     );
   }
+
+  /// Writes the edges of layer [p]'s fills as quads after them, unless its
+  /// slots ran into another segment.
+  void joinEdges(int p) {
+    if (_edged.isEmpty || _edged.last.$1 != p) return;
+    if (_edged.last.$2 != _segments.length ~/ GpuStream.segmentLength) return;
+    if (_edged.length > 1 && _edged[_edged.length - 2].$1 == p) return;
+    final edges = _edged.removeLast().$3;
+    for (var i = 0; i < edges.length; i += 2) {
+      _edgeQuad(edges[i], edges[i + 1]);
+    }
+  }
+
+  void _edgeQuad(int a, int b) {
+    double low(int vertex, int part) =>
+        out.at(vertex, part) % GpuGeometry.positionCodes;
+    final ya = low(a, 1), yb = low(b, 1);
+    if (_atPole(ya) || _atPole(yb)) return;
+    final dx = low(b, 0) - low(a, 0), dy = yb - ya;
+    final length = math.sqrt(dx * dx + dy * dy);
+    if (length == 0) return;
+    final x = -dy / length, y = dx / length;
+    final first = out.vertexCount;
+    for (var i = 0; i < 4; i++) {
+      final end = i < 2 ? a : b, left = i.isEven;
+      final code =
+          (left ? GpuStream._edgeLeft : GpuStream._edgeRight) *
+          GpuStream._kinds;
+      out.add4(
+        out.at(end, 0),
+        out.at(end, 1) + (code * GpuGeometry.positionCodes).toDouble(),
+        left ? GpuStream.packPair(x, y) : GpuStream.packPair(-x, -y),
+        0,
+      );
+      if (wide) out.add(0);
+    }
+    out
+      ..triangle(first, first + 1, first + 2)
+      ..triangle(first + 1, first + 3, first + 2);
+  }
+
+  static bool _atPole(double row) =>
+      row == GpuStream.northPole || row == GpuStream.southPole;
 
   /// A circle is a square around its centre, each corner carrying where it
   /// lies in the square, which the shader scales by the radius and cuts

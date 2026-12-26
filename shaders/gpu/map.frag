@@ -97,6 +97,19 @@ void main() {
     }
   }
   if (v_outline.x > 0.5) {
+    if (v_outline.x > 1.5) {
+      // As a one pixel line falls: the pixel on either axis whose centre is
+      // nearest it.
+      vec2 n = abs(vec2(dFdx(v_edge.y), dFdy(v_edge.y)));
+      float off = v_edge.y / max(max(n.x, n.y), 1e-9);
+      if (off <= -0.5 || off > 0.5) {
+        discard;
+      }
+      if (v_outline.x > 2.5) {
+        frag_color = color * (1.0 - smoothstep(0.0, 1.0, abs(v_edge.y) / max(length(n), 1e-9)));
+        return;
+      }
+    }
     // MapLibre's fill_outline and fill_outline_pattern: a one pixel line
     // faded by how far the pixel's centre is from the line.
     frag_color = color * (1.0 - smoothstep(0.0, 1.0, length(v_outline.yz - gl_FragCoord.xy)));
@@ -109,18 +122,6 @@ void main() {
       discard;
     }
     float across = length(v_edge.xy);
-    if (v_dash.y > 5.5) {
-      // A fill's outline, as MapLibre's: a one pixel line, the pixel on
-      // either axis whose centre is nearest it, faded by that distance.
-      float d = v_edge.y * v_edge.z;
-      vec2 n = vec2(dFdx(d), dFdy(d));
-      float major = max(abs(n.x), abs(n.y)) / max(length(n), 1e-6);
-      if (d / major <= -0.5 || d / major > 0.5) {
-        discard;
-      }
-      frag_color = color * (1.0 - smoothstep(0.0, 1.0, abs(d)));
-      return;
-    }
     color *= clamp(v_edge.z * (1.0 - across) * v_line.y, 0.0, 1.0);
     if (v_dash.z > 0.0) {
       float cap = floor(v_dash.y / 2.0);

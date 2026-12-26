@@ -223,12 +223,16 @@ final class _Items<T> extends _Drawn {
       }
       packer.end(idOf?.call(item), i, properties?.call(item), _written);
     }
-    final lost = items.length - packer.count;
-    if (lost > 0) {
-      _faults.add((id, '$lost of its ${items.length} items have no place'));
-    }
+    _packed.lost = items.length - packer.count;
     return packer.pack();
   }
+
+  @override
+  List<(String?, String)> get _problems => [
+    ...super._problems,
+    if (_packed.lost > 0)
+      (id, '${_packed.lost} of its ${items.length} items have no place'),
+  ];
 
   /// A property as expressions read it.
   static Object _written(Object value) => switch (value) {
@@ -264,7 +268,9 @@ final class _Items<T> extends _Drawn {
   @override
   void _follows(VmapData before) {
     if (before is _Items<Object?> && _sameItems(before)) {
-      _packed.features ??= before._packed.features;
+      _packed
+        ..features ??= before._packed.features
+        ..lost = before._packed.lost;
     }
   }
 
@@ -283,4 +289,7 @@ final class _Items<T> extends _Drawn {
 /// The features of a list, once they were needed.
 class _Packed {
   Map<String, Object?>? features;
+
+  /// How many items have no place.
+  int lost = 0;
 }

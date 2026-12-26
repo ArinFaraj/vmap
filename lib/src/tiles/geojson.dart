@@ -112,17 +112,18 @@ class GeoJsonTiles {
     for (var i = 0; i < packed.length; i++) {
       final props = packed.properties(i);
       if (!_passes(props, packed.kind)) continue;
-      final parts = [
-        for (final part in packed.parts(i))
-          Float64List.fromList([
-            for (var p = 0; p < part.length; p += 2) ...[
-              worldX(part[p]),
-              _projectY(part[p + 1]),
-            ],
-          ]),
-      ];
+      final parts = [for (final part in packed.parts(i)) _projected(part)];
       _add(type, props, type == mvtPolygon ? _wind(parts) : parts);
     }
+  }
+
+  static Float64List _projected(Float64List places) {
+    final out = Float64List(places.length);
+    for (var i = 0; i < out.length; i += 2) {
+      out[i] = worldX(places[i]);
+      out[i + 1] = _projectY(places[i + 1]);
+    }
+    return out;
   }
 
   void _geometry(Object? json, Map<String, Object?> props) {

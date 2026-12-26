@@ -103,7 +103,7 @@ Map<String, (String, int)> _write(List<File> pages) {
         page.path,
         line - (whole ? 1 : _before.split('\n').length),
       );
-      if (whole && !test && code.any((l) => l.contains(' main() '))) {
+      if (whole && !test && code.any((l) => l.contains('runApp('))) {
         programs.add(file);
       }
     }

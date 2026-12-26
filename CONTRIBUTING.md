@@ -6,7 +6,8 @@ issue first so the approach can be agreed before the work starts.
 ## Setting up
 
 vmap needs Flutter 3.47.1 or newer. CI tests it on that version and on the
-latest stable release.
+latest stable release, and the Platforms workflow draws a map on every platform
+each week, on stable and on beta.
 
 ```sh
 git clone https://github.com/ArinFaraj/vmap.git
@@ -29,6 +30,7 @@ code. `tool/check.sh` builds it too.
 | make the flutter_map adapter's package as pub.dev takes it | `tool/adapter_package.sh` |
 | run the unit and golden tests | `flutter test` |
 | run the tests that draw with Flutter GPU, on a Mac or Linux | `flutter test --enable-impeller --enable-flutter-gpu --tags gpu` |
+| draw a map with the example app on a device or desktop | `flutter test integration_test -d <device>`, in `example/`, after the web worker is built |
 | build the web worker | `dart run tool/build_web_worker.dart` |
 | run the example app | `flutter run`, in `example/` |
 | run the demo | `flutter run -d chrome --wasm`, in `demo/` |

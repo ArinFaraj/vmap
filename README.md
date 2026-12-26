@@ -37,8 +37,8 @@
 
 ---
 
-- **MapLibre styles.** vmap passes 1,417 of the 1,778 render tests of
-  MapLibre GL JS 6.23.1 that apply to it, 80%, and draws real styles within
+- **MapLibre styles.** vmap passes 1,439 of the 1,778 render tests of
+  MapLibre GL JS 6.23.1 that apply to it, 81%, and draws real styles within
   a few percent of MapLibre GL JS.
 - **3D.** Buildings with depth that stand to the far edge of a tilted view,
   terrain draped with the map, sky and fog, the globe, and tilt up to 85
@@ -58,7 +58,7 @@
 - [Get started](#get-started), and the [guides](doc/guides/README.md)
 - The map: [Styles](#styles), [The camera](#the-camera),
   [Gestures](#gestures), [3D, terrain and the globe](#3d-terrain-and-the-globe),
-  [Rendering options](#rendering-options)
+  [Your own 3D](#your-own-3d), [Rendering options](#rendering-options)
 - What is on it: [Taps and features](#taps-and-features),
   [Markers](#markers), [Compass, scale and location](#compass-scale-and-location),
   [Your own data](#your-own-data),
@@ -120,6 +120,7 @@ the [example app](example/lib/main.dart) has them side by side:
 [location and controls](doc/guides/location.md) |
 [look and language](doc/guides/look.md) |
 [3D and terrain](doc/guides/terrain.md) |
+[your own 3D](doc/guides/own-3d.md) |
 [offline](doc/guides/offline.md) |
 [loading and errors](doc/guides/errors.md) |
 [testing](doc/guides/testing.md) |
@@ -301,6 +302,38 @@ or that of a `VmapData.json`. Markers and labels stand on the raised ground.
 A style with `"projection": {"type": "globe"}` draws the globe at low zooms
 and the flat map up close.
 
+## Your own 3D
+
+A `VmapCustomLayer` draws with Flutter GPU in the map's own pass, so buildings
+and hills hide what it draws and it hides them:
+
+```dart
+import 'package:vmap/custom_layer.dart';
+import 'package:vmap/vmap.dart';
+
+class Tower extends VmapCustomLayer {
+  static const place = LatLng(48.8622, 2.3368);
+
+  @override
+  Future<void> load() async {
+    // Make pipelines and buffers.
+  }
+
+  @override
+  void draw(VmapCustomFrame frame, RenderPass pass) {
+    final toClip = frame.matrixAt(place);
+    if (toClip == null) return;
+    // Bind and draw, in metres around the place.
+  }
+}
+```
+
+Keep one in a `State` and give it to the map with `customLayers: [tower]`. It
+lies over the buildings and under the labels, or under a style layer with
+`before:`, and `repaint:` takes an animation that moves it. The same layer draws
+on phones, desktops and the web, and the canvas renderer leaves it out.
+The guide [Your own 3D](doc/guides/own-3d.md) builds a whole one.
+
 ## Rendering options
 
 ```dart
@@ -316,7 +349,7 @@ Vmap(
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `renderer` | `VmapRenderer.gpu` | `canvas` draws with Flutter's canvas, which runs everywhere: a tilted map with flat buildings, and no terrain or globe. The GPU renderer hands the map to it by itself where Flutter GPU does not run. |
+| `renderer` | `VmapRenderer.gpu` | `canvas` draws with Flutter's canvas, which runs everywhere: a tilted map with its buildings, and no terrain or globe. The GPU renderer hands the map to it by itself where Flutter GPU does not run. |
 | `antialias` | `true` | Smooths the edges of buildings, raised ground and the globe. The web never smooths them this way. |
 | `effects` | `VmapEffects.auto` | How much of the built in styles' light is drawn: `full` with cast shadows, about 40 MB of GPU memory while buildings stand, `reduced` without them. `auto` starts full and changes to reduced when the GPU falls behind. |
 | `glyphs` | `VmapGlyphs.style` | Where the letters of labels come from: the style's glyph ranges, or the app's fonts for every label with `VmapGlyphs.fonts`. |
@@ -624,7 +657,7 @@ no 3D there. It lives in this repository and is not on pub.dev yet; the guide
 | Android 10 and newer | Impeller on Vulkan, or OpenGL ES where Vulkan is missing | a phone on each, and the emulator |
 | iOS | Impeller on Metal | an iPhone 13 Pro, and the simulator |
 | macOS | Impeller on Metal | a Mac, where most of vmap is developed |
-| Windows, Linux | Impeller | built by CI, not run yet |
+| Windows, Linux | Impeller | CI, which draws a map without a real GPU |
 | Web | WebGL2 | Chrome and Safari, and Firefox and WebKit headless |
 
 vmap draws with [Flutter GPU](https://github.com/flutter/flutter/blob/main/docs/engine/impeller/Flutter-GPU.md),
@@ -658,8 +691,8 @@ sources.
 vmap is in its 0.x versions, so the API can still change between minor
 versions. The [changelog](CHANGELOG.md) says what changed in each.
 
-Next, in order: every platform run on real devices, custom GPU layers and
-3D models placed on the map, and the MapLibre render tests that still fail.
+Next, in order: every platform run on real devices, 3D models placed on
+the map, and the MapLibre render tests that still fail.
 The [roadmap](ROADMAP.md) has each step and the decisions behind them.
 
 ## Working on vmap

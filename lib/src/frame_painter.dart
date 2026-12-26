@@ -9,6 +9,7 @@ import 'canvas/canvas_map.dart';
 import 'camera/camera.dart';
 import 'style/expr.dart';
 import 'tiles/feature_states.dart';
+import 'render/custom_layer.dart';
 import 'render/frame_planes.dart';
 import 'render/map_renderer.dart';
 import 'labels/label_state.dart';
@@ -139,6 +140,27 @@ class FramePainter {
   /// a raster layer, a patterned background or pins.
   bool get mapOnCanvas => drawsWithCanvas || _layersOnCanvas;
   bool _layersOnCanvas = false;
+
+  List<VmapCustomLayer> _custom = const [];
+
+  /// The app's own layers, drawn by the GPU renderer in this order where
+  /// they share a place in the style.
+  List<VmapCustomLayer> get customLayers => _custom;
+  set customLayers(List<VmapCustomLayer> value) {
+    if (listEquals(value, _custom)) return;
+    for (final layer in _custom) {
+      layer.repaint?.removeListener(_repaint);
+    }
+    _custom = List.unmodifiable(value);
+    for (final layer in _custom) {
+      layer.repaint?.addListener(_repaint);
+    }
+    _repaint();
+  }
+
+  /// Asks at once, not for the frame after: an animation tells its listeners
+  /// within the frame it moves in.
+  void _repaint() => _gpu?.onNeedsFrame?.call();
 
   /// Makes room for a style of [layers] layers.
   void resize(int layers) => _meshes.resize(layers);
@@ -456,6 +478,7 @@ class FramePainter {
           ]),
         },
         before: f.before,
+        custom: _custom,
       ),
     )) {
       f.waiting = true;
@@ -813,6 +836,9 @@ class FramePainter {
   }
 
   void dispose() {
+    for (final layer in _custom) {
+      layer.repaint?.removeListener(_repaint);
+    }
     _canvas.dispose();
     _meshes.dispose();
   }

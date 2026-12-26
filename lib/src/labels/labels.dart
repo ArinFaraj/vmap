@@ -137,7 +137,9 @@ class LabelEngine {
 
   /// The labels that are showing or fading, which is all a frame draws.
   final List<LabelState> _live = [];
-  final Stopwatch _clock = Stopwatch()..start();
+
+  /// The time fades and placements go by.
+  Stopwatch clock = Stopwatch()..start();
 
   /// The last placement finished, and the one being placed, a frame's
   /// share at a time; the same when none is under way.
@@ -503,7 +505,7 @@ class LabelEngine {
     final frameKey = (zoom, origin, tilt);
     _view.still = frameKey == _frameCamera;
     _frameCamera = frameKey;
-    final nowMs = _nowMs = _clock.elapsedMilliseconds;
+    final nowMs = _nowMs = clock.elapsedMilliseconds;
     final moved =
         zoom != _placedZoom ||
         origin != _placedOrigin ||
@@ -516,9 +518,9 @@ class LabelEngine {
       _placeAgain = true;
     }
     if (_placing != _pass) {
-      final t0 = _clock.elapsedMicroseconds;
+      final t0 = clock.elapsedMicroseconds;
       _placeSome(size);
-      lastPlaceMicros = _clock.elapsedMicroseconds - t0;
+      lastPlaceMicros = clock.elapsedMicroseconds - t0;
       _placedInMs = nowMs - _placedAtMs;
       pending = true;
     } else if (_aimWaited > 0) {
@@ -531,10 +533,10 @@ class LabelEngine {
           ? _placementIntervalMs
           : _movingIntervalMs * (1 - math.max(0, out)) + _placedInMs;
       if (_atOnce || nowMs - _placedAtMs >= interval) {
-        final t0 = _clock.elapsedMicroseconds;
+        final t0 = clock.elapsedMicroseconds;
         _turning = tilt != _placedTilt;
         _place(sources, zoom, world, origin, size);
-        lastPlaceMicros = _clock.elapsedMicroseconds - t0;
+        lastPlaceMicros = clock.elapsedMicroseconds - t0;
         _placedAtMs = nowMs;
         _placedInMs = 0;
         _placedZoom = zoom;
@@ -556,13 +558,13 @@ class LabelEngine {
     }
 
     var rasterized = 0;
-    final rasterStart = _clock.elapsedMicroseconds;
+    final rasterStart = clock.elapsedMicroseconds;
     final still = _view.still;
     final rasterMicros = still
         ? rasterBudgetMicros * _stillScale
         : rasterBudgetMicros;
     bool timeUp() =>
-        !_atOnce && _clock.elapsedMicroseconds - rasterStart > rasterMicros;
+        !_atOnce && clock.elapsedMicroseconds - rasterStart > rasterMicros;
     final layoutZoom = zoom - 1 + zoomOffset;
     if (_dressedZoom != layoutZoom.floorToDouble()) {
       _dressedZoom = layoutZoom.floorToDouble();
@@ -630,7 +632,7 @@ class LabelEngine {
       }
     }
 
-    lastRasterMicros = _clock.elapsedMicroseconds - rasterStart;
+    lastRasterMicros = clock.elapsedMicroseconds - rasterStart;
     work.rasterized += rasterized;
     _lastZoom = zoom;
     final styleZoom = zoom - 1 + zoomOffset;
@@ -1223,7 +1225,7 @@ class LabelEngine {
       while (_gatherAt < list.length) {
         if (until != null &&
             ++weighed & 31 == 0 &&
-            _clock.elapsedMicroseconds > until) {
+            clock.elapsedMicroseconds > until) {
           return false;
         }
         final c = list[_gatherAt++];
@@ -1283,6 +1285,7 @@ class LabelEngine {
     _boxes
       ..clear()
       ..group = 0
+      ..twin = 0
       ..grid = (-100, -100, size.width + 100, size.height + 100);
     _points.debugBoxes?.clear();
     _road.debugCircles = _points.debugBoxes == null ? null : <double>[];
@@ -1298,7 +1301,7 @@ class LabelEngine {
     // A map at rest, or one that shows no label yet, is not made to wait.
     final hurried = _view.still || _live.isEmpty;
     final until =
-        _clock.elapsedMicroseconds +
+        clock.elapsedMicroseconds +
         _slice(
           _view.still
               ? _restSliceMicros
@@ -1319,13 +1322,13 @@ class LabelEngine {
       _startPlacing(size);
       if (hurried) {
         until =
-            _clock.elapsedMicroseconds +
+            clock.elapsedMicroseconds +
             _slice(_view.still ? _restSliceMicros : _placeSliceMicros);
       }
     }
     var considered = _considered;
     while (_queueAt < _queue.length) {
-      if (_clock.elapsedMicroseconds > until) {
+      if (clock.elapsedMicroseconds > until) {
         _considered = considered;
         _view.standAt(0);
         return;
@@ -1347,6 +1350,7 @@ class LabelEngine {
         ..group = crossSourceCollisions || c is! TileLabel
             ? 0
             : symbols[c.tile.layer].source + 1
+        ..twin = _twin(c)
         // MapLibre's 16 tile units to the pixel, seen through the tilt.
         ..quantum = _style.rules.quantizesPoints && c.point != null
             ? st.perspective / 16
@@ -1446,6 +1450,15 @@ class LabelEngine {
       _stateCount += same.length;
       return same.isEmpty;
     });
+  }
+
+  /// What [c] shares with its like in a layer that differs only in paint.
+  int _twin(LabelCandidate c) {
+    if (c is! TileLabel) return 0;
+    final layer = c.tile.layer, twins = symbols[layer].twins;
+    if (twins == 0) return 0;
+    _boxes.layer = layer;
+    return Object.hash(twins, c.worldX, c.worldY, c.text) | 1;
   }
 
   /// Whether [st]'s name along [road] is to be written downwards. One that

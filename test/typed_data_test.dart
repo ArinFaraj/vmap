@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/data/layer.dart' show layerJson;
+import 'package:vmap/src/style/data.dart' show VmapDataDrawing;
 import 'package:vmap/src/style/style_problems.dart';
 import 'package:vmap/src/tiles/cluster.dart';
 import 'package:vmap/src/tiles/geojson.dart';
@@ -538,6 +539,15 @@ void main() {
         ),
         [contains('1 of its 2 items')],
       );
+      final numbers = [1, 2];
+      VmapData lost() => VmapData.points(
+        'p',
+        numbers,
+        at: (n) => LatLng(n == 1 ? double.nan : 0, 0),
+      );
+      final before = lost();
+      problems(before);
+      expect(problems(lost()..follows(before)), [contains('1 of its 2 items')]);
       expect(
         problems(VmapData.geoJson('g', const {'a': 1}, layers: const [])),
         [contains('not GeoJSON')],

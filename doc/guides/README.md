@@ -16,6 +16,7 @@ compiles the code on these pages and runs the programs.
 | show where the user is, a compass and a scale | [Location and controls](location.md) |
 | change colours, layers and the language of names | [Look and language](look.md) |
 | tilt the map, with buildings and mountains | [3D and terrain](terrain.md) |
+| draw 3D of your own among the buildings | [Your own 3D](own-3d.md) |
 | keep an area for use without a network | [Offline](offline.md) |
 | show that the map loads, and what went wrong | [Loading and errors](errors.md) |
 | test a page that holds a map | [Testing](testing.md) |

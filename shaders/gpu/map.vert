@@ -14,17 +14,19 @@ uniform FrameInfo {
   // The tile's corner in world pixels at the whole zoom, as MapLibre's
   // u_pixel_coord: x and y over 65536, then x and y less those.
   vec4 pattern_corner;
-  // x 1 while fills' outlines are drawn, as lines through their vertices.
+  // x 1 while fills' outlines are drawn, as lines through their vertices,
+  // 2 where multisampling smooths fills and no outline is drawn, and 3 in a
+  // tile of raised ground's texture, which is only a part of what is drawn to.
   vec4 outline_info;
 }
 frame_info;
 
 // Three vec4 per slot: the colour, premultiplied; the half width, the
 // offset, the dash length and the dash period; and a line's translate and
-// blur, all in tile units. 240 vec4 fit the 256 uniform vectors every
-// OpenGL ES 3 vertex shader has.
+// blur, all in tile units. With the other blocks' 18 they fit the 256
+// uniform vectors every OpenGL ES 3 vertex shader has.
 uniform SlotInfo {
-  vec4 slot[240];
+  vec4 slot[228];
 }
 slot_info;
 
@@ -59,7 +61,9 @@ out vec2 v_line;
 // Where the vertex lies in its tile, and 1 where the fragment shader cuts
 // what lies outside the tile, as the stencil does on the flat map.
 out vec3 v_clip;
-// x 1 for a fill's outline, and where the vertex lands in device pixels.
+// x 1 for a fill's outline drawn as lines and 2 for one drawn as quads, and
+// where the vertex, or the edge beside it, lands in device pixels; x 3 where
+// that is not known.
 out vec3 v_outline;
 
 const float PI = 3.141592653589793;
@@ -149,6 +153,12 @@ vec4 project(vec2 p) {
   return project_to(p, frame_info.globe_tile.z > 0.0 ? to_sphere(p) : vec3(0.0));
 }
 
+// Where a place in clip space lands, in device pixels.
+vec2 on_device(vec4 clip) {
+  vec2 ndc = clip.xy / clip.w;
+  return vec2(ndc.x + 1.0, 1.0 - ndc.y) / frame_info.fade.zw * frame_info.fog_range.z;
+}
+
 // The two numbers packed in v, the second in units of [unit]. Some phone GPUs
 // round the division past a whole number: what is left over then says so.
 vec2 halves(float v, float unit) {
@@ -201,7 +211,14 @@ void main() {
   vec4 color = slot_info.slot[s * 3];
   vec4 p = slot_info.slot[s * 3 + 1];
   vec4 q = slot_info.slot[s * 3 + 2];
-  bool is_line = abs(kind - 1.0) < 0.5 || (kind > 3.5 && kind < 5.5);
+  // An edge of a fill, as a quad: across is 1 on its left and 2 on its right.
+  bool fill_edge = kind < 0.5 && across > 0.5;
+  bool in_part = frame_info.outline_info.x > 2.5;
+  if (fill_edge && frame_info.outline_info.x > 1.5 && !in_part) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  bool is_line = fill_edge || abs(kind - 1.0) < 0.5 || (kind > 3.5 && kind < 5.5);
   bool patterned_line = abs(kind - 4.0) < 0.5;
   bool gradient_line = abs(kind - 5.0) < 0.5;
   bool circle = abs(kind - 3.0) < 0.5;
@@ -211,6 +228,13 @@ void main() {
   vec2 stroke = patterned_line ? color.xy : p.xy;
   vec2 pos = position;
   bool globe = frame_info.globe_tile.z > 0.0;
+  // A fill's outline, on its edges or as lines of its own colour.
+  v_outline = vec3(0.0);
+  bool hairline = fill_edge || (abs(kind - 1.0) < 0.5 && p.z > 5.5 && p.w <= 0.0);
+  if (hairline) {
+    across -= fill_edge ? 1.0 : 0.0;
+    stroke = vec2(0.0);
+  }
   // A tile unit on the sphere is smaller towards the poles than at the
   // centre, where the sphere has the flat map's scale; widths in tile units
   // grow by as much, as MapLibre's projectLineThickness.
@@ -218,7 +242,7 @@ void main() {
   stroke *= grow;
   v_edge = vec3(0.0);
   float line_pixel = 1.0;
-  if (kind < 0.5) {
+  if (kind < 0.5 && !fill_edge) {
     // A fill: p.xy is how far it is moved, in tile units.
     pos += p.xy;
   } else if (abs(kind - 2.0) < 0.5) {
@@ -241,6 +265,16 @@ void main() {
     float w = project(centre).w;
     float pixel = w * grow / max(frame_info.fade.y * frame_info.fog_range.z, 1e-6);
     float outer = stroke.x + pixel * 0.5;
+    if (hairline) {
+      // A device pixel either side of the edge on the screen, however flat
+      // the ground there is seen.
+      vec2 at = on_device(project(centre));
+      vec2 out_by = on_device(project(centre + ext * pixel)) - at;
+      vec2 along_by = on_device(project(centre + vec2(-ext.y, ext.x) * pixel)) - at;
+      float off = abs(out_by.x * along_by.y - out_by.y * along_by.x) / max(length(along_by), 1e-6);
+      outer = pixel * clamp(1.0 / max(off, 1e-6), 1.0, 16.0);
+      v_outline = vec3(in_part ? 3.0 : 2.0, at);
+    }
     line_pixel = pixel;
     // As MapLibre: a vertex on an edge fades by how far across the line a
     // pixel is, whatever its corner's shape; one of a round cap or join by
@@ -260,6 +294,11 @@ void main() {
     side_v = round_vertex ? 0.5 : left ? 0.0 : 1.0;
     vec2 normal = round_vertex ? ext : vec2(0.0, left ? 1.0 : -1.0);
     v_edge = vec3(normal, outer / pixel);
+    if (hairline) {
+      // How far off the edge in tile units, which stays exact between the
+      // corners however the view is tilted.
+      v_edge = vec3(0.0, normal.y * outer * frame_info.fade.y * frame_info.fog_range.z, 1.0);
+    }
   }
   // A circle: p.x its radius and p.y its ring's width in tile units, p.z
   // its ring's colour packed as red plus 256 green plus 65536 blue, p.w the
@@ -348,6 +387,9 @@ void main() {
       before_repeat / line_pixel,
       frame_info.outline_info.y);
   }
+  if (fill_edge) {
+    v_color = vec4(unpack_rgb(p.z) * p.w, p.w);
+  }
   // v_circle.z: one for a circle, plus its blur.
   v_circle = vec4(corner, circle ? 1.0 + along : 0.0, 1.0 / max(frame_info.fade.y, 1e-6));
   v_clip = vec3(pos.x, at_pole(pos) ? clamp(pos.y, 0.0, 4096.0) : pos.y, globe && !circle && !heat ? 1.0 : 0.0);
@@ -364,20 +406,14 @@ void main() {
     vec2 angles = corner * heat_reach * p.x * (2.0 * PI * frame_info.globe_tile.z / 4096.0) * frame_info.globe_centre.x;
     gl_Position = project_to(pos, rotate_on_sphere(to_sphere(heat_centre), angles));
   }
-  v_outline = vec3(0.0);
-  if (frame_info.outline_info.x > 0.5) {
+  if (abs(frame_info.outline_info.x - 1.0) < 0.5) {
     // A fill's outline: p.z its colour, packed as red plus 256 green plus
     // 65536 blue, p.w its alpha. A patterned fill's is its pattern.
     if (kind < 0.5) {
       v_color = vec4(unpack_rgb(p.z) * p.w, p.w);
       v_uv = vec3(0.0);
     }
-    vec2 ndc = gl_Position.xy / gl_Position.w;
-    float dpr = frame_info.fog_range.z;
-    v_outline = vec3(
-      1.0,
-      (ndc.x + 1.0) / frame_info.fade.z * dpr,
-      (1.0 - ndc.y) / frame_info.fade.w * dpr);
+    v_outline = vec3(1.0, on_device(gl_Position));
   }
   if (on_screen) {
     vec2 off = corner * (p.x + p.y) * frame_info.fade.y * frame_info.fade.zw;

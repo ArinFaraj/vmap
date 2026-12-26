@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'labels/text_style.dart';
 import 'options.dart';
+import 'render/custom_layer.dart';
 import 'style/data.dart';
 import 'style/pins.dart';
 import 'style/style.dart';
@@ -17,6 +18,7 @@ class VmapEngineOptions {
     this.style = VmapStyle.light,
     this.data = const [],
     this.featureStates = const [],
+    this.customLayers = const [],
     this.pins,
     this.textStyle = const VmapTextStyle(),
     this.labels = const VmapLabelOptions(),
@@ -38,6 +40,9 @@ class VmapEngineOptions {
   /// State for single features, which the style reads with
   /// `['feature-state', name]`: the way to highlight what was tapped.
   final List<VmapFeatureState> featureStates;
+
+  /// Layers the app draws itself with Flutter GPU, in the map's own pass.
+  final List<VmapCustomLayer> customLayers;
 
   /// Draws places of interest as round pins instead of the style's icons.
   final VmapPins? pins;
