@@ -57,13 +57,14 @@ but a tile does not come. A `VmapError` has:
 | `cause` | what was thrown |
 
 One failed tile is no reason to alarm the user: log it, and show a message only
-from `statusBuilder`.
+from `statusBuilder`. Without a network a source's tiles are told of once, and not
+each.
 
 ## When the map is wrong and not empty
 
 | You see | Look at |
 | --- | --- |
-| the whole world, and not your place | a `controller` was given, so `initialCamera` is not looked at: give the camera to the controller |
+| another place than `initialCamera` | the `controller` was made with a camera or moved before, and has the last word |
 | the sea off West Africa | the camera is at 0, 0: no place was given |
 | your points far away | latitude and longitude swapped; `LatLng` is latitude first |
 | flat buildings, no hills | Flutter GPU is off, and `onError` hears a `gpu` error: [Show a map](show-a-map.md#2-switch-flutter-gpu-on) |
