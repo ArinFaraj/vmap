@@ -60,7 +60,12 @@ class RenderFrame {
     this.standing = 1,
     this.custom = const [],
     this.air,
+    this.oneImage = false,
   });
+
+  /// Whether nothing the canvas draws lies between the renderer's layers, or
+  /// under its text, so the whole frame is one image.
+  final bool oneImage;
 
   /// The sky around the globe and the air over it, null for a flat map or a
   /// style with no sky.

@@ -476,6 +476,7 @@ class FramePainter {
         before: f.before,
         custom: _custom,
         air: _airOf(f),
+        oneImage: _oneImage(f),
       ),
     )) {
       f.waiting = true;
@@ -633,6 +634,26 @@ class FramePainter {
       if (moves) return true;
     }
     return false;
+  }
+
+  /// Whether the renderer's layers make one image, their text in it: neither
+  /// a background or raster on the canvas nor the labels lie between them.
+  bool _oneImage(_Frame f) {
+    if (f.labelsVisible &&
+        (f.horizon > 0 || (f.renderer.sdfText?.apart ?? false))) {
+      return false;
+    }
+    if (f.drape) return true;
+    var begun = false;
+    for (final (index, run) in f.sheet.runs.indexed) {
+      if (run.source >= 0) {
+        if (index >= f.sheet.labelsRun) return false;
+        begun = true;
+      } else if (begun && _canvasRun(f, run) != null) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Lays out this frame's raster tiles for the GPU to drape before it

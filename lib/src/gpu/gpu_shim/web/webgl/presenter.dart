@@ -56,9 +56,12 @@ sealed class _Presenter {
     required bool whole,
   }) => PageBitmap(bitmapOf(context, texture));
 
-  /// [shower] may show frames from now on, and draws one more when [again]
-  /// is called.
-  void join(Object shower, void Function() again) {}
+  /// Whether a frame stays in the canvas once the page has shown it.
+  bool get preserves => false;
+
+  /// [shower] is about to draw a frame, to be shown at once and [whole] in
+  /// one image, or not.
+  void begin(WebGlContext context, Object shower, {required bool whole}) {}
 
   /// [shower] shows no more frames.
   void forget(Object shower) {}
@@ -220,20 +223,46 @@ final class _OffscreenPresenter extends _FramePresenter {
   }
 }
 
-/// A page element that shows the frames of the only map there. Any other
-/// frame is copied out of it.
+/// A page element that shows the frames of one map. Before anything else is
+/// drawn in it, the frame it shows moves to the page as a bitmap.
 final class _PagePresenter extends _FramePresenter {
   final web.HTMLCanvasElement _element = web.HTMLCanvasElement();
   final _Copy _copy = _Copy();
 
-  /// The maps there are, and what has each draw a frame again.
-  final Map<Object, void Function()> _maps = {};
+  @override
+  bool get preserves => true;
+
+  /// The frame the page shows in the element, and the map it is of.
+  PageCanvas? _showing;
+  Object? _shower;
+
+  /// The map whose frame is drawn next, when the element is to show it.
+  Object? _next;
 
   @override
   _Canvas get canvas => _Canvas._(_element);
 
+  /// The frame shown is still in the element, as the context preserves it.
+  void _makeRoom() {
+    final showing = _showing;
+    if (showing == null) return;
+    _showing = _shower = null;
+    if (showing.onTaken case final taken?) taken(_copy.of(_element));
+  }
+
+  @override
+  void begin(WebGlContext context, Object shower, {required bool whole}) {
+    if (!whole || !identical(_shower, shower)) {
+      context._leavePass();
+      _makeRoom();
+    }
+    _next = whole ? shower : null;
+  }
+
   @override
   web.ImageBitmap bitmapOf(WebGlContext context, Texture texture) {
+    context._leavePass();
+    _makeRoom();
     _finish(context, texture);
     return _copy.of(_element);
   }
@@ -245,24 +274,20 @@ final class _PagePresenter extends _FramePresenter {
     Object shower, {
     required bool whole,
   }) {
-    if (!whole || _maps.length > 1) {
+    if (!whole || !identical(_next, shower)) {
       return super.frame(context, texture, shower, whole: whole);
     }
     _finish(context, texture);
     _copy.drop();
-    return PageCanvas(_element);
-  }
-
-  /// The map alone until now shows its last frame in the canvas, which the
-  /// new one's frames go through, so it draws that again as a bitmap.
-  @override
-  void join(Object shower, void Function() again) {
-    if (_maps.length == 1) _maps.values.single();
-    _maps[shower] = again;
+    _shower = shower;
+    return _showing = PageCanvas(_element);
   }
 
   @override
-  void forget(Object shower) => _maps.remove(shower);
+  void forget(Object shower) {
+    if (identical(_shower, shower)) _showing = _shower = null;
+    if (identical(_next, shower)) _next = null;
+  }
 }
 
 /// Takes a bitmap from a page element, which hands none over itself.

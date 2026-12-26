@@ -72,6 +72,7 @@ class _PlanesViewState extends State<PlanesView> {
   int? _refused;
 
   bool _takes(int images) {
+    if (_unseen) return false;
     if (!_trails && _pictures.isEmpty || images <= _pages.length) return true;
     _refused = images;
     return false;
@@ -263,6 +264,18 @@ class _PlanesViewState extends State<PlanesView> {
       widget.showing == MapShowing.canvas ||
       _trails && (_since != null || _pages.length < _places);
 
+  /// Whether the map opened with nothing loaded and no frame of it has been
+  /// shown. Until the page's elements are there it draws unseen, over its
+  /// background: a frame laid on Flutter's canvas for that moment would
+  /// leave a copy the size of the screen in Flutter's memory.
+  late bool _unseen = !widget.engine.styleLoaded;
+
+  void _drawUnseen(Size size) {
+    _draw(size);
+    _whole = false;
+    _wait();
+  }
+
   /// Whether this frame's map goes on the last picture.
   bool _whole = false;
 
@@ -274,6 +287,12 @@ class _PlanesViewState extends State<PlanesView> {
   void _drawWhole() {
     _whole = true;
     _still = _keptLast = false;
+    _wait();
+  }
+
+  /// Draws on until Flutter's canvases have caught up, or for as long as it
+  /// has patience.
+  void _wait() {
     final since = _since;
     if (since == null) return;
     if (pageMicros() - since > _patienceMicros) {
@@ -377,17 +396,27 @@ class _FramePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (state._onCanvas) {
-      state._drawWhole();
+    if (!state._onCanvas) {
+      state
+        .._unseen = false
+        .._drawPainting(size);
+    } else if (state._unseen && state.widget.showing != MapShowing.canvas) {
+      state._drawUnseen(size);
     } else {
-      state._drawPainting(size);
+      state
+        .._unseen = false
+        .._drawWhole();
     }
     canvas
       ..clipRect(Offset.zero & size)
       // Something is always drawn here, or Flutter would do without this
       // canvas in one frame and add it in another.
       ..drawRect(Offset.zero & size, Paint()..color = const Color(0x00000000));
-    if (state._whole && !state._shown) {
+    if (state._unseen) {
+      if (state.widget.engine.backgroundColor case final color?) {
+        canvas.drawRect(Offset.zero & size, Paint()..color = color);
+      }
+    } else if (state._whole && !state._shown) {
       state._map.paint(canvas, size);
     } else if (state._pictures.firstOrNull case final first?) {
       canvas.drawPicture(first);

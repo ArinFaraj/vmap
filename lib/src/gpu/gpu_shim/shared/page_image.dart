@@ -15,9 +15,14 @@ final class PageBitmap extends PageImage {
 /// texture's frame left in it. There is one, so one place in the page
 /// shows it.
 final class PageCanvas extends PageImage {
-  const PageCanvas(this.source);
+  PageCanvas(this.source);
 
   final Object source;
+
+  /// Given the frame as a [PageBitmap.source] when the backend needs its
+  /// canvas for something else, for the page to show from then on. Set by
+  /// the place that shows it, for as long as it does.
+  void Function(Object bitmap)? onTaken;
 }
 
 /// The image the place it is handed to showed last, shown again: the
@@ -46,10 +51,9 @@ abstract interface class PageHost<T> {
   /// the page is left in it, which costs no copy; any other is a bitmap.
   PageImage frame(T texture, {required Object shower, required bool whole});
 
-  /// Says [shower] may show frames in the page from now on, and draws one
-  /// more when [again] is called: the one it shows may be in a canvas another
-  /// is about to draw in.
-  void joins(Object shower, void Function() again);
+  /// Says [shower] is about to draw a frame: [whole] when all of it will be
+  /// one image, handed to [frame] and shown at once.
+  void begins(Object shower, {required bool whole});
 
   /// Says [shower] shows no more frames in the page.
   void left(Object shower);
