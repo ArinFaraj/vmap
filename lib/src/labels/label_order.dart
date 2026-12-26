@@ -65,10 +65,14 @@ class LabelOrder {
           last.tileY != c.tileY ||
           last.tileSpan != c.tileSpan) {
         last = c;
-        turn = turns.putIfAbsent((c.tileX, c.tileY, c.tileSpan), () {
+        final tile = (c.tileX, c.tileY, c.tileSpan);
+        final known = turns[tile];
+        if (known == null) {
+          turns[tile] = turn = tiles.length;
           tiles.add(c);
-          return tiles.length - 1;
-        });
+        } else {
+          turn = known;
+        }
       }
       of[i] = turn;
     }
@@ -145,20 +149,27 @@ class LabelOrder {
     drawn.sort(_drawingOrder);
   }
 
+  /// As `compareTo`, which makes an object of each number it is given.
+  static int _compare(double a, double b) => a < b
+      ? -1
+      : a > b
+      ? 1
+      : 0;
+
   static int _drawingOrder(LabelState a, LabelState b) {
     final byLayer = a.drawLayer - b.drawLayer;
     if (byLayer != 0) return byLayer;
     if (!a.drawnByKey && a.tileWidth >= 0 && b.tileWidth >= 0) {
       if (a.tileWidth != b.tileWidth) {
-        return a.tileWidth.compareTo(b.tileWidth);
+        return a.tileWidth < b.tileWidth ? -1 : 1;
       }
-      final byRow = a.tileRow.compareTo(b.tileRow);
+      final byRow = _compare(a.tileRow, b.tileRow);
       if (byRow != 0) return byRow;
-      final byColumn = a.tileColumn.compareTo(b.tileColumn);
+      final byColumn = _compare(a.tileColumn, b.tileColumn);
       if (byColumn != 0) return byColumn;
     }
     if (!a.drawnByScreenY) return a.compareListed(b);
-    final byY = a.drawY.compareTo(b.drawY);
+    final byY = _compare(a.drawY, b.drawY);
     return byY != 0 ? byY : b.compareListed(a);
   }
 
@@ -179,7 +190,7 @@ class LabelOrder {
       // the lowest on the screen first, then the earlier feature.
       if (ca.tile.layer == cb.tile.layer &&
           (_style.symbolOf(ca)?.placedByScreenY ?? false)) {
-        final byY = b.drawY.compareTo(a.drawY);
+        final byY = _compare(b.drawY, a.drawY);
         if (byY != 0) return byY;
       }
     }

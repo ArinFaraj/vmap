@@ -380,9 +380,12 @@ class LabelTextPainter {
     final (ink, halo) = _inks(sprite.look, st.opacity);
     final (size, _) = _geometry.groundSize(st, em);
     final unit = size / _view.world;
-    _geometry.eachOnGround(st, sprite, unit, (i, px, py, tx, ty, nx, ny) {
+    final laid = _geometry.onGround(st, sprite, unit);
+    for (var i = 0, o = 0; i < sprite.shaped.glyphs.length; i += 5, o += 6) {
+      final px = laid[o], py = laid[o + 1], tx = laid[o + 2];
+      final ty = laid[o + 3], nx = laid[o + 4], ny = laid[o + 5];
       final cell = cells[i ~/ 5];
-      if (cell == null) return;
+      if (cell == null) continue;
       final (ox, oy, ax, ay, bx, by) = _geometry.groundQuad(
         px,
         py,
@@ -393,14 +396,14 @@ class LabelTextPainter {
         unit / ems[i ~/ 5],
       );
       pages.addQuad(cell, ox + st.dx, oy + st.dy, ax, ay, bx, by, ink, halo);
-    });
+    }
   }
 
   final Map<(int, int?, double, double, double), SdfLook> _looks = {};
 
   /// How [sprite]'s text looks unfaded, one object for all text that looks
   /// the same, so the renderer sends it once.
-  SdfLook _shared(GlyphSprite sprite) => _run(sprite, 0, 1);
+  SdfLook _shared(GlyphSprite sprite) => sprite.shared ??= _run(sprite, 0, 1);
 
   /// How a run of a formatted text looks, in its own colour [own] unless
   /// that is 0 and [scale] times the text's size.
@@ -565,7 +568,10 @@ class LabelTextPainter {
       // over the cosine of the pitch, which softens tilted text's edges.
       final soften = depth / math.cos(_view.tilted.pitch * math.pi / 180);
       final look0 = lookOf(0, size / GlyphPbf.em, soften);
-      _geometry.eachOnGround(st, sprite, unit, (i, px, py, tx, ty, nx, ny) {
+      final laid = _geometry.onGround(st, sprite, unit);
+      for (var i = 0, o = 0; i < sprite.shaped.glyphs.length; i += 5, o += 6) {
+        final px = laid[o], py = laid[o + 1], tx = laid[o + 2];
+        final ty = laid[o + 3], nx = laid[o + 4], ny = laid[o + 5];
         final gu = unit * (scales?[i ~/ 5] ?? 1.0) / GlyphPbf.em;
         if (g[i] < 0) {
           // As _inlineImage: a pixel in from the box's corner, three down.
@@ -591,7 +597,7 @@ class LabelTextPainter {
             vy,
             st,
           );
-          return;
+          continue;
         }
         final (ox, oy, ax, ay, bx, by) = _geometry.groundQuad(
           px,
@@ -615,7 +621,7 @@ class LabelTextPainter {
           layer,
           st.opacity,
         );
-      });
+      }
       return;
     }
 

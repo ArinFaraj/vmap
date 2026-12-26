@@ -86,24 +86,14 @@ class GlyphGeometry {
     );
   }
 
-  /// Calls [glyph] for each glyph of [st]'s text laid on the ground,
-  /// [unit] world units an em: its box's corner at [px], [py], along the
-  /// line by [tx], [ty] and across it by [nx], [ny].
-  void eachOnGround(
-    LabelState st,
-    GlyphSprite sprite,
-    double unit,
-    void Function(
-      int i,
-      double px,
-      double py,
-      double tx,
-      double ty,
-      double nx,
-      double ny,
-    )
-    glyph,
-  ) {
+  /// Lays each glyph of [st]'s text on the ground, [unit] world units an
+  /// em, into six numbers of the list returned: its box's corner, the
+  /// direction along the line and the one across it. The list is reused by
+  /// the next call.
+  ///
+  /// A list and not a call for each glyph, as every number given to a
+  /// closure is made an object.
+  Float64List onGround(LabelState st, GlyphSprite sprite, double unit) {
     final shaped = sprite.shaped;
     final half = shaped.width * unit / 2;
     final Float64List path;
@@ -114,18 +104,22 @@ class GlyphGeometry {
     } else {
       final dx = math.cos(st.angle) * half * 2;
       final dy = math.sin(st.angle) * half * 2;
-      path = Float64List.fromList([
-        st.worldX - dx,
-        st.worldY - dy,
-        st.worldX + dx,
-        st.worldY + dy,
-      ]);
+      path = Float64List(4)
+        ..[0] = st.worldX - dx
+        ..[1] = st.worldY - dy
+        ..[2] = st.worldX + dx
+        ..[3] = st.worldY + dy;
       middle = half * 2;
     }
     final lift = this.lift(sprite);
     final line = offsetPath(path, middle, lift * unit);
     final flip = flipped(st);
     final g = shaped.glyphs;
+    if (_laid.length < g.length ~/ 5 * 6) {
+      _laid = Float64List(g.length ~/ 5 * 6 * 2);
+    }
+    final out = _laid;
+    var o = 0;
     for (var i = 0; i < g.length; i += 5) {
       final advance = g[i + 4] * unit;
       var along = g[i + 2] * unit + advance / 2 - half;
@@ -136,17 +130,18 @@ class GlyphGeometry {
       final tx = math.cos(angle), ty = math.sin(angle);
       final nx = -ty, ny = tx;
       final down = (g[i + 3] - lift - shaped.height / 2) * unit;
-      glyph(
-        i,
-        _along[0] - tx * advance / 2 + nx * down,
-        _along[1] - ty * advance / 2 + ny * down,
-        tx,
-        ty,
-        nx,
-        ny,
-      );
+      out
+        ..[o++] = _along[0] - tx * advance / 2 + nx * down
+        ..[o++] = _along[1] - ty * advance / 2 + ny * down
+        ..[o++] = tx
+        ..[o++] = ty
+        ..[o++] = nx
+        ..[o++] = ny;
     }
+    return out;
   }
+
+  Float64List _laid = Float64List(6 * 32);
 
   /// A square [k] world units a side at [px], [py] on the ground, its
   /// sides along [tx], [ty] and [nx], [ny], on the screen: its corner and

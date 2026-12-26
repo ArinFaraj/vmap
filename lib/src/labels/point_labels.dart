@@ -778,18 +778,17 @@ String _iconName(LabelCandidate c) => switch (c) {
 
 /// Which way a thing lies from its point when [anchor] is the part of it
 /// on the point: 1 for right or below, -1 for left or above, 0 for neither.
-(double, double) anchorSides(String anchor) => (
-  anchor.endsWith('left')
-      ? 1
-      : anchor.endsWith('right')
-      ? -1
-      : 0,
-  anchor.startsWith('top')
-      ? 1
-      : anchor.startsWith('bottom')
-      ? -1
-      : 0,
-);
+(double, double) anchorSides(String anchor) => switch (anchor) {
+  'left' => const (1.0, 0.0),
+  'right' => const (-1.0, 0.0),
+  'top' => const (0.0, 1.0),
+  'bottom' => const (0.0, -1.0),
+  'top-left' => const (1.0, 1.0),
+  'top-right' => const (-1.0, 1.0),
+  'bottom-left' => const (1.0, -1.0),
+  'bottom-right' => const (-1.0, -1.0),
+  _ => const (0.0, 0.0),
+};
 
 /// Where a point label is being placed on the upright screen, the size of
 /// its text, and the room kept around its text and icon.

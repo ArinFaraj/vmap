@@ -308,6 +308,8 @@ class SymbolLayer {
   /// `text-offset` read per feature or zoom, when it is not one pair.
   final Expr? offsetBy;
 
+  late final (double, double) _offset = (offsetX, offsetY);
+
   /// The text's offset in ems for the feature and zoom of [context].
   (double, double) textOffset(EvalContext context) {
     final by = offsetBy?.call(context);
@@ -317,7 +319,7 @@ class SymbolLayer {
         (asNumber(by[1]) ?? 0).toDouble(),
       );
     }
-    return (offsetX, offsetY);
+    return _offset;
   }
 
   /// `text-variable-anchor`: the anchors tried in turn until the text fits.
@@ -352,6 +354,8 @@ class SymbolLayer {
   /// `icon-offset` read per feature or zoom, when it is not one pair.
   final Expr? iconOffsetBy;
 
+  late final (double, double) _iconOffset = (iconOffsetX, iconOffsetY);
+
   /// The icon's offset for the feature and zoom of [context].
   (double, double) iconOffset(EvalContext context) {
     final by = iconOffsetBy?.call(context);
@@ -361,7 +365,7 @@ class SymbolLayer {
         (asNumber(by[1]) ?? 0).toDouble(),
       );
     }
-    return (iconOffsetX, iconOffsetY);
+    return _iconOffset;
   }
 
   /// How far the text and the icon are drawn from their place, in logical
