@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import '../camera/globe.dart';
 import '../camera/view.dart';
+import '../moving/map_layer.dart';
 import '../platform.dart' show imagePixels, imagePixelsNow;
 import '../raster/shade_light.dart';
 import '../render/map_renderer.dart';
@@ -342,8 +343,13 @@ class Drape {
   }
 
   /// Draws the flat layers of every tile of ground under [view] into its
-  /// slot, in a command buffer added to [buffers] ahead of the frame's.
-  void drawAtlas(List<gpu.CommandBuffer> buffers, RenderFrame frame) {
+  /// slot, in a command buffer added to [buffers] ahead of the frame's, and
+  /// [laid] over them.
+  void drawAtlas(
+    List<gpu.CommandBuffer> buffers,
+    RenderFrame frame, [
+    List<LaidLayer> laid = const [],
+  ]) {
     final RenderFrame(:view, :origin, :sheet, :context, :fallback, :ideal) =
         frame;
     // As deep as the view, past the data's own zoom: a tile drawn from
@@ -360,7 +366,7 @@ class Drape {
     final chosen = <(CoverTile, _Slot)>[];
     final vectorsInAtlas = holdsVectors =
         view.globe == null || frame.terrain != null || _vectorsUnder(frame);
-    final plain = !vectorsInAtlas && _onlyColours(frame);
+    final plain = !vectorsInAtlas && laid.isEmpty && _onlyColours(frame);
     if (plain != _plain) {
       _letGo();
       _plain = plain;
@@ -447,6 +453,12 @@ class Drape {
         (math.min(l + w, left + span) - math.max(l, left)) *
         (math.min(t + h, top + span) - math.max(t, top)) /
         (span * span);
+    ui.Rect groundOf(CoverTile t) {
+      final n = 1 << t.z;
+      return ui.Rect.fromLTWH(t.x / n, t.y / n, 1 / n, 1 / n);
+    }
+
+    int slotOf(CoverTile t) => _kept[(t.z, t.x, t.y)]!.size;
     // What slot [i] is drawn from: the tiles and pictures in it, as they
     // stand, and the style at this zoom, to a sixteenth of a level. Not
     // ready while a picture in it is still on its way to the GPU. Tiles are
@@ -467,6 +479,10 @@ class Drape {
         Object.hashAll([for (final s in frame.states) identityHashCode(s)]),
         frame.transitioning ? _frame : 0,
         vectorsInAtlas,
+        Object.hashAll([
+          for (final layer in laid)
+            layer.stampOver(groundOf(t), 1 / (1 << t.z) / slotOf(t)),
+        ]),
       );
       if (vectorsInAtlas) {
         for (final (s, tiles) in ideal.indexed) {
@@ -799,6 +815,27 @@ class Drape {
         layersIn(p, runs, i, clip, left, top, span);
       });
     }
+    if (laid.isEmpty) return;
+    inSlots(pass, (i, clip, left, top, span) {
+      pass
+        ..clearBindings()
+        ..setCullMode(gpu.CullMode.none)
+        ..setDepthWriteEnable(false)
+        ..setDepthCompareOperation(gpu.CompareFunction.always)
+        ..setStencilConfig(gpu.StencilConfig())
+        ..setColorBlendEnable(true)
+        ..setColorBlendEquation(overBlend);
+      for (final layer in laid) {
+        layer.drawOnGround(
+          pass,
+          view,
+          origin,
+          clip,
+          groundOf(_tiles[i]),
+          span / _slots[i].$3,
+        );
+      }
+    });
   }
 
   /// Clears the slot the pass is scissored to, colour and stencil: the

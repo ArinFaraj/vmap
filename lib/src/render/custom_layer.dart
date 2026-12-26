@@ -81,6 +81,7 @@ class VmapCustomFrame {
     required this.skyLight,
     required this.groundLight,
     this._terrain,
+    this.buildings = true,
   });
 
   final MapView _view;
@@ -88,6 +89,20 @@ class VmapCustomFrame {
   final Float64List _clip;
   final Terrain? _terrain;
   final gpu.BufferView Function(ByteData bytes) _emplace;
+
+  /// What the map's own layers draw with.
+  @internal
+  MapView get view => _view;
+  @internal
+  ui.Offset get origin => _origin;
+  @internal
+  Float64List get clip => _clip;
+  @internal
+  Terrain? get terrain => _terrain;
+
+  /// Whether the style shows buildings that stand.
+  @internal
+  final bool buildings;
 
   /// The map's size in logical pixels, and how many of the screen's pixels
   /// each is wide.
