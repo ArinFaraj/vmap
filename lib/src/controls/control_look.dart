@@ -30,7 +30,7 @@ class VmapControlLook {
 
   /// On the built in style by night, and on any dark map.
   static const dark = VmapControlLook(
-    surface: Color(0xFF2B3550),
+    surface: Color(0xFF3D4A6B),
     ink: Color(0xFFE4E9F5),
     north: Color(0xFFFF7A70),
     location: Color(0xFF58A6FF),
