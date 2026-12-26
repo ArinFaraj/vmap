@@ -8,7 +8,7 @@ import 'package:vmap_scene/vmap_scene.dart';
 /// the ones behind.
 void main() => runApp(const MaterialApp(home: CarsPage()));
 
-const _from = LatLng(48.8634, 2.3336), _to = LatLng(48.8620, 2.3380);
+const _from = LatLng(48.863215, 2.333749), _to = LatLng(48.861985, 2.337851);
 
 class CarsPage extends StatefulWidget {
   const CarsPage({super.key});
@@ -19,12 +19,18 @@ class CarsPage extends StatefulWidget {
 
 class _CarsPageState extends State<CarsPage>
     with SingleTickerProviderStateMixin {
-  late final _drive =
-      AnimationController(vsync: this, duration: const Duration(seconds: 40))
-        ..addListener(_move)
-        ..repeat();
+  late final AnimationController _drive;
   final _cars = VmapModelLayer(VmapModel.asset('assets/car.glb'));
   bool _night = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _drive =
+        AnimationController(vsync: this, duration: const Duration(seconds: 40))
+          ..addListener(_move)
+          ..repeat();
+  }
 
   void _move() => _cars.places = [
     for (var i = 0; i < 12; i++) _car((_drive.value + i / 12) % 1, i),
