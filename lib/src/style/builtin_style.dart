@@ -708,18 +708,13 @@ Map<String, Object?> builtInStyle(
           },
     'sources': {
       'openmaptiles': {'type': 'vector', 'url': tileJsonUrl},
-      if (hills != null)
-        'heights': {
-          'type': 'raster-dem',
-          'tiles': [hills.tiles],
-          'encoding': hills.heights.name,
-          'tileSize': hills.tileSize,
-          'maxzoom': hills.maxZoom,
-          'attribution': ?hills.attribution,
-        },
+      if (hills != null) 'heights': hills.source,
     },
     if (hills != null && hills.raised)
-      'terrain': {'source': 'heights', 'exaggeration': 1.25},
+      'terrain': {
+        'source': 'heights',
+        'exaggeration': hills.exaggeration ?? 1.25,
+      },
     'layers': layers,
   };
 }

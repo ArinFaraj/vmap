@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'bounds.dart';
 import 'mercator.dart' as mercator;
 import 'view.dart';
 
@@ -229,6 +230,59 @@ extension CameraGeometry on VmapCamera {
     return copyWith(
       center: LatLng(mercator.latitudeAt(kept / worldSize), center.longitude),
     );
+  }
+}
+
+/// Keeps a camera to an area.
+extension CameraWithin on VmapCamera {
+  /// This camera moved, and zoomed in as far as [maxZoom], so a map [width]
+  /// by [height] seen from above shows nothing outside [bounds]. On the
+  /// globe, not [flat], only its centre is kept inside.
+  VmapCamera within(
+    VmapBounds bounds, {
+    required double width,
+    required double height,
+    required double maxZoom,
+    required bool flat,
+  }) {
+    final west = mercator.worldX(bounds.southWest.longitude);
+    var east = mercator.worldX(bounds.northEast.longitude);
+    if (east < west) east += 1;
+    final north = mercator.worldY(bounds.northEast.latitude);
+    final south = mercator.worldY(bounds.southWest.latitude);
+    final across = flat ? math.max(0.0, width - padding.horizontal) : 0.0;
+    final down = flat ? math.max(0.0, height - padding.vertical) : 0.0;
+    double needed(double pixels, double span) =>
+        pixels <= 0 ? 0 : math.log(pixels / 512 / span) / math.ln2;
+    final kept = math.min(
+      math.max(
+        zoom,
+        math.max(
+          needed(across, math.max(east - west, 1e-9)),
+          needed(down, math.max(south - north, 1e-9)),
+        ),
+      ),
+      math.max(zoom, maxZoom),
+    );
+    final world = 512 * math.pow(2, kept).toDouble();
+    double hold(double at, double low, double high, double half) =>
+        high - low <= 2 * half
+        ? (low + high) / 2
+        : at.clamp(low + half, high - half);
+    final middle = (west + east) / 2;
+    final x = hold(
+      middle + eastward(middle, worldX),
+      west,
+      east,
+      across / 2 / world,
+    );
+    final y = hold(worldY, north, south, down / 2 / world);
+    if (kept == zoom &&
+        y == worldY &&
+        (x - worldX - (x - worldX).roundToDouble()).abs() < 1e-12) {
+      return this;
+    }
+    return _at(x, y, zoom: kept);
   }
 }
 

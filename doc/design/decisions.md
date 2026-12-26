@@ -174,3 +174,28 @@ shared typed buffers, and compiled to WebAssembly for the web. Research:
 vmap 1.0 is the engine with its own `VMap` widget. The flutter_map layer stays
 as a separate library in the package, 2D only, for apps already on
 flutter_map.
+
+## D18. What a map takes is grouped by how long it lasts (2026-12-26)
+
+`Vmap`, `VmapEngine` and `VmapEngineOptions` took 20 settings one by one, and
+nothing said which of them could change later. Now:
+
+- `VmapConfig` is what the engine is made with. A different one starts a new
+  engine; before, a change was ignored in silence.
+- `VmapStyle` holds the whole base map, its languages, hills and edits, so a
+  style with changes is one value to keep and compare.
+- `data` is a list, so parts of an app add their own without merging maps, and
+  each piece hears its own taps. Typed data later adds constructors to
+  `VmapData` beside `VmapData.json`, and nothing else changes.
+- `VmapLimits`, gestures and labels are settings that apply at once.
+- `initialCamera` keeps its name. Called `camera` it would look like a setting
+  that moves the map when it changes.
+
+Old names stay for one release beside the new ones, the new winning, so an app
+moves once. Defaults whose change would silently move an app's markers, such
+as a marker's 30 by 30 box, stay as they were. `VmapErrorKind` gets no new
+value, as that would break every switch over it: a mistake in an app's own
+layers is a `style` error with its `layer` or `source`.
+
+What another map widget needs is in `package:vmap/host.dart`, apart from what
+apps use, and may change in a minor version.

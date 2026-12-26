@@ -1,0 +1,50 @@
+# Moving to the new names
+
+This release groups what a map takes by how long it lasts. An app written for
+0.31 builds and runs as it did, with deprecation notes; the old names go in
+the release after. Run this first, which does the simple ones:
+
+```sh
+dart fix --apply
+```
+
+It renames `VmapOverlay`, `overlay`, `minZoom`, `maxZoom`, `maxPitch` and the
+engine's `text`. The rest is by hand.
+
+| Old | New |
+| --- | --- |
+| `overlay: VmapOverlay(...)` | `data: [VmapData.json(...)]`; several may be given, and each has its own `onTap` |
+| `overlay: maybe` | `data: [?maybe]` |
+| `styleEdits: [...]` | `style: VmapStyle.url(..., edits: [...])`, or `style.copyWith(edits: [...])` |
+| `nameKeys: ['name:en', 'name']` | `languages: ['en']` |
+| `minZoom`, `maxZoom`, `maxPitch` | `limits: VmapLimits(...)`, which also takes the `bounds` the map stays in |
+| `network: VmapNetworkOptions(cacheDirectory: dir)` | `config: VmapConfig(cache: VmapCache(dir))` |
+| `VmapNetworkOptions(userAgent:, headers:, workers:, spritePixelRatio:)` | the same names on `VmapConfig` |
+| `rendering:`, `fonts:` | `config: VmapConfig(rendering: ..., fonts: ...)` |
+| `loadingBuilder: (context) => ...` | `statusBuilder: (context, status) => ...` |
+| `GestureDetector` as a marker's child | the marker's `onTap` |
+| `VmapEngine(text: ...)`, `engine.text` | `textStyle` |
+| `engine.overlay = o`, `engine.edits = e` | `engine.data = [o]`, `engine.style = style.copyWith(edits: e)` |
+| `package:vmap/gestures.dart`, `package:vmap/engine_owner.dart` | `package:vmap/host.dart` |
+| `VmapLayer(options: VmapEngineOptions(style: s))` | `VmapLayer(style: s)`, with the other parameters beside it |
+
+A new name wins where both it and the old one are given.
+
+## What behaves differently
+
+- **The cache has a size.** It keeps 256 MB and drops what was used longest
+  ago. `VmapCache(dir, maxBytes: null)` keeps everything, as before.
+- **A new `config` takes effect.** The map starts afresh with it. A changed
+  `network`, `rendering` or `fonts` was ignored.
+- **Camera moves answer.** `flyTo`, `easeTo` and `fitBounds` return a
+  `Future<bool>`, false when the move did not arrive.
+- **Mistakes are heard.** A misspelt property, a layer without its source or
+  an edit of a layer that is not there reaches `onError`, once, and is printed
+  in debug builds. Only the app's own data and edits are checked, not the
+  style.
+- **Markers stand on raised ground** and on the globe. One behind a hill is
+  still drawn, one on the far side of the globe is not.
+- **The system's settings count.** Labels grow with the text size, up to 1.5
+  times: `VmapLabelOptions(maxTextScale: 1)` keeps them as they were. With
+  reduced motion on, flights are jumps.
+- **Each marker is a node for screen readers,** spoken by its `name`.

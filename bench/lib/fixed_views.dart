@@ -116,7 +116,9 @@ class _Run {
             : null,
       ),
     },
-    rendering: const VmapRenderOptions(effects: VmapEffects.full),
+    config: const VmapConfig(
+      rendering: VmapRenderOptions(effects: VmapEffects.full),
+    ),
   )..onError = (error) => _errors.add('$error');
   final List<String> _errors = [];
   ui.Image? _last;

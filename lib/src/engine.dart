@@ -14,6 +14,7 @@ import 'render/frame_planes.dart';
 import 'gpu/gpu_map.dart';
 import 'camera/bounds.dart';
 import 'camera/forecast.dart';
+import 'camera/ground.dart';
 import 'camera/map_camera.dart';
 import 'style/expr.dart';
 import 'style/json_equals.dart';
@@ -32,10 +33,13 @@ import 'style/raster_style.dart';
 import 'style/style_loader.dart';
 import 'style/style_resources.dart';
 import 'terrain/raised_ground.dart';
+import 'terrain/terrain.dart' show perMetreAt;
 import 'tiles/offline.dart';
 import 'options.dart';
 import 'stats.dart';
+import 'style/data.dart';
 import 'style/style.dart';
+import 'style/style_problems.dart';
 import 'style/transitions.dart';
 import 'style/style_model.dart';
 import 'tiles/built_tile.dart';
@@ -59,32 +63,77 @@ class VmapEngine extends ChangeNotifier {
   /// An engine for an app to own and give to [Vmap.engine], with the
   /// settings [Vmap] takes.
   VmapEngine({
-    this._style = VmapStyle.light,
-    this.network = const VmapNetworkOptions(),
-    this.rendering = const VmapRenderOptions(),
-    VmapLabelOptions labels = const VmapLabelOptions(),
-    VmapTextStyle text = const VmapTextStyle(),
-    List<VmapFont> fonts = const [],
+    VmapStyle style = VmapStyle.light,
+    List<VmapData> data = const [],
+    List<VmapFeatureState> featureStates = const [],
     VmapPins? pins,
-    this._overlay,
+    VmapTextStyle textStyle = const VmapTextStyle(),
+    VmapLabelOptions labels = const VmapLabelOptions(),
+    VmapConfig config = const VmapConfig(),
+    @Deprecated('Use data') VmapOverlay? overlay,
+    @Deprecated('Use the edits of VmapStyle')
     List<VmapStyleEdit> edits = const [],
+    @Deprecated('Use textStyle') VmapTextStyle? text,
+    @Deprecated('Use config') VmapNetworkOptions? network,
+    @Deprecated('Use config') VmapRenderOptions? rendering,
+    @Deprecated('Use config') List<VmapFont>? fonts,
     @visibleForTesting MapRenderer? debugRenderer,
-  }) : _edits = List.unmodifiable(edits),
-       _labelOptions = labels,
-       _labels = LabelEngine(text)
-         ..pins = pins
-         ..curvedRoads = labels.curved
-         ..crossSourceCollisions = labels.crossSourceCollisions,
-       _renderer =
-           debugRenderer ??
-           (rendering.renderer == VmapRenderer.gpu
-               ? GpuMap.create(
-                   multisample: rendering.antialias,
-                   effects: rendering.effects,
-                 )
-               : null) {
+  }) : this._(
+         style,
+         data,
+         overlay,
+         edits,
+         pins,
+         text ?? textStyle,
+         labels,
+         configOf(config, network: network, rendering: rendering, fonts: fonts),
+         featureStates,
+         debugRenderer,
+       );
+
+  /// An engine made with [options], as a map widget makes its own.
+  VmapEngine.withOptions(VmapEngineOptions options)
+    : this._(
+        options.style,
+        options.data,
+        options.overlay,
+        options.styleEdits,
+        options.pins,
+        options.textStyle,
+        options.labels,
+        options.config,
+        options.featureStates,
+        null,
+      );
+
+  VmapEngine._(
+    this._style,
+    List<VmapData> data,
+    this._overlay,
+    List<VmapStyleEdit> edits,
+    VmapPins? pins,
+    VmapTextStyle textStyle,
+    VmapLabelOptions labels,
+    this.config,
+    List<VmapFeatureState> featureStates,
+    MapRenderer? debugRenderer,
+  ) : _data = List.unmodifiable(data),
+      _edits = List.unmodifiable(edits),
+      _labelOptions = labels,
+      _labels = LabelEngine(textStyle)
+        ..pins = pins
+        ..curvedRoads = labels.curved
+        ..crossSourceCollisions = labels.crossSourceCollisions,
+      _renderer =
+          debugRenderer ??
+          (config.rendering.renderer == VmapRenderer.gpu
+              ? GpuMap.create(
+                  multisample: config.rendering.antialias,
+                  effects: config.rendering.effects,
+                )
+              : null) {
     _labels.stateOf = (source, id) => _states.at(_sources[source].def.name, id);
-    if (rendering.renderer == VmapRenderer.gpu && _renderer == null) {
+    if (config.rendering.renderer == VmapRenderer.gpu && _renderer == null) {
       _gpuFailed(_gpuOff);
     }
     _renderer
@@ -92,43 +141,48 @@ class VmapEngine extends ChangeNotifier {
       ..onNeedsFrame = () {
         if (!_disposed) notifyListeners();
       };
-    prepareWorkers(network.workers, workerScript);
-    _fontsLoaded = _resources.loadFonts(fonts, shapeInWorkers: !_styleGlyphs);
+    prepareWorkers(_network.workers, workerScript);
+    _fontsLoaded = _resources.loadFonts(
+      config.fonts,
+      shapeInWorkers: !_styleGlyphs,
+    );
+    this.featureStates = featureStates;
+    _useImages();
     _loadStyle();
   }
 
-  /// An engine made with [options], as a map widget makes its own.
-  factory VmapEngine.withOptions(VmapEngineOptions options) => VmapEngine(
-    style: options.style,
-    network: options.network,
-    rendering: options.rendering,
-    labels: options.labels,
-    text: options.textStyle,
-    fonts: options.fonts,
-    pins: options.pins,
-    overlay: options.overlay,
-    edits: options.styleEdits,
-  )..featureStates = options.featureStates;
+  /// Follows [options], all but their config, which is read only when the
+  /// engine is made.
+  void update(VmapEngineOptions options) {
+    _follow(
+      style: options.style,
+      data: options.data,
+      overlay: options.overlay,
+      overlaid: true,
+      edits: options.styleEdits,
+    );
+    this
+      ..pins = options.pins
+      ..textStyle = options.textStyle
+      ..labels = options.labels
+      ..featureStates = options.featureStates;
+  }
 
-  /// Follows [options], all but their network, rendering and fonts, which
-  /// are read only when the engine is made.
-  void update(VmapEngineOptions options) => this
-    ..style = options.style
-    ..overlay = options.overlay
-    ..edits = options.styleEdits
-    ..pins = options.pins
-    ..text = options.textStyle
-    ..labels = options.labels
-    ..featureStates = options.featureStates;
+  /// What the engine was made with.
+  final VmapConfig config;
+
+  /// How the map fetches what it loads.
+  late final VmapNetworkOptions _network = config.network;
 
   /// The fonts the tile workers and labels start with. The style is
   /// fetched meanwhile and applied once they are in.
   late final Future<void> _fontsLoaded;
 
   /// How the map is drawn, fixed when the engine is made.
-  final VmapRenderOptions rendering;
+  @Deprecated('Use config')
+  VmapRenderOptions get rendering => config.rendering;
 
-  bool get _styleGlyphs => rendering.glyphs == VmapGlyphs.style;
+  bool get _styleGlyphs => config.rendering.glyphs == VmapGlyphs.style;
 
   VmapLabelOptions _labelOptions;
 
@@ -185,7 +239,7 @@ class VmapEngine extends ChangeNotifier {
 
   late final StyleResources _resources = StyleResources(
     _labels,
-    network,
+    _network,
     onSprites: (sheet) => _labels.sheet = sheet,
     onChange: () {
       if (!_disposed) notifyListeners();
@@ -193,11 +247,20 @@ class VmapEngine extends ChangeNotifier {
     onError: (e) => onError?.call(e),
   );
 
-  void _report(VmapErrorKind kind, Object error) =>
-      onError?.call(error is VmapError ? error : VmapError(kind, error));
+  void _tilesFailed(Object error, {String? source}) => onError?.call(
+    error is VmapError
+        ? error
+        : VmapError(
+            VmapErrorKind.tiles,
+            error,
+            source: source,
+            willRetry: true,
+          ),
+  );
 
   /// How the map fetches what it loads, fixed when the engine is made.
-  final VmapNetworkOptions network;
+  @Deprecated('Use config')
+  VmapNetworkOptions get network => _network;
 
   StyleSheet? _sheet;
   final LabelEngine _labels;
@@ -243,6 +306,8 @@ class VmapEngine extends ChangeNotifier {
       TiledSource(:final tileJsonUrl, :final tiles) => tileJsonUrl ?? tiles,
       GeoJsonSource(:final data) => data is String ? data : null,
     },
+    source: source.name,
+    willRetry: true,
   );
 
   VmapError? _styleError;
@@ -251,6 +316,29 @@ class VmapEngine extends ChangeNotifier {
   /// tile, the sprite sheet, fonts, or the GPU. The map keeps trying where
   /// trying again can help; this is for the app to log or show.
   void Function(VmapError error)? onError;
+
+  /// Asks again at once for a style or a source that could not be loaded,
+  /// rather than after the rest the map takes. A map with no [error] stays
+  /// as it is.
+  void retry() {
+    if (_disposed) return;
+    if (_styleError != null) {
+      _loadStyle();
+      return;
+    }
+    final failed = [
+      for (final s in _sources)
+        if (s.pool.startError != null) s,
+    ];
+    if (failed.isEmpty) return;
+    for (final s in failed) {
+      _sources.remove(s);
+      s.dispose();
+    }
+    if ((_base, _drawn) case (final base?, final drawn?)) {
+      _apply(base, drawn, keepLabels: true);
+    }
+  }
 
   /// Loads the style and every tile again, from the cache where it has them.
   void reload() {
@@ -274,7 +362,7 @@ class VmapEngine extends ChangeNotifier {
   /// Deletes what this map keeps in the cache directory, then loads it again
   /// from the network. Other files in the directory are left alone.
   Future<void> clearCache() async {
-    final directory = network.cacheDirectory;
+    final directory = _network.cacheDirectory;
     if (directory != null) {
       await deleteCached(directory, _kept.hasMatch);
     }
@@ -292,6 +380,7 @@ class VmapEngine extends ChangeNotifier {
   /// The number of tiles grows fourfold with each zoom: check
   /// [VmapDownload.tiles] of a small range before asking for a large one,
   /// and the terms of the tile server before downloading in bulk.
+  @Deprecated('Use VmapOffline, which needs no map and keeps terrain too')
   Future<VmapDownload> downloadRegion(
     VmapBounds bounds, {
     required double minZoom,
@@ -299,7 +388,7 @@ class VmapEngine extends ChangeNotifier {
     void Function(int done, int total)? onProgress,
     bool Function()? cancelled,
   }) async {
-    if (!hasFiles || network.cacheDirectory == null) {
+    if (!hasFiles || _network.cacheDirectory == null) {
       throw StateError('A region is downloaded into a cache directory');
     }
     return downloadTiles(
@@ -316,13 +405,10 @@ class VmapEngine extends ChangeNotifier {
     );
   }
 
-  /// The style drawn; setting it loads the new one.
+  /// The style drawn. Setting it loads the new one, or only makes its edits
+  /// when nothing else about it is new.
   VmapStyle get style => _style;
-  set style(VmapStyle value) {
-    if (value == _style) return;
-    _style = value;
-    _loadStyle();
-  }
+  set style(VmapStyle value) => _follow(style: value);
 
   /// The credit the style's sources ask for, from the style and from
   /// their TileJSON, once each has been read.
@@ -355,12 +441,12 @@ class VmapEngine extends ChangeNotifier {
     _styleError = null;
     Future<void> load() => loadStyle(
       wanted,
-      network,
+      _network,
       ready: _styleGlyphs ? Future<void>.value() : _fontsLoaded,
       cancel: cancel,
       use: (document) {
         _styleError = null;
-        _apply(document, wanted, loaded: true);
+        _apply(document, _style, loaded: true);
       },
       onError: (e, {required drawn}) {
         if (!drawn) {
@@ -379,59 +465,119 @@ class VmapEngine extends ChangeNotifier {
 
   int _stylesLoaded = 0;
 
+  /// The document of the style in use, as it was loaded, and the style it
+  /// is of: the one before [style] until that has loaded.
   Map<String, Object?>? _base;
-  VmapOverlay? _overlay;
+  VmapStyle? _drawn;
 
-  /// Sources and layers of the app's own, drawn with the style.
+  /// The app's own sources and layers, drawn with the style.
+  List<VmapData> get data => _data;
+  List<VmapData> _data;
+  set data(List<VmapData> value) => _follow(data: value);
+
+  /// Sources and layers of the app's own, drawn under [data].
+  @Deprecated('Use data')
   VmapOverlay? get overlay => _overlay;
-  set overlay(VmapOverlay? value) {
-    if (value == _overlay) return;
-    final before = _overlay;
-    _overlay = value;
-    _resources.useImages(value?.images ?? const {});
-    final base = _base;
-    if (base == null) return;
-    final sameSymbols = jsonEquals(
-      _placedSymbols(_edits, value?.applyTo(base) ?? base),
-      _placedSymbols(_edits, before?.applyTo(base) ?? base),
-    );
-    _apply(base, _style, keepLabels: sameSymbols);
-  }
+  VmapOverlay? _overlay;
+  set overlay(VmapOverlay? value) => _follow(overlay: value, overlaid: true);
 
-  List<VmapStyleEdit> _edits;
-
-  /// Changes made to single layers of the style, on top of what it says.
+  /// Changes made to single layers, before those of [style].
+  @Deprecated('Use the edits of VmapStyle')
   List<VmapStyleEdit> get edits => _edits;
-  set edits(List<VmapStyleEdit> value) {
-    if (VmapStyleEdit.same(value, _edits)) return;
-    final base = _base;
-    if (base == null) {
-      _edits = List.unmodifiable(value);
-      return;
+  List<VmapStyleEdit> _edits;
+  set edits(List<VmapStyleEdit> value) => _follow(edits: value);
+
+  List<VmapData> get _added => [?_overlay, ..._data];
+
+  /// Takes what is given of the style and what is added to it, and draws
+  /// the outcome at once, compiled once.
+  void _follow({
+    VmapStyle? style,
+    List<VmapData>? data,
+    VmapOverlay? overlay,
+    List<VmapStyleEdit>? edits,
+    bool overlaid = false,
+  }) {
+    style ??= _style;
+    data ??= _data;
+    edits ??= _edits;
+    if (!overlaid) overlay = _overlay;
+    final another = !style.sameBase(_style);
+    final added = overlay != _overlay || !listEquals(data, _data);
+    final edited =
+        !another && !VmapStyleEdit.same(style.edits, _style.edits) ||
+        !VmapStyleEdit.same(edits, _edits);
+    if (!another && !added && !edited) return;
+    final base = _base, drawn = _drawn;
+    final before = base == null ? null : _document(base, drawn!);
+    _style = style;
+    _data = List.unmodifiable(data);
+    _overlay = overlay;
+    _edits = List.unmodifiable(edits);
+    if (added) _useImages();
+    // A style at hand is applied, with all this, before the next frame.
+    if (base != null && !(another && style.url == null)) {
+      final from = style.sameBase(drawn!) ? style : drawn;
+      if (added || edited) {
+        _apply(
+          base,
+          from,
+          keepLabels: jsonEquals(
+            _placedSymbols(_document(base, from)),
+            _placedSymbols(before!),
+          ),
+        );
+      }
     }
-    final document = _overlay?.applyTo(base) ?? base;
-    final sameSymbols = jsonEquals(
-      _placedSymbols(value, document),
-      _placedSymbols(_edits, document),
-    );
-    _edits = List.unmodifiable(value);
-    _apply(base, _style, keepLabels: sameSymbols);
+    if (another) _loadStyle();
   }
 
-  /// The symbol layers of [document] with [edits], all but their paint:
-  /// what decides where labels are placed, which a change of paint keeps.
-  static List<Object?> _placedSymbols(
-    List<VmapStyleEdit> edits,
-    Map<String, Object?> document,
-  ) => [
-    for (final layer
-        in VmapStyleEdit.applyAll(edits, document)['layers']! as List)
+  void _useImages() =>
+      _resources.useImages({for (final d in _added) ...d.images});
+
+  /// The document drawn: [base], of the style [from], with what the app
+  /// adds and changes.
+  Map<String, Object?> _document(Map<String, Object?> base, VmapStyle from) =>
+      VmapStyleEdit.applyAll([
+        ..._edits,
+        ...from.edits,
+      ], addData(from.onHills(base), _added));
+
+  /// The symbol layers of [document], all but their paint: what decides
+  /// where labels are placed, which a change of paint keeps.
+  static List<Object?> _placedSymbols(Map<String, Object?> document) => [
+    for (final layer in (document['layers'] as List?) ?? const [])
       if (layer case {'type': 'symbol'})
         {
           for (final e in layer.entries)
             if (e.key != 'paint') e.key: e.value,
         },
   ];
+
+  /// What was wrong with the app's data and edits when last looked at, so
+  /// each mistake is told of once while it lasts.
+  Set<String> _problems = const {};
+
+  void _tellProblems() {
+    final base = _base;
+    if (base == null || !_style.sameBase(_drawn!)) return;
+    final found = <String>{};
+    for (final problem in styleProblems(base, _added, [
+      ..._edits,
+      ..._style.edits,
+    ])) {
+      final text = '$problem';
+      if (!found.add(text) || _problems.contains(text)) continue;
+      assert(() {
+        debugPrint('vmap: $problem');
+        return true;
+      }());
+      scheduleMicrotask(() {
+        if (!_disposed) onError?.call(problem);
+      });
+    }
+    _problems = found;
+  }
 
   final PaintTransitions _transitions = PaintTransitions();
 
@@ -443,13 +589,15 @@ class VmapEngine extends ChangeNotifier {
   }) {
     base = derefLayers(base);
     _base = base;
+    _drawn = from;
+    _tellProblems();
     final document = _transitions.apply(
-      VmapStyleEdit.applyAll(_edits, _overlay?.applyTo(base) ?? base),
+      _document(base, from),
       _clock.elapsedMilliseconds.toDouble(),
     );
     final sheet = StyleSheet.compile(
       document,
-      nameKeys: from.nameKeys,
+      nameKeys: from.names,
       zoomOffset: from.zoomOffset,
     );
     _resources.useGlyphRanges(_styleGlyphs ? sheet.glyphs : null);
@@ -464,9 +612,9 @@ class VmapEngine extends ChangeNotifier {
       keep: keepRasters,
       make: (layer) => RasterDrawing.of(
         layer,
-        config: network,
+        config: _network,
         onLoaded: _requestFrame,
-        onError: (e) => _report(VmapErrorKind.tiles, e),
+        onError: _tilesFailed,
       ),
     );
     _ground.use(sheet.terrain);
@@ -488,9 +636,9 @@ class VmapEngine extends ChangeNotifier {
         final def = sheet.sources[i];
         late final TileSource made;
         final pool = TilePool(
-          network,
+          _network,
           style: document,
-          nameKeys: from.nameKeys,
+          nameKeys: from.names,
           sheet: sheet,
           source: i,
           onLoaded: (id, built) => _onLoaded(made, id, built),
@@ -502,10 +650,10 @@ class VmapEngine extends ChangeNotifier {
               _clock.elapsedMilliseconds,
               corrupt: failure.corrupt,
             );
-            _report(VmapErrorKind.tiles, failure);
+            _tilesFailed(failure, source: def.name);
           },
           onStartFailed: (e) {
-            _report(VmapErrorKind.tiles, _startError(def, e));
+            _tilesFailed(_startError(def, e));
             if (!_disposed) notifyListeners();
           },
           script: workerScript,
@@ -531,9 +679,9 @@ class VmapEngine extends ChangeNotifier {
   String? _rasterKey;
 
   late final RaisedGround _ground = RaisedGround(
-    network,
+    _network,
     onLoaded: _requestFrame,
-    onError: (e) => _report(VmapErrorKind.tiles, e),
+    onError: _tilesFailed,
   );
 
   /// Over raised ground, the height in metres the map's middle stands at,
@@ -552,7 +700,7 @@ class VmapEngine extends ChangeNotifier {
   List<VmapMarker> get markers => _markers;
   List<VmapMarker> _markers = const [];
   set markers(List<VmapMarker> value) {
-    if (_disposed || VmapMarker.sameRooms(value, _markers)) return;
+    if (_disposed || sameMarkerRooms(value, _markers)) return;
     _markers = List.unmodifiable(value);
     final areas = <LabelObstacle>[];
     _markerLabels.clear();
@@ -639,14 +787,19 @@ class VmapEngine extends ChangeNotifier {
   }
 
   /// The fonts of labels, their scale, and the look of markers' names.
-  VmapTextStyle get text => _labels.text;
-  set text(VmapTextStyle value) {
+  VmapTextStyle get textStyle => _labels.text;
+  set textStyle(VmapTextStyle value) {
     if (value == _labels.text) return;
     _labels
       ..text = value
       ..clear();
     notifyListeners();
   }
+
+  /// The same as [textStyle].
+  @Deprecated('Use textStyle')
+  VmapTextStyle get text => textStyle;
+  set text(VmapTextStyle value) => textStyle = value;
 
   void _onLoaded(TileSource from, TileId id, BuiltTile built) {
     if (_disposed || !_sources.contains(from)) return;
@@ -812,10 +965,10 @@ class VmapEngine extends ChangeNotifier {
     clock: _clock,
     stats: stats,
     gpu: _renderer,
-    maxCachedTiles: rendering.maxCachedTiles,
+    maxCachedTiles: config.rendering.maxCachedTiles,
     host: _Host(this),
-    farBuildings: rendering.farBuildings,
-    tileFadeMs: rendering.tileFade.inMilliseconds,
+    farBuildings: config.rendering.farBuildings,
+    tileFadeMs: config.rendering.tileFade.inMilliseconds,
   );
 
   /// Whether a paint transition is still running. Once all have ended the
@@ -828,7 +981,7 @@ class VmapEngine extends ChangeNotifier {
     _transitions.clear();
     scheduleMicrotask(() {
       final base = _base;
-      if (base != null && !_disposed) _apply(base, _style, keepLabels: true);
+      if (base != null && !_disposed) _apply(base, _drawn!, keepLabels: true);
     });
     return false;
   }
@@ -876,6 +1029,24 @@ class _Host implements FrameHost {
 extension VmapEngineLoads on VmapEngine {
   /// How many styles have loaded, each counted once it is applied.
   int get stylesLoaded => _stylesLoaded;
+}
+
+/// The ground as the last frame drew it, for what stands on it above the
+/// map: markers, and places read off the screen.
+extension VmapEngineGround on VmapEngine {
+  /// What [camera] sees of a map [size] large: on the globe where the style
+  /// draws one, and over the hills where it raises them.
+  GroundView groundOf(VmapCamera camera, ui.Size size) {
+    var view = camera.view(size.width, size.height);
+    final sheet = _sheet;
+    if (sheet == null || !_painter.current.drawsIn3d) return GroundView(view);
+    final globeness = sheet.projection.globeAt(camera.zoom + sheet.zoomOffset);
+    if (globeness > 0) view = view.withGlobe(globeness);
+    final terrain = _ground.terrain;
+    if (terrain == null) return GroundView(view);
+    final perMetre = perMetreAt(view), zoom = view.zoom.floor();
+    return GroundView(view, (wx, wy) => terrain.at(wx, wy, zoom) * perMetre);
+  }
 }
 
 /// Drawing a frame as planes, for the `Vmap` widget on the web.
