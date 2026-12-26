@@ -31,11 +31,16 @@ class Drape {
 
   /// The atlas's width and tallest height, and the sizes a slot may take in
   /// device pixels, largest first.
-  static const _width = 4096, _maxHeight = 4096;
+  static const _maxHeight = 4096;
+  int get _width => _plain ? 256 : 4096;
 
   /// The tallest the atlas gets for this frame.
   int _limit = _maxHeight;
-  static const _sizes = [1024, 512, 256];
+  List<int> get _sizes => _plain ? const [16] : const [1024, 512, 256];
+
+  /// Whether slots hold nothing but colours, as the globe's do in a style
+  /// without pictures, so a few pixels each are enough.
+  bool _plain = false;
 
   PassTarget? _atlas;
 
@@ -84,7 +89,7 @@ class Drape {
 
   /// The atlas's height for a built in style's ground: three pixels for
   /// each of the screen's, which keeps far roads as sharp as the tallest does.
-  static int _tonedHeight(MapView view, double dpr) {
+  int _tonedHeight(MapView view, double dpr) {
     final rows = 3 * view.width * view.height * dpr * dpr / _width / _sizes[0];
     return rows.ceil().clamp(2, _maxHeight ~/ _sizes[0]) * _sizes[0];
   }
@@ -328,6 +333,14 @@ class Drape {
     return false;
   }
 
+  static bool _onlyColours(RenderFrame frame) {
+    final RenderFrame(:sheet, :styleZoom) = frame;
+    return sheet.rasters.every(
+          (r) => styleZoom < r.minZoom || styleZoom >= r.maxZoom,
+        ) &&
+        sheet.backgrounds.every((b) => b.pattern == null);
+  }
+
   /// Draws the flat layers of every tile of ground under [view] into its
   /// slot, in a command buffer added to [buffers] ahead of the frame's.
   void drawAtlas(List<gpu.CommandBuffer> buffers, RenderFrame frame) {
@@ -345,7 +358,14 @@ class Drape {
     _unused = 0;
     final dpr = _device.blocks.frame[26];
     final chosen = <(CoverTile, _Slot)>[];
-    _limit = sheet.look == null ? _maxHeight : _tonedHeight(view, dpr);
+    final vectorsInAtlas = holdsVectors =
+        view.globe == null || frame.terrain != null || _vectorsUnder(frame);
+    final plain = !vectorsInAtlas && _onlyColours(frame);
+    if (plain != _plain) {
+      _letGo();
+      _plain = plain;
+    }
+    _limit = sheet.look == null || plain ? _maxHeight : _tonedHeight(view, dpr);
     if (_height > _limit) _letGo();
     final sizes = _sizesFor(all, view, dpr, toned: sheet.look != null);
     // As tall as this frame needs at once: growing it draws every slot
@@ -427,8 +447,6 @@ class Drape {
         (math.min(l + w, left + span) - math.max(l, left)) *
         (math.min(t + h, top + span) - math.max(t, top)) /
         (span * span);
-    final vectorsInAtlas = holdsVectors =
-        view.globe == null || frame.terrain != null || _vectorsUnder(frame);
     // What slot [i] is drawn from: the tiles and pictures in it, as they
     // stand, and the style at this zoom, to a sixteenth of a level. Not
     // ready while a picture in it is still on its way to the GPU. Tiles are
