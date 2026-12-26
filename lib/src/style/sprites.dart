@@ -240,12 +240,26 @@ class SpriteSheet {
             utf8.decode(await readFile('$base.json')),
             await readFile('$base.png'),
           );
-          _download(url, userAgent, headers, base, densities).ignore();
+          _download(
+            url,
+            userAgent,
+            headers,
+            base,
+            densities,
+            cacheDirectory,
+          ).ignore();
           return sheet;
         }
       } catch (_) {}
     }
-    final fetched = await _download(url, userAgent, headers, base, densities);
+    final fetched = await _download(
+      url,
+      userAgent,
+      headers,
+      base,
+      densities,
+      cacheDirectory,
+    );
     return fetched == null ? null : _decode(fetched.$1, fetched.$2);
   }
 
@@ -255,11 +269,12 @@ class SpriteSheet {
     Map<String, String> headers,
     String? saveAs,
     List<String> densities,
+    String? directory,
   ) async {
     final query = url.indexOf('?');
     final stem = query < 0 ? url : url.substring(0, query);
     final tail = query < 0 ? '' : url.substring(query);
-    final client = Net(userAgent: userAgent);
+    final client = Net(userAgent: userAgent, directory: directory);
     try {
       for (final density in densities) {
         try {

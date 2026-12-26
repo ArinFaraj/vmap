@@ -88,7 +88,7 @@ class BuiltExtrusion extends GpuGeometry {
   /// clockwise on screen so a wall's outside is to its left.
   final Float32List walls;
 
-  /// Roof points as x, y.
+  /// Roof points as x, y, for the canvas: empty where [vertices] hold them.
   final Float32List roof;
 
   /// Roof triangles, three indices into [roof] each.
@@ -451,8 +451,8 @@ class ExtrusionBuilder {
     return BuiltExtrusion(
       bucket,
       walls,
-      _roof.toFloat32List(),
-      _indices.toFloat32List(),
+      vertices ? Float32List(0) : _roof.toFloat32List(),
+      vertices ? Float32List(0) : _indices.toFloat32List(),
       info,
       writer.out.takeVertices(),
       writer.takeIndices(),

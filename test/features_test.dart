@@ -250,5 +250,8 @@ void main() {
     final drawn = build(buildings, bytes).extrusions.single;
     expect(drawn.vertices, isEmpty);
     expect(drawn.walls, gpu.walls);
+    expect(drawn.roofIndices, hasLength(6));
+    expect(gpu.roof, isEmpty);
+    expect(gpu.roofIndices, isEmpty);
   });
 }

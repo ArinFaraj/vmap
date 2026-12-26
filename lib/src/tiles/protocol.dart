@@ -5,30 +5,81 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import '../options.dart';
 import '../platform.dart';
+import '../style/json_equals.dart';
 import 'built_tile.dart';
 import 'tile_id.dart';
 
-/// What a worker is started with.
+/// What every source of a style is built with. The data of its GeoJSON
+/// sources is left out of the [style]; each goes with its own
+/// [WorkerSetup].
+class TileLook {
+  const TileLook({
+    required this.style,
+    this.nameKeys,
+    this.zoomOffset = 0,
+    this.fonts,
+    this.families,
+  });
+
+  factory TileLook.fromWire(List<Object?> wire) => TileLook(
+    style: (wire[0]! as Map).cast<String, Object?>(),
+    nameKeys: (wire[1] as List?)?.cast<String>(),
+    zoomOffset: (wire[2]! as num).toDouble(),
+    fonts: (wire[3] as List?)?.cast<Uint8List>(),
+    families: (wire[4] as List?)?.cast<String>(),
+  );
+
+  final Map<String, Object?> style;
+  final List<String>? nameKeys;
+  final double zoomOffset;
+
+  /// The fonts labels are shaped with, or null to leave shaping to the page.
+  final List<Uint8List>? fonts;
+
+  /// The family of each of [fonts].
+  final List<String>? families;
+
+  /// [document] without the data of its GeoJSON sources.
+  static Map<String, Object?> withoutData(Map<String, Object?> document) {
+    bool holds(Object? source) =>
+        source is Map && source['type'] == 'geojson' && source['data'] is Map;
+    final sources = document['sources'];
+    if (sources is! Map || !sources.values.any(holds)) return document;
+    return {
+      ...document,
+      'sources': {
+        for (final MapEntry(:key, :value) in sources.entries)
+          '$key': holds(value)
+              ? {...value as Map, 'data': const <String, Object?>{}}
+              : value,
+      },
+    };
+  }
+
+  bool same(TileLook other) =>
+      zoomOffset == other.zoomOffset &&
+      listEquals(nameKeys, other.nameKeys) &&
+      listEquals(fonts, other.fonts) &&
+      listEquals(families, other.families) &&
+      jsonEquals(style, other.style);
+
+  List<Object?> toWire() => [style, nameKeys, zoomOffset, fonts, families];
+}
+
+/// What a worker is given to build the tiles of one source.
 class WorkerSetup {
   const WorkerSetup({
     required this.template,
     required this.config,
-    required this.style,
-    required this.nameKeys,
-    required this.zoomOffset,
+    required this.look,
     required this.source,
-    this.fonts,
-    this.families,
+    this.data,
     this.gpu = false,
   });
-
-  /// Whether workers build each tile for the GPU renderer, not the canvas.
-  final bool gpu;
-
-  /// The family of each of [fonts].
-  final List<String>? families;
 
   factory WorkerSetup.fromWire(List<Object?> wire) => WorkerSetup(
     template: wire[0]! as String,
@@ -36,18 +87,16 @@ class WorkerSetup {
       cacheDirectory: wire[1] as String?,
       userAgent: wire[2]! as String,
       headers: (wire[3]! as Map).cast<String, String>(),
+      maxCacheBytes: wire[4] as int?,
     ),
-    style: (wire[4]! as Map).cast<String, Object?>(),
-    nameKeys: (wire[5] as List?)?.cast<String>(),
-    zoomOffset: (wire[6]! as num).toDouble(),
-    source: wire[7]! as int,
-    fonts: (wire[8] as List?)?.cast<Uint8List>(),
-    families: (wire[9] as List?)?.cast<String>(),
-    gpu: wire[10]! as bool,
+    look: switch (wire[5]) {
+      final List<Object?> look => TileLook.fromWire(look),
+      _ => null,
+    },
+    source: wire[6]! as int,
+    data: wire[7],
+    gpu: wire[8]! as bool,
   );
-
-  /// The fonts labels are shaped with, or null to leave shaping to the page.
-  final List<Uint8List>? fonts;
 
   /// The addresses of the tiles, `geojson` for data the style holds, a
   /// `pmtiles://` archive, or empty until a [UseTemplate] gives it.
@@ -55,24 +104,29 @@ class WorkerSetup {
 
   /// How the tiles are fetched and kept.
   final VmapNetworkOptions config;
-  final Map<String, Object?> style;
-  final List<String>? nameKeys;
-  final double zoomOffset;
+
+  /// The style, or null for the one the worker was given last.
+  final TileLook? look;
 
   /// Which of the style's sources the worker builds.
   final int source;
 
-  List<Object?> toWire() => [
+  /// The data of a GeoJSON source, or its address.
+  final Object? data;
+
+  /// Whether workers build each tile for the GPU renderer, not the canvas.
+  final bool gpu;
+
+  /// This setup for a worker whose last look [known] is.
+  List<Object?> toWire({TileLook? known}) => [
     template,
     config.cacheDirectory,
     config.userAgent,
     config.headers,
-    style,
-    nameKeys,
-    zoomOffset,
+    config.maxCacheBytes,
+    identical(look, known) ? null : look?.toWire(),
     source,
-    fonts,
-    families,
+    data,
     gpu,
   ];
 }
@@ -320,6 +374,7 @@ sealed class WorkerReply {
         for (final hit in body! as List) TileHit.fromWire(hit! as List),
       ]),
       'fetch' => FetchWanted(body! as String),
+      'kept' => TileKept(body! as int),
       'read' => DataRead(switch (body as List?) {
         null => null,
         [final int status, final String url] => HttpFailure(status, url),
@@ -363,6 +418,16 @@ final class FetchWanted extends WorkerReply {
 
   @override
   List<Object?> toWire() => [job, 'fetch', url];
+}
+
+/// A tile of so many [bytes] went into the cache directory.
+final class TileKept extends WorkerReply {
+  const TileKept(this.bytes) : super(0);
+
+  final int bytes;
+
+  @override
+  List<Object?> toWire() => [job, 'kept', bytes];
 }
 
 /// The GeoJSON at the source's address was read, or why it was not.
