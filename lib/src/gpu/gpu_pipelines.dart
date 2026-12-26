@@ -158,23 +158,24 @@ class GpuPipelines {
 
   // Each pipeline is made the first time it is drawn with, as making one
   // compiles its shaders on the thread that asks.
-  late final gpu.RenderPipeline flat = _packed(
-    _mapVertex,
-    _mapFragment,
-    strideInBytes: GpuStream.floatsPerVertex * 4,
+  late final gpu.RenderPipeline flat = _map(
+    GpuStream.floatsPerVertex,
+    gpu.VertexFormat.float32,
   );
 
-  /// As [flat] for a stream that is wide, whose shader reads one float more
-  /// and declares the same uniforms, so it draws with [flat]'s slots.
-  late final gpu.RenderPipeline flatWide = _packed(
-    shader('MapWideVertex'),
+  /// As [flat] for a stream that is wide: the shader's `more` has both its
+  /// numbers, where [flat] leaves the second zero.
+  late final gpu.RenderPipeline flatWide = _map(
+    GpuStream.wideFloats,
+    gpu.VertexFormat.float32x2,
+  );
+
+  gpu.RenderPipeline _map(int floats, gpu.VertexFormat more) => _packed(
+    _mapVertex,
     _mapFragment,
-    strideInBytes: GpuStream.wideFloats * 4,
-    more: const gpu.VertexAttribute(
-      name: 'extra',
-      format: gpu.VertexFormat.float32,
-      offsetInBytes: 16,
-    ),
+    strideInBytes: floats * 4,
+    words: gpu.VertexFormat.float32x3,
+    more: gpu.VertexAttribute(name: 'more', format: more, offsetInBytes: 12),
   );
 
   late final gpu.RenderPipeline buildings = _packed(
@@ -188,11 +189,12 @@ class GpuPipelines {
     ),
   );
 
-  /// A pipeline whose vertices are four packed floats, and [more].
+  /// A pipeline whose vertices are the packed floats of [words], and [more].
   static gpu.RenderPipeline _packed(
     gpu.Shader vertex,
     gpu.Shader fragment, {
     required int strideInBytes,
+    gpu.VertexFormat words = gpu.VertexFormat.float32x4,
     gpu.VertexAttribute? more,
   }) => gpu.gpuContext.createRenderPipeline(
     vertex,
@@ -202,10 +204,7 @@ class GpuPipelines {
         gpu.VertexBuffer(
           strideInBytes: strideInBytes,
           attributes: [
-            const gpu.VertexAttribute(
-              name: 'words',
-              format: gpu.VertexFormat.float32x4,
-            ),
+            gpu.VertexAttribute(name: 'words', format: words),
             ?more,
           ],
         ),

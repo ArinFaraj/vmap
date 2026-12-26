@@ -43,13 +43,12 @@ uniform sampler2D heights;
 
 // As GpuStream packs them: x and the slot; y, the kind and, times 7, where
 // a line vertex sits across its line or which way a circle faces, and 49
-// more when the last is an offset; a line's extrusion or a circle's corner;
-// and the distance along a line, its offset or a circle's blur.
-in vec4 words;
-#ifdef VMAP_WIDE
-// A line's offset, or a dashed gradient line's share.
-in float extra;
-#endif
+// more when the next float is an offset; and a line's extrusion or a circle's
+// corner.
+in vec3 words;
+// The distance along a line, its offset or a circle's blur; then a line's
+// offset or a dashed gradient line's share, 0 where the stream has none.
+in vec2 more;
 out vec4 v_color;
 out vec3 v_dash;
 out vec4 v_dash_before;
@@ -139,17 +138,19 @@ bool at_pole(vec2 p) {
   return p.y < -32767.5 || p.y > 32766.5;
 }
 
-vec4 project(vec2 p) {
-  if (at_pole(p)) {
-    if (frame_info.globe_tile.z <= 0.0) {
-      return vec4(0.0, 0.0, -10000000.0, 1.0);
-    }
-    vec3 s = vec3(0.0, p.y < 0.0 ? 1.0 : -1.0, 0.0);
-    vec4 globe = frame_info.globe_mvp * vec4(s, 1.0);
-    globe.z = (1.0 - (dot(s, frame_info.globe_plane.xyz) + frame_info.globe_plane.w)) * globe.w;
-    globe.z = mix(globe.z, 100.0, pow(max((1.0 - frame_info.globe_tile.w) / 0.02, 0.0), 8.0));
-    return globe;
+vec4 project_pole(vec2 p) {
+  if (frame_info.globe_tile.z <= 0.0) {
+    return vec4(0.0, 0.0, -10000000.0, 1.0);
   }
+  vec3 s = vec3(0.0, p.y < 0.0 ? 1.0 : -1.0, 0.0);
+  vec4 globe = frame_info.globe_mvp * vec4(s, 1.0);
+  globe.z = (1.0 - (dot(s, frame_info.globe_plane.xyz) + frame_info.globe_plane.w)) * globe.w;
+  globe.z = mix(globe.z, 100.0, pow(max((1.0 - frame_info.globe_tile.w) / 0.02, 0.0), 8.0));
+  return globe;
+}
+
+// Every call is written out in full in each of the bundle's texts.
+vec4 project(vec2 p) {
   return project_to(p, frame_info.globe_tile.z > 0.0 ? to_sphere(p) : vec3(0.0));
 }
 
@@ -194,17 +195,12 @@ void main() {
   } else if (cell.y > 131070.5) {
     position.y = 32767.0;
   }
-  float along = words.w;
-#ifdef VMAP_WIDE
-  float beside = extra;
-#else
-  float beside = 0.0;
+  float along = more.x;
+  float beside = more.y;
   if (code > 48.5) {
-    beside = words.w;
-    along = 0.0;
+    beside = more.x;
     code -= 49.0;
   }
-#endif
   float across = floor((code + 0.5) / 7.0);
   float kind = code - across * 7.0;
   int s = int(slot_index + 0.5);
@@ -262,15 +258,25 @@ void main() {
     // many tile units.
     vec2 ext = unpack_pair(words.z);
     vec2 centre = pos + q.xy + unpack_pair(beside) * stroke.y;
-    float w = project(centre).w;
+    vec4 at_centre = project(centre);
+    float w = at_centre.w;
     float pixel = w * grow / max(frame_info.fade.y * frame_info.fog_range.z, 1e-6);
     float outer = stroke.x + pixel * 0.5;
     if (hairline) {
       // A device pixel either side of the edge on the screen, however flat
       // the ground there is seen.
-      vec2 at = on_device(project(centre));
-      vec2 out_by = on_device(project(centre + ext * pixel)) - at;
-      vec2 along_by = on_device(project(centre + vec2(-ext.y, ext.x) * pixel)) - at;
+      vec2 at = on_device(at_centre);
+      vec2 out_by = vec2(0.0);
+      vec2 along_by = ext * pixel;
+      for (int i = 0; i < 2; i++) {
+        vec2 by = on_device(project(centre + along_by)) - at;
+        if (i == 0) {
+          out_by = by;
+          along_by = vec2(-ext.y, ext.x) * pixel;
+        } else {
+          along_by = by;
+        }
+      }
       float off = abs(out_by.x * along_by.y - out_by.y * along_by.x) / max(length(along_by), 1e-6);
       outer = pixel * clamp(1.0 / max(off, 1e-6), 1.0, 16.0);
       v_outline = vec3(in_part ? 3.0 : 2.0, at);
@@ -397,15 +403,16 @@ void main() {
     v_circle = vec4(corner * heat_reach, 0.0, 0.0);
     v_uv = vec3(0.0, 0.0, 4.0);
   }
-  gl_Position = project(pos);
+  vec3 on_sphere = globe ? to_sphere(heat ? heat_centre : pos) : vec3(0.0);
   if (heat && globe) {
     // On the sphere the square's corners are turned about its centre by
     // its radius as an angle, as MapLibre's heatmap does: a tile unit is
     // globe_tile.z / 4096 of a turn at the equator, globe_centre.x the
     // scale at the centre's latitude.
     vec2 angles = corner * heat_reach * p.x * (2.0 * PI * frame_info.globe_tile.z / 4096.0) * frame_info.globe_centre.x;
-    gl_Position = project_to(pos, rotate_on_sphere(to_sphere(heat_centre), angles));
+    on_sphere = rotate_on_sphere(on_sphere, angles);
   }
+  gl_Position = at_pole(pos) ? project_pole(pos) : project_to(pos, on_sphere);
   if (abs(frame_info.outline_info.x - 1.0) < 0.5) {
     // A fill's outline: p.z its colour, packed as red plus 256 green plus
     // 65536 blue, p.w its alpha. A patterned fill's is its pattern.
