@@ -227,6 +227,7 @@ after this one.
 - Tiles cut from a deeper zoom's ancestor are cut 2.6 times as fast.
 
 - When memory is short, pictures and heights off the screen are let go too.
+- The shaders every map loads are 140 KB compressed, from 58.
 - Fixed: a flat map could go on drawing frames after the globe or raised ground.
 - Fixed: patterns could stay missing on the globe and on raised ground.
 
@@ -255,6 +256,7 @@ after this one.
 - GeoJSON named by an address reports a failed download, or an answer that is
   not GeoJSON, like any other source, and is asked for again.
 - A style that could not be loaded is asked for again until it loads.
+- Fixed: `reload()` and `clearCache()` kept the old heights of raised ground.
 - Fixed: a request that hung while connecting, as behind a silent proxy, never
   timed out and kept its place in the queue.
 - Fixed: a region downloaded from a vector PMTiles archive was blank without a
@@ -274,6 +276,8 @@ after this one.
 - `Vmap` works without a `Directionality` around it.
 - A disposed map leaves no timer behind, so widget tests holding one pass.
 - The render tests followed are those of MapLibre GL JS 6.23.1.
+- The license page names MapLibre GL JS, whose text shaping, globe and some of
+  whose shaders vmap follows.
 
 ## 0.31.2
 

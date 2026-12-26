@@ -343,6 +343,43 @@ void main() {
     });
   });
 
+  test('a region has the letters of names in typed data', () async {
+    final server = await RegionServer.start();
+    final folder = await _folder();
+    final offline = VmapOffline(VmapConfig(cache: VmapCache(folder.path)));
+    await offline
+        .download(
+          VmapRegion(
+            name: 'erbil',
+            bounds: _erbil,
+            maxZoom: 7,
+            style: VmapStyle.url(
+              server.style,
+              edits: const [VmapStyleEdit.layout('name', 'text-field', 'A')],
+            ),
+            data: [
+              VmapData.points(
+                'towns',
+                const ['Ankawa', '\u0416'],
+                at: (_) => const LatLng(36.2, 44),
+                properties: (town) => {'name': town},
+                layers: const [
+                  VmapSymbolLayer(
+                    textField: VmapValue.get('name'),
+                    textFont: VmapValue(['Some Regular']),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        )
+        .drain<void>();
+    expect(server.asked.where((p) => p.startsWith('/fonts/')).toSet(), {
+      '/fonts/Some%20Regular/0-255.pbf',
+      '/fonts/Some%20Regular/1024-1279.pbf',
+    });
+  });
+
   test('regions need a cache to be kept in', () async {
     final server = await RegionServer.start();
     final offline = VmapOffline(const VmapConfig());
