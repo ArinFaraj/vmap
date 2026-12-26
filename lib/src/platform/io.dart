@@ -450,11 +450,12 @@ Float32List ownFloats(Float32List list) => list;
 Int32List ownInts(Int32List list) => list;
 
 class Worker {
-  Worker._(this._isolate, this._inbox, this._port);
+  Worker._(this._isolate, this._inbox, this._died);
 
   final Isolate _isolate;
   final ReceivePort _inbox;
-  final SendPort _port;
+  final ReceivePort? _died;
+  late final SendPort _port;
 
   /// Only a browser's page can start workers before the map does.
   bool get ahead => false;
@@ -463,6 +464,7 @@ class Worker {
 
   void close() {
     _inbox.close();
+    _died?.close();
     _isolate.kill(priority: Isolate.immediate);
   }
 }
@@ -490,21 +492,34 @@ Future<ui.Image> imageFromRaster(
 void prepareWorkers(int count, String? script) {}
 
 /// Starts [body] on an isolate of its own. It must be a top level function.
-/// [script] is for a browser only.
+/// [onDied] is told when an error in it ends the isolate. [script] is for a
+/// browser only.
 Future<Worker> startWorker(
   WorkerBody body,
   List<Object?> init,
   void Function(Object? message) onMessage, {
+  void Function(Object error)? onDied,
   String? script,
   String? debugName,
 }) async {
   final inbox = ReceivePort();
-  final isolate = await Isolate.spawn(_run, [
-    inbox.sendPort,
-    body,
-    init,
-  ], debugName: debugName);
+  final died = onDied == null ? null : ReceivePort();
+  final Isolate isolate;
+  try {
+    isolate = await Isolate.spawn(
+      _run,
+      [inbox.sendPort, body, init],
+      onError: died?.sendPort,
+      onExit: died?.sendPort,
+      debugName: debugName,
+    );
+  } catch (_) {
+    inbox.close();
+    died?.close();
+    rethrow;
+  }
   final ready = Completer<SendPort>();
+  final worker = Worker._(isolate, inbox, died);
   inbox.listen((message) {
     if (message is SendPort) {
       ready.complete(message);
@@ -512,7 +527,14 @@ Future<Worker> startWorker(
       onMessage(message);
     }
   });
-  return Worker._(isolate, inbox, await ready.future);
+  died?.listen((message) {
+    worker.close();
+    final why = message is List ? message.first : 'it ended';
+    final error = StateError('${debugName ?? 'A worker'} died: $why');
+    ready.isCompleted ? onDied!(error) : ready.completeError(error);
+  });
+  worker._port = await ready.future;
+  return worker;
 }
 
 Future<void> _run(List<Object?> args) async {
