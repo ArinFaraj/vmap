@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../engine.dart';
 import '../engine_options.dart';
 import '../errors.dart';
+import '../options.dart';
 import 'marker.dart';
 
 /// The engine a map widget draws with: an app's own, or one it makes from
@@ -43,12 +44,16 @@ class VmapEngineOwner with WidgetsBindingObserver {
   /// The markers given here.
   List<VmapMarker> _markers = const [];
 
+  /// What the engine made here was made with.
+  VmapConfig? _config;
+
   void _use(
     VmapEngine? app,
     VmapEngineOptions options,
     List<VmapMarker> markers,
   ) {
     _app = app;
+    _config = app == null ? options.config : null;
     _made = app == null
         ? (VmapEngine.withOptions(options)..onError = _onError)
         : null;
@@ -84,14 +89,19 @@ class VmapEngineOwner with WidgetsBindingObserver {
     _made?.dispose();
   }
 
+  /// Gives the engine [markers] between updates, as when their sizes turn
+  /// out.
+  void giveMarkers(List<VmapMarker> markers) => _giveMarkers(markers);
+
   /// Follows a rebuilt widget. The engine made here goes once the app
-  /// gives one, and a new one is made if the app's goes.
+  /// gives one, and a new one is made if the app's goes, or when the config
+  /// is another.
   void update({
     required VmapEngineOptions options,
     required List<VmapMarker> markers,
     VmapEngine? engine,
   }) {
-    if (engine != _app) {
+    if (engine != _app || engine == null && options.config != _config) {
       _letGo();
       _use(engine, options, markers);
       return;

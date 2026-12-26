@@ -13,10 +13,11 @@ library;
 export 'package:latlong2/latlong.dart' show LatLng;
 
 export 'src/engine.dart' show VmapEngine;
-export 'src/errors.dart' show VmapError, VmapErrorKind;
+export 'src/errors.dart' show VmapError, VmapErrorKind, VmapStatus;
 export 'src/gestures/gesture_options.dart' show VmapGestureOptions;
 export 'src/text/glyphs/vmap_font.dart' show VmapFont;
 export 'src/camera/bounds.dart' show VmapBounds;
+export 'src/camera/limits.dart' show VmapLimits;
 export 'src/camera/map_camera.dart' show VmapCamera;
 export 'src/engine_options.dart' show VmapEngineOptions;
 export 'src/widget/marker.dart' show VmapMarker;
@@ -36,7 +37,8 @@ export 'src/style/pins.dart' show VmapPin, VmapPins;
 export 'src/tiles/query.dart'
     show VmapClusterMember, VmapDownload, VmapFeature, VmapFeatureState;
 export 'src/style/sprites.dart' show VmapImage;
-export 'src/style/style.dart' show VmapOverlay, VmapStyle, VmapStyleEdit;
+export 'src/style/data.dart' show VmapData, VmapOverlay;
+export 'src/style/style.dart' show VmapStyle, VmapStyleEdit;
 export 'src/labels/text_style.dart' show VmapTextStyle;
 export 'src/widget/vmap.dart' show Vmap;
-export 'src/widget/vmap_controller.dart' show VmapController;
+export 'src/widget/vmap_controller.dart' show VmapController, VmapMoveReason;

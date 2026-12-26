@@ -311,6 +311,7 @@ class VmapLabelOptions {
     this.visible = true,
     this.curved = true,
     this.crossSourceCollisions = true,
+    this.maxTextScale = 1.5,
   });
 
   /// Whether the map writes labels at all.
@@ -325,13 +326,19 @@ class VmapLabelOptions {
   /// keep clear of their own.
   final bool crossSourceCollisions;
 
+  /// Labels grow with the text size the user has set for the system, up to
+  /// this many times what the style asks for. 1 keeps them as they are.
+  final double maxTextScale;
+
   @override
   bool operator ==(Object other) =>
       other is VmapLabelOptions &&
       other.visible == visible &&
       other.curved == curved &&
-      other.crossSourceCollisions == crossSourceCollisions;
+      other.crossSourceCollisions == crossSourceCollisions &&
+      other.maxTextScale == maxTextScale;
 
   @override
-  int get hashCode => Object.hash(visible, curved, crossSourceCollisions);
+  int get hashCode =>
+      Object.hash(visible, curved, crossSourceCollisions, maxTextScale);
 }
