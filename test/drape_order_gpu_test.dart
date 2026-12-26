@@ -303,6 +303,35 @@ void main() {
   );
 
   test(
+    'the globe takes a small atlas while its ground is nothing but colours',
+    skip: gpuSkip,
+    () async {
+      final picture = await _picture();
+      final (_, device) = await gpuDevice();
+      final drape = Drape(device);
+      int height(List<Map<String, Object?>> layers) {
+        final frame = _frame(_sheet(layers, globe: true), picture, globe: true);
+        device.blocks.frame
+          ..[26] = 1
+          ..[27] = 1;
+        device.paints.begin(frame);
+        drape.drawAtlas(<gpu.CommandBuffer>[], frame);
+        return drape.atlasHeight;
+      }
+
+      const sea = {
+        'id': 'sea',
+        'type': 'background',
+        'paint': {'background-color': '#00f'},
+      };
+      expect(height([sea, _fill('a', '#f00')]), lessThan(64));
+      expect(drape.holdsVectors, isFalse);
+      expect(height([sea, _shade, _fill('a', '#f00')]), greaterThan(512));
+      expect(height([sea, _fill('a', '#f00')]), lessThan(64));
+    },
+  );
+
+  test(
     'ground that rises wears the pictures the flat map had at once',
     skip: gpuSkip,
     () async {
