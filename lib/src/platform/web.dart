@@ -95,7 +95,11 @@ bool fileExists(String path) => false;
 Future<Uint8List> readFile(String path) =>
     throw UnsupportedError('There are no files in a browser');
 
-Future<void> writeFile(String path, List<int> bytes) async {}
+Future<void> writeFile(
+  String path,
+  List<int> bytes, {
+  bool flush = false,
+}) async {}
 
 Future<void> deleteFile(String path) async {}
 

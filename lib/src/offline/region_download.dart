@@ -483,7 +483,7 @@ class RegionDownload {
         }
         final kept = bytes == null
             ? noTile
-            : vector != null && bytes.isNotEmpty
+            : vector != null || bytes.isEmpty
             ? packedBytes(bytes)
             : bytes;
         await _write(file, kept);

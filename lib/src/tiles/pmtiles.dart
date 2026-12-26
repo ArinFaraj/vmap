@@ -45,7 +45,16 @@ class PmTiles {
   Future<int> get maxZoom async => (await _opened).maxZoom;
 
   /// The archive's first bytes, which say what is in it.
-  Future<Uint8List> readHead() => _read(0, 16384);
+  Future<Uint8List> readHead() async {
+    final head = await _read(0, 16384);
+    if (_isHead(head)) return head;
+    throw const FormatException('Not a PMTiles version 3 archive');
+  }
+
+  static bool _isHead(Uint8List bytes) =>
+      bytes.length >= 127 &&
+      String.fromCharCodes(bytes, 0, 7) == 'PMTiles' &&
+      bytes[7] == 3;
 
   /// The deepest zoom an archive that begins with [head] has tiles for.
   static int maxZoomIn(Uint8List head) => head[101];
@@ -55,7 +64,9 @@ class PmTiles {
   static Future<Uint8List?> keptHead(String? directory, String address) async {
     if (directory == null) return null;
     final file = RegionFiles(directory).file(address);
-    return fileExists(file) ? await readFile(file) : null;
+    if (!fileExists(file)) return null;
+    final head = await readFile(file);
+    return _isHead(head) ? head : null;
   }
 
   Future<Uint8List> _headOrKept() async {
@@ -150,11 +161,6 @@ class PmTiles {
 
   Future<_Header> _open() async {
     final head = await _headOrKept();
-    if (head.length < 127 ||
-        String.fromCharCodes(head.sublist(0, 7)) != 'PMTiles' ||
-        head[7] != 3) {
-      throw const FormatException('Not a PMTiles version 3 archive');
-    }
     final data = ByteData.sublistView(head);
     // Read as two halves: JavaScript has no 64 bit whole numbers.
     int at(int offset) =>
