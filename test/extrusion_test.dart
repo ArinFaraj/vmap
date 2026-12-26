@@ -12,7 +12,7 @@ void main() {
   test('a square building has four walls, a roof and its height', () {
     final b = ExtrusionBuilder(3)
       ..add(square(10, 10, 20), [0], [5], 12, 2, const Rgba(1, 0, 0, 1));
-    final built = b.finish()!;
+    final built = b.finish(vertices: false)!;
     expect(built.bucket, 3);
     expect(built.count, 1);
     expect(built.walls.length, 16);
@@ -28,9 +28,10 @@ void main() {
       ...square(0, 0, 30),
       10, 10, 10, 20, 20, 20, 20, 10, 10, 10, //
     ]);
-    final built = (ExtrusionBuilder(
-      0,
-    )..add(rings, [0, 5], [5, 10], 9, 0, const Rgba(0, 0, 0, 1))).finish()!;
+    final built =
+        (ExtrusionBuilder(0)
+              ..add(rings, [0, 5], [5, 10], 9, 0, const Rgba(0, 0, 0, 1)))
+            .finish(vertices: false)!;
     expect(built.walls.length, 32);
     expect(built.roofIndices.length, greaterThan(6));
   });
@@ -41,7 +42,7 @@ void main() {
       final flat =
           (ExtrusionBuilder(0)
                 ..add(square(0, 0, 10), [0], [5], 3, 3, const Rgba(0, 0, 0, 1)))
-              .finish()!;
+              .finish(vertices: false)!;
       expect(flat.roofIndices, isNotEmpty);
       final sunk = ExtrusionBuilder(0)
         ..add(square(0, 0, 10), [0], [5], 2, 3, const Rgba(0, 0, 0, 1));
