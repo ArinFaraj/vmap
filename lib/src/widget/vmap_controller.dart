@@ -91,6 +91,7 @@ class VmapController extends ChangeNotifier {
   /// each change through `Vmap.onCameraMoveStarted`.
   VmapMoveReason get moveReason => _reason;
   VmapMoveReason _reason = VmapMoveReason.code;
+  bool _placed = false;
 
   /// What draws the map this controller moves, once the map is built.
   VmapEngine? get engine => _engine;
@@ -405,7 +406,11 @@ class VmapController extends ChangeNotifier {
   /// rest the map takes: for a button beside an error.
   void retry() => _engine?.retry();
 
-  void _told() => notifyListeners();
+  void _told() {
+    _placed = true;
+    notifyListeners();
+    _placed = false;
+  }
 
   /// Stops any animation where it is.
   void stop() {
@@ -541,6 +546,10 @@ extension VmapControllerHost on VmapController {
     }
     if (_camera != before) _afterFrame(_told);
   }
+
+  /// Whether listeners are hearing of a place the map's size gave the camera,
+  /// which is nobody's move.
+  bool get placed => _placed;
 
   GroundView get ground => _ground;
   void tick(Duration elapsed) => _tick(elapsed);
