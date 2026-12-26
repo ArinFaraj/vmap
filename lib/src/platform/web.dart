@@ -190,7 +190,9 @@ Future<ui.Image> imageFromRgba(
     image = await done.future;
   } else {
     final data = web.ImageData(_straight(pixels).toJS, width, height.toJS);
-    final bitmap = await web.window.createImageBitmap(data).toDart;
+    final bitmap = await web.window
+        .createImageBitmap(data, _premultiplied)
+        .toDart;
     image = await ui_web.createImageFromImageBitmap(bitmap);
   }
   if (readable) _pixelsOf[image] = pixels;
@@ -331,7 +333,7 @@ Future<Object> rasterForPage(Uint8List rgba, int width, int height) async {
   if (!_inWorker) return pack(rgba);
   final data = web.ImageData(_straight(rgba).toJS, width, height.toJS);
   final scope = globalContext as web.WorkerGlobalScope;
-  return Moved(await scope.createImageBitmap(data).toDart);
+  return Moved(await scope.createImageBitmap(data, _premultiplied).toDart);
 }
 
 /// The image of a raster from [rasterForPage]. A [readable] one keeps a
@@ -361,6 +363,10 @@ Future<ui.Image> imageFromRaster(
 
 /// Whether this runs in a worker, which has no document.
 final bool _inWorker = !globalContext.has('document');
+
+/// Asked for by name: Firefox leaves the colours of an `ImageData` as they
+/// are unless told, and a see-through picture is then drawn far too bright.
+final _premultiplied = web.ImageBitmapOptions(premultiplyAlpha: 'premultiply');
 
 /// [pixels] with their colours no longer multiplied by their alpha, as an
 /// `ImageData` takes them.
