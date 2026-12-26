@@ -536,9 +536,9 @@ class MapView {
     // points the other way from the screen's.
     final oy = (height / 2 - _sy) * 2 / h;
     final m4 = Float64List.fromList([
-      2 * _cosB / w, 2 * _cosP * _sinB / h, a * wx, wx, //
-      2 * _sinB / w, -2 * _cosP * _cosB / h, a * wy, wy,
-      0, 2 * _sinP / h, a * wz, wz,
+      2 * _cosB / w + ox * wx, 2 * _cosP * _sinB / h + oy * wx, a * wx, wx, //
+      2 * _sinB / w + ox * wy, -2 * _cosP * _cosB / h + oy * wy, a * wy, wy,
+      ox * wz, 2 * _sinP / h + oy * wz, a * wz, wz,
       2 * u0 / w + ox * wc, -2 * _cosP * v0 / h + oy * wc, a * wc + b, wc,
     ]);
     if (roll != 0) {

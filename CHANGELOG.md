@@ -17,6 +17,9 @@
 - GeoJSON named by an address reports a failed download, or an answer that is
   not GeoJSON, like any other source, and is asked for again.
 - A style that could not be loaded is asked for again until it loads.
+- Fixed: with `VmapCamera.padding` on a tilted map, the GPU drew the ground and
+  buildings away from where markers, labels and taps put them, more so the
+  further from the camera's centre.
 - Fixed: a request that hung while connecting, as behind a silent proxy, never
   timed out and kept its place in the queue.
 - Fixed: a region downloaded from a vector PMTiles archive was blank without a
