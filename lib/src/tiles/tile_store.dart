@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import '../net/net.dart';
 import '../platform.dart';
+import '../platform/kept_files.dart';
+import 'disk_cache.dart';
 import 'pmtiles.dart';
 import '../options.dart';
 import '../style/style_model.dart' show TileCover;
@@ -25,8 +27,21 @@ Future<T> readReadable<B, T extends Object>({
   throw const FormatException('The tile cannot be read');
 }
 
-/// Where the tiles of one tile set come from: the cache directory first,
-/// then the archive or the server, and kept on disk once fetched.
+/// What a region keeps for a tile the server does not have, which is not a
+/// tile with nothing in it: the tile above is drawn in its place.
+final Uint8List noTile = Uint8List.fromList(const [0]);
+
+/// The tile a region keeps in [file], or null for a [noTile].
+Future<Uint8List?> readKept(String file) async {
+  final bytes = await readFile(file);
+  if (bytes.length == 1) return null;
+  final packed = bytes.length > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b;
+  return packed ? gunzip(bytes) : bytes;
+}
+
+/// Where the tiles of one tile set come from: the regions downloaded first,
+/// then the cache directory, then the archive or the server, and kept in the
+/// cache once fetched.
 class TileStore {
   TileStore._(
     String template, {
@@ -35,6 +50,8 @@ class TileStore {
     required String extension,
     required VmapNetworkOptions config,
     required int perHost,
+    String? source,
+    void Function(int bytes)? grew,
   }) : this._connected(
          template,
          cover: cover,
@@ -42,7 +59,17 @@ class TileStore {
          extension: extension,
          directory: config.cacheDirectory,
          headers: config.headers,
-         client: Net(userAgent: config.userAgent, perHost: perHost),
+         client: Net(
+           userAgent: config.userAgent,
+           perHost: perHost,
+           directory: config.cacheDirectory,
+         ),
+         limited: config.maxCacheBytes != null,
+         regions: switch (config.cacheDirectory) {
+           final directory? => RegionFiles(directory).tiles(source ?? template),
+           null => null,
+         },
+         grew: grew ?? DiskCache.of(config)?.grew,
        );
 
   TileStore._connected(
@@ -53,16 +80,23 @@ class TileStore {
     required this.directory,
     required this.headers,
     required this.client,
+    required this._regions,
+    required this._limited,
+    required this._grew,
   }) : archive = PmTiles.handles(template)
            ? PmTiles(template, client: client, headers: headers)
            : null;
 
-  /// Vector tiles, kept as `.pbf` files.
+  /// Vector tiles, kept as `.pbf` files. [source] is the address the style
+  /// gives, when that is a TileJSON's. [grew] is told of every tile kept, in
+  /// a worker, whose own count of the cache would be a part of it.
   TileStore.vector(
     String template, {
     required TileCover cover,
     required VmapNetworkOptions config,
     int perHost = 4,
+    String? source,
+    void Function(int bytes)? grew,
   }) : this._(
          template,
          cover: cover,
@@ -70,6 +104,8 @@ class TileStore {
          extension: '.pbf',
          config: config,
          perHost: perHost,
+         source: source,
+         grew: grew,
        );
 
   /// Picture tiles, kept as the server sent them.
@@ -77,6 +113,7 @@ class TileStore {
     String template, {
     required TileCover cover,
     required VmapNetworkOptions config,
+    String? source,
   }) : this._(
          template,
          cover: cover,
@@ -84,6 +121,7 @@ class TileStore {
          extension: '',
          config: config,
          perHost: 4,
+         source: source,
        );
 
   /// The folder in the cache directory holding the vector tiles of
@@ -110,6 +148,18 @@ class TileStore {
   /// The cache directory, or null when tiles are not kept.
   final String? directory;
 
+  /// Where the regions downloaded keep this source's tiles.
+  final String? _regions;
+  final bool _limited;
+  final void Function(int bytes)? _grew;
+
+  String? _regionFile(int z, int x, int y) {
+    final folder = _regions;
+    if (folder == null) return null;
+    final file = RegionFiles.tile(folder, z, x, y);
+    return fileExists(file) ? file : null;
+  }
+
   /// Where tile [z]/[x]/[y] is kept, or null when nothing is: there is no
   /// cache directory, or the tiles are in an archive on this device already.
   String? fileOf(int z, int x, int y) {
@@ -119,6 +169,7 @@ class TileStore {
   }
 
   bool onDisk(int z, int x, int y) {
+    if (_regionFile(z, x, y) != null) return true;
     final file = fileOf(z, x, y);
     return file != null && fileExists(file);
   }
@@ -138,13 +189,21 @@ class TileStore {
     bool fresh = false,
   }) async {
     if (!cover.has(z, x, y)) return Uint8List(0);
+    if (!fresh) {
+      if (_regionFile(z, x, y) case final kept?) {
+        return await readKept(kept);
+      }
+    }
     final file = fileOf(z, x, y);
-    if (!fresh && file != null && fileExists(file)) return readFile(file);
+    if (!fresh && file != null && fileExists(file)) {
+      if (_limited) unawaited(fileUsed(file));
+      return readFile(file);
+    }
     final bytes = await _fetch(z, x, y, cancel: cancel);
     if (file != null && bytes != null && bytes.isNotEmpty) {
       late final Future<void> written;
       written = _writing[file] = writeFile(file, bytes)
-          .then<void>((_) {}, onError: (_) {})
+          .then<void>((_) => _grew?.call(bytes.length), onError: (_) {})
           .whenComplete(() {
             if (identical(_writing[file], written)) _writing.remove(file);
           });
@@ -155,6 +214,7 @@ class TileStore {
   /// Deletes the copy of tile [z]/[x]/[y] on disk, which could not be
   /// read as a tile, so the next [read] asks the server again.
   Future<void> forget(int z, int x, int y) async {
+    if (_regionFile(z, x, y) case final kept?) await deleteFile(kept);
     final file = fileOf(z, x, y);
     if (file == null) return;
     await _writing[file];
@@ -162,14 +222,31 @@ class TileStore {
   }
 
   /// Fetches tile [z]/[x]/[y] into the cache directory unless it is there
-  /// already, and returns whether it had to.
+  /// already, and returns whether it had to. The cache's limit leaves it.
   Future<bool> keep(int z, int x, int y) async {
     final file = fileOf(z, x, y);
-    if (file == null || !cover.has(z, x, y) || fileExists(file)) return false;
-    final bytes = await _fetch(z, x, y);
-    if (bytes == null || bytes.isEmpty) return false;
-    await writeFile(file, bytes);
-    return true;
+    if (file == null || !cover.has(z, x, y)) return false;
+    final had = fileExists(file);
+    if (!had) {
+      final bytes = await _fetch(z, x, y);
+      if (bytes == null || bytes.isEmpty) return false;
+      await writeFile(file, bytes);
+    }
+    await pinFile(file);
+    return !had;
+  }
+
+  /// Tile [z]/[x]/[y] as [read] gives it, from the cache or the server, for a
+  /// region to keep; past the cache with [fresh].
+  Future<Uint8List?> forRegion(
+    int z,
+    int x,
+    int y, {
+    required bool fresh,
+  }) async {
+    final file = fresh ? null : fileOf(z, x, y);
+    if (file != null && fileExists(file)) return readFile(file);
+    return _fetch(z, x, y);
   }
 
   Future<Uint8List?> _fetch(int z, int x, int y, {Cancel? cancel}) async {

@@ -36,6 +36,7 @@ class WorkerSetup {
       cacheDirectory: wire[1] as String?,
       userAgent: wire[2]! as String,
       headers: (wire[3]! as Map).cast<String, String>(),
+      maxCacheBytes: wire[11] as int?,
     ),
     style: (wire[4]! as Map).cast<String, Object?>(),
     nameKeys: (wire[5] as List?)?.cast<String>(),
@@ -74,6 +75,7 @@ class WorkerSetup {
     fonts,
     families,
     gpu,
+    config.maxCacheBytes,
   ];
 }
 
@@ -320,6 +322,7 @@ sealed class WorkerReply {
         for (final hit in body! as List) TileHit.fromWire(hit! as List),
       ]),
       'fetch' => FetchWanted(body! as String),
+      'kept' => TileKept(body! as int),
       'read' => DataRead(switch (body as List?) {
         null => null,
         [final int status, final String url] => HttpFailure(status, url),
@@ -363,6 +366,16 @@ final class FetchWanted extends WorkerReply {
 
   @override
   List<Object?> toWire() => [job, 'fetch', url];
+}
+
+/// A tile of so many [bytes] went into the cache directory.
+final class TileKept extends WorkerReply {
+  const TileKept(this.bytes) : super(0);
+
+  final int bytes;
+
+  @override
+  List<Object?> toWire() => [job, 'kept', bytes];
 }
 
 /// The GeoJSON at the source's address was read, or why it was not.

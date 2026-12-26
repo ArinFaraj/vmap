@@ -39,7 +39,9 @@ Future<web.Response?> _fetchedEarly(String url, Duration timeout) async {
 }
 
 class Net {
-  Net({String userAgent = 'vmap', int? perHost});
+  Net({String userAgent = 'vmap', int? perHost, this.directory});
+
+  final String? directory;
 
   /// A browser sets these itself and refuses them from a page.
   static const _refused = {'user-agent', 'accept-encoding'};
@@ -97,6 +99,24 @@ Future<void> writeFile(String path, List<int> bytes) async {}
 
 Future<void> deleteFile(String path) async {}
 
+({int bytes, DateTime written})? fileStat(String path) => null;
+
+Future<void> fileUsed(String path) async {}
+
+Future<void> pinFile(String path) async {}
+
+int trimFiles(
+  String directory,
+  int bytes, {
+  required RegExp mine,
+  required RegExp last,
+  int? to,
+}) => 0;
+
+void deleteIfEmpty(String path) {}
+
+List<String> filesIn(String path) => const [];
+
 Future<void> deleteCached(
   String directory,
   bool Function(String name) mine,
@@ -120,6 +140,8 @@ Future<Uint8List> gunzip(Uint8List bytes) async {
   final buffer = await web.Response(unpacked).arrayBuffer().toDart;
   return buffer.toDart.asUint8List();
 }
+
+Uint8List packedBytes(Uint8List bytes) => bytes;
 
 /// Labels are drawn as text every frame. Making an image of one stalls the
 /// JavaScript renderer for milliseconds, far more when the machine is busy.
@@ -351,7 +373,7 @@ Uint8ClampedList _straight(Uint8List pixels) {
 }
 
 /// A browser page has one thread for Dart, so the work runs where it is.
-Future<T> runAside<T>(T Function() work) async => work();
+Future<T> runAside<T>(FutureOr<T> Function() work) async => work();
 
 /// [data] to post to another worker, in a buffer of its own: posting part of
 /// one sends the whole buffer.
