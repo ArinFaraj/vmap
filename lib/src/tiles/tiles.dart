@@ -428,6 +428,9 @@ class TileSource {
   final Set<TileId> wantedNow = {}, wantedLater = {};
   bool _hadWanted = false;
 
+  /// The tiles asked for this frame to stand in for ones that failed.
+  final Set<TileId> standIns = {};
+
   /// A tile that failed is being held back before it is asked for again.
   bool retrying = false;
   int maxDataZoom = 14;

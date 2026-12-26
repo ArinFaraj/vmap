@@ -736,7 +736,7 @@ class FramePainter {
       for (final id in s.missing.map((m) => m.$1).followedBy(s.farMissing)) {
         if (!s.retries.resting(id, _clock.elapsedMilliseconds)) loading++;
       }
-      loading += s.unlabelled;
+      loading += s.unlabelled + s.standIns.length;
       unpack = math.max(unpack, s.pool.takeMaxUnpackMicros());
     }
     final timings = _stats.timings
