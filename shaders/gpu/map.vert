@@ -43,12 +43,13 @@ uniform sampler2D heights;
 
 // As GpuStream packs them: x and the slot; y, the kind and, times 7, where
 // a line vertex sits across its line or which way a circle faces, and 49
-// more when the next float is an offset; and a line's extrusion or a circle's
-// corner.
-in vec3 words;
-// The distance along a line, its offset or a circle's blur; then a line's
-// offset or a dashed gradient line's share, 0 where the stream has none.
-in vec2 more;
+// more when the last is an offset; a line's extrusion or a circle's corner;
+// and the distance along a line, its offset or a circle's blur.
+in vec4 words;
+#ifdef VMAP_WIDE
+// A line's offset, or a dashed gradient line's share.
+in float extra;
+#endif
 out vec4 v_color;
 out vec3 v_dash;
 out vec4 v_dash_before;
@@ -195,12 +196,17 @@ void main() {
   } else if (cell.y > 131070.5) {
     position.y = 32767.0;
   }
-  float along = more.x;
-  float beside = more.y;
+  float along = words.w;
+#ifdef VMAP_WIDE
+  float beside = extra;
+#else
+  float beside = 0.0;
   if (code > 48.5) {
-    beside = more.x;
+    beside = words.w;
+    along = 0.0;
     code -= 49.0;
   }
+#endif
   float across = floor((code + 0.5) / 7.0);
   float kind = code - across * 7.0;
   int s = int(slot_index + 0.5);

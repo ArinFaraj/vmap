@@ -3,6 +3,10 @@
     "type": "vertex",
     "file": "shaders/gpu/map.vert"
   },
+  "MapWideVertex": {
+    "type": "vertex",
+    "file": "shaders/gpu/map_wide.vert"
+  },
   "MapFragment": {
     "type": "fragment",
     "file": "shaders/gpu/map.frag"
