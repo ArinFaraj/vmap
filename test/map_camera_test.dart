@@ -138,9 +138,8 @@ void main() {
     controller
       ..attach(
         ticker: ticker,
-        minZoom: 0,
-        maxZoom: 22,
-        maxPitch: 60,
+        limits: const VmapLimits(),
+        animates: true,
         engine: null,
       )
       ..layout(const Size(800, 600), flat: false);
