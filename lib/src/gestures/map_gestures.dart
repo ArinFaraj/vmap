@@ -248,6 +248,7 @@ class MapGestureRecognizer {
     _fingersAtStart
       ..clear()
       ..addAll(_fingers);
+    _tellers.clear();
     if (_fingers.length >= 2) {
       final (span, angle) = _spanAndAngle();
       _lastSpan = _spanAtStart = span;
@@ -388,6 +389,7 @@ class MapGestureRecognizer {
       case _Gesture.box:
         box.value = Rect.fromPoints(_boxStart, focal);
       case _Gesture.undecided:
+        if (!_told(e.pointer)) return;
         _decide();
         if (_gesture == _Gesture.undecided) return;
         move(e);
@@ -401,6 +403,17 @@ class MapGestureRecognizer {
     }
     _lastFocal = focal;
     _record(e.timeStamp);
+  }
+
+  final Set<int> _tellers = {};
+
+  /// Whether all fingers have told of their next step. Each tells in an event
+  /// of its own, and fast ones are then a long way apart in between, which
+  /// looks like a twist. One that tells twice has the others at rest.
+  bool _told(int finger) {
+    if (_tellers.add(finger) && _tellers.length < _fingers.length) return false;
+    _tellers.clear();
+    return true;
   }
 
   /// Tells a tilt from a pinch the way Google Maps does: two fingers side
