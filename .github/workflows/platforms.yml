@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flutter: ${{ fromJSON(inputs.flutter || (github.event_name == 'push' && '["stable"]') || '["stable", "beta"]') }}
+        flutter: ${{ fromJSON(inputs.flutter || (github.event_name == 'push' && '["stable", "beta", "3.47.1"]') || '["stable", "beta"]') }}
         platform: ${{ fromJSON(github.event_name == 'push' && '["android"]' || '["linux", "windows", "macos", "ios", "android"]') }}
     name: ${{ matrix.platform }} on ${{ matrix.flutter }}
     runs-on: ${{ matrix.platform == 'windows' && 'windows-latest' || contains('macos ios', matrix.platform) && 'macos-latest' || 'ubuntu-latest' }}
@@ -53,6 +53,9 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - run: git apply tool/gles-uniform-limit.patch
+        if: github.event_name == 'push'
+        working-directory: .
       - run: flutter pub get && dart run tool/build_web_worker.dart
         working-directory: .
       - name: The package's own tests
@@ -99,7 +102,7 @@ jobs:
           target: google_apis
           working-directory: example
           script: |
-            bash -o pipefail -c 'flutter test integration_test -d emulator-5554 | tee "$RUNNER_TEMP/draws.txt"' || { adb logcat -d | grep -iE 'flutter|impeller' | grep -A4 ERROR: | cut -c1-400 | head -200; bash ../tool/on_older.sh v0.31.2 819d816 44350fe; exit 1; }
+            bash -o pipefail -c 'flutter test integration_test -d emulator-5554 | tee "$RUNNER_TEMP/draws.txt"' || { adb logcat -d | grep -iE 'flutter|impeller' | grep -A4 ERROR: | cut -c1-400 | head -200; exit 1; }
 
       - name: What was drawn, beside the run
         if: always()

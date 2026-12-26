@@ -13,7 +13,7 @@ import 'package:vmap/vmap.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('the GPU draws ground, a fill and a standing building', (
+  testWidgets('the GPU draws ground, a fill, a standing building and a label', (
     tester,
   ) async {
     final errors = <VmapError>[];
@@ -50,18 +50,19 @@ void main() {
       final image = await boundary.toImage();
       found = _count((await image.toByteData())!);
       image.dispose();
-      if (found.values.every((n) => n > 500)) break;
+      if (found.values.every((n) => n > 100)) break;
     }
     debugPrint('map_draws: $found, errors: $errors');
     expect(errors, isEmpty);
     expect(found['ground'], greaterThan(500));
     expect(found['fill'], greaterThan(500));
     expect(found['building'], greaterThan(500));
+    expect(found['label'], greaterThan(100));
   });
 }
 
 Map<String, int> _count(ByteData rgba) {
-  var ground = 0, fill = 0, building = 0;
+  var ground = 0, fill = 0, building = 0, label = 0;
   for (var i = 0; i < rgba.lengthInBytes; i += 4) {
     final r = rgba.getUint8(i);
     final g = rgba.getUint8(i + 1);
@@ -69,8 +70,9 @@ Map<String, int> _count(ByteData rgba) {
     if (b > 200 && r < 60 && g < 60) ground++;
     if (g > 200 && r < 60 && b < 60) fill++;
     if (r > 60 && g < 40 && b < 40) building++;
+    if (r > 200 && g > 200 && b > 200) label++;
   }
-  return {'ground': ground, 'fill': fill, 'building': building};
+  return {'ground': ground, 'fill': fill, 'building': building, 'label': label};
 }
 
 Map<String, Object?> _square(double west, double east, double half) => {
@@ -94,6 +96,17 @@ final _style = <String, Object?>{
   'version': 8,
   'sources': {
     'park': {'type': 'geojson', 'data': _square(-0.002, -0.0007, 0.001)},
+    'town': {
+      'type': 'geojson',
+      'data': {
+        'type': 'Feature',
+        'properties': <String, Object?>{},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [0.0012, -0.0008],
+        },
+      },
+    },
     'tower': {'type': 'geojson', 'data': _square(-0.0004, 0.0004, 0.0004)},
   },
   'layers': [
@@ -113,6 +126,13 @@ final _style = <String, Object?>{
       'type': 'fill-extrusion',
       'source': 'tower',
       'paint': {'fill-extrusion-color': '#ff0000', 'fill-extrusion-height': 60},
+    },
+    {
+      'id': 'town',
+      'type': 'symbol',
+      'source': 'town',
+      'layout': {'text-field': 'vmap', 'text-size': 30},
+      'paint': {'text-color': '#ffffff'},
     },
   ],
 };
