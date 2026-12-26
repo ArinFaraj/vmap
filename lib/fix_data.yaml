@@ -27,6 +27,15 @@ transforms:
           constructor: 'json'
           inClass: 'VmapData'
 
+  - title: "Rename to 'VmapData'"
+    date: 2026-12-26
+    element:
+      uris: ['package:vmap/vmap.dart']
+      class: 'VmapOverlay'
+    changes:
+      - kind: 'rename'
+        newName: 'VmapData'
+
   - title: "Give the overlay in 'data'"
     date: 2026-12-26
     element:
