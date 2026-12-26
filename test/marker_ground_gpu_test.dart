@@ -72,6 +72,7 @@ void main() {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
         server.listen((request) {
           request.response
+            ..persistentConnection = false
             ..add(cone)
             ..close();
         });

@@ -1,9 +1,11 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:latlong2/latlong.dart';
 
 import '../style/expr.dart';
 import '../style/json_equals.dart';
+import 'built_tile.dart' show tileExtent;
 import 'mvt.dart';
 import 'protocol.dart' show TileHit;
 import '../style/style_model.dart';
@@ -136,9 +138,24 @@ class VmapFeatureState {
   int get hashCode => Object.hash(source, id, state.length);
 }
 
+/// How far past [queryTile]'s radius the edge of a circle or a line is looked
+/// for, in logical pixels.
+const double widestReach = 128;
+
+/// Whether a circle layer of [sheet] draws from source [source]: its circles
+/// may reach over the edge of the tile their middle is in.
+bool drawsCircles(StyleSheet sheet, int source) => sheet.layers.any(
+  (l) => l is CircleLayer && sheet.buckets[l.bucket].source == source,
+);
+
 /// The features of [layers] within [radius] tile units of ([px], [py]) that a
 /// style layer of [source] draws at [styleZoom]. Each comes with the highest
 /// position among the layers drawing it, for ordering across tiles.
+///
+/// With the tile units of a [pixel], a circle or a line is found within
+/// [radius] of its edge, by the size its layers draw it at. A point then
+/// counts in the tile it lies in alone, and of a tile beside the one
+/// ([px], [py]) is in only points do.
 ///
 /// With a [box] of half a width and half a height, it is the features that
 /// touch the box of that size around the point instead.
@@ -150,8 +167,11 @@ List<TileHit> queryTile(
   double py,
   double radius,
   double styleZoom, {
+  double pixel = 0,
   (double, double)? box,
 }) {
+  final owned = pixel > 0 && drawsCircles(sheet, source);
+  final beside = px < 0 || py < 0 || px >= tileExtent || py >= tileExtent;
   final context = EvalContext()..zoom = styleZoom;
   final sink = GeometrySink();
   final found = <TileHit>[];
@@ -173,6 +193,11 @@ List<TileHit> queryTile(
           i,
     ];
     if (paints.isEmpty && symbols.isEmpty) continue;
+    final sized =
+        pixel > 0 &&
+        paints.any(
+          (p) => sheet.layers[p] is CircleLayer || sheet.layers[p] is LineLayer,
+        );
     final scale = 4096 / layer.extent;
     final x = px / scale;
     final y = py / scale;
@@ -180,8 +205,10 @@ List<TileHit> queryTile(
     final from = sheet.sources[source];
     final idKey = from is GeoJsonSource ? null : from.idKey(layer.name);
     for (final f in layer.features) {
+      if (owned && beside && f.type != mvtPoint) continue;
       sink.clear();
       f.readGeometry(sink);
+      var away = 0.0;
       final hit = switch (box) {
         (final halfWidth, final halfHeight) => _touches(
           f.type,
@@ -191,9 +218,16 @@ List<TileHit> queryTile(
           x + halfWidth / scale,
           y + halfHeight / scale,
         ),
-        null => _hit(f.type, sink, x, y, reach),
+        null =>
+          (away = _away(f.type, sink, x, y, owned ? layer.extent : null)) <=
+              reach,
       };
-      if (!hit) continue;
+      if (!hit &&
+          (!sized ||
+              f.type == mvtPolygon ||
+              away > reach + widestReach * pixel / scale)) {
+        continue;
+      }
       final tags = f.allTags(layer);
       if (idKey != null && tags[idKey] != null) tags[r'$id'] = tags[idKey];
       context
@@ -205,7 +239,9 @@ List<TileHit> queryTile(
         };
       final ids = <String>[];
       var order = -1;
+      var past = away * scale;
       for (final s in symbols.reversed) {
+        if (!hit) break;
         if (!sheet.symbols[s].filter(context)) continue;
         ids.add(sheet.symbols[s].id);
         if (order < 0) order = sheet.layers.length + s;
@@ -219,6 +255,11 @@ List<TileHit> queryTile(
           BucketKind.line => f.type != mvtPoint,
         };
         if (!fits || !bucket.filter(context)) continue;
+        if (pixel > 0) {
+          final beyond = away * scale - _halfWidth(paint, context) * pixel;
+          if (!hit && beyond > radius) continue;
+          past = math.min(past, beyond);
+        }
         if (!ids.contains(paint.id)) ids.add(paint.id);
         if (order < 0) order = p;
       }
@@ -226,6 +267,7 @@ List<TileHit> queryTile(
       found.add(
         TileHit(
           order: order,
+          past: math.max(past, 0),
           sourceLayer: layer.name,
           geometryType: context.geometryType,
           layers: ids,
@@ -248,14 +290,35 @@ List<TileHit> queryTile(
   return found;
 }
 
-bool _hit(int type, GeometrySink sink, double x, double y, double reach) {
+/// How far from the middle of what it draws [layer] reaches, in logical
+/// pixels: a circle's radius with its ring, or half a line's width with its
+/// offset.
+double _halfWidth(PaintLayer layer, EvalContext context) => switch (layer) {
+  CircleLayer(:final width, :final ring) =>
+    (asNumber(width(context)) ?? 0) / 2 +
+        (ring == null ? 0 : asNumber(ring.width(context)) ?? 0),
+  LineLayer(:final width, :final offset, outline: false) =>
+    (asNumber(width(context)) ?? 0) / 2 +
+        (offset == null ? 0 : (asNumber(offset(context)) ?? 0).abs()),
+  _ => 0,
+};
+
+/// How far ([x], [y]) is from a feature: 0 inside an area, and infinity from
+/// one without a point inside the tile, [extent] wide, when that is given.
+double _away(int type, GeometrySink sink, double x, double y, int? extent) {
   final c = sink.coords;
+  var nearest = double.infinity;
   if (type == mvtPoint) {
     for (var i = 0; i < sink.coordCount; i += 2) {
-      final dx = c[i] - x, dy = c[i + 1] - y;
-      if (dx * dx + dy * dy <= reach * reach) return true;
+      final px = c[i], py = c[i + 1];
+      if (extent != null &&
+          (px < 0 || py < 0 || px >= extent || py >= extent)) {
+        continue;
+      }
+      final dx = px - x, dy = py - y;
+      nearest = math.min(nearest, dx * dx + dy * dy);
     }
-    return false;
+    return math.sqrt(nearest);
   }
   var inside = false;
   for (var r = 0; r < sink.ringCount; r++) {
@@ -277,13 +340,13 @@ bool _hit(int type, GeometrySink sink, double x, double y, double reach) {
         var t = length == 0 ? 0.0 : ((x - ax) * dx + (y - ay) * dy) / length;
         t = t.clamp(0.0, 1.0);
         final qx = ax + dx * t - x, qy = ay + dy * t - y;
-        if (qx * qx + qy * qy <= reach * reach) return true;
+        nearest = math.min(nearest, qx * qx + qy * qy);
       }
       ax = bx;
       ay = by;
     }
   }
-  return inside;
+  return inside ? 0 : math.sqrt(nearest);
 }
 
 /// Whether a feature touches the box from ([l], [t]) to ([r], [b]): a point

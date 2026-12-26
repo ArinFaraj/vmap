@@ -413,7 +413,11 @@ class _Session {
         } catch (e) {
           return TileNotBuilt(
             job,
-            TileFailure('$e', corrupt: e is FormatException),
+            TileFailure(
+              '$e',
+              corrupt: e is FormatException,
+              unanswered: e is! FormatException && e is! HttpFailure,
+            ),
           );
         } finally {
           _building.remove(job);
@@ -431,6 +435,7 @@ class _Session {
               find.y,
               find.radius,
               find.styleZoom,
+              pixel: find.pixel,
               box: find.box,
             ),
           );

@@ -91,6 +91,19 @@ class _View {
       if (!kept.complete) throw StateError('The region is not whole');
       return;
     }
+    await _draw(config, camera, compared: true);
+    // Closer than the region is kept for, from its deepest tiles.
+    if (phase == 'offline') {
+      final closer = camera.copyWith(zoom: camera.zoom.ceilToDouble() + 1);
+      await _draw(config, closer, compared: false);
+    }
+  }
+
+  Future<void> _draw(
+    VmapConfig config,
+    VmapCamera camera, {
+    required bool compared,
+  }) async {
     final errors = <String>{};
     final engine = VmapEngine(
       style: style,
@@ -120,14 +133,17 @@ class _View {
       calm = idle ? calm + 1 : 0;
     }
     final png = await last!.toByteData(format: ui.ImageByteFormat.png);
-    File('$out/$phase/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
+    final file = compared ? name : '$name-closer';
+    File('$out/$phase/$file.png').writeAsBytesSync(png!.buffer.asUint8List());
     say(
-      '$name $phase: settled in ${clock.elapsedMilliseconds} ms with '
+      '$file $phase: settled in ${clock.elapsedMilliseconds} ms with '
       '${engine.drawingWith.name}, ${errors.length} kinds of errors'
       '${errors.take(3).map((e) => '\n  $e').join()}',
     );
+    final empty = engine.stats.tilesDrawn == 0;
     engine.dispose();
-    if (phase == 'offline') await _compare(last);
+    if (empty) throw StateError('$file shows no tiles');
+    if (compared && phase == 'offline') await _compare(last);
   }
 
   /// Fails when more than one pixel in ten thousand is another than in the

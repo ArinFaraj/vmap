@@ -7,6 +7,7 @@ import '../style/expr.dart';
 import '../style/sprites.dart';
 import 'text_style.dart';
 import 'label_rules.dart';
+import 'label_sprites.dart' show TextInk;
 import 'label_state.dart';
 import 'label_view.dart';
 import '../style/style_model.dart';
@@ -144,6 +145,31 @@ class LabelStyle {
       haloWidth,
     );
   }
+
+  /// The ink and halo blur of [c]'s text at [styleZoom], read once a zoom
+  /// for all of a layer's labels; null for one inked by its feature.
+  TextInk? sharedInk(LabelCandidate c, double styleZoom) {
+    final symbol = symbolOf(c);
+    if (symbol == null || c is! TileLabel || c.tile.props != null) return null;
+    if (styleZoom != _inksZoom || _inks.length > symbols.length) {
+      _inks.clear();
+      _inksZoom = styleZoom;
+    }
+    return _inks[symbol] ??= () {
+      final zoom = context.zoom;
+      bound(c, styleZoom);
+      final (color, halo, width) = ink(symbol);
+      final blur = haloBlur(symbol);
+      context.zoom = zoom;
+      return (color, halo, width, blur);
+    }();
+  }
+
+  double haloBlur(SymbolLayer symbol) =>
+      math.max(0, asNumber(symbol.haloBlur(context)) ?? 0);
+
+  final Map<SymbolLayer, TextInk> _inks = Map.identity();
+  double _inksZoom = -1;
 
   /// How far past the screen's edge [c]'s anchor may lie with its text
   /// still reaching in: its offsets, half its widest line and its

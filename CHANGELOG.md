@@ -26,19 +26,23 @@ after this one.
   `VmapExtrusionLayer`, `VmapSymbolLayer`, `VmapHeatmapLayer`), written from
   the MapLibre style spec, with values by zoom, property or state
   (`VmapValue`).
+- A circle, a cluster or a wide line takes a tap up to its drawn edge, over the
+  edges of tiles too. It took one within 6 pixels of its middle.
 - `VmapClusters` gathers points; a tap zooms to where a cluster comes apart.
 - `controller.follow` keeps the camera on a place that moves until the user
   drags the map. The user and the app can zoom, turn and tilt meanwhile.
 - `VmapLimits(bounds:)` keeps the map inside an area.
 - `initialBounds`, or `fitBounds` on a controller not yet on a map, opens the
-  map on an area.
+  map on an area, with `initialPadding` around it. A controller made without a
+  camera opens where the map's `initialCamera` or `initialBounds` says.
 - `flyTo`, `easeTo` and `fitBounds` answer whether the move arrived.
 - `onCameraMoveStarted` and `controller.moveReason` say whether the user or the
   app moves the map.
 - `statusBuilder` covers the map while it loads and hears what is in the way,
   and `controller.retry()` asks again. It replaces `loadingBuilder`.
 - Mistakes in the app's own layers and edits reach `onError` once, with the
-  `layer` and `source`. `VmapError.willRetry` says whether the map asks again.
+  `layer` and `source`, as does a state for a feature without an id.
+  `VmapError.willRetry` says whether the map asks again.
 - Markers stand on raised ground and on the globe, and one behind a hill shows
   as a trace. They take `onTap`, and `VmapMarker.fitted` is as large as its
   child.
@@ -47,6 +51,8 @@ after this one.
 - Accessibility: screen readers find each marker by its name and zoom the map,
   labels grow with the system's text size up to 1.5 times, and with reduced
   motion flights are jumps.
+- doc/guides has a page for each task, each opening with a program to paste and
+  run. The example app has a page for what is under a tap on the base map.
 - What another map widget needs is in `package:vmap/host.dart`; `gestures.dart`
   and `engine_owner.dart` are deprecated, and `web_worker.dart` was never for
   apps.
@@ -61,6 +67,10 @@ after this one.
   source, heights, the style, sprites and the glyphs its names need. It needs no
   map on screen, goes on where it stopped, and a map with the same `VmapCache`
   draws from it without a network. It replaces `controller.downloadRegion`.
+- Where a tile cannot be had, the tile over it is asked for and drawn enlarged,
+  so a region also shows closer than its `maxZoom`.
+- Without a network `onError` hears once of tiles that are not on the device, and
+  nothing of a source that is. It heard of each tile.
 - The disk cache drops what was used longest ago past `VmapCache.maxBytes`,
   256 MB unless set.
 - All sources of a map share `VmapConfig.workers` isolates. New GeoJSON data
@@ -71,7 +81,8 @@ after this one.
 
 - `customLayers` takes the app's own Flutter GPU layers, drawn in the map's
   pass, hidden by its buildings and hills and hiding them, on phones, desktops
-  and the web. `package:vmap/custom_layer.dart` has what they need.
+  and the web. `package:vmap/custom_layer.dart` has what they need, the light the
+  buildings stand in by day and night included.
 
 **Controls**
 
@@ -123,6 +134,8 @@ after this one.
 - Overlapping labels of a layer with a sort key are drawn one by one, halo and
   all.
 - A formatted label keeps its sizes and colours without the style's glyphs.
+- Fixed: names kept the colour and halo of the style before when a style of the
+  same layers took its place, as night after day.
 - Fixed: the icons of a style with only labels could be drawn without the GPU,
   or in the wrong size.
 - Fixed: a view crowded with labels could go on asking for frames and never
@@ -181,6 +194,9 @@ after this one.
 
 **Loading and failures**
 
+- Fixed: Android phones on OpenGL ES whose driver allows a shader no more than
+  the 256 uniform vectors every phone has, and the Android emulator, drew the
+  map on the canvas, without terrain or the globe. They draw it on the GPU.
 - `onError` hears a source that could not start, with its address, and the
   loading cover goes.
 - GeoJSON named by an address reports a failed download, or an answer that is

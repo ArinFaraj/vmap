@@ -37,7 +37,7 @@ typedef _Ready = ({
 const _bundle = 'packages/vmap/build/shaderbundles/vmap_gpu.shaderbundle';
 
 /// Draws vmap's fill and line layers and its buildings on the GPU: every
-/// tile in one call (or a few, past 80 style slots), lines widened in the
+/// tile in one call (or a few, past 76 style slots), lines widened in the
 /// shader, buildings with a depth buffer. Set it as the engine's renderer;
 /// where Flutter GPU is missing, [create] gives null and the canvas draws.
 class GpuMap extends MapRenderer {

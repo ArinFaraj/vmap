@@ -44,6 +44,7 @@ import 'style/style_problems.dart';
 import 'style/transitions.dart';
 import 'style/style_model.dart';
 import 'tiles/built_tile.dart';
+import 'tiles/protocol.dart' show TileFailure;
 import 'tiles/tiles.dart';
 import 'tiles/tile_workers.dart';
 import 'tiles/worker.dart';
@@ -259,16 +260,34 @@ class VmapEngine extends ChangeNotifier {
     onError: (e) => onError?.call(e),
   );
 
-  void _tilesFailed(Object error, {String? source}) => onError?.call(
-    error is VmapError
-        ? error
-        : VmapError(
-            VmapErrorKind.tiles,
-            error,
-            source: source,
-            willRetry: true,
-          ),
-  );
+  void _tilesFailed(Object error, {String? source}) {
+    final unanswered = switch (error) {
+      TileFailure(:final unanswered) => unanswered,
+      VmapError() || HttpFailure() || FormatException() => false,
+      _ => true,
+    };
+    // Without a network every tile off the device fails, which is one thing
+    // to tell.
+    if (unanswered) {
+      final now = _clock.elapsedMilliseconds;
+      final last = _unansweredMs[source];
+      _unansweredMs[source] = now;
+      if (last != null && now - last < 60000) return;
+    }
+    onError?.call(
+      error is VmapError
+          ? error
+          : VmapError(
+              VmapErrorKind.tiles,
+              error,
+              source: source,
+              willRetry: true,
+            ),
+    );
+  }
+
+  /// When a tile of each source last failed for want of an answer.
+  final Map<String?, int> _unansweredMs = {};
 
   /// How the map fetches what it loads, fixed when the engine is made.
   @Deprecated('Use config')
@@ -806,8 +825,24 @@ class VmapEngine extends ChangeNotifier {
   set featureStates(List<VmapFeatureState> value) {
     if (listEquals(value, _featureStates)) return;
     _featureStates = List.unmodifiable(value);
+    for (final s in value) {
+      if (s.id != null || !_idless.add(s.source)) continue;
+      final error = VmapError(
+        VmapErrorKind.style,
+        'State was given to a feature without an id, which nothing tells from '
+        'the others: give the features ids, or name the property that is one '
+        "with the source's promoteId",
+        source: s.source,
+      );
+      scheduleMicrotask(() {
+        if (!_disposed) onError?.call(error);
+      });
+    }
     _useStates();
   }
+
+  /// The sources already told of for a state that names no feature.
+  final Set<String> _idless = {};
 
   /// Takes the states the app gave, those of its data the last word.
   void _useStates() {

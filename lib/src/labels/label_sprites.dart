@@ -45,6 +45,13 @@ sealed class LabelSprite {
 
   /// Evicted from the cache; its image is gone.
   bool dropped = false;
+
+  /// What its text is drawn in.
+  TextInk get ink => _drawnIn!;
+  TextInk? _drawnIn;
+
+  /// Draws it in [ink] from now on. False for one that has to be drawn anew.
+  bool recolour(TextInk ink) => false;
 }
 
 /// Text turned into an image, which can be cut into strips along a road.
@@ -130,16 +137,29 @@ final class RangeSprite extends GlyphSprite {
 final class GlyphSprite extends LabelSprite {
   GlyphSprite(
     this.shaped,
-    this.look,
+    this._look,
     super.width,
     super.height,
     super.textWidth,
     super.textHeight,
     super.fontSize,
-  ) : _fieldLook = FontLook(look.weight, look.italic);
+  ) : _fieldLook = FontLook(_look.weight, _look.italic);
 
   final ShapedText shaped;
-  final TextLook look;
+
+  /// How it is drawn, whose ink may change.
+  TextLook get look => _look;
+  TextLook _look;
+
+  @override
+  TextInk get ink => _look.ink;
+
+  @override
+  bool recolour(TextInk ink) {
+    _look = _look.inked(ink);
+    shared = null;
+    return true;
+  }
 
   final FontLook _fieldLook;
   FieldsState _fields = FieldsState.coming;
@@ -179,6 +199,9 @@ final class GlyphSprite extends LabelSprite {
   double get pixelH => height;
 }
 
+/// A text's colour, its halo's colour and width, and the halo's blur.
+typedef TextInk = (int color, int? halo, double haloWidth, double haloBlur);
+
 /// How one label's text is drawn.
 class TextLook {
   const TextLook({
@@ -203,6 +226,32 @@ class TextLook {
     this.vertical = false,
     this.lineShift,
   });
+
+  TextInk get ink => (color, halo, haloWidth, haloBlur);
+
+  /// This look in [ink].
+  TextLook inked(TextInk ink) => TextLook(
+    text: text,
+    fontSize: fontSize,
+    color: ink.$1,
+    halo: ink.$2,
+    haloWidth: ink.$3,
+    haloBlur: ink.$4,
+    weight: weight,
+    italic: italic,
+    letterSpacing: letterSpacing,
+    lineHeight: lineHeight,
+    align: align,
+    rightToLeft: rightToLeft,
+    road: road,
+    layoutWidth: layoutWidth,
+    fontFamily: fontFamily,
+    fontFamilyFallback: fontFamilyFallback,
+    fontStack: fontStack,
+    format: format,
+    vertical: vertical,
+    lineShift: lineShift,
+  );
 
   /// For a name along a line, as MapLibre shapes one: its anchor's
   /// alignment across and down, each -0.5, 0 or 0.5 of the text's box,
@@ -564,6 +613,16 @@ class LabelSprites {
   /// redrawn in the halo colour around itself, so the text is laid out a
   /// single time. Null while the glyph ranges it needs are on their way.
   LabelSprite? draw(
+    String key,
+    TextLook look, {
+    required double dpr,
+    required int pass,
+    ShapedText? shaped,
+  }) =>
+      _draw(key, look, dpr: dpr, pass: pass, shaped: shaped)
+        ?.._drawnIn = look.ink;
+
+  LabelSprite? _draw(
     String key,
     TextLook look, {
     required double dpr,

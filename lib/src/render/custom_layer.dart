@@ -77,6 +77,9 @@ class VmapCustomFrame {
     required this.sunDirection,
     required this.sunColor,
     required this.sunIntensity,
+    required this.sunLight,
+    required this.skyLight,
+    required this.groundLight,
     this._terrain,
     this.buildings = true,
   });
@@ -121,6 +124,14 @@ class VmapCustomFrame {
   final Vector3 sunDirection;
   final ui.Color sunColor;
   final double sunIntensity;
+
+  /// The light the map's buildings stand in, linear red, green and blue: what
+  /// the sun throws on a face square on to it, what comes from the sky on one
+  /// that looks up, and what the ground throws back on one that looks down.
+  ///
+  /// A colour, made linear and multiplied by these, looks as a building of
+  /// that colour does, by day and by night.
+  final Vector3 sunLight, skyLight, groundLight;
 
   /// How high the ground stands at [place] as it is drawn, in metres above
   /// the height the camera looks at. Zero on flat ground.
