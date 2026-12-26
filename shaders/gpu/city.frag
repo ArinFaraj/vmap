@@ -12,7 +12,8 @@ uniform LookInfo {
   vec4 sky_color;
   vec4 bounce_color;
   // The haze: its colour and strength, then where it starts and is whole, in
-  // camera distances, and how fast it thins with height.
+  // camera distances, how fast it thins with height, and how far off the last
+  // buildings stand, zero where all do.
   vec4 haze_color;
   vec4 haze;
   // From the near light map's place to the far one's: scale, move; w the
@@ -153,9 +154,9 @@ void main() {
       float bright = mix(0.36 * share * 0.6, glass * on * (0.2 + 0.7 * warm * warm), sharp) * top;
       lit += tone * bright * 1.1;
       // Street light on the lowest floors.
-      lit += look_info.window.rgb * vec3(0.9, 0.72, 0.5) * albedo * 0.3 * exp(-z / 9.0);
+      lit += look_info.window.rgb * vec3(0.95, 0.68, 0.42) * albedo * mix(0.1, 0.32, busy) * exp(-z / 8.0);
     } else {
-      lit *= mix(vec3(1.0), vec3(0.80, 0.87, 0.95), mix(0.36, glass, sharp) * top * 0.75);
+      lit *= mix(vec3(1.0), vec3(0.80, 0.87, 0.95), mix(0.36, glass, sharp) * top * 0.6);
     }
   }
   vec3 color = pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2));
