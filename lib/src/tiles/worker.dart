@@ -96,8 +96,8 @@ class TilePool {
   /// Takes the buildings of a tile sent without them.
   final TileLoaded? onBuildings;
 
-  /// Told each time the source could not start, or could not ask whether
-  /// what it remembers of the last run still holds.
+  /// Told each time the source could not start, or the server refused to say
+  /// whether what it remembers of the last run still holds.
   final void Function(Object error)? onStartFailed;
 
   static const int _perWorker = 6;
@@ -359,7 +359,7 @@ class TilePool {
     maxZoom = remembered;
     unawaited(
       read().catchError((Object e) {
-        if (!_closed) onStartFailed?.call(e);
+        if (!_closed && e is HttpFailure) onStartFailed?.call(e);
       }),
     );
   }
@@ -398,7 +398,7 @@ class TilePool {
       current = await fetched;
     } catch (e) {
       if (remembered == null) rethrow;
-      if (!_closed) onStartFailed?.call(e);
+      if (!_closed && e is HttpFailure) onStartFailed?.call(e);
     }
     if (_closed) return;
     if (current != null && current != remembered) {
@@ -699,12 +699,14 @@ class TilePool {
   /// The features of tile [id] within [radius] tile units of ([x], [y])
   /// that the style draws at [styleZoom], or with a [box] of half a width
   /// and half a height, those touching the box of that size around it.
+  /// [pixel] is as in [FindInTile.pixel].
   Future<List<TileHit>> query(
     TileId id,
     double x,
     double y,
     double radius,
     double styleZoom, {
+    double pixel = 0,
     (double, double)? box,
   }) async => switch (await _ask(
     (job) => FindInTile(
@@ -714,6 +716,7 @@ class TilePool {
       y: y,
       radius: radius,
       styleZoom: styleZoom,
+      pixel: pixel,
       box: box,
     ),
   )) {

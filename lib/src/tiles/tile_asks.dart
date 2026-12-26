@@ -34,13 +34,16 @@ class TileAsks {
     final source = _source;
     source.wantedNow.clear();
     source.wantedLater.clear();
+    source.standIns.clear();
     // A tile asked for now is here a moment later: while the camera moves,
     // the tiles the view will need by then go first, and those it will
     // have left by then after them.
     final soon = camera.soon;
     final arriving = soon == null ? null : _cover(soon, variableZoom);
     for (final id in missing) {
-      _wantInView(id, later: arriving != null && !arriving.contains(id));
+      if (!_wantInView(id, later: arriving != null && !arriving.contains(id))) {
+        _wantOver(id);
+      }
     }
     if (soon != null) {
       for (final id in arriving!) {
@@ -81,12 +84,28 @@ class TileAsks {
     }
   }
 
-  /// Asks for [id], a tile the view needs, unless it failed too lately.
-  void _wantInView(TileId id, {required bool later}) {
+  /// Asks for [id], a tile the view needs, and returns true unless it
+  /// failed too lately.
+  bool _wantInView(TileId id, {required bool later}) {
     if (_source.retries.resting(id, nowMs)) {
       _source.retrying = true;
-    } else {
-      _want(id, later: later);
+      return false;
+    }
+    _want(id, later: later);
+    return true;
+  }
+
+  /// Asks for the nearest tile over [id], which could not be had, that may
+  /// still be, to stand in for it, as MapLibre does: without a network, the
+  /// deepest tiles kept of a region draw the map past their zoom.
+  void _wantOver(TileId id) {
+    var over = id;
+    while (over.z > 0) {
+      over = over.parent;
+      final here = _source.tiles.containsKey(over);
+      if (!here && _source.retries.resting(over, nowMs)) continue;
+      if (!here) _source.standIns.add(over);
+      return _want(over);
     }
   }
 

@@ -47,6 +47,9 @@ VmapCustomFrame _frame(MapView view, {Terrain? terrain}) {
     sunDirection: Vector3(0, 0, 1),
     sunColor: const ui.Color(0xFFFFFFFF),
     sunIntensity: 0.5,
+    sunLight: Vector3.all(1),
+    skyLight: Vector3.all(0.4),
+    groundLight: Vector3.all(0.4),
   );
 }
 

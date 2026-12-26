@@ -25,7 +25,9 @@ class FeatureQueries {
 
   /// What the map shows at [point]: the features the style draws within
   /// [radius] logical pixels of it, topmost first. With [layers], only
-  /// what those style layers draw, ranked by them alone. It reads the tiles
+  /// what those style layers draw, ranked by them alone. A circle or a line
+  /// is there up to its drawn edge. Of one layer's, those the point is on
+  /// come before those near it. It reads the tiles
   /// again off the UI thread, so it answers a moment later.
   Future<List<VmapFeature>> featuresAt(
     LatLng point, {
@@ -39,32 +41,58 @@ class FeatureQueries {
     final wx = worldX(point.longitude);
     final wy = worldY(point.latitude);
     final styleZoom = camera.zoom - 1 + sheet.zoomOffset;
-    final found = <(int, VmapFeature)>[];
+    final found = <(int, double, VmapFeature)>[];
     await Future.wait([
       for (final (i, s) in List.of(_sources()).indexed)
         if (ranks == null || _draws(sheet, ranks, i))
           () async {
             final z = tileZoomAt(camera.zoom, s.pool.maxZoom);
             final n = 1 << z;
-            final x = (wx * n).floor().clamp(0, n - 1);
-            final y = (wy * n).floor().clamp(0, n - 1);
             final unit = tileExtent / (256.0 * math.pow(2, camera.zoom - z));
-            final hits = await s.pool.query(
-              TileId(z, x, y),
-              (wx * n - x) * tileExtent,
-              (wy * n - y) * tileExtent,
-              radius * unit,
-              styleZoom,
-            );
-            for (final hit in hits) {
-              final order = ranks == null ? hit.order : _topmost(hit, ranks);
-              if (order == null) continue;
-              found.add((order, _feature(s.def.name, TileId(z, x, y), hit)));
-            }
+            final tx = (wx * n).floor().clamp(0, n - 1);
+            final ty = (wy * n).floor().clamp(0, n - 1);
+            // A circle reaches over the edge of the tile its middle is in.
+            final reach = drawsCircles(sheet, i)
+                ? (radius + widestReach) * unit / tileExtent
+                : 0.0;
+            await Future.wait([
+              for (
+                var y = math.max(math.min((wy * n - reach).floor(), ty), 0);
+                y <= math.min(math.max((wy * n + reach).floor(), ty), n - 1);
+                y++
+              )
+                for (
+                  var x = math.min((wx * n - reach).floor(), tx);
+                  x <= math.max((wx * n + reach).floor(), tx);
+                  x++
+                )
+                  () async {
+                    final tile = TileId(z, x % n, y);
+                    final hits = await s.pool.query(
+                      tile,
+                      (wx * n - x) * tileExtent,
+                      (wy * n - y) * tileExtent,
+                      radius * unit,
+                      styleZoom,
+                      pixel: unit,
+                    );
+                    for (final hit in hits) {
+                      final order = ranks == null
+                          ? hit.order
+                          : _topmost(hit, ranks);
+                      if (order == null) continue;
+                      final feature = _feature(s.def.name, tile, hit);
+                      found.add((order, hit.past / unit, feature));
+                    }
+                  }(),
+            ]);
           }(),
     ]);
-    found.sort((a, b) => b.$1 - a.$1);
-    return [for (final f in found) f.$2];
+    found.sort((a, b) {
+      final byLayer = b.$1 - a.$1;
+      return byLayer != 0 ? byLayer : a.$2.compareTo(b.$2);
+    });
+    return [for (final f in found) f.$3];
   }
 
   /// Where each of [layers] draws in [sheet], counted from the bottom as
