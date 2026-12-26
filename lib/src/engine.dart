@@ -44,6 +44,7 @@ import 'style/transitions.dart';
 import 'style/style_model.dart';
 import 'tiles/built_tile.dart';
 import 'tiles/tiles.dart';
+import 'tiles/tile_workers.dart';
 import 'tiles/worker.dart';
 import 'platform.dart';
 import 'camera/mercator.dart';
@@ -273,6 +274,11 @@ class VmapEngine extends ChangeNotifier {
   }
 
   final List<TileSource> _sources = [];
+  late final TileWorkers _tileWorkers = TileWorkers(
+    _network.workers,
+    shared: _resources.shared.fetch,
+    script: workerScript,
+  );
   final List<RasterDrawing<RasterLayer>> _rasters = [];
   final VmapStats stats = VmapStats();
   final EvalContext _context = EvalContext();
@@ -354,6 +360,7 @@ class VmapEngine extends ChangeNotifier {
     _sheet = null;
     _rasterKey = null;
     _resources.forgetSprites();
+    _tileWorkers.forget();
     _loadStyle();
   }
 
@@ -656,8 +663,7 @@ class VmapEngine extends ChangeNotifier {
             _tilesFailed(_startError(def, e));
             if (!_disposed) notifyListeners();
           },
-          script: workerScript,
-          shared: _resources.shared.fetch,
+          workers: _tileWorkers,
           fonts: _resources.fontBytes,
           families: _resources.families,
           gpu: _renderer != null,
@@ -995,6 +1001,7 @@ class VmapEngine extends ChangeNotifier {
       s.dispose();
     }
     _sources.clear();
+    _tileWorkers.close();
     _labels
       ..clear()
       ..glyphs.disposePages();
