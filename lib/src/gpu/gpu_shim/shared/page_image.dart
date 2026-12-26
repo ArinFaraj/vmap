@@ -27,6 +27,11 @@ final class PageKept extends PageImage {
   const PageKept();
 }
 
+/// Whether the first map's frames are to wait for Flutter's own, as they do
+/// under widgets that follow the map. Told before the host makes its context,
+/// which then draws where such frames cost least.
+bool pageFramesWait = false;
+
 /// How a GPU host puts its textures, of type [T], in the page it runs in.
 abstract interface class PageHost<T> {
   /// Copies [texture] into the context's canvas and hands that over as an
@@ -36,10 +41,15 @@ abstract interface class PageHost<T> {
   PageBitmap bitmap(T texture);
 
   /// Hands a frame of [shower], the map drawing it, over for the page to
-  /// show: [whole] when [texture] is all of the frame. Where the host's
+  /// show: [whole] when [texture] is all of the frame and shows at once. Where the host's
   /// canvas is a page element, a whole frame of the only map showing in
   /// the page is left in it, which costs no copy; any other is a bitmap.
   PageImage frame(T texture, {required Object shower, required bool whole});
+
+  /// Says [shower] may show frames in the page from now on, and draws one
+  /// more when [again] is called: the one it shows may be in a canvas another
+  /// is about to draw in.
+  void joins(Object shower, void Function() again);
 
   /// Says [shower] shows no more frames in the page.
   void left(Object shower);

@@ -9,15 +9,19 @@ extension type _Canvas._(JSObject _) implements JSObject {
 
 /// The canvas the context draws in, and how a frame in it reaches the page.
 ///
-/// `transferToImageBitmap` hands Chromium's canvas over for nothing, so
-/// there the canvas is off the page and a frame leaves it as a bitmap. The
-/// same call costs Firefox 6 to 26 ms a frame and Safari 1.6, so there the
-/// canvas is a page element, which shows a frame left in it with no copy.
+/// A page element shows a frame left in it with no copy, and needs no second
+/// buffer of the screen's size. A frame that is to wait for Flutter's own
+/// leaves as a bitmap: `transferToImageBitmap` hands the canvas of Chromium
+/// over without a copy when it is off the page, so there a map under widgets
+/// draws in one. The same call costs Firefox 6 to 26 ms a frame and Safari
+/// 1.6, which show Flutter's frame at once and never wait.
 sealed class _Presenter {
-  factory _Presenter() =>
-      ui_web.browser.browserEngine == ui_web.BrowserEngine.blink
-      ? _OffscreenPresenter()
-      : _ElementPresenter();
+  factory _Presenter() {
+    if (ui_web.browser.browserEngine != ui_web.BrowserEngine.blink) {
+      return _ElementPresenter();
+    }
+    return pageFramesWait ? _OffscreenPresenter() : _PagePresenter();
+  }
 
   _Presenter._();
 
@@ -52,17 +56,18 @@ sealed class _Presenter {
     required bool whole,
   }) => PageBitmap(bitmapOf(context, texture));
 
+  /// [shower] may show frames from now on, and draws one more when [again]
+  /// is called.
+  void join(Object shower, void Function() again) {}
+
   /// [shower] shows no more frames.
   void forget(Object shower) {}
 }
 
-/// A canvas off the page. A frame drawn whole from a clear and shown once
-/// is drawn in the canvas itself, which a bitmap then takes the buffer of:
-/// the copy from a texture into the canvas is saved.
-final class _OffscreenPresenter extends _Presenter {
-  _OffscreenPresenter() : super._();
-
-  final web.OffscreenCanvas _offscreen = web.OffscreenCanvas(1, 1);
+/// A canvas a frame drawn whole from a clear and shown once is drawn in
+/// itself: the copy from a texture into the canvas is saved.
+sealed class _FramePresenter extends _Presenter {
+  _FramePresenter() : super._();
 
   /// The frame whose pixels are in the canvas and not in its own texture,
   /// and the depth texture the canvas's depth and stencil stand for.
@@ -90,9 +95,6 @@ final class _OffscreenPresenter extends _Presenter {
   }
 
   @override
-  _Canvas get canvas => _Canvas._(_offscreen);
-
-  @override
   bool get framesInCanvas => true;
 
   @override
@@ -114,10 +116,8 @@ final class _OffscreenPresenter extends _Presenter {
       spill(context);
       _held = texture;
       _heldDepth = depth;
-      if (_offscreen.width != texture.width) _offscreen.width = texture.width;
-      if (_offscreen.height != texture.height) {
-        _offscreen.height = texture.height;
-      }
+      if (canvas.width != texture.width) canvas.width = texture.width;
+      if (canvas.height != texture.height) canvas.height = texture.height;
     }
   }
 
@@ -188,13 +188,9 @@ final class _OffscreenPresenter extends _Presenter {
     gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, null);
   }
 
-  /// A frame the canvas holds leaves as the canvas's own buffer.
-  @override
-  web.ImageBitmap bitmapOf(WebGlContext context, Texture texture) {
-    if (!holds(texture)) {
-      context._blitTextureToCanvas(texture);
-      return _offscreen.transferToImageBitmap();
-    }
+  /// Leaves [texture]'s frame in the canvas for the browser to take.
+  void _finish(WebGlContext context, Texture texture) {
+    if (!holds(texture)) return context._blitTextureToCanvas(texture);
     context._leavePass();
     _held = null;
     _heldDepth = null;
@@ -207,7 +203,88 @@ final class _OffscreenPresenter extends _Presenter {
           web.WebGL2RenderingContext.STENCIL.toJS,
         ].toJS,
       );
+  }
+}
+
+/// A canvas off the page, which hands its own buffer over as a bitmap.
+final class _OffscreenPresenter extends _FramePresenter {
+  final web.OffscreenCanvas _offscreen = web.OffscreenCanvas(1, 1);
+
+  @override
+  _Canvas get canvas => _Canvas._(_offscreen);
+
+  @override
+  web.ImageBitmap bitmapOf(WebGlContext context, Texture texture) {
+    _finish(context, texture);
     return _offscreen.transferToImageBitmap();
+  }
+}
+
+/// A page element that shows the frames of the only map there. Any other
+/// frame is copied out of it.
+final class _PagePresenter extends _FramePresenter {
+  final web.HTMLCanvasElement _element = web.HTMLCanvasElement();
+  final _Copy _copy = _Copy();
+
+  /// The maps there are, and what has each draw a frame again.
+  final Map<Object, void Function()> _maps = {};
+
+  @override
+  _Canvas get canvas => _Canvas._(_element);
+
+  @override
+  web.ImageBitmap bitmapOf(WebGlContext context, Texture texture) {
+    _finish(context, texture);
+    return _copy.of(_element);
+  }
+
+  @override
+  PageImage frame(
+    WebGlContext context,
+    Texture texture,
+    Object shower, {
+    required bool whole,
+  }) {
+    if (!whole || _maps.length > 1) {
+      return super.frame(context, texture, shower, whole: whole);
+    }
+    _finish(context, texture);
+    _copy.drop();
+    return PageCanvas(_element);
+  }
+
+  /// The map alone until now shows its last frame in the canvas, which the
+  /// new one's frames go through, so it draws that again as a bitmap.
+  @override
+  void join(Object shower, void Function() again) {
+    if (_maps.length == 1) _maps.values.single();
+    _maps[shower] = again;
+  }
+
+  @override
+  void forget(Object shower) => _maps.remove(shower);
+}
+
+/// Takes a bitmap from a page element, which hands none over itself.
+class _Copy {
+  web.OffscreenCanvas? _canvas;
+
+  web.ImageBitmap of(web.HTMLCanvasElement element) {
+    final copy = _canvas ??= web.OffscreenCanvas(1, 1);
+    if (copy.width != element.width) copy.width = element.width;
+    if (copy.height != element.height) copy.height = element.height;
+    final context2d =
+        copy.getContext('2d')! as web.OffscreenCanvasRenderingContext2D;
+    context2d.drawImage(element, 0, 0);
+    return copy.transferToImageBitmap();
+  }
+
+  /// Gives its memory back now, not when the browser next collects garbage.
+  void drop() {
+    _canvas
+      ?..width = 0
+      ..height = 0;
+    _canvas = null;
   }
 }
 
@@ -218,7 +295,7 @@ final class _ElementPresenter extends _Presenter {
   _ElementPresenter() : super._();
 
   final web.HTMLCanvasElement _element = web.HTMLCanvasElement();
-  web.OffscreenCanvas? _copy;
+  final _Copy _copy = _Copy();
 
   /// The maps showing frames in the page. The canvas is one element, which
   /// only a map alone there can show.
@@ -231,17 +308,10 @@ final class _ElementPresenter extends _Presenter {
   @override
   _Canvas get canvas => _Canvas._(_element);
 
-  /// A page element hands no bitmap over, so one is taken from a copy.
   @override
   web.ImageBitmap bitmapOf(WebGlContext context, Texture texture) {
     context._blitTextureToCanvas(texture);
-    final copy = _copy ??= web.OffscreenCanvas(1, 1);
-    if (copy.width != _element.width) copy.width = _element.width;
-    if (copy.height != _element.height) copy.height = _element.height;
-    final context2d =
-        copy.getContext('2d')! as web.OffscreenCanvasRenderingContext2D;
-    context2d.drawImage(_element, 0, 0);
-    final bitmap = copy.transferToImageBitmap();
+    final bitmap = _copy.of(_element);
     final left = _left?.target;
     if (left == null || identical(left, texture)) {
       _left = null;

@@ -52,6 +52,9 @@ class FramePlanes {
   /// the bitmap is shown.
   void Function(int index, GpuPlane plane)? onHand;
 
+  /// Whether the page shows a frame later than it is handed it.
+  bool waits = false;
+
   /// Whether the page takes a frame of this many GPU images. One it does
   /// not take is dropped whole, and the page keeps the one it shows.
   bool Function(int images)? takes;

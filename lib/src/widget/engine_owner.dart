@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../engine.dart';
 import '../engine_options.dart';
 import '../errors.dart';
+import '../gpu/gpu_shim/shared/page_image.dart' show pageFramesWait;
 import '../options.dart';
 import 'marker.dart';
 
@@ -53,6 +54,7 @@ class VmapEngineOwner with WidgetsBindingObserver {
     List<VmapMarker> markers,
   ) {
     _app = app;
+    pageFramesWait = markers.isNotEmpty;
     _config = app == null ? options.config : null;
     _made = app == null
         ? (VmapEngine.withOptions(options)..onError = _onError)

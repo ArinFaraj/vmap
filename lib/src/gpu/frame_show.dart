@@ -102,7 +102,7 @@ class FrameShow {
     final warp = warps ? frame.warp : null;
     if (planes != null) {
       if (planes.takes?.call(all.length) ?? true) {
-        _hand(planes, images, warp, whole: all.length == 1);
+        _hand(planes, images, warp, whole: all.length == 1 && !planes.waits);
       }
     } else {
       if (frame.copies) _copy(frame, images);
@@ -114,7 +114,7 @@ class FrameShow {
   /// Hands [planes] each of [images] as the backend takes it out of its
   /// texture now, each shown before the next is taken: Safari blanks a
   /// bitmap whose canvas is drawn into again before it is shown. With
-  /// [whole] they are all of the frame. An image shown again stays as the
+  /// [whole] they are all of the frame, and show at once. An image shown again stays as the
   /// page has it.
   void _hand(
     FramePlanes planes,
