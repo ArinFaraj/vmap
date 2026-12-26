@@ -373,6 +373,11 @@ class GpuMap extends MapRenderer {
       whole: f.oneImage && !(f.planes?.waits ?? true),
     );
     if (_frame >= 2 && !_warm) _warmUp(device);
+    if ((kIsWeb || _frame >= 2) &&
+        sheet.sky != null &&
+        sheet.projection.globeAt(0) > 0) {
+      p.makeAir();
+    }
     if (_frame >= 3 && f.labelsVisible) sdf.build();
     final again = _frames.showAgain(view, _frame, planes: f.planes != null);
     if (_effects == VmapEffects.auto && city.mapped) _slow.count(late: again);
@@ -651,10 +656,6 @@ class GpuMap extends MapRenderer {
   /// its result, so the frames' schedule in [_paint] finds them made.
   void _startPipelines(GpuDevice device, SdfTextGpu sdf) {
     device.pipelines.makeAll();
-    if (_in?.sheet case final sheet?
-        when sheet.sky != null && sheet.projection.globeAt(0) > 0) {
-      device.pipelines.makeAir();
-    }
     if (_in?.labelsVisible ?? false) sdf.start();
   }
 
