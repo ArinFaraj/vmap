@@ -78,7 +78,10 @@ void main() {
 
   test("a fill's vertices at the poles have codes of their own", () {
     final sheet = _sheet([
-      {'type': 'fill'},
+      {
+        'type': 'fill',
+        'paint': {'fill-antialias': false},
+      },
     ]);
     final corners = Float64List.fromList([
       0, 0, 4096, 0, 4096, 4096, 0, 4096, //
