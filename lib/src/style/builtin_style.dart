@@ -5,7 +5,7 @@ import 'hills.dart';
 import 'look.dart';
 import 'palette.dart';
 import 'sign_shapes.dart';
-import 'style_model.dart' show SymbolLayer;
+import 'style_model.dart' show FillLayer, SymbolLayer;
 
 /// The package's own style as a MapLibre style document, for tiles in the
 /// OpenMapTiles schema.
@@ -50,6 +50,7 @@ Map<String, Object?> builtInStyle(
     Object? filter,
     double? minZoom,
     Object? opacity,
+    Object? edge,
   }) {
     layers.add({
       'id': id,
@@ -58,6 +59,7 @@ Map<String, Object?> builtInStyle(
       'source-layer': sourceLayer,
       'minzoom': ?minZoom,
       'filter': ?filter,
+      if (edge != null) 'metadata': {FillLayer.edgeKey: edge},
       'paint': {'fill-color': tone(color), 'fill-opacity': ?opacity},
     });
   }
@@ -227,6 +229,11 @@ Map<String, Object?> builtInStyle(
       13.8,
       1,
     ],
+    edge: _blend(
+      palette.building,
+      Color(tones[night ? Tone.labelPrimary : Tone.labelRoad]),
+      night ? 0.2 : 0.28,
+    ),
   );
 
   const ramp = ['==', 'ramp', 1];

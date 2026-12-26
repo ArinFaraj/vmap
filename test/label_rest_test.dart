@@ -64,6 +64,19 @@ final _sheet = StyleSheet.compile({
         ],
       },
     },
+    {
+      'id': 'about',
+      'type': 'symbol',
+      'source': 'places',
+      'source-layer': 'place',
+      'layout': {
+        'text-field': ['get', 'name'],
+        'text-size': 14,
+        'text-variable-anchor': ['top', 'left', 'right', 'bottom'],
+        'text-radial-offset': 1,
+        'text-justify': 'auto',
+      },
+    },
   ],
 });
 
@@ -151,6 +164,29 @@ void main() {
     }
     expect(pending, isFalse);
     expect(engine.placedKeys, isNotEmpty);
+  });
+
+  test('names flush with their points in a crowd come to rest', () async {
+    for (var seed = 0; seed < 3; seed++) {
+      final random = math.Random(seed);
+      final engine = _engine();
+      final places = [
+        for (var i = 0; i < 150; i++)
+          _place(
+            'n$i',
+            400 * random.nextDouble(),
+            400 * random.nextDouble(),
+            text: '${'il' * random.nextInt(8)} ${'MW' * random.nextInt(4)} $i',
+            layer: 3,
+          ),
+      ];
+      var pending = true;
+      for (var frame = 0; pending && frame < 200; frame++) {
+        pending = _paint(engine, places);
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(pending, isFalse, reason: 'crowd $seed');
+    }
   });
 
   test('on a moving map a label that just came stays a second', () async {
