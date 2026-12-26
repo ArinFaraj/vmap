@@ -120,6 +120,7 @@ class GpuMap extends MapRenderer {
   Future<void> _load() async {
     final context = _context = gpu.gpuContext;
     gpu.onGpuLost(context, _takenBack);
+    gpu.gpuHost.page?.joins(_frames.shown, () => onNeedsFrame?.call());
     try {
       final library = await gpu.loadShaderLibraryAsync(_bundle);
       if (!identical(context, _context) || _disposed) return;

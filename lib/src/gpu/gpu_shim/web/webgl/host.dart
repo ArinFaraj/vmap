@@ -59,6 +59,10 @@ final class _WebGlPage implements PageHost<Texture> {
   );
 
   @override
+  void joins(Object shower, void Function() again) =>
+      webGlContext._presenter.join(shower, again);
+
+  @override
   void left(Object shower) => webGlContext._presenter.forget(shower);
 
   @override
