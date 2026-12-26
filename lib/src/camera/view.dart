@@ -638,7 +638,7 @@ class MapView {
     final r = roll * math.pi / 180;
     final zfov =
         fov * (math.cos(r).abs() * height + math.sin(r).abs() * width) / height;
-    final above = zfov * (0.5 + offsetY / height);
+    final above = math.min(zfov * (0.5 + offsetY / height), math.pi / 2);
     final horizon = _sy - horizonY;
     final horizonAngle = math.atan(horizon / d);
     const least = (90 - 89.25) * math.pi / 180;
