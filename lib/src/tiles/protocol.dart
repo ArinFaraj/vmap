@@ -154,6 +154,7 @@ sealed class WorkerRequest {
         radius: number(7),
         styleZoom: number(8),
         box: wire[9] == null ? null : (number(9), number(10)),
+        pixel: number(11),
       ),
       'cluster' => AskCluster(
         job,
@@ -293,6 +294,7 @@ final class FindInTile extends WorkerRequest {
     required this.y,
     required this.radius,
     required this.styleZoom,
+    this.pixel = 0,
     this.box,
   });
 
@@ -303,6 +305,10 @@ final class FindInTile extends WorkerRequest {
   final double y;
   final double radius;
   final double styleZoom;
+
+  /// The tile units a logical pixel spans, for circles and lines to be found
+  /// by their size, or 0.
+  final double pixel;
 
   /// Half the width and half the height of the box, in tile units, when
   /// the features touching it are wanted instead of those near the point.
@@ -321,6 +327,7 @@ final class FindInTile extends WorkerRequest {
     styleZoom,
     box?.$1,
     box?.$2,
+    pixel,
   ];
 }
 
@@ -565,6 +572,7 @@ class TileHit {
     required this.layers,
     required this.properties,
     this.rings = const [],
+    this.past = 0,
   });
 
   factory TileHit.fromWire(List<Object?> wire) => TileHit(
@@ -574,6 +582,7 @@ class TileHit {
     layers: (wire[3]! as List).cast<String>(),
     properties: (wire[4]! as Map).cast<String, Object?>(),
     rings: (wire[5]! as List).cast<Float64List>(),
+    past: (wire[6]! as num).toDouble(),
   );
 
   /// The highest place among the style layers drawing it, for putting the
@@ -594,6 +603,10 @@ class TileHit {
   /// tile is 4096 across.
   final List<Float64List> rings;
 
+  /// How far the place asked about is past its edge, in the same units, and
+  /// 0 on it.
+  final double past;
+
   List<Object?> toWire() => [
     order,
     sourceLayer,
@@ -601,5 +614,6 @@ class TileHit {
     layers,
     properties,
     rings,
+    past,
   ];
 }
