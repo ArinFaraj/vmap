@@ -4,7 +4,8 @@ import 'dart:ui' show Color;
 import 'hills.dart';
 import 'look.dart';
 import 'palette.dart';
-import 'style_model.dart' show SymbolLayer;
+import 'sign_shapes.dart';
+import 'style_model.dart' show FillLayer, SymbolLayer;
 
 /// The package's own style as a MapLibre style document, for tiles in the
 /// OpenMapTiles schema.
@@ -49,6 +50,7 @@ Map<String, Object?> builtInStyle(
     Object? filter,
     double? minZoom,
     Object? opacity,
+    Object? edge,
   }) {
     layers.add({
       'id': id,
@@ -57,6 +59,7 @@ Map<String, Object?> builtInStyle(
       'source-layer': sourceLayer,
       'minzoom': ?minZoom,
       'filter': ?filter,
+      if (edge != null) 'metadata': {FillLayer.edgeKey: edge},
       'paint': {'fill-color': tone(color), 'fill-opacity': ?opacity},
     });
   }
@@ -226,6 +229,11 @@ Map<String, Object?> builtInStyle(
       13.8,
       1,
     ],
+    edge: _blend(
+      palette.building,
+      Color(tones[night ? Tone.labelPrimary : Tone.labelRoad]),
+      night ? 0.2 : 0.28,
+    ),
   );
 
   const ramp = ['==', 'ramp', 1];
@@ -440,6 +448,7 @@ Map<String, Object?> builtInStyle(
     double spacing = 0,
     double maxWidth = 9,
     Object? icon,
+    Object? iconColor,
     Object? order,
     Object? text,
   }) {
@@ -464,16 +473,30 @@ Map<String, Object?> builtInStyle(
         'symbol-sort-key': order ?? _rank,
         if (uppercase) 'text-transform': 'uppercase',
         if (icon != null) ...{
-          'icon-image': icon,
-          'text-anchor': 'top',
-          'text-offset': [0, 0.6],
+          'icon-image': [
+            'coalesce',
+            ['image', icon],
+            [
+              'image',
+              ['get', 'subclass'],
+            ],
+          ],
+          'text-variable-anchor': ['top', 'left', 'right', 'bottom'],
+          'text-radial-offset': 1.05,
+          'text-justify': 'auto',
           'text-optional': true,
+          'icon-padding': 0,
         },
       },
       'paint': {
         'text-color': color is int ? tone(color) : color,
         'text-halo-color': tone(Tone.halo),
         'text-halo-width': 1.5,
+        if (icon != null) ...{
+          'icon-color': iconColor,
+          'icon-halo-color': tone(Tone.halo),
+          'icon-halo-width': 1.25,
+        },
       },
     });
   }
@@ -515,9 +538,110 @@ Map<String, Object?> builtInStyle(
     ['in', 'class', ...classes],
   ];
 
-  String kind(String hue) =>
-      _blend(palette.labelSecondary, _colour(hue), night ? 0.45 : 0.6);
-  final transit = kind(night ? '#7fb2ff' : '#2b62c9');
+  // Names are quieter than the icons they belong to.
+  String kind(String hue, {bool icon = false}) => _blend(
+    palette.labelSecondary,
+    _colour(hue),
+    (night ? 0.45 : 0.6) + (icon ? 0.25 : 0),
+  );
+  final (blue, green, violet, red, orange) = night
+      ? ('#7fb2ff', '#6fcf97', '#c9a2ff', '#ff9a94', '#ffb877')
+      : ('#2b62c9', '#1f7a43', '#7a3fae', '#c23a36', '#b5561c');
+  Object byKind({bool icon = false}) => [
+    'match',
+    ['get', 'class'],
+    ['railway', 'bus', 'aerialway', 'ferry_terminal', 'harbor'],
+    kind(blue, icon: icon),
+    [
+      'park',
+      'garden',
+      'golf',
+      'zoo',
+      'cemetery',
+      'campsite',
+      'pitch',
+      'playground',
+    ],
+    kind(green, icon: icon),
+    [
+      'attraction',
+      'museum',
+      'castle',
+      'monument',
+      'theatre',
+      'art_gallery',
+      'cinema',
+      'music',
+      'stadium',
+    ],
+    kind(violet, icon: icon),
+    ['hospital', 'pharmacy', 'doctors'],
+    kind(red, icon: icon),
+    ['restaurant', 'fast_food', 'cafe', 'bar', 'beer', 'bakery', 'ice_cream'],
+    kind(orange, icon: icon),
+    tone(Tone.labelSecondary),
+  ];
+  // Below every name, so a sign takes only the room they leave.
+  layers.add({
+    'id': 'road-sign',
+    'type': 'symbol',
+    'source': 'openmaptiles',
+    'source-layer': 'transportation_name',
+    'minzoom': 7,
+    'filter': [
+      'all',
+      ['has', 'ref'],
+      [
+        '<=',
+        ['get', 'ref_length'],
+        6,
+      ],
+      [
+        'step',
+        ['zoom'],
+        _is('class', const ['motorway']),
+        8,
+        _is('class', const ['motorway', 'trunk']),
+        11,
+        _is('class', const ['motorway', 'trunk', 'primary']),
+      ],
+    ],
+    'layout': {
+      'symbol-placement': 'line',
+      // Often enough to find room between names; one number is kept from
+      // itself on the screen besides.
+      'symbol-spacing': 100,
+      'symbol-sort-key': [
+        'match',
+        ['get', 'class'],
+        'motorway',
+        0,
+        'trunk',
+        1,
+        2,
+      ],
+      'text-field': ['get', 'ref'],
+      'text-font': ['Semibold'],
+      'text-size': 10.5,
+      'text-rotation-alignment': 'viewport',
+      'text-pitch-alignment': 'viewport',
+      'icon-image': SignShapes.road,
+      'icon-rotation-alignment': 'viewport',
+      'icon-pitch-alignment': 'viewport',
+      'icon-text-fit': 'both',
+      'icon-text-fit-padding': [0, 4, 0, 4],
+      'icon-padding': 6,
+    },
+    'paint': {
+      'text-color': _sign(night ? _nightSigns(tones) : _daySigns(tones), 0),
+      'icon-color': _sign(night ? _nightSigns(tones) : _daySigns(tones), 1),
+      'icon-halo-color': _sign(
+        night ? _nightSigns(tones) : _daySigns(tones),
+        2,
+      ),
+      'icon-halo-width': 1,
+    },
+  });
   label(
     'poi',
     'poi',
@@ -559,40 +683,8 @@ Map<String, Object?> builtInStyle(
       ],
     ],
     size: 11.5,
-    color: [
-      'match',
-      ['get', 'class'],
-      ['railway', 'bus', 'aerialway', 'ferry_terminal', 'harbor'],
-      transit,
-      [
-        'park',
-        'garden',
-        'golf',
-        'zoo',
-        'cemetery',
-        'campsite',
-        'pitch',
-        'playground',
-      ],
-      kind(night ? '#6fcf97' : '#1f7a43'),
-      [
-        'attraction',
-        'museum',
-        'castle',
-        'monument',
-        'theatre',
-        'art_gallery',
-        'cinema',
-        'music',
-        'stadium',
-      ],
-      kind(night ? '#c9a2ff' : '#7a3fae'),
-      ['hospital', 'pharmacy', 'doctors'],
-      kind(night ? '#ff9a94' : '#c23a36'),
-      ['restaurant', 'fast_food', 'cafe', 'bar', 'beer', 'bakery', 'ice_cream'],
-      kind(night ? '#ffb877' : '#b5561c'),
-      tone(Tone.labelSecondary),
-    ],
+    color: byKind(),
+    iconColor: byKind(icon: true),
     minZoom: 14.5,
     maxWidth: 8,
     icon: ['get', 'class'],
@@ -623,7 +715,9 @@ Map<String, Object?> builtInStyle(
       ],
     ],
     size: 12,
-    color: transit,
+    color: kind(blue),
+    icon: 'airport',
+    iconColor: kind(blue, icon: true),
     minZoom: 9,
     maxZoom: 15.5,
   );
@@ -892,6 +986,7 @@ Map<String, Object?> builtInStyle(
             'fog-ground-blend': 0.4,
             'atmosphere-blend': _air,
           },
+    'sprite': builtInSigns,
     'sources': {
       'openmaptiles': {'type': 'vector', 'url': tileJsonUrl},
       if (hills != null) 'heights': hills.source,
@@ -933,6 +1028,40 @@ List<(int, String)> _walls(Color building, bool night) {
       ),
   ];
 }
+
+/// The ink, plate and edge of the signs of motorways, trunk roads and the
+/// rest, in the colours the roads have.
+List<List<String>> _daySigns(List<int> tones) => [
+  for (final (plate, edge) in [
+    (tones[Tone.motorway], tones[Tone.motorwayCasing]),
+    (tones[Tone.trunk], tones[Tone.trunkCasing]),
+    (tones[Tone.road], tones[Tone.casing]),
+  ])
+    [
+      _blend(Color(tones[Tone.labelPrimary]), Color(edge), 0.1),
+      _blend(Color(plate), Color(plate), 0),
+      _blend(Color(edge), Color(tones[Tone.labelRoad]), 0.25),
+    ],
+];
+
+List<List<String>> _nightSigns(List<int> tones) => [
+  for (final road in [Tone.motorway, Tone.trunk, Tone.roadMajor])
+    [
+      _blend(Color(tones[road]), Color(tones[Tone.labelPrimary]), 0.45),
+      _blend(Color(tones[Tone.halo]), Color(tones[road]), 0.16),
+      _blend(Color(tones[Tone.halo]), Color(tones[road]), 0.75),
+    ],
+];
+
+Object _sign(List<List<String>> signs, int part) => [
+  'match',
+  ['get', 'class'],
+  'motorway',
+  signs[0][part],
+  'trunk',
+  signs[1][part],
+  signs[2][part],
+];
 
 const _snow = Color(0xFFF4FAFF);
 const _moonlit = Color(0xFF5F7DB0);

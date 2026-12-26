@@ -551,15 +551,16 @@ class SdfTextGpu implements SdfText {
     double ky,
     double dx,
     double dy,
-    double opacity,
-  ) {
+    double opacity, {
+    SdfLook? look,
+  }) {
     final sprites = _device.sprites;
     if (sprites.texture == null || sprites.image == null) return false;
     const kind = SdfBlock.stands + SdfBlock.isIcon;
-    final look = _iconLook(source, clip, true);
+    final shown = _shownIcon(look, source, clip, true);
     final n = _queue(
       null,
-      look,
+      shown,
       layer,
       true,
       x,
@@ -613,6 +614,20 @@ class SdfTextGpu implements SdfText {
     _drop();
     return false;
   }
+
+  /// How the picture in [source] looks: a distance field as [look] has it.
+  SdfLook _shownIcon(
+    SdfLook? look,
+    ui.Rect source,
+    ui.Rect clip,
+    bool linear,
+  ) => look == null
+      ? _iconLook(source, clip, linear)
+      : look.at((
+          source,
+          clip,
+          linear,
+        ), () => _iconPlace(source, clip, 1, linear));
 
   SdfLook _iconLook(ui.Rect source, ui.Rect clip, bool linear) =>
       _iconLooks[(source, clip, linear)] ??= SdfLook(
@@ -717,13 +732,7 @@ class SdfTextGpu implements SdfText {
   }) {
     final sprites = _device.sprites;
     if (sprites.texture == null || sprites.image == null) return false;
-    final shown = look == null
-        ? _iconLook(source, clip, linear)
-        : look.at((
-            source,
-            clip,
-            linear,
-          ), () => _iconPlace(source, clip, 1, linear));
+    final shown = _shownIcon(look, source, clip, linear);
     final n = _queue(
       null,
       shown,

@@ -472,6 +472,10 @@ class VectorLayers {
       '$prefix-pattern',
     ]);
     final image = paint['$prefix-pattern'];
+    final edge = switch (layer.raw['metadata']) {
+      final Map metadata => metadata[FillLayer.edgeKey],
+      _ => null,
+    };
     shape.write(jsonText(['f', image != null]));
     layers.add(
       FillLayer(
@@ -495,7 +499,7 @@ class VectorLayers {
                 paint['fill-antialias'] != false &&
                 (image != null || paint['fill-outline-color'] == null)
             ? (image == null
-                  ? exprOr(color, '#000000')
+                  ? exprOr(edge ?? color, '#000000')
                   : compileExpr('#ffffff'))
             : null,
         perFeature: names.isNotEmpty,
@@ -554,8 +558,8 @@ class VectorLayers {
         ),
       );
     }
-    final edge = paint['fill-outline-color'];
-    if (edge == null || image != null || paint['fill-antialias'] == false) {
+    final outline = paint['fill-outline-color'];
+    if (outline == null || image != null || paint['fill-antialias'] == false) {
       return;
     }
     final edgeNames = readsOf(paint, const [
@@ -570,7 +574,7 @@ class VectorLayers {
         bucket: _bucket(vector, BucketKind.line, edgeNames, outline: true),
         minZoom: layer.minZoom,
         maxZoom: layer.maxZoom,
-        color: compileExpr(edge),
+        color: compileExpr(outline),
         opacity: compileExpr(opacity),
         width: (_) => 1,
         perFeature: edgeNames.isNotEmpty,

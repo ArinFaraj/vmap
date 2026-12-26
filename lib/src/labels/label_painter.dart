@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import '../style/expr.dart';
 import 'icon_stretch.dart';
+import 'label_sprites.dart' show TextInk;
 import 'label_style.dart';
 import 'label_state.dart';
 import 'label_view.dart';
@@ -53,17 +54,7 @@ class LabelPainter {
       TileLabel(:final tile) => tile.layer,
       _ => -1,
     };
-    final tinted = icon.sdf && symbol != null && tint != null;
-    var color = 0xFFFFFFFF, haloWidth = 0.0, haloBlur = 0.0;
-    int? halo;
-    if (tinted) {
-      haloWidth = (asNumber(symbol.iconHaloWidth?.call(tint)) ?? 0).toDouble();
-      halo = haloWidth > 0
-          ? Rgba.of(symbol.iconHaloColor?.call(tint))?.toArgb()
-          : null;
-      haloBlur = (asNumber(symbol.iconHaloBlur?.call(tint)) ?? 0).toDouble();
-      color = (Rgba.of(symbol.iconColor(tint)) ?? Rgba.black).toArgb();
-    }
+    final tones = _tones(icon, symbol, tint);
     final single = pieces.length == 1;
     for (final (from, to) in pieces) {
       if (from.width <= 0 || from.height <= 0) continue;
@@ -92,13 +83,13 @@ class LabelPainter {
             ? null
             : st.iconOnGround
             ? SdfLook(
-                SdfLook.rgba(color, 1),
-                halo == null ? null : SdfLook.rgba(halo, 1),
-                haloWidth,
-                haloBlur,
+                SdfLook.rgba(tones.$1, 1),
+                tones.$2 == null ? null : SdfLook.rgba(tones.$2!, 1),
+                tones.$3,
+                tones.$4,
                 st.iconScale,
               )
-            : _tinted(color, halo, haloWidth, haloBlur, st.iconScale / kx),
+            : _tinted(tones, st.iconScale / kx),
         layer: layer,
         opacity: st.opacity * st.iconOpacity,
       )) {
@@ -153,20 +144,30 @@ class LabelPainter {
   }
 
   final Expando<ui.Rect> _padded = Expando();
-  final Map<(int, int?, double, double, double), SdfLook> _tints = {};
+  final Map<(TextInk, double), SdfLook> _tints = {};
 
-  /// How a distance field icon looks, one object for all that look the same.
-  /// A texel of it is drawn [grown] times smaller than its field's pixel.
-  SdfLook _tinted(
-    int color,
-    int? halo,
-    double haloWidth,
-    double haloBlur,
-    double grown,
-  ) {
+  /// What [symbol] colours a distance field [icon] with, read in [tint].
+  TextInk _tones(SpriteImage icon, SymbolLayer? symbol, EvalContext? tint) {
+    if (!icon.sdf || symbol == null || tint == null) {
+      return (0xFFFFFFFF, null, 0, 0);
+    }
+    final width = (asNumber(symbol.iconHaloWidth?.call(tint)) ?? 0).toDouble();
+    return (
+      (Rgba.of(symbol.iconColor(tint)) ?? Rgba.black).toArgb(),
+      width > 0 ? Rgba.of(symbol.iconHaloColor?.call(tint))?.toArgb() : null,
+      width,
+      (asNumber(symbol.iconHaloBlur?.call(tint)) ?? 0).toDouble(),
+    );
+  }
+
+  /// How a distance field icon in [tones] looks, one object for all that look
+  /// the same. A texel of it is drawn [grown] times smaller than its field's
+  /// pixel.
+  SdfLook _tinted(TextInk tones, double grown) {
     final by = (grown * 1024).roundToDouble() / 1024;
     if (_tints.length > 512) _tints.clear();
-    return _tints[(color, halo, haloWidth, haloBlur, by)] ??= SdfLook(
+    final (color, halo, haloWidth, haloBlur) = tones;
+    return _tints[(tones, by)] ??= SdfLook(
       SdfLook.rgba(color, 1),
       halo == null ? null : SdfLook.rgba(halo, 1),
       haloWidth,
@@ -176,17 +177,22 @@ class LabelPainter {
     );
   }
 
-  /// Queues [st]'s [icon] when it is a plain picture upright on a moving
-  /// map, as most are, which needs none of what [paintIcon] weighs.
-  bool _plainIcon(LabelState st, SpriteImage icon, SymbolLayer? symbol) {
+  /// Queues [st]'s [icon] when it is upright on a moving map, as most are,
+  /// which needs none of what [paintIcon] weighs.
+  bool _plainIcon(
+    LabelState st,
+    SpriteImage icon,
+    SymbolLayer? symbol,
+    EvalContext? tint,
+  ) {
     final gpu = _view.sdf, c = st.candidate;
-    if (gpu == null ||
-        symbol == null ||
-        _view.still ||
-        icon.sdf ||
-        symbol.textFit ||
-        c is! TileLabel) {
+    if (gpu == null || symbol == null || _view.still || c is! TileLabel) {
       return false;
+    }
+    if (icon.sdf || symbol.textFit) {
+      return tint != null || !icon.sdf
+          ? _standingIcon(gpu, st, icon, symbol, tint, c)
+          : false;
     }
     if (st.iconOnGround) return _plainGroundIcon(gpu, st, icon, symbol, c);
     if (c.tile.line != null || c.tile.turns || c.tile.angle != 0) {
@@ -226,6 +232,59 @@ class LabelPainter {
       layer: c.tile.layer,
       opacity: st.opacity * st.iconOpacity,
     );
+  }
+
+  /// Queues one that takes the style's colours, or is fitted to its text,
+  /// where it stands over the flat ground and so stays with it.
+  bool _standingIcon(
+    SdfText gpu,
+    LabelState st,
+    SpriteImage icon,
+    SymbolLayer symbol,
+    EvalContext? tint,
+    TileLabel c,
+  ) {
+    if (st.iconOnGround ||
+        !_view.onFlatGround ||
+        c.tile.line != null ||
+        c.tile.turns ||
+        c.tile.angle != 0 ||
+        st.vertical ||
+        st.iconMoveX != 0 ||
+        st.iconMoveY != 0) {
+      return false;
+    }
+    _view.project(st.worldX, st.worldY);
+    final k = _view.ratio, tones = _tones(icon, symbol, tint);
+    final area = ui.Rect.fromCenter(
+      center: ui.Offset(st.iconDx, st.iconDy),
+      width: st.iconW,
+      height: st.iconH,
+    );
+    final pieces = symbol.textFit
+        ? stretchedIcon(icon, area, st.iconScale)
+        : [(icon.source, area)];
+    final single = pieces.length == 1;
+    for (final (from, to) in pieces) {
+      final kx = to.width / from.width, ky = to.height / from.height;
+      if (!(kx > 0) || !(ky > 0)) continue;
+      if (!gpu.standingIcon(
+        single ? _padded[icon] ??= from.inflate(1) : from,
+        icon.source,
+        c.tile.layer,
+        st.worldX,
+        st.worldY,
+        kx / k,
+        ky / k,
+        (to.left - (single ? kx : 0)) / k,
+        (to.top - (single ? ky : 0)) / k,
+        st.opacity * st.iconOpacity,
+        look: icon.sdf ? _tinted(tones, st.iconScale / kx) : null,
+      )) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Queues one lying on the flat ground, at an angle of the map's.
@@ -276,7 +335,7 @@ class LabelPainter {
     SymbolLayer? symbol,
     EvalContext? tint,
   ) {
-    if (_plainIcon(st, icon, symbol)) return;
+    if (_plainIcon(st, icon, symbol, tint)) return;
     _imagePaint.color = ui.Color.fromRGBO(
       255,
       255,

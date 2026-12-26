@@ -55,9 +55,10 @@ abstract class SdfText {
     double opacity,
   );
 
-  /// Queues a plain picture as [icon] does, standing over the ground as
+  /// Queues a picture as [icon] does, standing over the ground as
   /// [standingLabel] does: a texel of [source] is [kx] by [ky], its corner
-  /// [dx], [dy] from the point. False when the sheet is not on the GPU yet.
+  /// [dx], [dy] from the point. A distance field takes [look]'s colours,
+  /// null for any other. False when the sheet is not on the GPU yet.
   bool standingIcon(
     ui.Rect source,
     ui.Rect clip,
@@ -68,8 +69,9 @@ abstract class SdfText {
     double ky,
     double dx,
     double dy,
-    double opacity,
-  );
+    double opacity, {
+    SdfLook? look,
+  });
 
   /// Queues a plain picture lying on the ground: a texel of [source] is
   /// [pixel] wide in fractions of the world at the scale of the view's
