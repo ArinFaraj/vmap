@@ -65,9 +65,11 @@ class LabelEngine {
     _style.sheet = value;
     _held = false;
     for (final st in _allStates) {
-      st.icon = null;
+      st
+        ..icon = null
+        ..keyCandidate = null;
     }
-    _placeAgain = true;
+    _placeAgain = _undressed = true;
   }
 
   /// Pins drawn in place of the style's icons. Null draws the style's own.

@@ -511,11 +511,20 @@ class LabelSprites {
           : 1.0;
       final color = spec is List && spec[2] is int ? spec[2] as int : 0;
       plain &= scale == 1 && color == 0;
-      final text = plainText(part.substring(1));
+      var text = plainText(part.substring(1));
+      // A mark stays with the letter it stands on.
+      if (out.isNotEmpty) {
+        final marks = _marks.matchAsPrefix(text)?.end ?? 0;
+        final (before, size, ink) = out.last;
+        out.last = (before + text.substring(0, marks), size, ink);
+        text = text.substring(marks);
+      }
       if (text.isNotEmpty) out.add((text, scale, color));
     }
     return plain ? null : out;
   }
+
+  static final _marks = RegExp(r'\p{M}*', unicode: true);
 
   /// Whether the ranges have every letter of [text] that shows. MapLibre
   /// draws the ones they lack with the page's own fonts; here the whole

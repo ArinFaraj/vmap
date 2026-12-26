@@ -211,7 +211,7 @@ abstract class SdfText {
   /// after it.
   ui.Canvas layKept(ui.Canvas canvas) => canvas;
 
-  /// Whether a glyph is still on its way to the GPU.
+  /// Whether a glyph or the icons are still on their way to the GPU.
   bool get loading;
 }
 
