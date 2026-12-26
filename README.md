@@ -529,7 +529,7 @@ no 3D there. It lives in this repository and is not on pub.dev yet.
 | Android 10 and newer | Impeller on Vulkan, or OpenGL ES where Vulkan is missing | a phone on each, and the emulator |
 | iOS | Impeller on Metal | an iPhone 13 Pro, and the simulator |
 | macOS | Impeller on Metal | a Mac, where most of vmap is developed |
-| Windows, Linux | Impeller | built by CI, not run yet |
+| Windows, Linux | Impeller | CI, which draws a map without a real GPU |
 | Web | WebGL2 | Chrome and Safari, and Firefox and WebKit headless |
 
 vmap draws with [Flutter GPU](https://github.com/flutter/flutter/blob/main/docs/engine/impeller/Flutter-GPU.md),

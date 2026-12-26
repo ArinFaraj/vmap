@@ -21,8 +21,8 @@ WebGL2, and Flutter's test runner.
 | Android 9 and older | Skia on OpenGL ES, unless forced (below) | no, unless forced | canvas | not yet |
 | Android with a Vivante GPU | Skia on OpenGL ES, unless forced | no, unless forced | canvas | not yet |
 | macOS | Impeller, default since 3.47 | yes, `FLTEnableFlutterGPU` in `Info.plist` | GPU | yes, most development |
-| Windows | Impeller, default since 3.47 | yes from 3.47.1: `project.set_enable_flutter_gpu(true)` on the `DartProject` | GPU | not yet |
-| Linux | Impeller, default since 3.47 | yes from 3.47.1: `fl_dart_project_set_enable_flutter_gpu(project, TRUE)` | GPU | not yet |
+| Windows | Impeller, default since 3.47 | yes from 3.47.1: `project.set_enable_flutter_gpu(true)` on the `DartProject` | GPU | in CI, on a machine without a GPU |
+| Linux | Impeller, default since 3.47 | yes from 3.47.1: `fl_dart_project_set_enable_flutter_gpu(project, TRUE)` | GPU | in CI, on a machine without a GPU |
 | Web | Skia (CanvasKit) | not built in; the WebGL2 shim from flutter_scene stands in | GPU, through WebGL2 | Chrome, Safari; Firefox 157 and WebKit 27.2 headless |
 | `flutter test` | the tester | not checked | canvas | yes, every unit and golden test |
 
@@ -83,12 +83,18 @@ a Mac, in a browser or in the emulator.
   The web shim has red only, so the glyph atlas's shader is told which
   channel to read.
 
+- **Flutter 3.52 beta: passes are encoded later.** Flutter GPU there records
+  a frame's passes and encodes them on the raster thread, so a
+  `Picture.toImage` right after a submit can miss them. The GPU tests wait
+  for the submit's completion before they read a picture. The Linux app and
+  the web draw the same map on 3.47.1, 3.50.4 and 3.52.0-0.2.pre.
+
 ## What has not been tried
 
 - Forcing `ImpellerBackend=opengles` on a phone that would pick Vulkan
   (see the roadmap). OpenGL ES 2.0 hardware may lack what the renderer
   leans on: depth and stencil formats, multisampling.
-- Windows and Linux.
+- Windows and Linux on a real GPU. CI draws a small map there in software.
 - Firefox and Safari on a screen at release versions, an iPhone's Safari,
   and Edge. Firefox and WebKit were run headless, through Playwright.
 - Whether `flutter test` can run Flutter GPU. Until it can, map screens in
