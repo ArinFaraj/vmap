@@ -471,6 +471,12 @@ void main() {
     expect(refused.region!.complete, isFalse);
 
     server.instead = (path) => tile(path) ? (403, '') : null;
+    final shut = await offline.download(wide).last;
+    expect(shut.failed, greaterThan(24));
+    expect(shut.region!.complete, isFalse);
+
+    server.instead = (path) =>
+        tile(path) && path != '/v1/0/0/0' ? (403, '') : null;
     final lacking = await offline.download(wide).last;
     expect(lacking.failed, 0);
     expect(lacking.region!.complete, isTrue);
