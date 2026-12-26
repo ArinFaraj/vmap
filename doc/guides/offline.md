@@ -93,6 +93,8 @@ class _OfflinePageState extends State<OfflinePage> {
 ```
 
 To try it, download, stop the app, switch the network off and start it again.
+Then look at a part you had not looked at before: what you had seen is in the
+cache too, so it shows nothing about the region.
 
 ## For it to work
 
@@ -106,10 +108,20 @@ To try it, download, stop the app, switch the network off and start it again.
   temporary files.
 - Check that the terms of your tile server allow downloads.
 
-Without a network the map may still tell `onError` of what it could not check
-with the server, while it draws from the device.
+Without a network `onError` still hears of what the map asked a server for: the
+source once, and each tile that is in view and not in a region. The rest draws,
+so do not take such an error for a failed map.
 
-## The size
+## The area
+
+- `maxZoom` is the closest the map is looked at. A map that opens closer
+  without a network finds no tiles and stays empty, so keep the user from it:
+  `limits: const VmapLimits(maxZoom: 16)`. For many tiles 14 is the deepest
+  level there is, and a larger `maxZoom` costs next to nothing more.
+- Outside `bounds` there are only the tiles that reach over the edge. Take the
+  bounds larger than the place itself by what is seen around it at the lowest
+  zoom, and for a [tilted view](terrain.md) by some kilometres the way it
+  looks. What is far off is drawn from coarser tiles, which cover more.
 
 Tiles grow about fourfold with each zoom, so ask before a large download:
 

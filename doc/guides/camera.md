@@ -88,7 +88,9 @@ controller.camera = camera; // at once
 ```
 
 Each of the first three answers whether it arrived: false when a finger or
-another move took over. `fitBounds` jumps unless it is given a `duration`.
+another move took over. `fitBounds` jumps unless it is given a `duration`, and
+then goes straight there as `easeTo` does. To fly to an area, ask for its
+camera: `controller.flyTo(controller.cameraFor(area))`.
 With reduced motion set on the device, all are jumps.
 
 `VmapCamera.padding` keeps part of the map free, under a bottom sheet for

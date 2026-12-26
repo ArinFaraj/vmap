@@ -51,6 +51,7 @@ class MountainPage extends StatelessWidget {
 
   `VmapHills(tiles: ...)` reads heights from your own server, with `heights`
   for the way they are written, and `raised: false` only shades them.
+- To have a mountain without a network, see [Offline](offline.md#the-area).
 - Markers, labels and lines stand on the raised ground.
 - **The globe** shows when the built in style is zoomed far out, as with any
   style whose `projection` is `globe`.
