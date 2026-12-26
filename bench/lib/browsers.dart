@@ -171,6 +171,7 @@ class _ScenesState extends State<_Scenes> {
       await Future<void>.delayed(const Duration(milliseconds: 300));
     }
     marks.cancel();
+    _marked.value = false;
     played = true;
   }
 
