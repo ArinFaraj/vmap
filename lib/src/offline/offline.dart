@@ -79,6 +79,11 @@ class VmapKeptRegion {
 
   /// When it was last downloaded.
   final DateTime updated;
+
+  @override
+  String toString() =>
+      'VmapKeptRegion($name, ${complete ? 'complete' : 'incomplete'}, '
+      '$tiles tiles, $bytes bytes, to zoom $maxZoom, $updated)';
 }
 
 /// How far the download of a region is.
@@ -108,6 +113,10 @@ class VmapRegionProgress {
 
   /// The share that is done, from 0 to 1.
   double get fraction => total == 0 ? 0 : done / total;
+
+  @override
+  String toString() =>
+      'VmapRegionProgress($done of $total, $bytes bytes, $failed failed)';
 }
 
 /// Keeps parts of the map on the device, to be drawn without a network: the

@@ -176,6 +176,46 @@ void main() {
     await _until(tester, () => controller.engine!.stats.tilesDrawn > 0);
   });
 
+  testWidgets('without a network, tiles are told of once', (tester) async {
+    await start(tester);
+    final port = server.port;
+    await tester.runAsync(() => server.close(force: true));
+    final errors = <VmapError>[];
+    final controller = VmapController(
+      const VmapCamera(center: LatLng(36, 44), zoom: 5),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _ltr(
+        Vmap(
+          controller: controller,
+          rendering: _canvas,
+          style: VmapStyle.json({
+            ..._plain,
+            'sources': {
+              'land': {
+                'type': 'vector',
+                'tiles': ['http://127.0.0.1:$port/{z}/{x}/{y}'],
+              },
+            },
+            'layers': [
+              {
+                'id': 'land',
+                'type': 'fill',
+                'source': 'land',
+                'source-layer': 'land',
+              },
+            ],
+          }),
+          onError: errors.add,
+        ),
+      ),
+    );
+    await _until(tester, () => errors.isNotEmpty);
+    await _run(tester, 4000);
+    expect(errors.single.source, 'land');
+  });
+
   testWidgets('so is an answer that is not GeoJSON', (tester) async {
     await start(tester);
     down = false;

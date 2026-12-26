@@ -263,7 +263,73 @@ void main() {
       drawn = moves.single;
       expect(drawn.center.latitude, closeTo(36.2, 0.01));
       expect(drawn.center.longitude, closeTo(44, 1e-6));
-      expect(drawn.zoom, closeTo(10.73, 0.01));
+      expect(drawn.zoom, closeTo(10.57, 0.01));
+    });
+
+    testWidgets('opens where the map says for a controller without one', (
+      tester,
+    ) async {
+      const start = VmapCamera(center: LatLng(36.2, 44), zoom: 12);
+      const own = VmapCamera(center: LatLng(35, 45), zoom: 9);
+      Widget map(VmapController c, {VmapBounds? bounds}) => _app(
+        Vmap(
+          key: ValueKey(bounds),
+          controller: c,
+          config: _canvas,
+          style: _land,
+          initialCamera: start,
+          initialBounds: bounds,
+          initialPadding: const EdgeInsets.all(100),
+        ),
+      );
+      VmapController made([VmapCamera? camera]) {
+        final c = VmapController(camera);
+        addTearDown(c.dispose);
+        return c;
+      }
+
+      final fresh = made(), placed = made(own), next = made();
+      await tester.pumpWidget(map(fresh));
+      expect(fresh.camera, start);
+      fresh.camera = own;
+      await tester.pumpWidget(map(next));
+      expect(next.camera, own, reason: 'the map stays where it is');
+      await tester.pumpWidget(map(fresh));
+      expect(fresh.camera, own);
+      await tester.pumpWidget(map(placed));
+      expect(placed.camera, own);
+
+      final wide = made(),
+          fitted = made()..fitBounds(_city, padding: const EdgeInsets.all(100));
+      await tester.pumpWidget(map(wide, bounds: _city));
+      await tester.pumpWidget(map(fitted));
+      expect(wide.camera, fitted.camera);
+    });
+
+    testWidgets('a state for a feature without an id is told once', (
+      tester,
+    ) async {
+      final errors = <VmapError>[];
+      for (final picked in [true, false]) {
+        await tester.pumpWidget(
+          _app(
+            Vmap(
+              config: _canvas,
+              style: _land,
+              onError: errors.add,
+              featureStates: [
+                VmapFeatureState(
+                  source: 'mine',
+                  id: null,
+                  state: {'picked': picked},
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+      expect(errors.single.source, 'mine');
     });
 
     testWidgets('a fit asked for before the map is there is kept', (

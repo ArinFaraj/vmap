@@ -45,12 +45,13 @@ import 'vmap_controller.dart';
 /// handler names. Released gestures and interrupted animations keep their
 /// speed and slow down naturally.
 class Vmap extends StatefulWidget {
-  /// A map of [style], at [initialCamera], over [initialBounds], or where
-  /// [controller] says.
+  /// A map of [style], at [initialCamera] or over [initialBounds], unless
+  /// [controller] is somewhere already.
   const Vmap({
     this.controller,
     this.initialCamera = const VmapCamera(center: LatLng(0, 0), zoom: 1),
     this.initialBounds,
+    this.initialPadding = const EdgeInsets.all(32),
     this.style = VmapStyle.light,
     this.data = const [],
     this.featureStates = const [],
@@ -86,22 +87,21 @@ class Vmap extends StatefulWidget {
     @Deprecated('Use limits: VmapLimits(...)') this.maxPitch,
     @Deprecated('Use statusBuilder') this.loadingBuilder,
     super.key,
-  }) : assert(
-         controller == null || initialBounds == null,
-         'A map with a controller opens where that is: call its fitBounds',
-       );
+  });
 
   /// Moves the map from code and reads where it looks. The map makes its
-  /// own, starting at [initialCamera], when none is given.
+  /// own when none is given.
   final VmapController? controller;
 
-  /// Where a map without a [controller] starts.
+  /// Where the map opens. A [controller] made with a camera, or moved before
+  /// the map is built, opens where that is instead.
   final VmapCamera initialCamera;
 
-  /// The area a map without a [controller] opens on, in place of
-  /// [initialCamera]. For room around it, give a controller and call
-  /// `fitBounds` with a padding before the map is built.
+  /// The area the map opens on, in place of [initialCamera].
   final VmapBounds? initialBounds;
+
+  /// The room left around [initialBounds], for the markers at its edge.
+  final EdgeInsets initialPadding;
 
   /// The style to draw: one of MapLibre's, by address or as JSON, or the
   /// built in one, which needs no key.
@@ -327,15 +327,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   VmapError? _failed;
 
   VmapController get _c =>
-      widget.controller ?? (_ownController ??= _makeController());
-
-  VmapController _makeController() {
-    final controller = VmapController(widget.initialCamera);
-    if (widget.initialBounds case final bounds?) {
-      unawaited(controller.fitBounds(bounds));
-    }
-    return controller;
-  }
+      widget.controller ?? (_ownController ??= VmapController());
 
   late final MapGestureRecognizer _gestures = MapGestureRecognizer(
     _c.gestureTarget,
@@ -373,6 +365,11 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     }
     _started = true;
     _attach();
+    _c.openAt(
+      widget.initialCamera,
+      bounds: widget.initialBounds,
+      padding: widget.initialPadding,
+    );
     _configureGestures();
     _lastCamera = _c.camera;
     _c.addListener(_cameraChanged);
@@ -400,7 +397,9 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
       before
         ?..removeListener(_cameraChanged)
         ..detach(_ticker);
-      after.addListener(_cameraChanged);
+      after
+        ..openAt(before?.camera ?? widget.initialCamera)
+        ..addListener(_cameraChanged);
     }
     final drawnWith = _engine;
     _owner.update(options: _options, markers: _boxed, engine: widget.engine);
