@@ -44,7 +44,7 @@ Future<void> loadStyle(
   } catch (_) {
     remembered = null;
   }
-  final client = Net(userAgent: network.userAgent);
+  final client = Net(userAgent: network.userAgent, directory: directory);
   try {
     final reply = await client.get(
       url,

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../platform.dart';
+import '../platform/kept_files.dart';
 
 /// Reads tiles out of a PMTiles archive, version 3: one file holding a whole
 /// tile set, read a slice at a time from a web server or from disk.
@@ -42,6 +43,30 @@ class PmTiles {
 
   /// The deepest zoom the archive has tiles for.
   Future<int> get maxZoom async => (await _opened).maxZoom;
+
+  /// The archive's first bytes, which say what is in it.
+  Future<Uint8List> readHead() => _read(0, 16384);
+
+  /// The deepest zoom an archive that begins with [head] has tiles for.
+  static int maxZoomIn(Uint8List head) => head[101];
+
+  /// The first bytes of the archive at [address] a region in the cache
+  /// [directory] holds, or null.
+  static Future<Uint8List?> keptHead(String? directory, String address) async {
+    if (directory == null) return null;
+    final file = RegionFiles(directory).file(address);
+    return fileExists(file) ? await readFile(file) : null;
+  }
+
+  Future<Uint8List> _headOrKept() async {
+    try {
+      return await readHead();
+    } catch (_) {
+      final kept = await keptHead(_client?.directory, '$scheme$_where');
+      if (kept == null) rethrow;
+      return kept;
+    }
+  }
 
   /// The bytes of tile [z]/[x]/[y] as the archive's tile format has them,
   /// uncompressed, or an empty list when the archive has no such tile.
@@ -124,7 +149,7 @@ class PmTiles {
       });
 
   Future<_Header> _open() async {
-    final head = await _read(0, 16384);
+    final head = await _headOrKept();
     if (head.length < 127 ||
         String.fromCharCodes(head.sublist(0, 7)) != 'PMTiles' ||
         head[7] != 3) {

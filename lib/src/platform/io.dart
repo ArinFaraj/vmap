@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'kept_files.dart';
 import 'types.dart';
 
 export 'types.dart';
@@ -13,12 +14,18 @@ export 'types.dart';
 const bool hasFiles = true;
 
 class Net {
-  Net({String userAgent = 'vmap', this.perHost})
+  /// With a cache [directory], what a region downloaded into it holds stands
+  /// in for a server that cannot be reached.
+  Net({String userAgent = 'vmap', this.perHost, this.directory})
     : _client = HttpClient()
         ..userAgent = userAgent
         ..connectionTimeout = const Duration(seconds: 10);
 
   final HttpClient _client;
+  final String? directory;
+
+  /// How long a server has to answer for what a region holds as well.
+  static const _patience = Duration(seconds: 3);
 
   /// The most requests to one host at a time. Kept here rather than by
   /// [HttpClient], where a connection that hangs as it opens never gives
@@ -36,6 +43,33 @@ class Net {
     String url,
     Map<String, String> headers, {
     Duration timeout = const Duration(seconds: 20),
+    Cancel? cancel,
+  }) async {
+    final directory = this.directory;
+    final kept = directory == null || headers.containsKey('range')
+        ? null
+        : RegionFiles(directory).file(url);
+    if (kept == null || !fileExists(kept)) {
+      return _get(url, headers, timeout: timeout, cancel: cancel);
+    }
+    try {
+      final reply = await _get(
+        url,
+        headers,
+        timeout: timeout < _patience ? timeout : _patience,
+        cancel: cancel,
+      );
+      if (reply.status == 200) return reply;
+    } on Cancelled {
+      rethrow;
+    } catch (_) {}
+    return Reply(200, await readFile(kept));
+  }
+
+  Future<Reply> _get(
+    String url,
+    Map<String, String> headers, {
+    required Duration timeout,
     Cancel? cancel,
   }) async {
     if (cancel?.cancelled ?? false) throw const Cancelled();
@@ -162,6 +196,120 @@ Future<void> deleteFile(String path) async {
   } on FileSystemException catch (_) {}
 }
 
+/// The size of the file at [path] and when it was written, or null where
+/// there is none.
+({int bytes, DateTime written})? fileStat(String path) {
+  final stat = FileStat.statSync(path);
+  return stat.type == FileSystemEntityType.file
+      ? (bytes: stat.size, written: stat.modified)
+      : null;
+}
+
+/// Notes that the file at [path] was used, for [trimFiles], when that was
+/// last noted more than an hour ago.
+Future<void> fileUsed(String path) async {
+  try {
+    final file = File(path);
+    final now = DateTime.now();
+    if (now.difference(await file.lastModified()).inHours > 0) {
+      await file.setLastModified(now);
+    }
+  } on FileSystemException catch (_) {}
+}
+
+/// Keeps [trimFiles] from deleting the file at [path].
+Future<void> pinFile(String path) async {
+  try {
+    await File(path).setLastModified(DateTime(2037));
+  } on FileSystemException catch (_) {}
+}
+
+/// Deletes files of the folders in [directory] whose name [mine] says yes
+/// to, those used longest ago first, until all that [mine] names takes at
+/// most [bytes]. Files right in [directory] count and stay. Those of the
+/// folders [last] names go after the others. Once over [bytes], it stops at
+/// [to]. Returns what is left.
+int trimFiles(
+  String directory,
+  int bytes, {
+  required RegExp mine,
+  required RegExp last,
+  int? to,
+}) {
+  var total = 0;
+  final files = <({File file, bool last, int size, int used})>[];
+  final List<FileSystemEntity> entries;
+  try {
+    entries = Directory(directory).listSync(followLinks: false);
+  } on FileSystemException {
+    return 0;
+  }
+  final soon = DateTime.now().add(const Duration(days: 1));
+  for (final entry in entries) {
+    final name = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+    if (!mine.hasMatch(name)) continue;
+    if (entry is! Directory) {
+      total += FileStat.statSync(entry.path).size;
+      continue;
+    }
+    final late = last.hasMatch(name);
+    try {
+      for (final f in entry.listSync(recursive: true, followLinks: false)) {
+        if (f is! File) continue;
+        final stat = f.statSync();
+        if (stat.size < 0 || stat.modified.isAfter(soon)) continue;
+        total += stat.size;
+        files.add((
+          file: f,
+          last: late,
+          size: stat.size,
+          used: stat.modified.millisecondsSinceEpoch,
+        ));
+      }
+    } on FileSystemException {
+      continue;
+    }
+  }
+  if (total <= bytes) return total;
+  files.sort(
+    (a, b) => a.last == b.last
+        ? a.used.compareTo(b.used)
+        : a.last
+        ? 1
+        : -1,
+  );
+  final emptied = <String>{};
+  for (final f in files) {
+    if (total <= (to ?? bytes)) break;
+    try {
+      f.file.deleteSync();
+      emptied.add(f.file.parent.path);
+      total -= f.size;
+    } on FileSystemException catch (_) {}
+  }
+  emptied.forEach(deleteIfEmpty);
+  return total;
+}
+
+/// Deletes the folder at [path] when nothing is in it.
+void deleteIfEmpty(String path) {
+  try {
+    Directory(path).deleteSync();
+  } on FileSystemException catch (_) {}
+}
+
+/// The names of the files right in the folder at [path].
+List<String> filesIn(String path) {
+  try {
+    return [
+      for (final f in Directory(path).listSync(followLinks: false))
+        if (f is File) f.uri.pathSegments.last,
+    ];
+  } on FileSystemException {
+    return const [];
+  }
+}
+
 /// Deletes the entries of [directory] whose name [mine] says yes to.
 Future<void> deleteCached(
   String directory,
@@ -207,6 +355,12 @@ class FileSlices {
 
 Future<Uint8List> gunzip(Uint8List bytes) async =>
     Uint8List.fromList(gzip.decode(bytes));
+
+final GZipCodec _fast = GZipCodec(level: 4);
+
+/// [bytes] packed for [gunzip].
+Uint8List packedBytes(Uint8List bytes) =>
+    Uint8List.fromList(_fast.encode(bytes));
 
 /// Labels are drawn into images once and the images drawn every frame.
 const bool directLabels = false;
@@ -269,7 +423,7 @@ Future<ByteData?> imagePixels(ui.Image image) => image.toByteData();
 ByteData? imagePixelsNow(ui.Image image) => null;
 
 /// Runs [work] off the UI thread where the platform can.
-Future<T> runAside<T>(T Function() work) => Isolate.run(work);
+Future<T> runAside<T>(FutureOr<T> Function() work) => Isolate.run(work);
 
 /// Wraps a buffer so it moves to another isolate without a copy.
 Object pack(TypedData data) => TransferableTypedData.fromList([data]);

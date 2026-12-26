@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'ahead.dart' show aheadOwner;
 import 'cluster.dart';
+import 'disk_cache.dart';
 import 'geojson.dart';
 import 'mlt.dart';
 import 'mvt.dart';
@@ -23,6 +24,7 @@ import 'built_tile.dart';
 import 'tile_store.dart';
 import '../net/net.dart';
 import '../platform.dart';
+import '../platform/kept_files.dart';
 import '../trace.dart';
 
 typedef TileLoaded = void Function(TileId id, BuiltTile tile);
@@ -333,7 +335,10 @@ class TilePool {
     final file = archive.local ? null : _templateFile(address);
     final remembered = file != null && fileExists(file)
         ? int.tryParse(utf8.decode(await readFile(file)))
-        : null;
+        : switch (await PmTiles.keptHead(config.cacheDirectory, address)) {
+            final head? => PmTiles.maxZoomIn(head),
+            null => null,
+          };
     Future<void> read() async {
       try {
         final deepest = await archive.maxZoom;
@@ -368,6 +373,10 @@ class TilePool {
       remembered = saved.first;
       if (saved.length > 1) maxZoom = int.tryParse(saved[1]) ?? maxZoom;
       if (saved.length > 2 && saved[2].isNotEmpty) attribution = saved[2];
+    } else if (await _keptTileJson(tileJsonUrl) case final kept?) {
+      remembered = kept.template;
+      maxZoom = kept.maxZoom ?? maxZoom;
+      attribution = kept.attribution;
     }
     // The workers start while the TileJSON is asked for, and are told
     // the address once it is known.
@@ -407,15 +416,29 @@ class TilePool {
     _dispatch();
   }
 
+  /// The TileJSON a downloaded region holds, or null.
+  Future<TileJson?> _keptTileJson(String url) async {
+    final directory = config.cacheDirectory;
+    if (directory == null) return null;
+    final file = RegionFiles(directory).file(url);
+    if (!fileExists(file)) return null;
+    try {
+      return parseTileJson(url, utf8.decode(await readFile(file)));
+    } on FormatException {
+      return null;
+    }
+  }
+
   void _use(String template) {
     _store?.close();
     _store = switch (_def) {
       GeoJsonSource() => null,
-      TiledSource(:final cover) => TileStore.vector(
+      final TiledSource def => TileStore.vector(
         template,
-        cover: cover,
+        cover: def.cover,
         config: config,
         perHost: 6,
+        source: def.address,
       ),
     };
   }
@@ -456,6 +479,8 @@ class TilePool {
             _onResult(worker, outcome);
           case FetchWanted(:final url):
             _sendFetched(worker, url);
+          case TileKept(:final bytes):
+            DiskCache.of(config)?.grew(bytes);
           case DataRead(:final failure):
             _readEnded(failure);
           case TileRelabeled(:final tile, :final labels):
@@ -765,7 +790,11 @@ Future<void> tileWorkerMain(
   Stream<Object?> inbox,
 ) async {
   final setup = WorkerSetup.fromWire(init);
-  final client = Net(userAgent: setup.config.userAgent, perHost: 4);
+  final client = Net(
+    userAgent: setup.config.userAgent,
+    perHost: 4,
+    directory: setup.config.cacheDirectory,
+  );
   final sheet = StyleSheet.compile(
     setup.style,
     nameKeys: setup.nameKeys,
@@ -849,7 +878,13 @@ Future<void> tileWorkerMain(
   void useTemplate(String template) {
     if (def is! TiledSource || store?.template == template) return;
     store?.close();
-    store = TileStore.vector(template, cover: def.cover, config: setup.config);
+    store = TileStore.vector(
+      template,
+      cover: def.cover,
+      config: setup.config,
+      source: def.address,
+      grew: (bytes) => answer(TileKept(bytes)),
+    );
     recent.clear();
     if (!storeReady.isCompleted) storeReady.complete();
   }
