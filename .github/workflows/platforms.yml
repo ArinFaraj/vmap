@@ -99,7 +99,7 @@ jobs:
           target: google_apis
           working-directory: example
           script: |
-            bash -o pipefail -c 'flutter test integration_test -d emulator-5554 | tee "$RUNNER_TEMP/draws.txt"' || { adb logcat -d | grep -iE 'flutter|impeller' | tail -200; exit 1; }
+            bash -o pipefail -c 'flutter test integration_test -d emulator-5554 | tee "$RUNNER_TEMP/draws.txt"' || { adb logcat -d | grep -iE 'flutter|impeller' | grep -A4 ERROR: | cut -c1-400 | head -200; bash ../tool/on_older.sh v0.31.2 819d816 44350fe; exit 1; }
 
       - name: What was drawn, beside the run
         if: always()
