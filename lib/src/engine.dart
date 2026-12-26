@@ -133,6 +133,7 @@ class VmapEngine extends ChangeNotifier {
                   effects: config.rendering.effects,
                 )
               : null) {
+    _labels.clock = _clock;
     _labels.stateOf = (source, id) => _states.at(_sources[source].def.name, id);
     if (config.rendering.renderer == VmapRenderer.gpu && _renderer == null) {
       _gpuFailed(_gpuOff);
@@ -1054,6 +1055,13 @@ class _Host implements FrameHost {
 extension VmapEngineLoads on VmapEngine {
   /// How many styles have loaded, each counted once it is applied.
   int get stylesLoaded => _stylesLoaded;
+}
+
+/// What drives the map's fades and placements, for benchmarks: one that waits
+/// for a slow GPU stops it meanwhile, so the map does the work of a frame
+/// at the screen's rate.
+extension VmapEngineClock on VmapEngine {
+  Stopwatch get clock => _clock;
 }
 
 /// The ground as the last frame drew it, for what stands on it above the

@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:vmap/debug.dart';
 import 'package:vmap/vmap.dart';
 
 import 'gpu_counts.dart';
@@ -195,8 +196,21 @@ class _Run {
 
   /// Waits for the GPU to finish the last frame, so none is reused.
   Future<void> _finish() async {
+    _engine.clock.stop();
     await _last!.toByteData();
     await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+
+  /// Lets the map's own time go on by a frame at 60 a second of which
+  /// [spent] has passed, so it fades and places labels as often as on a GPU
+  /// that keeps up.
+  Future<void> _nextFrame(int spent) async {
+    _engine.clock.start();
+    final rest = Stopwatch()..start();
+    await Future<void>.delayed(
+      Duration(microseconds: math.max(0, 15500 - spent)),
+    );
+    while (rest.elapsedMicroseconds < 16667 - spent) {}
   }
 
   /// Draws until six frames in a row have nothing left to load or fade.
@@ -207,6 +221,7 @@ class _Run {
       if (clock.elapsed > const Duration(seconds: 200)) return false;
       _paint();
       await _finish();
+      _engine.clock.start();
       await Future<void>.delayed(const Duration(milliseconds: 20));
       final s = _engine.stats;
       final idle =
@@ -233,6 +248,7 @@ class _Run {
     for (var i = 0; i < 5; i++) {
       _paint();
       await _finish();
+      await _nextFrame(0);
     }
     final stats = _engine.stats..resetTimers();
     final reused = stats.gpuFramesReused;
@@ -245,6 +261,7 @@ class _Run {
       paints.add(clock.elapsedMicroseconds);
       await _finish();
       whole.add(clock.elapsedMicroseconds);
+      await _nextFrame(paints.last);
     }
     whole.sort();
     paints.sort();
@@ -277,6 +294,7 @@ class _Run {
       asking.add(b - a);
       frame.add(c - b);
       await _finish();
+      await _nextFrame(0);
     }
     asking.sort();
     frame.sort();
