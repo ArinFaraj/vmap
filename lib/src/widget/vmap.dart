@@ -496,14 +496,17 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   void _missed() => _afterPainting(_show);
 
   /// Runs [then] after the frame Flutter is painting, or at once when the
-  /// map was drawn between two of them.
+  /// map was drawn between two of them or at the end of one, which no other
+  /// may follow.
   void _afterPainting(VoidCallback then) {
-    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
-      return then();
+    switch (SchedulerBinding.instance.schedulerPhase) {
+      case SchedulerPhase.idle || SchedulerPhase.postFrameCallbacks:
+        then();
+      case _:
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (mounted) then();
+        });
     }
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (mounted) then();
-    });
   }
 
   void _show() {
