@@ -8,6 +8,30 @@ uniform FrameInfo {
   // light_color.rgb its colour.
   vec4 light;
   vec4 light_color;
+  // What the tile gives its buildings. shift.z is how much of their height
+  // they have yet to rise.
+  //
+  // On the globe, which a tile width in tile.z marks: the tile's corner and
+  // width as fractions of the mercator world and in tile.w how far from the
+  // flat map to the globe; globe_mvp the matrix from the unit sphere to clip
+  // space; camera.xyz the camera on the unit sphere's scale; shift.xy the
+  // layer's translate in tile units; globe_light.xyz the light turned to the
+  // map's middle on the sphere, MapLibre's u_lightpos_globe.
+  //
+  // On the flat map, eye.xyz the camera in tile units, z its height above
+  // the ground, and eye.w how far from it buildings stand: they sink into
+  // the ground over the last three tenths of that, where the tiles past it
+  // are too coarse to carry any. Zero lets every building stand.
+  vec4 tile;
+  mat4 globe_mvp;
+  vec4 camera;
+  vec4 shift;
+  vec4 globe_light;
+  vec4 eye;
+  // Under a style's own light, where the tile lies in the near light map: xy
+  // its corner and z a tile unit in the map's span, from -1 to 1; w metres in
+  // a tile unit.
+  vec4 place;
 }
 frame_info;
 
@@ -21,30 +45,6 @@ uniform DemInfo {
 dem_info;
 
 uniform sampler2D heights;
-
-// What a tile gives its buildings. shift.z is how much of their height
-// they have yet to rise.
-//
-// On the globe, which a tile width in tile.z marks: the tile's corner and
-// width as fractions of the mercator world and in tile.w how far from the
-// flat map to the globe; mvp the matrix from the unit sphere to clip space;
-// camera.xyz the camera on the unit sphere's scale; shift.xy the layer's
-// translate in tile units; light.xyz the light turned to the map's middle
-// on the sphere, MapLibre's u_lightpos_globe.
-//
-// On the flat map, eye.xyz the camera in tile units, z its height above
-// the ground, and eye.w how far from it buildings stand: they sink into
-// the ground over the last three tenths of that, where the tiles past it
-// are too coarse to carry any. Zero lets every building stand.
-uniform TileInfo {
-  vec4 tile;
-  mat4 mvp;
-  vec4 camera;
-  vec4 shift;
-  vec4 light;
-  vec4 eye;
-}
-tile_info;
 
 const float PI = 3.141592653589793;
 
@@ -102,7 +102,7 @@ float height_at(vec2 p) {
 
 // The tile point p on the unit sphere, MapLibre's projectToSphere.
 vec3 to_sphere(vec2 p) {
-  vec2 m = tile_info.tile.xy + p / 4096.0 * tile_info.tile.z;
+  vec2 m = frame_info.tile.xy + p / 4096.0 * frame_info.tile.z;
   float lng = m.x * PI * 2.0 + PI;
   float t = exp(PI - m.y * PI * 2.0);
   float d = t * t + 1.0;
@@ -114,12 +114,12 @@ vec3 to_sphere(vec2 p) {
 // normal turned to the sphere at [s], as MapLibre's globeGetRotationMatrix.
 float facing(vec3 normal, vec3 s) {
   float d = clamp(dot(normal, frame_info.light.xyz), 0.0, 1.0);
-  if (tile_info.tile.z > 0.0) {
+  if (frame_info.tile.z > 0.0) {
     vec3 right = vec3(s.z, 0.0, -s.x);
     vec3 down = normalize(cross(right, s));
     vec3 turned = mat3(normalize(right), down, s) * vec3(normal.x, -normal.y, normal.z);
-    float g = clamp(dot(turned, tile_info.light.xyz), 0.0, 1.0);
-    d = mix(d, g, tile_info.tile.w);
+    float g = clamp(dot(turned, frame_info.globe_light.xyz), 0.0, 1.0);
+    d = mix(d, g, frame_info.tile.w);
   }
   return d;
 }
@@ -142,8 +142,8 @@ void main() {
   float angle = (turn - 1.0) / 1020.0 * 2.0 * PI;
   bool patterned = words.w < -0.5;
   vec2 wrap = halves(-1.0 - words.w, 262144.0);
-  vec3 s = tile_info.tile.z > 0.0
-      ? to_sphere(position.xy + tile_info.shift.xy)
+  vec3 s = frame_info.tile.z > 0.0
+      ? to_sphere(position.xy + frame_info.shift.xy)
       : vec3(0.0);
   vec3 color = unpack_rgb(max(words.w, 0.0));
   // MapLibre's fill-extrusion lighting.
@@ -188,11 +188,11 @@ void main() {
     }
   }
   v_color = vec4(lit, frame_info.fade.x);
-  float risen = 1.0 - tile_info.shift.z;
-  if (tile_info.eye.w > 0.0) {
-    float away = length(vec3(middle - tile_info.eye.xy, tile_info.eye.z));
+  float risen = 1.0 - frame_info.shift.z;
+  if (frame_info.eye.w > 0.0) {
+    float away = length(vec3(middle - frame_info.eye.xy, frame_info.eye.z));
     risen *= smoothstep(0.0, 1.0,
-        (tile_info.eye.w - away) / (tile_info.eye.w * 0.3));
+        (frame_info.eye.w - away) / (frame_info.eye.w * 0.3));
   }
   float h = position.z * risen + ground;
   vec4 flat_pos = frame_info.mvp * vec4(position.xy, h, 1.0);
@@ -201,14 +201,14 @@ void main() {
   }
   gl_Position = flat_pos;
   v_sphere = vec4(0.0);
-  v_camera = tile_info.camera.xyz;
-  if (tile_info.tile.z > 0.0) {
+  v_camera = frame_info.camera.xyz;
+  if (frame_info.tile.z > 0.0) {
     // MapLibre's projectTileFor3D: raised from the sphere by the height
     // over the earth's radius.
     vec3 raised = s * (1.0 + h / 6371008.8);
     v_sphere = vec4(raised, 1.0);
-    vec4 globe = tile_info.mvp * vec4(raised, 1.0);
-    float amount = tile_info.tile.w;
+    vec4 globe = frame_info.globe_mvp * vec4(raised, 1.0);
+    float amount = frame_info.tile.w;
     gl_Position = amount >= 0.999 ? globe : mix(flat_pos, globe, amount);
   }
 }

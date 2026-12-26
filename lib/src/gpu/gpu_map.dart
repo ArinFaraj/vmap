@@ -52,8 +52,8 @@ class GpuMap extends MapRenderer {
     GpuHeap heap, {
     bool multisample = false,
   }) => GpuMap._(multisample, heap)
-        .._context = gpu.gpuContext
-        .._library = library;
+    .._context = gpu.gpuContext
+    .._library = library;
 
   /// A renderer when this device runs Flutter GPU, otherwise null. With
   /// [multisample] false edges are cut at pixel centres, as MapLibre draws
@@ -705,10 +705,9 @@ class GpuMap extends MapRenderer {
       ..setDepthWriteEnable(true)
       ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
       ..bindVertexBuffer(vertices)
-      ..bindUniform(p.buildingFrame, frame)
       ..bindUniform(
-        p.buildingTile,
-        host.emplace(ByteData(blocks.buildingTileLength)),
+        p.buildingFrame,
+        host.emplace(ByteData(blocks.buildingBytes.lengthInBytes)),
       )
       ..bindUniform(
         p.buildingPatterns,

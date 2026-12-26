@@ -17,6 +17,7 @@ import 'city_light.dart';
 import 'gpu_buffers.dart';
 import 'gpu_device.dart';
 import 'gpu_shim/gpu.dart' as gpu;
+import 'gpu_uniforms.dart' show FillEdges, FrameBlocks;
 
 /// One frame's render pass: the style's runs in order, then the buildings.
 class MapPass {
@@ -421,7 +422,13 @@ class MapPass {
         _styleZoom.floor(),
         dashMix: _frame.dashFade.mix,
         rampRows: _device.ramps.rowCount,
-        outline: outline,
+        edges: outline
+            ? FillEdges.lines
+            : sampled
+            ? FillEdges.none
+            : standing == false
+            ? FillEdges.quadsInPart
+            : FillEdges.quads,
       ),
     );
   }
@@ -481,10 +488,11 @@ class MapPass {
         _slotsOf(d, data, s, scale);
       }
     }
-    if (sampled) return;
+    if (!_outlinesAsLines) return;
     final outlines = stream.outlines;
     for (var o = 0; o < outlines.length; o += 4) {
-      if (outlines[o] < run.first || outlines[o] >= run.end) continue;
+      final layer = outlines[o];
+      if (layer < run.first || layer >= run.end || !_shows(d, layer)) continue;
       _tileFrame(d, outline: true);
       _slotsOf(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
     }
@@ -533,18 +541,27 @@ class MapPass {
     // next layer: lines through the fill's own vertices.
     final outlines = stream.outlines;
     var done = from;
-    for (var o = 0; !sampled && o < outlines.length; o += 4) {
+    _outlining = false;
+    for (var o = 0; o < outlines.length; o += 4) {
       final layer = outlines[o];
       if (layer < run.first || layer >= run.end) continue;
       final end = stream.layerFirst[layer + 1];
-      if (end > done) {
-        _drawRange(d, data, stream, scale, done, end);
-        done = end;
+      if (!_shows(d, layer)) {
+        // A layer with so many edges costs more than the draw it splits.
+        _drawRange(d, data, stream, scale, done, stream.layerFirst[layer]);
+        done = math.max(done, end);
+        continue;
       }
+      if (!_outlinesAsLines) continue;
+      _drawRange(d, data, stream, scale, done, end);
+      done = math.max(done, end);
       _bindSegment(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
-      renderPass
-        ..bindUniform(_device.pipelines.flatFrame, _tileFrame(d, outline: true))
-        ..setPrimitiveType(gpu.PrimitiveType.line);
+      if (!_outlining) {
+        _outlining = true;
+        renderPass
+          ..bindUniform(pipelines.flatFrame, _tileFrame(d, outline: true))
+          ..setPrimitiveType(gpu.PrimitiveType.line);
+      }
       _drawIndices(
         stream,
         data,
@@ -552,12 +569,22 @@ class MapPass {
         outlines[o + 2],
         outlines[o + 3],
       );
-      renderPass
-        ..setPrimitiveType(gpu.PrimitiveType.triangle)
-        ..bindUniform(_device.pipelines.flatFrame, _tileFrame(d));
     }
-    if (to > done) _drawRange(d, data, stream, scale, done, to);
+    _drawRange(d, data, stream, scale, done, to);
+    if (_outlining) renderPass.setPrimitiveType(gpu.PrimitiveType.triangle);
   }
+
+  /// Whether fills of many edges have their outlines drawn as lines. Those are
+  /// faded by where they land on the screen, which a tile of raised ground's
+  /// texture is not.
+  bool get _outlinesAsLines => !sampled && standing != false;
+
+  /// Whether the pass is set to draw the tile's outlines.
+  bool _outlining = false;
+
+  /// Whether tile [d] shows the style's layer [layer] at the frame's zoom.
+  bool _shows(TileDraw d, int layer) =>
+      _sheet.layers[layer].showsAt(d.gate(_styleZoom));
 
   /// The segment of the tile being drawn whose slots are bound, or -1.
   int _boundSegment = -1;
@@ -581,6 +608,13 @@ class MapPass {
     int from,
     int to,
   ) {
+    if (from >= to) return;
+    if (_outlining) {
+      _outlining = false;
+      renderPass
+        ..setPrimitiveType(gpu.PrimitiveType.triangle)
+        ..bindUniform(_device.pipelines.flatFrame, _tileFrame(d));
+    }
     final segments = stream.segments;
     for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
       final first = math.max(segments[s], from);
@@ -886,38 +920,25 @@ class MapPass {
         );
       }
       final unit = d.size / tileExtent;
-      renderPass.bindUniform(
-        city == null
-            ? _device.pipelines.buildingTile
-            : _device.pipelines.cityTile,
-        host.emplace(
-          _device.blocks.buildingTile(
-            view.globe,
-            d.tile.id,
-            shiftX: mx / unit,
-            shiftY: my / unit,
-            eyeX: (eye.x - origin.dx - d.left - mx) / unit,
-            eyeY: (eye.y - origin.dy - d.top - my) / unit,
-            eyeHeight: eye.height / unit,
-            reach: reach == null ? 0 : reach.distance / unit,
-            sunk: 1 - (1 - d.sunk) * standing,
-          ),
-        ),
-      );
-      city?.bindPlace(_device, renderPass, d);
-      _device.blocks.times(
-        _clip,
-        d.size / tileExtent,
-        perMetre,
-        d.left + mx,
-        d.top + my,
-        opacity,
-      );
+      final blocks = _device.blocks
+        ..times(_clip, unit, perMetre, d.left + mx, d.top + my, opacity)
+        ..buildingTile(
+          view.globe,
+          d.tile.id,
+          shiftX: mx / unit,
+          shiftY: my / unit,
+          eyeX: (eye.x - origin.dx - d.left - mx) / unit,
+          eyeY: (eye.y - origin.dy - d.top - my) / unit,
+          eyeHeight: eye.height / unit,
+          reach: reach == null ? 0 : reach.distance / unit,
+          sunk: 1 - (1 - d.sunk) * standing,
+        );
+      city?.place(d, blocks.building, FrameBlocks.place);
       renderPass.bindUniform(
         city == null
             ? _device.pipelines.buildingFrame
             : _device.pipelines.cityFrame,
-        host.emplace(_device.blocks.frameBytes),
+        host.emplace(blocks.buildingBytes),
       );
       for (final b in data.buildings) {
         if (b.extrusion.bucket != layer.bucket) continue;

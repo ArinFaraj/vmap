@@ -8,6 +8,17 @@ uniform FrameInfo {
   // light_color.rgb its colour.
   vec4 light;
   vec4 light_color;
+  // What the tile gives its buildings, as building.vert explains.
+  vec4 tile;
+  mat4 globe_mvp;
+  vec4 camera;
+  vec4 shift;
+  vec4 globe_light;
+  vec4 eye;
+  // Where the tile lies in the near light map: xy
+  // its corner and z a tile unit in the map's span, from -1 to 1; w metres in
+  // a tile unit.
+  vec4 place;
 }
 frame_info;
 
@@ -22,38 +33,7 @@ dem_info;
 
 uniform sampler2D heights;
 
-// What a tile gives its buildings. shift.z is how much of their height
-// they have yet to rise.
-//
-// On the globe, which a tile width in tile.z marks: the tile's corner and
-// width as fractions of the mercator world and in tile.w how far from the
-// flat map to the globe; mvp the matrix from the unit sphere to clip space;
-// camera.xyz the camera on the unit sphere's scale; shift.xy the layer's
-// translate in tile units; light.xyz the light turned to the map's middle
-// on the sphere, MapLibre's u_lightpos_globe.
-//
-// On the flat map, eye.xyz the camera in tile units, z its height above
-// the ground, and eye.w how far from it buildings stand: they sink into
-// the ground over the last three tenths of that, where the tiles past it
-// are too coarse to carry any. Zero lets every building stand.
-uniform TileInfo {
-  vec4 tile;
-  mat4 mvp;
-  vec4 camera;
-  vec4 shift;
-  vec4 light;
-  vec4 eye;
-}
-tile_info;
-
 const float PI = 3.141592653589793;
-
-// Where the tile lies in the near light map: xy its corner and z a tile unit
-// in the map's span, from -1 to 1; w metres in a tile unit.
-uniform PlaceInfo {
-  vec4 place;
-}
-place_info;
 
 in vec4 words;
 in float more;
@@ -124,19 +104,19 @@ void main() {
   if (position.z < 0.01) {
     ground -= dem_info.scale.w;
   }
-  float risen = 1.0 - tile_info.shift.z;
-  if (tile_info.eye.w > 0.0) {
-    float away = length(vec3(middle - tile_info.eye.xy, tile_info.eye.z));
+  float risen = 1.0 - frame_info.shift.z;
+  if (frame_info.eye.w > 0.0) {
+    float away = length(vec3(middle - frame_info.eye.xy, frame_info.eye.z));
     risen *= smoothstep(0.0, 1.0,
-        (tile_info.eye.w - away) / (tile_info.eye.w * 0.3));
+        (frame_info.eye.w - away) / (frame_info.eye.w * 0.3));
   }
   float h = position.z * risen + ground;
   gl_Position = frame_info.mvp * vec4(position.xy, h, 1.0);
   v_color = vec4(unpack_rgb(max(words.w, 0.0)), frame_info.fade.x);
-  v_place = vec4(place_info.place.xy + position.xy * place_info.place.z,
+  v_place = vec4(frame_info.place.xy + position.xy * frame_info.place.z,
       position.z, gl_Position.w);
   float seed = (number.x + number.y * 8.0) * 4.0;
-  v_wall = vec4(dot(position.xy - middle, vec2(-sin(angle), cos(angle))) * place_info.place.w,
+  v_wall = vec4(dot(position.xy - middle, vec2(-sin(angle), cos(angle))) * frame_info.place.w,
       position.z, seed, words.x < 0.0 ? 0.0 : along.y);
   v_normal = vec4(normal, along.x);
   if (risen <= 0.0) {
