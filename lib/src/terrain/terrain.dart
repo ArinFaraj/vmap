@@ -44,6 +44,10 @@ class Terrain {
   /// the near plane and loses depth precision.
   final double centre;
 
+  /// The same ground drawn from [centre].
+  Terrain from(double centre) =>
+      Terrain(heights, exaggeration, maxZoom, centre, shallower: shallower);
+
   /// The ground's height in metres, exaggerated, above [centre], at [wx],
   /// [wy] in fractions of the world.
   double at(double wx, double wy, int zoom) =>

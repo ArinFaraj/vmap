@@ -1164,12 +1164,42 @@ extension VmapEngineGround on VmapEngine {
     var view = camera.view(size.width, size.height);
     final sheet = _sheet;
     if (sheet == null || !_painter.current.drawsIn3d) return GroundView(view);
-    final globeness = sheet.projection.globeAt(camera.zoom + sheet.zoomOffset);
+    final globeness = globenessAt(camera.zoom);
     if (globeness > 0) view = view.withGlobe(globeness);
     final terrain = _ground.terrain;
     if (terrain == null) return GroundView(view);
     final perMetre = perMetreAt(view), zoom = view.zoom.floor();
     return GroundView(view, (wx, wy) => terrain.at(wx, wy, zoom) * perMetre);
+  }
+
+  /// How much of a globe the map is at [zoom].
+  double globenessAt(double zoom) => switch (_sheet) {
+    final sheet? => sheet.projection.globeAt(zoom + sheet.zoomOffset),
+    null => 0,
+  };
+
+  /// Keeps the height the map's middle stands at while [value], or lets it
+  /// follow the ground.
+  set holdsGround(bool value) => _ground.held = value;
+
+  /// [camera] looking from where it is to where its line of sight meets the
+  /// ground, after the ground was held: the picture stays as it is.
+  VmapCamera onGround(VmapCamera camera, ui.Size size) {
+    if (_ground.terrain == null) return camera;
+    final ground = groundOf(camera, size), view = ground.view;
+    if (view.globe != null) return camera;
+    final (:x, :y) = view.screenCenter;
+    final at = ground.toGround(ui.Offset(x, y));
+    if (at == null) return camera;
+    final height = ground.heightAt(at.x, at.y), eye = view.eye.height;
+    if (height.abs() < 0.01 || height > eye * 0.95) return camera;
+    _ground.lift(height / perMetreAt(view));
+    return cameraMovedTo(
+      camera,
+      at.x,
+      at.y,
+      zoom: camera.zoom - math.log((eye - height) / eye) / math.ln2,
+    );
   }
 }
 

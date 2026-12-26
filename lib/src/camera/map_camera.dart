@@ -126,8 +126,24 @@ VmapCamera cameraAt({
   fieldOfView: fieldOfView,
 );
 
-/// The projection and gesture arithmetic of a camera, kept out of the public
-/// type.
+/// [camera] over fractions [x], [y] of the world.
+VmapCamera cameraMovedTo(
+  VmapCamera camera,
+  double x,
+  double y, {
+  double? zoom,
+}) => cameraAt(
+  x: x,
+  y: y,
+  zoom: zoom ?? camera.zoom,
+  bearing: camera.bearing,
+  pitch: camera.pitch,
+  roll: camera.roll,
+  padding: camera.padding,
+  fieldOfView: camera.fieldOfView,
+);
+
+/// The projection of a camera, kept out of the public type.
 extension CameraGeometry on VmapCamera {
   double get worldX => mercator.worldX(center.longitude);
   double get worldY => mercator.worldY(center.latitude);
@@ -155,59 +171,6 @@ extension CameraGeometry on VmapCamera {
     fov: fov,
     latitude: center.latitude,
   );
-
-  VmapCamera _at(double x, double y, {double? zoom, double? bearing}) =>
-      cameraAt(
-        x: x,
-        y: y,
-        zoom: zoom ?? this.zoom,
-        bearing: bearing ?? this.bearing,
-        pitch: pitch,
-        roll: roll,
-        padding: padding,
-        fieldOfView: fieldOfView,
-      );
-
-  /// Moves the map so the ground under screen point [fromX], [fromY] comes
-  /// to [toX], [toY], as a finger dragging the map does.
-  VmapCamera panned(
-    MapView view,
-    double fromX,
-    double fromY,
-    double toX,
-    double toY,
-  ) {
-    final a = view.unproject(fromX, fromY);
-    final b = view.unproject(toX, toY);
-    if (a == null || b == null) return this;
-    final size = view.worldSize;
-    return _at(worldX + (a.x - b.x) / size, worldY + (a.y - b.y) / size);
-  }
-
-  /// Zooms to [newZoom] and turns by [turn] degrees about screen point [x],
-  /// [y], keeping the ground under it in place.
-  VmapCamera around(
-    MapView view,
-    double x,
-    double y, {
-    double? newZoom,
-    double turn = 0,
-  }) {
-    final anchor = view.unproject(x, y);
-    final next = copyWith(
-      zoom: newZoom ?? zoom,
-      bearing: normalBearing(bearing + turn),
-    );
-    if (anchor == null) return next;
-    final moved = next.view(view.width, view.height);
-    final now = moved.unproject(x, y);
-    if (now == null) return next;
-    final size = moved.worldSize;
-    return next._at(
-      next.worldX + (anchor.x / view.worldSize - now.x / size),
-      next.worldY + (anchor.y / view.worldSize - now.y / size),
-    );
-  }
 
   /// This camera kept to the world on a flat map [height] pixels tall, as
   /// MapLibre's mercator camera keeps it: zoomed in until the world is as
@@ -282,7 +245,7 @@ extension CameraWithin on VmapCamera {
         (x - worldX - (x - worldX).roundToDouble()).abs() < 1e-12) {
       return this;
     }
-    return _at(x, y, zoom: kept);
+    return cameraMovedTo(this, x, y, zoom: kept);
   }
 }
 

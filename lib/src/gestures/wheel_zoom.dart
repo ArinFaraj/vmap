@@ -44,6 +44,9 @@ class WheelZoom {
   /// Chromium sends events well under a millisecond apart.
   static const _wheelEventTimeDiffAdjustment = 5.0;
 
+  /// How long before the frame that takes it a wheel event came, about.
+  static const _halfFrame = 8.0;
+
   static const _defaultEasing = Cubic(0.25, 0.1, 0.25, 1);
 
   /// Milliseconds on the clock frames are drawn by.
@@ -54,7 +57,13 @@ class WheelZoom {
   _Device? _type;
   double _lastValue = 0;
   Timer? _timeout, _finishTimeout;
-  double _lastWheelEventTime = double.negativeInfinity;
+
+  /// The time between wheel events, which come between frames too.
+  final Stopwatch _sinceEvent = Stopwatch();
+
+  /// When the frames began to ease the last wheel event, or null until one
+  /// does. The last frame may have been drawn long before the event.
+  double? _easedFrom;
   double? _lastExpectedZoom, _startZoom, _targetZoom;
   double _delta = 0;
   Curve? _easing;
@@ -65,12 +74,17 @@ class WheelZoom {
   /// Whether a zoom is under way or has not yet come to rest.
   bool get zooming => _zooming;
 
-  void wheel(WheelInput e) {
+  void wheel(WheelInput e, {bool notched = false}) {
     var value = e.lines ? e.deltaY * 40 : e.deltaY;
-    final now = _now;
-    final timeDelta = now - _lastWheelEventTime;
-    _lastWheelEventTime = now;
-    if (value != 0 && value % _wheelZoomDelta == 0) {
+    final timeDelta = _sinceEvent.isRunning
+        ? _sinceEvent.elapsedMicroseconds / 1000
+        : double.infinity;
+    _sinceEvent
+      ..reset()
+      ..start();
+    _easedFrom = null;
+    if (value != 0 && value % _wheelZoomDelta == 0 ||
+        notched && value.abs() >= 4) {
       _type = _Device.wheel;
     } else if (value != 0 && value.abs() < 4) {
       _type = _Device.trackpad;
@@ -155,7 +169,7 @@ class WheelZoom {
     var finished = false;
     double zoom;
     if (_type == _Device.wheel && startZoom != null && easing != null) {
-      final sinceWheel = _now - _lastWheelEventTime;
+      final sinceWheel = _now - (_easedFrom ??= _now - _halfFrame);
       final t = math.min(
         (sinceWheel + _wheelEventTimeDiffAdjustment) / 200,
         1.0,

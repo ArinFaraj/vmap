@@ -13,7 +13,9 @@ class VmapLimits {
     this.bounds,
   });
 
-  /// The zooms the camera keeps to.
+  /// The zooms the camera keeps to. On the globe [minZoom] is that of a map
+  /// centred on the equator: the globe keeps its size as it turns, which
+  /// takes a smaller zoom nearer the poles, as in MapLibre.
   final double minZoom;
   final double maxZoom;
 
