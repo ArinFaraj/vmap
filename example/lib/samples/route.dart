@@ -31,26 +31,16 @@ class _RouteSampleState extends State<RouteSample> {
   Widget build(BuildContext context) => Vmap(
     controller: _controller,
     data: [
-      VmapData.json(
-        sources: {
-          'route': {
-            'type': 'geojson',
-            'data': {
-              'type': 'LineString',
-              'coordinates': [
-                for (final p in _path) [p.longitude, p.latitude],
-              ],
-            },
-          },
-        },
+      VmapData.path(
+        'route',
+        _path,
         layers: const [
-          {
-            'id': 'route',
-            'type': 'line',
-            'source': 'route',
-            'layout': {'line-cap': 'round', 'line-join': 'round'},
-            'paint': {'line-color': '#1A73E8', 'line-width': 5},
-          },
+          VmapLineLayer(
+            color: VmapValue(Color(0xFF1A73E8)),
+            width: VmapValue(5),
+            cap: VmapValue(VmapLineCap.round),
+            join: VmapValue(VmapLineJoin.round),
+          ),
         ],
       ),
     ],
