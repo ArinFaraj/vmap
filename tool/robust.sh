@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # Tries to break the map in an app on Linux: flights cut short, jumps anywhere,
-# styles, hills and data swapped, maps opened and closed, odd sizes, the app
-# sent to the background, and tiles that fail, are empty, damaged or never
-# come. Fails when the app dies, on any error Flutter catches, and when the
-# memory held at one and the same view goes on growing.
+# fingers all over it, styles, hills and data swapped, maps opened and closed,
+# odd sizes, the app sent to the background, and tiles that fail, are empty,
+# damaged or never come. Fails when the app dies, on any error Flutter catches,
+# and when the memory held at one and the same view goes on growing.
 #
 #     tool/robust.sh [kind ...]
 #
-# The kinds: moves jumps styles pages sizes sleep tiles. ROUNDS and SEED choose
-# how long and which way, GROWTH how many MB the second half of the rounds may
-# add, JOBS how many kinds run at once. BUILD=off runs what was built before. Needs xvfb where there is no
-# display. Tiles come from the disk cache of tool/fixed_views.sh.
+# The kinds: moves jumps fingers styles pages sizes sleep tiles. ROUNDS and SEED
+# choose how long and which way, GROWTH how many MB the second half of the
+# rounds may add, JOBS how many kinds run at once. BUILD=off runs what was built
+# before. Needs xvfb where there is no display. Tiles come from the disk cache
+# of tool/fixed_views.sh.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-[ $# -gt 0 ] || set -- moves jumps styles pages sizes sleep tiles
+[ $# -gt 0 ] || set -- moves jumps fingers styles pages sizes sleep tiles
 out=${OUT:-/tmp/vmap_robust}
 port=${PORT:-2940}
 mkdir -p "$out"

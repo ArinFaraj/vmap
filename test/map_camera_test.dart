@@ -50,6 +50,35 @@ void main() {
     );
   });
 
+  test('one step from the globe to the flat map keeps the place held', () {
+    GroundView see(VmapCamera camera) {
+      final view = camera.view(700, 450);
+      final amount = (6 - camera.zoom).clamp(0.0, 1.0);
+      return GroundView(amount == 0 ? view : view.withGlobe(amount));
+    }
+
+    const about = Offset(420, 180);
+    for (final longitude in [44.0, 179.9, -179.9]) {
+      for (final zoom in [4.5, 5.9]) {
+        for (final pitch in [0.0, 40.0]) {
+          final from = VmapCamera(
+            center: LatLng(36.2, longitude),
+            zoom: zoom,
+            pitch: pitch,
+          );
+          final place = see(from).toGround(about)!;
+          final to = CameraGrip(see)
+              .zoomAbout(from, about, zoom: 6.5, turn: 12);
+          final then = see(to).toGround(about)!;
+          final across = then.x - place.x;
+          expect(across - across.roundToDouble(), closeTo(0, 1e-6));
+          expect(then.y, closeTo(place.y, 1e-6));
+          expect(to.zoom, 6.5);
+        }
+      }
+    }
+  });
+
   test('zooming and turning about a point keeps the ground under it', () {
     for (final pitch in [0.0, 55.0]) {
       final from = _erbil.copyWith(pitch: pitch, bearing: 20);
