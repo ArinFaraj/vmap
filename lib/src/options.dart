@@ -8,14 +8,15 @@ import 'text/glyphs/vmap_font.dart';
 @immutable
 class VmapCache {
   /// A cache in [directory], of [maxBytes] at most.
-  const VmapCache(this.directory, {this.maxBytes});
+  const VmapCache(this.directory, {this.maxBytes = 256 << 20});
 
   /// Where the files are kept, an absolute path of the app's own such as
   /// one of `path_provider`'s.
   final String directory;
 
-  /// The most bytes kept. Those used longest ago go first, and regions kept
-  /// for use offline stay. Null keeps everything.
+  /// The most bytes kept, 256 MB unless you say otherwise. What was used
+  /// longest ago goes first. Regions kept with `VmapOffline` do not count
+  /// and are never dropped. Null keeps everything.
   final int? maxBytes;
 
   @override
