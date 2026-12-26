@@ -317,6 +317,31 @@ void main() {
     expect(standIn.gate(6.4), 6.4);
   });
 
+  test('the tile over ones that failed is asked for to stand in', () {
+    final camera = _frame(6.4, x: 16.5 / 32, y: 16.5 / 32);
+    cover(camera);
+    final failed = [for (final (id, _) in source.missing) id];
+    expect(source.standIns, isEmpty);
+    for (final id in failed) {
+      source.retries.fail(id, 0, corrupt: false);
+    }
+    cover(camera);
+    final parents = {for (final id in failed) id.parent};
+    expect(source.standIns, parents);
+    expect(source.wantedNow, containsAll(parents));
+
+    source.retries.fail(parents.first, 0, corrupt: false);
+    cover(camera);
+    expect(source.standIns, contains(parents.first.parent));
+
+    for (final id in parents) {
+      ready(id).joined = 0;
+    }
+    cover(camera);
+    expect(source.standIns, isEmpty);
+    expect(source.shown.uncovered, 0);
+  });
+
   test('a tile of the deepest zoom keeps its layers at every zoom past it', () {
     cover(_frame(3));
     final z = source.maxDataZoom, n = 1 << z;

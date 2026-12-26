@@ -26,6 +26,8 @@ after this one.
   `VmapExtrusionLayer`, `VmapSymbolLayer`, `VmapHeatmapLayer`), written from
   the MapLibre style spec, with values by zoom, property or state
   (`VmapValue`).
+- A circle, a cluster or a wide line takes a tap up to its drawn edge, over the
+  edges of tiles too. It took one within 6 pixels of its middle.
 - `VmapClusters` gathers points; a tap zooms to where a cluster comes apart.
 - `controller.follow` keeps the camera on a place that moves until the user
   drags the map. The user and the app can zoom, turn and tilt meanwhile.
@@ -61,6 +63,8 @@ after this one.
   source, heights, the style, sprites and the glyphs its names need. It needs no
   map on screen, goes on where it stopped, and a map with the same `VmapCache`
   draws from it without a network. It replaces `controller.downloadRegion`.
+- Where a tile cannot be had, the tile over it is asked for and drawn enlarged,
+  so a region also shows closer than its `maxZoom`.
 - The disk cache drops what was used longest ago past `VmapCache.maxBytes`,
   256 MB unless set.
 - All sources of a map share `VmapConfig.workers` isolates. New GeoJSON data
@@ -123,6 +127,8 @@ after this one.
 - Overlapping labels of a layer with a sort key are drawn one by one, halo and
   all.
 - A formatted label keeps its sizes and colours without the style's glyphs.
+- Fixed: names kept the colour and halo of the style before when a style of the
+  same layers took its place, as night after day.
 - Fixed: the icons of a style with only labels could be drawn without the GPU,
   or in the wrong size.
 - Fixed: a view crowded with labels could go on asking for frames and never

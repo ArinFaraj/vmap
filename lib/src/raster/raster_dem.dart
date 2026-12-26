@@ -964,17 +964,24 @@ final class TerrainTiles extends TileDrawing<TerrainLayer> {
         if (id.z > 4) TileId(id.z - 4, id.x >> 4, id.y >> 4),
       ],
     };
-    for (final id in asked) {
+    // A tile that could not be had asks for the one over it.
+    final queue = asked.toList();
+    for (var i = 0; i < queue.length; i++) {
+      final id = queue[i];
       final up = math.max(0, id.z - deepestZoom);
       final z = id.z - up, x = id.x >> up, y = id.y >> up;
       final tile = heldTiles[tileKey(z, x, y)] ??= RasterTile();
       tile.usedFrame = frameNumber;
       if (!heights.has(TileId(z, x, y)) &&
           !_empty.contains(tileKey(z, x, y)) &&
-          !tile.empty &&
-          !tile.missing) {
-        loadTile(tile, z, x, y);
+          !tile.empty) {
         final failed = tile.resting(clock.elapsedMilliseconds);
+        if ((failed || tile.missing) && z > 0) {
+          final over = TileId(z - 1, x >> 1, y >> 1);
+          if (asked.add(over)) queue.add(over);
+        }
+        if (tile.missing) continue;
+        loadTile(tile, z, x, y);
         if (!failed && (tileStore?.cover.has(z, x, y) ?? false)) waiting++;
       }
     }
