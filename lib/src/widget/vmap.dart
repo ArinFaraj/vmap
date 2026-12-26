@@ -436,7 +436,9 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   }
 
   void _checkIdleCamera() {
-    if (!_cameraPending || _c.isMoving || _gestures.active) return;
+    if (!_cameraPending || _c.isMoving || _c.isFollowing || _gestures.active) {
+      return;
+    }
     _cameraPending = false;
     _rests.value++;
     widget.onCameraIdle?.call(_c.camera);

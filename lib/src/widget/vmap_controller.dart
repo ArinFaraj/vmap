@@ -18,6 +18,8 @@ import '../options.dart';
 import '../tiles/query.dart';
 import '../camera/view.dart';
 
+part 'follow.dart';
+
 /// How fast the camera moves, per second: the centre in fractions of the
 /// world, zoom levels, and degrees of bearing and pitch.
 typedef _Velocity = ({
@@ -373,7 +375,8 @@ class VmapController extends ChangeNotifier {
   /// [from] moved by [step].
   VmapCamera _stepped(VmapCamera from, MapGestureStep step) {
     var at = from;
-    if (step.from case final a?) {
+    final follows = isFollowing;
+    if (step.from case final a? when !follows) {
       final b = step.to!;
       at = at.panned(
         at.view(_size.width, _size.height),
@@ -384,7 +387,7 @@ class VmapController extends ChangeNotifier {
       );
     }
     if (step.zoomBy != 0 || step.turn != 0) {
-      final anchor = step.anchor;
+      final anchor = follows ? null : step.anchor;
       at = anchor == null
           ? at.copyWith(
               zoom: at.zoom + step.zoomBy,
@@ -402,6 +405,38 @@ class VmapController extends ChangeNotifier {
     return at;
   }
 
+  _Following? _following;
+
+  /// Whether the map goes along with something: see [follow].
+  bool get isFollowing => _following != null;
+
+  /// Keeps [place] in the middle of the map as it moves, and with [bearing]
+  /// turns the map that way up, in degrees clockwise from north. It eases
+  /// there first, and then stands where they say each time they change: for
+  /// a smooth ride let them change every frame, as an animation from one
+  /// known place to the next does.
+  ///
+  /// The user can zoom, tilt and turn meanwhile, around the middle. The
+  /// future completes once the map no longer follows: the user dragged it
+  /// away, or the app moved it or called [stop].
+  Future<void> follow(
+    ValueListenable<LatLng> place, {
+    ValueListenable<double>? bearing,
+  }) {
+    stop();
+    final following = _following = _Following(this, place, bearing);
+    unawaited(following.start());
+    return following.ended.future;
+  }
+
+  void _unfollow() {
+    final following = _following;
+    if (following == null) return;
+    _following = null;
+    following.end();
+    notifyListeners();
+  }
+
   /// Asks again at once for what could not be loaded, rather than after the
   /// rest the map takes: for a button beside an error.
   void retry() => _engine?.retry();
@@ -412,8 +447,13 @@ class VmapController extends ChangeNotifier {
     _placed = false;
   }
 
-  /// Stops any animation where it is.
+  /// Stops any animation where it is, and following with [follow].
   void stop() {
+    _unfollow();
+    _halt();
+  }
+
+  void _halt() {
     final motion = _motion;
     if (motion == null) return;
     _motion = null;
@@ -426,9 +466,11 @@ class VmapController extends ChangeNotifier {
     _Motion motion, {
     VmapMoveReason reason = VmapMoveReason.code,
     bool carry = true,
+    bool following = false,
   }) {
     final speed = carry ? _velocity : _still;
-    stop();
+    if (reason == VmapMoveReason.code && !following) _unfollow();
+    _halt();
     final ticker = _ticker;
     if (ticker == null || !_animates || motion.duration == Duration.zero) {
       _set(motion.at(1), reason);
@@ -463,7 +505,7 @@ class VmapController extends ChangeNotifier {
     _motionLeft = _camera;
     if (t < 1) return;
     if (!motion.done.isCompleted) motion.done.complete(true);
-    if (identical(motion, _motion)) stop();
+    if (identical(motion, _motion)) _halt();
   }
 
   /// [camera] moved as the animation's path moved from [from] to [to] in
@@ -585,11 +627,18 @@ class _GestureTarget implements MapGestureTarget {
   bool get isMoving => _c.isMoving;
 
   @override
-  void stop() => _c.stop();
+  void stop() {
+    _c._following?.held();
+    _c._halt();
+  }
 
   @override
-  void jump(MapGestureStep step) =>
-      _c._set(_c._stepped(_c._camera, step), VmapMoveReason.gesture);
+  void jump(MapGestureStep step) {
+    if (_c._following case final following? when !following.gives(step)) {
+      _c._unfollow();
+    }
+    _c._set(_c._stepped(_c._camera, step), VmapMoveReason.gesture);
+  }
 
   @override
   void ease(
@@ -611,7 +660,7 @@ class _GestureTarget implements MapGestureTarget {
 
   @override
   void glide(MapGlide glide) {
-    if (!_c._animates) return;
+    if (!_c._animates || _c.isFollowing) return;
     final start = _c._camera;
     unawaited(
       _c._run(
