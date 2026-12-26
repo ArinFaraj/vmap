@@ -53,25 +53,28 @@ class _BenchState extends State<_Bench> {
   late final controller = VmapController(widget.start);
   late final VmapEngine engine = VmapEngine(
     style: VmapStyle.url('https://tiles.openfreemap.org/styles/liberty'),
-    rendering: VmapRenderOptions(
-      renderer: widget.gpu ? VmapRenderer.gpu : VmapRenderer.canvas,
-      maxCachedTiles: 400,
+    config: VmapConfig(
+      rendering: VmapRenderOptions(
+        renderer: widget.gpu ? VmapRenderer.gpu : VmapRenderer.canvas,
+        maxCachedTiles: 400,
+      ),
     ),
-    overlay: widget.terrain
-        ? const VmapOverlay(
-            sources: {
-              'dem': {
-                'type': 'raster-dem',
-                'tiles': [
-                  'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
-                ],
-                'encoding': 'terrarium',
-                'maxzoom': 15,
-              },
+    data: [
+      if (widget.terrain)
+        const VmapData.json(
+          sources: {
+            'dem': {
+              'type': 'raster-dem',
+              'tiles': [
+                'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
+              ],
+              'encoding': 'terrarium',
+              'maxzoom': 15,
             },
-            terrain: {'source': 'dem', 'exaggeration': 1.5},
-          )
-        : null,
+          },
+          terrain: {'source': 'dem', 'exaggeration': 1.5},
+        ),
+    ],
   );
   final List<ui.FrameTiming> _timings = [];
   String _status = 'loading';

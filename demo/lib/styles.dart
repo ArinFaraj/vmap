@@ -27,12 +27,12 @@ const demoStyles = [
   DemoStyle('vmap light', builtIn: VmapStyle.light),
 ];
 
-/// Label languages: the name keys tried in order.
+/// The languages names are written in, the first a place has.
 const demoLanguages = {
-  'Local': ['name'],
-  'English': ['name:en', 'name:latin', 'name'],
-  'Kurdish': ['name:ckb', 'name:ku', 'name'],
-  'Arabic': ['name:ar', 'name'],
+  'Local': <String>[],
+  'English': ['en', 'latin'],
+  'Kurdish': ['ckb', 'ku'],
+  'Arabic': ['ar'],
 };
 
 final _documents = <String, Future<Map<String, Object?>>>{};
@@ -58,9 +58,7 @@ Future<VmapStyle> resolveStyle(
 }) async {
   final builtIn = style.builtIn;
   if (builtIn != null) {
-    return builtIn == VmapStyle.dark
-        ? VmapStyle.builtIn(palette: VmapPalette.dark, nameKeys: language)
-        : VmapStyle.builtIn(nameKeys: language);
+    return builtIn.copyWith(languages: language);
   }
   final document = Map<String, Object?>.of(await _document(style.url!));
   document['sky'] = _sky;
@@ -69,5 +67,5 @@ Future<VmapStyle> resolveStyle(
   } else {
     document.remove('projection');
   }
-  return VmapStyle.json(document, nameKeys: language);
+  return VmapStyle.json(document, languages: language);
 }

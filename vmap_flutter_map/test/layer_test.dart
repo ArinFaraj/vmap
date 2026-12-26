@@ -59,12 +59,7 @@ void main() {
         textDirection: TextDirection.ltr,
         child: FlutterMap(
           options: const MapOptions(initialCenter: LatLng(36.19, 44.01)),
-          children: [
-            VmapLayer(
-              key: layer,
-              options: const VmapEngineOptions(style: empty),
-            ),
-          ],
+          children: [VmapLayer(key: layer, style: empty)],
         ),
       ),
     );

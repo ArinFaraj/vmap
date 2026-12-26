@@ -16,10 +16,8 @@ FlutterMap(
   options: const MapOptions(initialCenter: LatLng(36.19, 44.01)),
   children: [
     VmapLayer(
-      options: VmapEngineOptions(
-        style: VmapStyle.url('https://tiles.openfreemap.org/styles/liberty'),
-        network: const VmapNetworkOptions(userAgent: 'com.example.app'),
-      ),
+      style: const VmapStyle.url('https://tiles.openfreemap.org/styles/liberty'),
+      config: const VmapConfig(userAgent: 'com.example.app'),
       markers: markers,
     ),
     MarkerLayer(markers: markers),
@@ -27,11 +25,10 @@ FlutterMap(
 )
 ```
 
-The layer takes vmap's `VmapEngineOptions`: the style, overlay, labels,
-fonts and the rest that `Vmap` takes one by one. To keep loaded tiles
-across pages, make the engine yourself with `VmapEngine.withOptions` and
-pass it as `VmapLayer(engine: ...)`. Pass the list of markers to
-both layers: map labels keep clear of them.
+The layer takes the style, data, labels and config that `Vmap` takes. To keep
+loaded tiles across pages, make a `VmapEngine` with them yourself and pass it
+as `VmapLayer(engine: ...)`. Pass the list of markers to both layers: map
+labels keep clear of them.
 
 For vmap's gestures, switch flutter_map's off and wrap the map:
 
