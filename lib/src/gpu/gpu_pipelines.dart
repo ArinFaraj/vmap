@@ -28,7 +28,6 @@ class GpuPipelines {
     buildingFrame = _buildingVertex.getUniformSlot('FrameInfo');
     buildingDem = _buildingVertex.getUniformSlot('DemInfo');
     buildingHeights = _buildingVertex.getUniformSlot('heights');
-    buildingTile = _buildingVertex.getUniformSlot('TileInfo');
     buildingPatterns = _buildingVertex.getUniformSlot('PatternInfo');
     buildingSheet = _buildingFragment.getUniformSlot('SheetInfo');
     buildingSprites = _buildingFragment.getUniformSlot('sprite_sheet');
@@ -38,8 +37,6 @@ class GpuPipelines {
     cityFrame = _cityVertex.getUniformSlot('FrameInfo');
     cityDem = _cityVertex.getUniformSlot('DemInfo');
     cityHeights = _cityVertex.getUniformSlot('heights');
-    cityTile = _cityVertex.getUniformSlot('TileInfo');
-    cityPlace = _cityVertex.getUniformSlot('PlaceInfo');
     cityLook = _cityFragment.getUniformSlot('LookInfo');
     cityCast = _cityFragment.getUniformSlot('cast_map');
     citySoft = _cityFragment.getUniformSlot('soft_map');
@@ -100,8 +97,6 @@ class GpuPipelines {
   late final gpu.UniformSlot cityFrame,
       cityDem,
       cityHeights,
-      cityTile,
-      cityPlace,
       cityLook,
       cityCast,
       citySoft,
@@ -292,7 +287,6 @@ class GpuPipelines {
       buildingFrame,
       buildingDem,
       buildingHeights,
-      buildingTile,
       buildingPatterns,
       buildingSheet,
       buildingSprites,
