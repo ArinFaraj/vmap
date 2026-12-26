@@ -22,6 +22,8 @@ export 'src/engine_options.dart' show VmapEngineOptions;
 export 'src/widget/marker.dart' show VmapMarker;
 export 'src/options.dart'
     show
+        VmapCache,
+        VmapConfig,
         VmapGlyphs,
         VmapLabelOptions,
         VmapNetworkOptions,
