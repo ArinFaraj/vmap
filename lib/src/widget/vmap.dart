@@ -689,6 +689,7 @@ class _Attribution extends StatelessWidget {
           a.replaceAll(_tags, '').replaceAll('&copy;', '©').trim(),
       }.where((a) => a.isNotEmpty).join(' ');
       if (text.isEmpty) return const SizedBox.shrink();
+      final night = (engine.backgroundColor?.computeLuminance() ?? 1) < 0.2;
       return SafeArea(
         child: Align(
           alignment: Alignment.bottomRight,
@@ -696,16 +697,16 @@ class _Attribution extends StatelessWidget {
             margin: const EdgeInsets.all(4),
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
             decoration: BoxDecoration(
-              color: const Color(0xB3FFFFFF),
+              color: night ? const Color(0x99101828) : const Color(0xB3FFFFFF),
               borderRadius: BorderRadius.circular(3),
             ),
             child: Text(
               text,
-              style: const TextStyle(
+              style: TextStyle(
                 inherit: false,
                 fontSize: 10,
                 height: 1.2,
-                color: Color(0xFF333333),
+                color: Color(night ? 0xFFC3CADB : 0xFF333333),
               ),
             ),
           ),
