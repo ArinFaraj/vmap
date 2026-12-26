@@ -9,14 +9,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {flutter: stable, fix: true, label: true}
-          - {flutter: stable, fix: true, label: false}
-          - {flutter: stable, fix: false, label: true}
-          - {flutter: beta, fix: true, label: true}
-    name: ${{ matrix.flutter }} fix ${{ matrix.fix }} label ${{ matrix.label }}
+        flutter: [stable, beta]
+        copy: [1, 2, 3]
+    name: ${{ matrix.flutter }} ${{ matrix.copy }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with: {fetch-depth: 0}
@@ -25,10 +22,7 @@ jobs:
           channel: ${{ matrix.flutter }}
       - uses: actions/setup-java@v6
         with: {distribution: temurin, java-version: 17}
-      - if: matrix.fix
-        run: git apply tool/gles-uniform-limit.patch
-      - if: ${{ !matrix.label }}
-        run: git checkout ae60504 -- example/integration_test/map_draws_test.dart
+      - run: git apply tool/gles-uniform-limit.patch
       - run: flutter pub get && dart run tool/build_web_worker.dart
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
