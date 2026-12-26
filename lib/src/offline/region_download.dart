@@ -8,6 +8,7 @@ import '../options.dart';
 import '../platform.dart';
 import '../platform/kept_files.dart';
 import '../style/raster_style.dart';
+import '../style/sign_shapes.dart';
 import '../style/style_model.dart';
 import '../tiles/mlt.dart';
 import '../tiles/mvt.dart';
@@ -426,8 +427,10 @@ class RegionDownload {
   Future<void> _beside(StyleSheet sheet, RegionText text) async {
     final sprites = <String>[
       for (final (_, url) in sheet.spriteSheets)
-        for (final density in const ['', '@2x'])
-          for (final kind in const ['json', 'png']) _sprite(url, density, kind),
+        if (url != builtInSigns)
+          for (final density in const ['', '@2x'])
+            for (final kind in const ['json', 'png'])
+              _sprite(url, density, kind),
     ];
     for (final url in sprites) {
       if (_stop) return;

@@ -941,8 +941,14 @@ class LabelEngine {
         final grown = st.heldSize > 0 ? size / st.heldSize : 1.0;
         st.heldSize = size;
         st.drift *= grown / world;
-        if (st.curve == null ||
-            (st.drift - 1).abs() < GroundTextPainter.zoomingDrift) {
+        // An icon fitted to its text is stretched anew with it.
+        final fitted =
+            grown != 1 &&
+            st.iconPieces > 0 &&
+            (_style.symbolOf(st.candidate)?.textFit ?? false);
+        if (!fitted &&
+            (st.curve == null ||
+                (st.drift - 1).abs() < GroundTextPainter.zoomingDrift)) {
           if (st.textPieces > 0) sdf.grow(st.textNumber, grown, world);
           if (st.iconPieces > 0) sdf.grow(st.iconNumber, 1, world);
           continue;
@@ -1592,9 +1598,17 @@ class LabelEngine {
   }) {
     final key = _style.spriteKey(st);
     if (st.spriteKey != key || st.sprite == null) {
-      st
-        ..sprite = _sprites[key]
-        ..spriteKey = key;
+      final made = _sprites[key];
+      // Lines flush on another side take the same room, so they are weighed
+      // by the image at hand: by a guess, the text could go back to the side
+      // it came from, and from there here again, for ever.
+      if (made != null ||
+          st.sprite == null ||
+          !_style.flushApart(layer, st.spriteKey, key)) {
+        st
+          ..sprite = made
+          ..spriteKey = key;
+      }
     }
     final sprite = st.sprite?..usedPass = _placing;
     st
