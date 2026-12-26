@@ -158,8 +158,9 @@ class FeatureQueries {
   /// carry less.
   Future<List<VmapFeature>> featuresIn(
     LatLng southWest,
-    LatLng northEast,
-  ) async {
+    LatLng northEast, {
+    List<String>? layers,
+  }) async {
     final camera = _frame();
     final sheet = _sheet();
     if (camera == null || sheet == null) return const [];
@@ -171,52 +172,58 @@ class FeatureQueries {
     final wraps = east < west;
     if (wraps) east += 1;
     final styleZoom = camera.zoom - 1 + sheet.zoomOffset;
+    final ranks = layers == null ? null : _ranks(sheet, layers);
+    if (ranks != null && ranks.isEmpty) return const [];
     final found = <String, (int, VmapFeature)>{};
     await Future.wait([
-      for (final s in List.of(_sources()))
-        () async {
-          TileRange at(int z) =>
-              TileRange(z, west, north, east, south, tileSpan: 1 / (1 << z));
-          var range = at(tileZoomAt(camera.zoom, s.pool.maxZoom));
-          while (range.z > 0 && range.count > _maxQueryTiles) {
-            range = at(range.z - 1);
-          }
-          final TileRange(:z, :n, :x0, :x1, :y0, :y1) = range;
-          final asked = <Future<void>>[];
-          for (var y = y0; y <= y1; y++) {
-            for (var x = x0; x <= x1; x++) {
-              if (x < 0 || (x >= n && !wraps)) continue;
-              final tile = TileId(z, x % n, y);
-              asked.add(() async {
-                final hits = await s.pool.query(
-                  tile,
-                  ((west + east) / 2 * n - x) * tileExtent,
-                  ((north + south) / 2 * n - y) * tileExtent,
-                  0,
-                  styleZoom,
-                  box: (
-                    (east - west) / 2 * n * tileExtent,
-                    (south - north) / 2 * n * tileExtent,
-                  ),
-                );
-                for (final hit in hits) {
-                  final order = hit.order;
-                  final feature = _feature(s.def.name, tile, hit);
-                  // A feature lying over a tile edge is in both tiles, and
-                  // only an id tells its two halves from two features.
-                  final key = feature.id == null
-                      ? '${found.length}'
-                      : '${feature.source}|${feature.sourceLayer}|${feature.id}';
-                  final before = found[key];
-                  if (before == null || before.$1 < order) {
-                    found[key] = (order, feature);
-                  }
-                }
-              }());
+      for (final (i, s) in List.of(_sources()).indexed)
+        if (ranks == null || _draws(sheet, ranks, i))
+          () async {
+            TileRange at(int z) =>
+                TileRange(z, west, north, east, south, tileSpan: 1 / (1 << z));
+            var range = at(tileZoomAt(camera.zoom, s.pool.maxZoom));
+            while (range.z > 0 && range.count > _maxQueryTiles) {
+              range = at(range.z - 1);
             }
-          }
-          await Future.wait(asked);
-        }(),
+            final TileRange(:z, :n, :x0, :x1, :y0, :y1) = range;
+            final asked = <Future<void>>[];
+            for (var y = y0; y <= y1; y++) {
+              for (var x = x0; x <= x1; x++) {
+                if (x < 0 || (x >= n && !wraps)) continue;
+                final tile = TileId(z, x % n, y);
+                asked.add(() async {
+                  final hits = await s.pool.query(
+                    tile,
+                    ((west + east) / 2 * n - x) * tileExtent,
+                    ((north + south) / 2 * n - y) * tileExtent,
+                    0,
+                    styleZoom,
+                    box: (
+                      (east - west) / 2 * n * tileExtent,
+                      (south - north) / 2 * n * tileExtent,
+                    ),
+                  );
+                  for (final hit in hits) {
+                    final order = ranks == null
+                        ? hit.order
+                        : _topmost(hit, ranks);
+                    if (order == null) continue;
+                    final feature = _feature(s.def.name, tile, hit);
+                    // A feature lying over a tile edge is in both tiles, and
+                    // only an id tells its two halves from two features.
+                    final key = feature.id == null
+                        ? '${found.length}'
+                        : '${feature.source}|${feature.sourceLayer}|${feature.id}';
+                    final before = found[key];
+                    if (before == null || before.$1 < order) {
+                      found[key] = (order, feature);
+                    }
+                  }
+                }());
+              }
+            }
+            await Future.wait(asked);
+          }(),
     ]);
     final sorted = found.values.toList()..sort((a, b) => b.$1 - a.$1);
     return [for (final f in sorted) f.$2];
