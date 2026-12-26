@@ -141,7 +141,6 @@ void main() {
       tester,
     ) async {
       final engine = VmapEngine(style: _nowhere, config: _canvas);
-      addTearDown(engine.dispose);
       final c = _controller();
       var builds = 0;
       await tester.pumpWidget(
@@ -166,6 +165,8 @@ void main() {
       engine.addListener(() => cleared |= engine.error == null);
       c.retry();
       expect(cleared, isTrue);
+      await tester.pumpWidget(const SizedBox());
+      engine.dispose();
     });
 
     testWidgets('has the taps on its data heard', (tester) async {
