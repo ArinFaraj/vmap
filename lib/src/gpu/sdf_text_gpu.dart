@@ -972,14 +972,15 @@ class SdfTextGpu implements SdfText {
   /// of its groups whose halos must cover the group before, and returns the
   /// next run.
   int _layText(int run, int from, int to) {
-    var start = from, last = -1;
+    var start = from, first = -1;
     for (var n = from; n < to; n++) {
       if (_icons[n] == 1) continue;
-      if (last >= 0 && _groups[n] != _groups[last] && _looks[n]!.halo != null) {
+      if (first < 0) {
+        first = n;
+      } else if (_groups[n] != _groups[first] && _looks[n]!.halo != null) {
         _layRun(run++, start, n, 0);
-        start = n;
+        start = first = n;
       }
-      last = n;
     }
     _layRun(run++, start, to, 0);
     return run;
