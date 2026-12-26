@@ -10,6 +10,7 @@ import 'camera/camera.dart';
 import 'engine_options.dart';
 import 'errors.dart';
 import 'frame_painter.dart';
+import 'render/custom_layer.dart';
 import 'render/frame_planes.dart';
 import 'gpu/gpu_map.dart';
 import 'camera/bounds.dart';
@@ -750,6 +751,11 @@ class VmapEngine extends ChangeNotifier {
     _ground.centerElevation = value;
     _requestFrame();
   }
+
+  /// The app's own layers, drawn by the GPU renderer in the map's own pass.
+  List<VmapCustomLayer> get customLayers => _painter.customLayers;
+  set customLayers(List<VmapCustomLayer> value) =>
+      _painter.customLayers = value;
 
   /// Markers the app draws above the map. Map labels keep clear of each
   /// one, and a marker's name is placed beside it ahead of every map label;

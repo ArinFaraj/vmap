@@ -59,8 +59,6 @@ class CityLight {
   late final ByteData _lookBytes = ByteData.sublistView(_look);
   final Float32List _screen = Float32List(12);
   late final ByteData _screenBytes = ByteData.sublistView(_screen);
-  final Float32List _place = Float32List(4);
-  late final ByteData _placeBytes = ByteData.sublistView(_place);
   final Float32List _info = Float32List(8);
   late final ByteData _infoBytes = ByteData.sublistView(_info);
 
@@ -172,13 +170,10 @@ class CityLight {
               ..bindVertexBuffer(nothing)
               ..bindUniform(
                 p.cityFrame,
-                host.emplace(ByteData(device.blocks.frameBytes.lengthInBytes)),
-              )
-              ..bindUniform(
-                p.cityTile,
-                host.emplace(ByteData(device.blocks.buildingTileLength)),
-              )
-              ..bindUniform(p.cityPlace, host.emplace(_placeBytes));
+                host.emplace(
+                  ByteData(device.blocks.buildingBytes.lengthInBytes),
+                ),
+              );
         bindBuildings(device, pass);
         device.heights.bind(pass, p, host, null, null, city: true);
         pass.draw(3);
@@ -504,16 +499,13 @@ class CityLight {
     cast: device.pipelines.cityCast,
   );
 
-  void bindPlace(GpuDevice device, gpu.RenderPass pass, TileDraw d) {
+  /// Writes where [d] lies in the near light map to [out] from [at].
+  void place(TileDraw d, Float32List out, int at) {
     final unit = d.size / tileExtent;
-    _place
-      ..[0] = ((d.left + _originX) / _world - _nearX) / _half
-      ..[1] = ((d.top + _originY) / _world - _nearY) / _half
-      ..[2] = unit / _world / _half
-      ..[3] = unit / _perMetre;
-    pass.bindUniform(
-      device.pipelines.cityPlace,
-      device.host.emplace(_placeBytes),
-    );
+    out
+      ..[at] = ((d.left + _originX) / _world - _nearX) / _half
+      ..[at + 1] = ((d.top + _originY) / _world - _nearY) / _half
+      ..[at + 2] = unit / _world / _half
+      ..[at + 3] = unit / _perMetre;
   }
 }
