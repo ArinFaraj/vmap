@@ -118,25 +118,28 @@ VmapConfig configOf(
   List<VmapFont>? fonts,
 }) {
   if (network == null && rendering == null && fonts == null) return config;
+  const usual = VmapConfig();
+  final directory = network?.cacheDirectory;
   return VmapConfig(
-    cache: switch (network) {
-      null => config.cache,
-      VmapNetworkOptions(cacheDirectory: final directory?) => VmapCache(
-        directory,
-        maxBytes: network.maxCacheBytes,
-      ),
-      _ => null,
-    },
-    userAgent: network?.userAgent ?? config.userAgent,
-    headers: network?.headers ?? config.headers,
-    workers: network?.workers ?? config.workers,
-    spritePixelRatio: network == null
-        ? config.spritePixelRatio
-        : network.spritePixelRatio,
-    rendering: rendering ?? config.rendering,
-    fonts: fonts ?? config.fonts,
+    cache:
+        config.cache ??
+        (directory == null
+            ? null
+            : VmapCache(directory, maxBytes: network!.maxCacheBytes)),
+    userAgent: newer(config.userAgent, usual.userAgent, network?.userAgent),
+    headers: config.headers.isEmpty
+        ? network?.headers ?? const {}
+        : config.headers,
+    workers: newer(config.workers, usual.workers, network?.workers),
+    spritePixelRatio: config.spritePixelRatio ?? network?.spritePixelRatio,
+    rendering: newer(config.rendering, usual.rendering, rendering),
+    fonts: config.fonts.isEmpty ? fonts ?? const [] : config.fonts,
   );
 }
+
+/// What an option is set to where it may have been set by its [old] name
+/// too: [now], unless that is only the [usual]; not part of the public API.
+T newer<T>(T now, T usual, T? old) => now != usual ? now : old ?? now;
 
 /// How the map fetches what it loads (the style, tiles, sprites, glyphs)
 /// and keeps it between runs.

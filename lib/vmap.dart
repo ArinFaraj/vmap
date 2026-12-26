@@ -11,6 +11,9 @@
 ///   [VmapMarker] places widgets on the map.
 /// - [VmapLimits] is where the camera may go.
 ///
+/// [VmapCompass], [VmapScaleBar] and [VmapUserLocation] lie over the map in a
+/// `Stack`.
+///
 /// Statistics for benchmarks are in `package:vmap/debug.dart`, and what
 /// another map widget needs to draw with vmap in `package:vmap/host.dart`.
 /// The flutter_map layer is the `vmap_flutter_map` package.
@@ -18,6 +21,11 @@ library;
 
 export 'package:latlong2/latlong.dart' show LatLng;
 
+export 'src/controls/compass.dart' show VmapCompass;
+export 'src/controls/control_look.dart' show VmapControlLook;
+export 'src/controls/scale_bar.dart' show VmapScaleBar, VmapUnits;
+export 'src/controls/user_location.dart'
+    show VmapFollow, VmapPosition, VmapUserLocation;
 export 'src/engine.dart' show VmapEngine;
 export 'src/errors.dart' show VmapError, VmapErrorKind, VmapStatus;
 export 'src/gestures/gesture_options.dart' show VmapGestureOptions;

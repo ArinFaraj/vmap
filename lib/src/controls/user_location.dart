@@ -5,8 +5,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 
+import '../camera/ground.dart';
 import '../camera/map_camera.dart';
 import '../camera/mercator.dart';
+import '../engine.dart';
 import '../widget/vmap_controller.dart';
 import 'control_look.dart';
 
@@ -168,7 +170,9 @@ class _VmapUserLocationState extends State<VmapUserLocation>
   void initState() {
     super.initState();
     _listen();
-    widget.controller.addListener(_moved);
+    widget.controller
+      ..addListener(_moved)
+      ..followers += 1;
     _following = widget.follow != VmapFollow.none;
   }
 
@@ -177,8 +181,12 @@ class _VmapUserLocationState extends State<VmapUserLocation>
     super.didUpdateWidget(old);
     _glide.duration = widget.glide;
     if (!identical(old.controller, widget.controller)) {
-      old.controller.removeListener(_moved);
-      widget.controller.addListener(_moved);
+      old.controller
+        ..removeListener(_moved)
+        ..followers -= 1;
+      widget.controller
+        ..addListener(_moved)
+        ..followers += 1;
     }
     if (old.positions != widget.positions) {
       unawaited(_heard?.cancel());
@@ -194,7 +202,9 @@ class _VmapUserLocationState extends State<VmapUserLocation>
   void dispose() {
     unawaited(_heard?.cancel());
     _staleTimer?.cancel();
-    widget.controller.removeListener(_moved);
+    widget.controller
+      ..removeListener(_moved)
+      ..followers -= 1;
     _glide.dispose();
     _shown.dispose();
     super.dispose();
@@ -259,9 +269,11 @@ class _VmapUserLocationState extends State<VmapUserLocation>
     final place = _to;
     if (place == null || _ours) return;
     _ours = true;
-    await widget.controller.easeTo(_cameraAt(place));
+    final arrived = await widget.controller.easeTo(_cameraAt(place));
     _ours = false;
-    if (mounted) _moved();
+    if (!mounted) return;
+    // The user may have gone on meanwhile.
+    arrived ? _keepUp() : _moved();
   }
 
   void _keepUp() {
@@ -289,11 +301,17 @@ class _VmapUserLocationState extends State<VmapUserLocation>
     child: ControlLookBuilder(
       controller: widget.controller,
       look: widget.look,
-      builder: (context, look) => RepaintBoundary(
+      builder: (context, look, engine) => RepaintBoundary(
         child: ClipRect(
           child: CustomPaint(
             size: Size.infinite,
-            painter: _LocationPainter(widget.controller, _shown, look, _stale),
+            painter: _LocationPainter(
+              widget.controller,
+              engine,
+              _shown,
+              look,
+              _stale,
+            ),
           ),
         ),
       ),
@@ -302,10 +320,19 @@ class _VmapUserLocationState extends State<VmapUserLocation>
 }
 
 class _LocationPainter extends CustomPainter {
-  _LocationPainter(this.controller, this.shown, this.look, this.stale)
-    : super(repaint: Listenable.merge([controller, shown]));
+  _LocationPainter(
+    this.controller,
+    this.engine,
+    this.shown,
+    this.look,
+    this.stale,
+  ) : super(repaint: Listenable.merge([controller, engine, shown]));
 
   final VmapController controller;
+
+  /// Draws the ground the user stands on, which can rise while the camera
+  /// rests.
+  final VmapEngine? engine;
   final ValueListenable<_Place?> shown;
   final VmapControlLook look;
   final bool stale;
@@ -325,22 +352,28 @@ class _LocationPainter extends CustomPainter {
       stops: const [0.2, 0.55, 1],
     ).createShader(Rect.fromCircle(center: Offset.zero, radius: _beam));
 
-  Offset? _at(double x, double y) =>
-      controller.toScreen(LatLng(latitudeAt(y), longitudeAt(x - x.floor())));
-
   @override
   void paint(Canvas canvas, Size size) {
     final place = shown.value;
-    if (place == null) return;
-    final at = _at(place.x, place.y);
+    if (place == null || size.isEmpty) return;
+    final ground = controller.ground;
+    final at = ground.toScreen(place.x, place.y);
     if (at == null) return;
     final paint = Paint();
-    _unsure(canvas, place, paint);
-    if (!(Offset.zero & size).inflate(_beam).contains(at)) return;
+    _unsure(canvas, ground, place, paint);
+    final around = Rect.fromCircle(center: at, radius: _beam);
+    if (!(Offset.zero & size).overlaps(around)) return;
+    final showing = ground.showing(place.x, place.y);
+    if (showing < 1) {
+      canvas.saveLayer(
+        around,
+        Paint()..color = Color.fromRGBO(0, 0, 0, showing),
+      );
+    }
     if (place.heading case final heading? when !stale) {
       final a = heading * math.pi / 180;
       final step = 4 / (512 * math.pow(2, controller.camera.zoom));
-      final ahead = _at(
+      final ahead = ground.toScreen(
         place.x + math.sin(a) * step,
         place.y - math.cos(a) * step,
       );
@@ -374,11 +407,12 @@ class _LocationPainter extends CustomPainter {
           ..color = const Color(0xFFFFFFFF),
       )
       ..drawCircle(at, _dot, paint..color = _color);
+    if (showing < 1) canvas.restore();
   }
 
   /// The circle on the ground the user is somewhere in, laid down with the
   /// map, unless the dot covers it.
-  void _unsure(Canvas canvas, _Place place, Paint paint) {
+  void _unsure(Canvas canvas, GroundView ground, _Place place, Paint paint) {
     final r =
         place.accuracy /
         (_earth * math.cos(latitudeAt(place.y) * math.pi / 180));
@@ -386,7 +420,10 @@ class _LocationPainter extends CustomPainter {
     final points = <Offset>[];
     for (var i = 0; i < _corners; i++) {
       final a = i * 2 * math.pi / _corners;
-      final p = _at(place.x + math.cos(a) * r, place.y + math.sin(a) * r);
+      final p = ground.toScreen(
+        place.x + math.cos(a) * r,
+        place.y + math.sin(a) * r,
+      );
       // It reaches behind the camera or the globe.
       if (p == null || p.distanceSquared > 1e10) return;
       points.add(p);
@@ -406,6 +443,7 @@ class _LocationPainter extends CustomPainter {
   @override
   bool shouldRepaint(_LocationPainter old) =>
       old.controller != controller ||
+      old.engine != engine ||
       old.shown != shown ||
       old.look != look ||
       old.stale != stale;
