@@ -134,8 +134,28 @@ class RoadLabels {
 
   /// Whether a name along [road] kept upright reads against the road's own
   /// direction at its anchor, which turns its offset along the road round.
-  bool flipsAt(TileLabel road) =>
-      _view.runsLeft(road.worldX, road.worldY, road.anchorAngle);
+  bool flipsAt(TileLabel road, {bool down = false}) =>
+      _view.runsBack(road.worldX, road.worldY, road.anchorAngle, down: down);
+
+  /// Whether a name [length] pixels long on [road] rises more than it runs
+  /// on the screen, from its first glyph to its last, as MapLibre's
+  /// `requiresOrientationChange` asks before it writes the name downwards.
+  bool rises(TileLabel road, double length) {
+    final line = Float64List.fromList(road.tile.line!);
+    final unit = road.tileSpan / tileExtent;
+    final half = math.max(length / 2 / (unit * _view.world), 1.0);
+    void project(double along) {
+      pointAlong(line, along, _at);
+      _view.project(road.tileX + _at[0] * unit, road.tileY + _at[1] * unit);
+    }
+
+    project(math.max(0, road.anchorAlong - half));
+    final x = _view.x, y = _view.y, front = _view.depth > 0;
+    project(math.min(road.lineLength, road.anchorAlong + half));
+    return front &&
+        _view.depth > 0 &&
+        (_view.y - y).abs() > (_view.x - x).abs();
+  }
 
   /// The sharpest turn between two neighbouring slices of a bent name.
   static const double _maxBend = 0.42;

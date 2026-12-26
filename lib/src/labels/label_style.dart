@@ -8,7 +8,6 @@ import '../style/sprites.dart';
 import 'text_style.dart';
 import 'label_rules.dart';
 import 'label_state.dart';
-import '../text/glyphs/maplibre_shaping.dart' show allowsVerticalText;
 import 'label_view.dart';
 import '../style/style_model.dart';
 import '../tiles/built_tile.dart';
@@ -257,8 +256,17 @@ class LabelStyle {
         symbol.writingModes.contains(true) &&
         point != null &&
         point.tile.props?[formatKey] == null &&
-        allowsVerticalText(c.text);
+        c.mayRunDown;
   }
+
+  /// Whether [c], a name along a line, is written downwards where its line
+  /// is steep: its layer keeps names upright along the line, and its script
+  /// has upright vertical forms.
+  bool mayRunDown(LabelCandidate c, SymbolLayer? symbol) =>
+      symbol != null &&
+      symbol.keepUpright &&
+      !symbol.glyphsUpright &&
+      c.mayRunDown;
 
   /// The side of the anchor [st] takes, which `text-justify: auto` makes
   /// its lines flush on.
