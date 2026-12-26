@@ -90,13 +90,54 @@ Leave `layers` out for plain dots, and `clusters` out to draw every point.
 | `VmapValue.when('picked', yes: ..., no: ...)` | the points `states` puts in that state |
 | `VmapValue.expression([...])` | any [MapLibre expression](https://maplibre.org/maplibre-style-spec/expressions/) |
 
-`VmapSymbolLayer` writes texts and icons, and `VmapHeatmapLayer` draws where
-points are dense. Layers are drawn in order, the first at the bottom.
+`VmapHeatmapLayer` draws where points are dense, and `VmapSymbolLayer` writes
+texts and icons, here a number that `properties` gives over each dot:
+
+```dart
+const layers = [
+  VmapCircleLayer(radius: VmapValue(12), color: VmapValue(Colors.blue)),
+  VmapSymbolLayer(
+    textField: VmapValue.get('beds'),
+    textSize: VmapValue(12),
+    textColor: VmapValue(Colors.white),
+    textAllowOverlap: VmapValue(true),
+  ),
+];
+```
+
+Layers are drawn in order, the first at the bottom. Their parameters have the
+names of the [style spec](https://maplibre.org/maplibre-style-spec/layers/),
+without the type in front for circles, lines and areas: `circle-radius` is
+`radius`, and `text-size` is `textSize`.
 
 ## Clusters
 
-A tap on a cluster zooms to where it comes apart. `VmapClusters` takes
-`layers` of its own, how close points gather (`radius`) and `onTap`, which with
+A tap on a cluster zooms to where it comes apart. A cluster is a blue disc with
+the number of its points until you give it `layers` of its own. They read
+`point_count`, and what `sums` adds up over the points:
+
+```dart
+VmapClusters(
+  radius: 60, // how close points gather, in pixels
+  sums: const {
+    'beds': ['+', ['get', 'beds']],
+  },
+  layers: const [
+    VmapCircleLayer(
+      radius: VmapValue.scale('point_count', [(2, 16), (100, 28)]),
+      color: VmapValue.scale('beds', [(0, Colors.red), (50, Colors.green)]),
+    ),
+    VmapSymbolLayer(
+      textField: VmapValue.get('beds'),
+      textColor: VmapValue(Colors.white),
+      textAllowOverlap: VmapValue(true),
+    ),
+  ],
+)
+```
+
+`maxZoom` is the deepest zoom that still gathers, and `minPoints` the fewest
+points that do. `onTap` hears of a tapped cluster, and
 `controller.clusterLeaves` tells what is inside:
 
 ```dart
