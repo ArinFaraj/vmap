@@ -136,6 +136,9 @@ after this one.
 - A formatted label keeps its sizes and colours without the style's glyphs.
 - Fixed: names kept the colour and halo of the style before when a style of the
   same layers took its place, as night after day.
+- Fixed: a tilted map where the globe turns flat could draw the name of a place
+  beside the camera thousands of pixels high, which took a gigabyte or ended
+  the app.
 - Fixed: the icons of a style with only labels could be drawn without the GPU,
   or in the wrong size.
 - Fixed: a view crowded with labels could go on asking for frames and never

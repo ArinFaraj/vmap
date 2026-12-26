@@ -385,6 +385,8 @@ class LabelSprites {
   /// Kept when more are drawn than this, only those used in the last pass.
   static const int _max = 1400;
 
+  static const _largestImage = 4096;
+
   /// Clear space drawn around the text for its halo.
   static const double haloPad = 4;
 
@@ -813,6 +815,9 @@ class LabelSprites {
     final laid = lay();
     final textW = math.max(1, laid.width).ceilToDouble();
     final textH = laid.height.ceilToDouble();
+    // No GPU draws into an image larger than this.
+    final longest = math.max(textW, textH) + haloPad * 2;
+    if (longest * dpr > _largestImage) dpr = _largestImage / longest;
     final pixelW = ((textW + haloPad * 2) * dpr).ceil();
     final pixelH = ((textH + haloPad * 2) * dpr).ceil();
     final recorder = ui.PictureRecorder();
