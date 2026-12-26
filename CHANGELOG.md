@@ -47,6 +47,9 @@ faster start on the web, and tiles half the size.
   483 in Firefox and 481 in WebKit. See the README.
 - `onIdle` waits for sprites, glyphs and late names, so it is called later than
   before.
+- A map comes back when the browser takes its WebGL context away, as phones do
+  to pages in the background. It was drawn on the canvas, slower and without
+  terrain or the globe, until the page was loaded again.
 
 **Memory and tiles**
 
@@ -57,7 +60,8 @@ faster start on the web, and tiles half the size.
   does.
 - Frames are drawn into two textures in turn instead of three, and what a fade
   or a translucent layer needs is let go a second after its last use. In Chrome
-  at 2560 by 1600 pixels a tilted Erbil holds 88 MB of textures, down from 203.
+  at 2560 by 1600 pixels a tilted Erbil holds 72 MB of textures, down from 203,
+  and a flat Zurich 72, down from 173 (MapLibre GL JS 35).
 - A tilted city takes fewer draw calls: 124 a frame instead of 317 over New
   York. A layer's paint is worked out again only when something it depends on
   changes.

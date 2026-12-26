@@ -9,7 +9,8 @@ licensed (see `LICENSE`), with
 `lib/src/generated_assets/generated_asset_fetch_web.dart` as
 `web/asset_fetch_web.dart`. flutter_scene keeps it internal, so it is
 copied rather than imported. When flutter_scene moves on, diff its
-`lib/src/gpu/` against this folder and take what helps.
+`lib/src/gpu/` against this folder and take what helps. Read up to
+flutter_scene 0.25.1, where that code is in `packages/scene_core`.
 
 Left out:
 
@@ -54,3 +55,9 @@ Changed from flutter_scene:
   targets, as vmap does on a resize, and deletes those it is given.
 - A WebGL texture gets its storage at its first use, so the texture of a
   frame drawn in the canvas costs nothing.
+- The textures a frame had to leave the canvas for are emptied once no
+  frame has gone to one for a second.
+- A depth texture with a stencil alone is a renderbuffer of one byte a pixel.
+- `onGpuLost`, `isGpuLost` and `renewGpu`: a browser can take a WebGL context
+  back. flutter_scene waits for it to return; here `renewGpu` puts a new one
+  on a canvas of its own, and a renderer makes everything again in it.

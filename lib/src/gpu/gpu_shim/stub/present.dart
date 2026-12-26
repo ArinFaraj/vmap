@@ -66,3 +66,17 @@ void submitCounted(CommandBuffer commands, void Function() done) {
   commands.submit();
   gpuContext.createCommandBuffer().submit(completionCallback: (_) => done());
 }
+
+/// Whether what was made in [context] is gone. Only a browser takes a
+/// context back.
+bool isGpuLost(GpuContext context) => false;
+
+/// Calls [lost] once when [context] is taken back, which is never.
+void onGpuLost(
+  GpuContext context,
+  void Function() lost, {
+  bool listen = true,
+}) {}
+
+/// Has [gpuContext] answer a new context where the old one was taken back.
+bool renewGpu() => true;
