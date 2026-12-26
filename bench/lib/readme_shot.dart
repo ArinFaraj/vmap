@@ -58,7 +58,7 @@ const _dem = {
   'maxzoom': 15,
 };
 
-const _raisedGround = VmapOverlay(
+const _raisedGround = VmapData.json(
   sources: {'dem': _dem, 'dem-shade': _dem},
   layers: [
     {
@@ -123,9 +123,9 @@ Future<void> main() async {
           key: key,
           child: Vmap(
             controller: controller,
-            maxPitch: 85,
+            limits: const VmapLimits(maxPitch: 85),
             style: style,
-            overlay: _terrain ? _raisedGround : null,
+            data: [if (_terrain) _raisedGround],
             onError: (e) => stdout.writeln('SHOT_ERROR $e'),
           ),
         ),

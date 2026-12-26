@@ -3,9 +3,14 @@ import 'package:vmap/vmap.dart';
 import 'package:vmap_example/main.dart';
 
 void main() {
-  testWidgets('the example shows a map with its controls', (tester) async {
-    await tester.pumpWidget(const ExampleApp());
-    expect(find.byType(Vmap), findsOneWidget);
-    expect(find.text('Liberty'), findsOneWidget);
-  });
+  for (final name in samples.keys) {
+    testWidgets('the sample "$name" shows a map', (tester) async {
+      await tester.pumpWidget(const ExampleApp());
+      await tester.tap(find.text(name));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(Vmap), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

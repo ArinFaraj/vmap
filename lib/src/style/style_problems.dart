@@ -173,8 +173,8 @@ const _names = <String, ({String layout, String paint})>{
         'fill-extrusion-vertical-gradient '
         'fill-extrusion-ambient-occlusion-wall-intensity '
         'fill-extrusion-ambient-occlusion-wall-radius '
-        'fill-extrusion-ambient-occlusion-ground-intensity '
-        'fill-extrusion-ambient-occlusion-ground-radius',
+        'fill-extrusion-ambient-occlusion-ground-radius '
+        'fill-extrusion-ambient-occlusion-ground-intensity ',
   ),
   'raster': (
     layout: 'visibility',

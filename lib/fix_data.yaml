@@ -1,0 +1,196 @@
+# Read by `dart fix`: moves an app to the names that replace old ones. What
+# it cannot rewrite is in doc/migrating.md.
+version: 1
+
+transforms:
+  - title: "Rename to 'textStyle'"
+    date: 2026-12-26
+    element:
+      uris: ['package:vmap/vmap.dart']
+      constructor: ''
+      inClass: 'VmapEngine'
+    changes:
+      - kind: 'renameParameter'
+        oldName: 'text'
+        newName: 'textStyle'
+
+  - title: "Replace with 'VmapData.json'"
+    date: 2026-12-26
+    element:
+      uris: ['package:vmap/vmap.dart']
+      constructor: ''
+      inClass: 'VmapOverlay'
+    changes:
+      - kind: 'replacedBy'
+        newElement:
+          uris: ['package:vmap/vmap.dart']
+          constructor: 'json'
+          inClass: 'VmapData'
+
+  - title: "Give the overlay in 'data'"
+    date: 2026-12-26
+    element:
+      uris: ['package:vmap/vmap.dart']
+      constructor: ''
+      inClass: 'Vmap'
+    changes:
+      - kind: 'addParameter'
+        index: 0
+        name: 'data'
+        style: optional_named
+        argumentValue:
+          expression: '[{% overlay %}]'
+          requiredIf: "overlay != ''"
+          variables:
+            overlay:
+              kind: 'fragment'
+              value: 'arguments[overlay]'
+      - kind: 'removeParameter'
+        name: 'overlay'
+
+  - title: "Give the overlay in 'data'"
+    date: 2026-12-26
+    element:
+      uris: ['package:vmap/vmap.dart']
+      constructor: ''
+      inClass: 'VmapEngine'
+    changes:
+      - kind: 'addParameter'
+        index: 0
+        name: 'data'
+        style: optional_named
+        argumentValue:
+          expression: '[{% overlay %}]'
+          requiredIf: "overlay != ''"
+          variables:
+            overlay:
+              kind: 'fragment'
+              value: 'arguments[overlay]'
+      - kind: 'removeParameter'
+        name: 'overlay'
+
+  - title: "Give the overlay in 'data'"
+    date: 2026-12-26
+    element:
+      uris: ['package:vmap/vmap.dart']
+      constructor: ''
+      inClass: 'VmapEngineOptions'
+    changes:
+      - kind: 'addParameter'
+        index: 0
+        name: 'data'
+        style: optional_named
+        argumentValue:
+          expression: '[{% overlay %}]'
+          requiredIf: "overlay != ''"
+          variables:
+            overlay:
+              kind: 'fragment'
+              value: 'arguments[overlay]'
+      - kind: 'removeParameter'
+        name: 'overlay'
+
+  - title: "Give the camera's range in 'limits'"
+    date: 2026-12-26
+    element:
+      uris: ['package:vmap/vmap.dart']
+      constructor: ''
+      inClass: 'Vmap'
+    oneOf:
+      - if: "minZoom != '' && maxZoom != '' && maxPitch != ''"
+        changes:
+          - kind: 'addParameter'
+            index: 0
+            name: 'limits'
+            style: optional_named
+            argumentValue:
+              expression: 'VmapLimits(minZoom: {% minZoom %}, maxZoom: {% maxZoom %}, maxPitch: {% maxPitch %})'
+              requiredIf: "minZoom != ''"
+          - kind: 'removeParameter'
+            name: 'minZoom'
+          - kind: 'removeParameter'
+            name: 'maxZoom'
+          - kind: 'removeParameter'
+            name: 'maxPitch'
+      - if: "minZoom != '' && maxZoom != '' && maxPitch == ''"
+        changes:
+          - kind: 'addParameter'
+            index: 0
+            name: 'limits'
+            style: optional_named
+            argumentValue:
+              expression: 'VmapLimits(minZoom: {% minZoom %}, maxZoom: {% maxZoom %})'
+              requiredIf: "minZoom != ''"
+          - kind: 'removeParameter'
+            name: 'minZoom'
+          - kind: 'removeParameter'
+            name: 'maxZoom'
+      - if: "minZoom != '' && maxZoom == '' && maxPitch != ''"
+        changes:
+          - kind: 'addParameter'
+            index: 0
+            name: 'limits'
+            style: optional_named
+            argumentValue:
+              expression: 'VmapLimits(minZoom: {% minZoom %}, maxPitch: {% maxPitch %})'
+              requiredIf: "minZoom != ''"
+          - kind: 'removeParameter'
+            name: 'minZoom'
+          - kind: 'removeParameter'
+            name: 'maxPitch'
+      - if: "minZoom == '' && maxZoom != '' && maxPitch != ''"
+        changes:
+          - kind: 'addParameter'
+            index: 0
+            name: 'limits'
+            style: optional_named
+            argumentValue:
+              expression: 'VmapLimits(maxZoom: {% maxZoom %}, maxPitch: {% maxPitch %})'
+              requiredIf: "maxZoom != ''"
+          - kind: 'removeParameter'
+            name: 'maxZoom'
+          - kind: 'removeParameter'
+            name: 'maxPitch'
+      - if: "minZoom != '' && maxZoom == '' && maxPitch == ''"
+        changes:
+          - kind: 'addParameter'
+            index: 0
+            name: 'limits'
+            style: optional_named
+            argumentValue:
+              expression: 'VmapLimits(minZoom: {% minZoom %})'
+              requiredIf: "minZoom != ''"
+          - kind: 'removeParameter'
+            name: 'minZoom'
+      - if: "minZoom == '' && maxZoom != '' && maxPitch == ''"
+        changes:
+          - kind: 'addParameter'
+            index: 0
+            name: 'limits'
+            style: optional_named
+            argumentValue:
+              expression: 'VmapLimits(maxZoom: {% maxZoom %})'
+              requiredIf: "maxZoom != ''"
+          - kind: 'removeParameter'
+            name: 'maxZoom'
+      - if: "minZoom == '' && maxZoom == '' && maxPitch != ''"
+        changes:
+          - kind: 'addParameter'
+            index: 0
+            name: 'limits'
+            style: optional_named
+            argumentValue:
+              expression: 'VmapLimits(maxPitch: {% maxPitch %})'
+              requiredIf: "maxPitch != ''"
+          - kind: 'removeParameter'
+            name: 'maxPitch'
+    variables:
+      minZoom:
+        kind: 'fragment'
+        value: 'arguments[minZoom]'
+      maxZoom:
+        kind: 'fragment'
+        value: 'arguments[maxZoom]'
+      maxPitch:
+        kind: 'fragment'
+        value: 'arguments[maxPitch]'
