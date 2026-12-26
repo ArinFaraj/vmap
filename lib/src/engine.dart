@@ -888,6 +888,10 @@ class VmapEngine extends ChangeNotifier {
     for (final s in _sources) {
       s.evict(0, _painter.frame);
     }
+    for (final r in _rasters) {
+      r.trimMemory();
+    }
+    _ground.tiles?.trimMemory();
     _labels.trimMemory();
     _renderer?.trimMemory();
   }

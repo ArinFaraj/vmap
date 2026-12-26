@@ -289,6 +289,94 @@ void main() {
     },
   );
 
+  test('hills of a single pixel are none, and not asked for again', () async {
+    final png = await _png(1, const ui.Color(0xFF800000));
+    var asked = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) {
+      asked++;
+      request.response
+        ..add(png)
+        ..close();
+    });
+    addTearDown(() => server.close(force: true));
+    final errors = <Object>[];
+    final drawing = RasterDrawing.of(
+      HillshadeLayer(
+        minZoom: 0,
+        maxZoom: 24,
+        opacity: (_) => 1,
+        tileJsonUrl: null,
+        tiles: 'http://127.0.0.1:${server.port}/{z}/{x}/{y}.png',
+        tileSize: 256,
+        sourceMaxZoom: 0,
+        relief: ReliefPaint(
+          terrarium: true,
+          exaggeration: (_) => 0.5,
+          shadow: (_) => '#000000',
+          highlight: (_) => '#ffffff',
+          direction: 335,
+        ),
+      ),
+      config: const VmapNetworkOptions(userAgent: 'test'),
+      onLoaded: () {},
+      onError: errors.add,
+    );
+    addTearDown(drawing.close);
+    await _paintUntilLoaded(drawing, Completer());
+    expect(asked, 1);
+    expect(errors, isEmpty);
+    expect((drawing as TileDrawing).waiting, 0);
+  });
+
+  test('short of memory, pictures not on the screen are let go', () async {
+    final server = await _serve(await _png(16, const ui.Color(0xFF3366CC)));
+    final drawing = _drawing(
+      PictureTileLayer(
+        minZoom: 0,
+        maxZoom: 24,
+        opacity: (_) => 1,
+        tileJsonUrl: null,
+        tiles: 'http://127.0.0.1:${server.port}/{z}/{x}/{y}.png',
+        tileSize: 256,
+        sourceMaxZoom: 14,
+        fadeMs: 0,
+      ),
+      Completer<void>(),
+    );
+    Future<ui.Image> shownAt(double centerX) async {
+      final view = MapView(
+        centerX: centerX,
+        centerY: 0.35,
+        zoom: 9,
+        width: 100,
+        height: 100,
+      );
+      while (true) {
+        final recorder = ui.PictureRecorder();
+        drawing.paint(
+          ui.Canvas(recorder),
+          EvalContext()..zoom = 9,
+          10,
+          ui.Offset(view.center.x - 50, view.center.y - 50),
+          const ui.Size(100, 100),
+          view: view,
+        );
+        recorder.endRecording().dispose();
+        if (drawing.drawn.isNotEmpty && (drawing as TileDrawing).waiting == 0) {
+          return drawing.drawn.first.image;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    final left = await shownAt(0.3), seen = await shownAt(0.7);
+    expect(left.debugDisposed, isFalse);
+    drawing.trimMemory();
+    expect(left.debugDisposed, isTrue);
+    expect(seen.debugDisposed, isFalse);
+  });
+
   test('coarser hills are asked for ahead of a camera that rises', () async {
     final png = await _png(16, const ui.Color(0xFF800000));
     final asked = <int>{};

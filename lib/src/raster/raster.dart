@@ -244,6 +244,9 @@ sealed class RasterDrawing<L extends RasterLayer> {
   @protected
   void hidden() {}
 
+  /// Lets go of what the last frame did not draw.
+  void trimMemory() {}
+
   void close() {
     closed = true;
     _client.close();
@@ -671,8 +674,16 @@ abstract class TileDrawing<L extends TiledRasterLayer>
   /// and never fewer than [maxTiles]; [dropped] is told of each. Those of
   /// the [keptZoom] coarsest levels stay, as they stand in anywhere.
   @protected
-  void trimTiles(int keep, [void Function(int key)? dropped]) {
-    keep = math.max(keep, maxTiles);
+  void trimTiles(int keep) => _drop(math.max(keep, maxTiles));
+
+  @override
+  void trimMemory() => _drop(0);
+
+  /// Told of each tile let go.
+  @protected
+  void dropped(int key) {}
+
+  void _drop(int keep) {
     if (heldTiles.length <= keep) return;
     final idle = [
       for (final e in heldTiles.entries)
@@ -685,7 +696,7 @@ abstract class TileDrawing<L extends TiledRasterLayer>
       if (heldTiles.length <= keep) break;
       heldTiles.remove(e.key);
       e.value.image?.dispose();
-      dropped?.call(e.key);
+      dropped(e.key);
     }
   }
 
