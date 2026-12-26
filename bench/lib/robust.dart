@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:vmap/vmap.dart';
@@ -220,6 +221,7 @@ class _Test extends ChangeNotifier {
       await switch (kind) {
         'moves' => moves(),
         'jumps' => jumps(),
+        'fingers' => fingers(),
         'styles' => styles(),
         'pages' => pages(),
         'sizes' => sizes(),
@@ -252,6 +254,129 @@ class _Test extends ChangeNotifier {
       controller.camera = anywhere(most: 22);
       await wait(16 + random.nextInt(250));
     }
+  }
+
+  final _clock = Stopwatch()..start();
+  int _pointer = 0;
+
+  void _touch(PointerEvent event) =>
+      GestureBinding.instance.handlePointerEvent(event);
+
+  /// Up to three fingers that land, move, leave and are taken away at any
+  /// time, a wheel and a trackpad, over a map that jumps and flies meanwhile.
+  Future<void> fingers() async {
+    show(() => hills = !hills);
+    controller.camera = anywhere();
+    final down = <int, Offset>{};
+    Offset inside() =>
+        Offset(random.nextDouble() * 700, random.nextDouble() * 450);
+    void leave(int pointer) {
+      final at = down.remove(pointer)!;
+      _touch(
+        random.nextInt(8) == 0
+            ? PointerCancelEvent(
+                pointer: pointer,
+                device: pointer,
+                position: at,
+                timeStamp: _clock.elapsed,
+              )
+            : PointerUpEvent(
+                pointer: pointer,
+                device: pointer,
+                position: at,
+                timeStamp: _clock.elapsed,
+              ),
+      );
+    }
+
+    var drift = Offset.zero;
+    for (var i = 0; i < 500; i++) {
+      final now = _clock.elapsed;
+      final what = random.nextInt(100);
+      if (what < 10 && down.length < 3) {
+        final pointer = ++_pointer, at = inside();
+        down[pointer] = at;
+        _touch(
+          PointerDownEvent(
+            pointer: pointer,
+            device: pointer,
+            position: at,
+            timeStamp: now,
+          ),
+        );
+      } else if (what < 17 && down.isNotEmpty) {
+        leave(down.keys.elementAt(random.nextInt(down.length)));
+      } else if (what < 21) {
+        _touch(
+          PointerScrollEvent(
+            position: inside(),
+            scrollDelta: Offset(0, random.nextDouble() * 400 - 200),
+            timeStamp: now,
+          ),
+        );
+      } else if (what < 22) {
+        await _pad(inside());
+      } else if (what < 23) {
+        controller.camera = anywhere(most: 22);
+      } else if (what < 24) {
+        unawaited(controller.flyTo(anywhere()));
+      }
+      if (random.nextInt(12) == 0) drift = (inside() - inside()) / 12;
+      for (final MapEntry(key: pointer, value: at) in [...down.entries]) {
+        final by =
+            (pointer.isEven ? drift : -drift) + (inside() - inside()) / 200;
+        down[pointer] = at + by;
+        _touch(
+          PointerMoveEvent(
+            pointer: pointer,
+            device: pointer,
+            position: at + by,
+            delta: by,
+            timeStamp: now,
+          ),
+        );
+      }
+      await wait(random.nextInt(16));
+    }
+    [...down.keys].forEach(leave);
+    controller.stop();
+  }
+
+  Future<void> _pad(Offset at) async {
+    final pointer = ++_pointer;
+    _touch(
+      PointerPanZoomStartEvent(
+        pointer: pointer,
+        device: pointer,
+        position: at,
+        timeStamp: _clock.elapsed,
+      ),
+    );
+    final pan = (at - const Offset(350, 225)) / 10;
+    final grow = random.nextDouble() * .4 - .2, turn = random.nextDouble() - .5;
+    for (var i = 1; i <= 10; i++) {
+      await wait(8);
+      _touch(
+        PointerPanZoomUpdateEvent(
+          pointer: pointer,
+          device: pointer,
+          position: at,
+          pan: pan * i.toDouble(),
+          panDelta: pan,
+          scale: 1 + grow * i / 3,
+          rotation: turn * i / 10,
+          timeStamp: _clock.elapsed,
+        ),
+      );
+    }
+    _touch(
+      PointerPanZoomEndEvent(
+        pointer: pointer,
+        device: pointer,
+        position: at,
+        timeStamp: _clock.elapsed,
+      ),
+    );
   }
 
   Future<void> styles() async {
