@@ -11,8 +11,8 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
   OpenGL ES, an iPhone, a Mac, and in Chrome, Safari and Firefox. Windows
   and Linux are built by CI but not run yet. Where each platform stands,
   with sources: [doc/platform-support.md](doc/platform-support.md).
-- **Correctness.** The GPU renderer passes 1,437 of the 1,778 render
-  tests of MapLibre GL JS 6.23.1 in scope (81% on Linux; 1,443 of all 1,873,
+- **Correctness.** The GPU renderer passes 1,439 of the 1,778 render
+  tests of MapLibre GL JS 6.23.1 in scope (81% on Linux; 1,445 of all 1,873,
   including ones out of scope). Earlier versions of this page gave 92%,
   which left the tests listed as exceptions out of the count; the 6.14.0
   suite counted this way stood at 86%. On 2026-11-10, over the 21 views of
