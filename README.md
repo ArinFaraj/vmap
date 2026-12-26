@@ -376,7 +376,7 @@ For everything at a point, or in an area, ask the controller:
 
 ```dart
 final here = await controller.featuresAt(point);
-final inView = await controller.featuresIn(area);
+final inView = await controller.featuresIn(area, layers: ['poi']);
 ```
 
 To light up a feature, give it state, which only repaints. The guide

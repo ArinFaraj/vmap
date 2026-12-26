@@ -1347,6 +1347,12 @@ class LabelEngine {
       }
     }
     var considered = _considered;
+    final globe = _view.tilted.globe;
+    final leastFacing = globe == null
+        ? 0.0
+        : _style.rules.leastFacing *
+              globe.transition *
+              math.cos(globe.view.pitch * math.pi / 180);
     while (_queueAt < _queue.length) {
       if (clock.elapsedMicroseconds > until) {
         _considered = considered;
@@ -1392,6 +1398,12 @@ class LabelEngine {
         st.occluded = false;
       }
       if (st.occluded && _view.ground != null) {
+        st.placed = false;
+        continue;
+      }
+      if (globe != null &&
+          leastFacing > 0 &&
+          globe.facing(c.worldX, c.worldY) < leastFacing) {
         st.placed = false;
         continue;
       }
