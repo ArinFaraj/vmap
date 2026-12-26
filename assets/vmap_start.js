@@ -6,7 +6,13 @@
 //     vmapStart({style: 'https://...', lat: 36.19, lng: 44.01, zoom: 14});
 //   </script>
 (() => {
-  const worker = new URL('vmap_worker.js', document.currentScript.src).href;
+  const beside = (path) => new URL(path, document.currentScript.src).href;
+  const worker = beside('vmap_worker.js');
+  const needed = [
+    '../build/shaderbundles/vmap_gpu.shaderbundle',
+    'fonts/Vazirmatn-Variable.ttf',
+    'fonts/NotoSansSyriacEastern-Variable.ttf',
+  ].map(beside);
   window.vmapStart = ({
     style, lat, lng, zoom, bearing = 0, pitch = 0, workers = 2,
     width = innerWidth, height = innerHeight,
@@ -30,6 +36,11 @@
       all.push(started);
       told.push(started);
     }
+    for (const href of needed) {
+      const link = document.createElement('link');
+      Object.assign(link, {rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href});
+      document.head.append(link);
+    }
     // Safari passes a worker's downloads through the page's thread, which
     // Flutter's start keeps busy, so the page asks before that and tells.
     const early = window.vmapFetched = {};
@@ -41,7 +52,19 @@
         for (const worker of told) worker.postMessage({url: at, text});
         return text;
       });
+    const askSprites = ({sprite}) => {
+      const size = devicePixelRatio > 1 ? '@2x' : '';
+      const at = [sprite ?? []].flat().map((s) => s.url ?? s);
+      for (const url of at.filter((url) => /^https?:/.test(url))) {
+        const [, stem, tail] = url.match(/^([^?]*)(.*)$/);
+        for (const kind of ['json', 'png']) {
+          const whole = `${stem}${size}.${kind}${tail}`;
+          (early[whole] = fetch(whole)).catch(() => {});
+        }
+      }
+    };
     const askTiles = (read) => {
+      askSprites(read);
       const source = Object.values(read.sources).find((s) => s.type === 'vector');
       if (!source?.tiles && /^https?:/.test(source?.url)) return ask(source.url);
     };
