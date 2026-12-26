@@ -24,8 +24,8 @@ class FeaturePacker {
   Float64List _places;
   int _used = 0, _parted = 0, _count = 0;
   final List<int> _parts = [], _features = [];
-  List<Object?>? _ids;
-  final Map<String, List<Object?>> _columns = {};
+  _Column? _ids;
+  final List<_Column> _columns = [];
 
   /// How many features have been added.
   int get count => _count;
@@ -48,23 +48,37 @@ class FeaturePacker {
   void dropPart() => _used = _parted;
 
   /// Ends the feature called [id], which has [properties]. Without an [id]
-  /// it is called by its [number].
-  void end(Object? id, int number, Map<String, Object?>? properties) {
+  /// it is called by its [number]. Each value is kept as
+  /// [written] gives it.
+  void end(
+    Object? id,
+    int number,
+    Map<String, Object?>? properties,
+    Object Function(Object value) written,
+  ) {
     final at = _count++;
     if (kind == 'Point') _parted = _used;
     if (kind == 'Polygon') _features.add(_parts.length);
     if (_ids == null && (id != null || number != at)) {
-      _ids = [for (var i = 0; i < at; i++) i];
+      final ids = _ids = _Column('');
+      for (var i = 0; i < at; i++) {
+        ids.add(i, i);
+      }
     }
-    _ids?.add(id ?? number);
+    _ids?.add(at, id ?? number);
     if (properties == null) return;
+    var next = 0;
     for (final MapEntry(:key, :value) in properties.entries) {
       if (value == null) continue;
-      final column = _columns[key] ??= [];
-      while (column.length < at) {
-        column.add(null);
+      // Features mostly have the same properties in the same order.
+      if (next == _columns.length || _columns[next].name != key) {
+        next = _columns.indexWhere((column) => column.name == key);
+        if (next < 0) {
+          next = _columns.length;
+          _columns.add(_Column(key));
+        }
       }
-      column.add(value);
+      _columns[next++].add(at, written(value));
     }
   }
 
@@ -76,21 +90,43 @@ class FeaturePacker {
         : Float64List.fromList(Float64List.sublistView(_places, 0, _used)),
     'parts': kind == 'Point' ? null : Int32List.fromList(_parts),
     'features': kind == 'Polygon' ? Int32List.fromList(_features) : null,
-    'ids': _tight(_ids),
-    'names': [..._columns.keys],
-    'columns': [for (final c in _columns.values) _tight(c)],
+    'ids': _ids?.pack(),
+    'names': [for (final column in _columns) column.name],
+    'columns': [for (final column in _columns) column.pack()],
   };
+}
 
-  /// [column] as numbers side by side where it holds nothing else.
-  static List<Object?>? _tight(List<Object?>? column) {
-    if (column == null || column.isEmpty) return column;
-    if (column.every((v) => v is int && v == v.toSigned(32))) {
-      return Int32List.fromList(column.cast<int>());
+/// One property of the features, in turn.
+class _Column {
+  _Column(this.name);
+
+  final String name;
+  final List<Object?> _values = [];
+  bool _whole = true, _real = true;
+
+  /// Sets the value of feature [at], the features skipped having none.
+  void add(int at, Object value) {
+    while (_values.length < at) {
+      _values.add(null);
+      _whole = _real = false;
     }
-    if (column.every((v) => v is double)) {
-      return Float64List.fromList(column.cast<double>());
+    if (_whole && !(value is int && value == value.toSigned(32))) {
+      _whole = false;
     }
-    return column;
+    if (_real && value is! double) _real = false;
+    _values.add(value);
+  }
+
+  /// The values, as numbers side by side where they are nothing else.
+  List<Object?> pack() {
+    if (!_whole && !_real) return _values;
+    final out = _whole
+        ? Int32List(_values.length) as List<num>
+        : Float64List(_values.length);
+    for (var i = 0; i < out.length; i++) {
+      out[i] = _values[i]! as num;
+    }
+    return out;
   }
 }
 

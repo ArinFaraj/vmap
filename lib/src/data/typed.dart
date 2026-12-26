@@ -221,12 +221,7 @@ final class _Items<T> extends _Drawn {
         packer.dropPart();
         continue;
       }
-      packer.end(idOf?.call(item), i, switch (properties?.call(item)) {
-        final values? when values.values.any((v) => !_readable(v)) => {
-          for (final e in values.entries) e.key: _written(e.value),
-        },
-        final values => values,
-      });
+      packer.end(idOf?.call(item), i, properties?.call(item), _written);
     }
     final lost = items.length - packer.count;
     if (lost > 0) {
@@ -235,18 +230,12 @@ final class _Items<T> extends _Drawn {
     return packer.pack();
   }
 
-  static bool _readable(Object? value) =>
-      value is String ||
-      value is num ||
-      value == null ||
-      value is bool ||
-      value is Map ||
-      value is List;
-
-  static Object? _written(Object? value) => switch (value) {
-    final Color color => VmapStyleEdit.styleValue(color),
+  /// A property as expressions read it.
+  static Object _written(Object value) => switch (value) {
+    String() || num() || bool() || List() || Map() => value,
+    final Color color => VmapStyleEdit.styleValue(color)!,
     final Enum named => named.name,
-    _ => _readable(value) ? value : '$value',
+    _ => '$value',
   };
 
   @override
