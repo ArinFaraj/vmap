@@ -31,12 +31,22 @@ Future<T> readReadable<B, T extends Object>({
 /// tile with nothing in it: the tile above is drawn in its place.
 final Uint8List noTile = Uint8List.fromList(const [0]);
 
-/// The tile a region keeps in [file], or null for a [noTile].
+/// The tile a region keeps in [file], or null for a [noTile]. A tile with
+/// nothing in it is packed, so an empty file is one the device lost.
 Future<Uint8List?> readKept(String file) async {
   final bytes = await readFile(file);
+  if (bytes.isEmpty) throw FormatException('Nothing is in $file');
   if (bytes.length == 1) return null;
   final packed = bytes.length > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b;
-  return packed ? gunzip(bytes) : bytes;
+  if (!packed) return bytes;
+  final tile = await gunzip(bytes);
+  // One cut short unpacks to a part of the tile.
+  final end = ByteData.sublistView(bytes, bytes.length - 4);
+  if (tile.isEmpty && bytes.length < 18 ||
+      end.getUint32(0, Endian.little) != tile.length) {
+    throw FormatException('$file is cut short');
+  }
+  return tile;
 }
 
 /// Where the tiles of one tile set come from: the regions downloaded first,
@@ -191,13 +201,16 @@ class TileStore {
     if (!cover.has(z, x, y)) return Uint8List(0);
     if (!fresh) {
       if (_regionFile(z, x, y) case final kept?) {
-        return await readKept(kept);
+        try {
+          return await readKept(kept);
+        } catch (_) {}
       }
     }
     final file = fileOf(z, x, y);
     if (!fresh && file != null && fileExists(file)) {
       if (_limited) unawaited(fileUsed(file));
-      return readFile(file);
+      final bytes = await readFile(file);
+      if (bytes.isNotEmpty) return bytes;
     }
     final bytes = await _fetch(z, x, y, cancel: cancel);
     if (file != null && bytes != null && bytes.isNotEmpty) {
@@ -211,10 +224,10 @@ class TileStore {
     return bytes;
   }
 
-  /// Deletes the copy of tile [z]/[x]/[y] on disk, which could not be
-  /// read as a tile, so the next [read] asks the server again.
+  /// Deletes the cache's copy of tile [z]/[x]/[y], which could not be read
+  /// as a tile, so the next [read] asks the server again. A region's stays:
+  /// what failed may be the device, short of memory or in the background.
   Future<void> forget(int z, int x, int y) async {
-    if (_regionFile(z, x, y) case final kept?) await deleteFile(kept);
     final file = fileOf(z, x, y);
     if (file == null) return;
     await _writing[file];
@@ -236,8 +249,12 @@ class TileStore {
     return !had;
   }
 
+  /// Whether the server has given a tile, so a 403 is not for all of them.
+  bool serves = false;
+
   /// Tile [z]/[x]/[y] as [read] gives it, from the cache or the server, for a
-  /// region to keep; past the cache with [fresh].
+  /// region to keep; past the cache with [fresh]. Some servers answer 403
+  /// for a tile they do not have, which counts once it [serves] any.
   Future<Uint8List?> forRegion(
     int z,
     int x,
@@ -245,8 +262,20 @@ class TileStore {
     required bool fresh,
   }) async {
     final file = fresh ? null : fileOf(z, x, y);
-    if (file != null && fileExists(file)) return readFile(file);
-    return _fetch(z, x, y);
+    if (file != null && fileExists(file)) {
+      final bytes = await readFile(file);
+      if (bytes.isNotEmpty) return bytes;
+    }
+    try {
+      final bytes = await _fetch(z, x, y);
+      serves = serves || bytes != null;
+      return bytes;
+    } on HttpFailure catch (e) {
+      if (archive == null && e.lacking && (serves || e.status != 403)) {
+        return null;
+      }
+      rethrow;
+    }
   }
 
   Future<Uint8List?> _fetch(int z, int x, int y, {Cancel? cancel}) async {

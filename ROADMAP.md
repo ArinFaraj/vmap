@@ -87,12 +87,10 @@ content to the map.
 
 Render tests that still fail and could matter to some styles:
 
-- Vertical CJK names along steep roads (about 8 tests).
 - A gradient texture per tile for very fine steps on continent long lines.
 - Image sources that are not north up, draped on the globe and on terrain.
 - Patterned buildings drawn in MapLibre's two passes, depth then colour once
   per pixel, so overlapping copies at tile edges do not stack.
-- Halos and glyphs drawn label by label for sort-key layers.
 - Which line names flip to stay upright, decided as MapLibre does.
 - Line label collisions that tie with MapLibre's to a fraction of a pixel.
 - The globe and terrain tests (about 47).

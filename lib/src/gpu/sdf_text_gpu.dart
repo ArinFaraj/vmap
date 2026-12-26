@@ -53,6 +53,7 @@ class SdfTextGpu implements SdfText {
   List<SdfLook?> _looks = List.filled(256, null);
   Int32List _layers = Int32List(256);
   Uint8List _icons = Uint8List(256);
+  Int32List _groups = Int32List(256);
   Float32List _places = Float32List(256 * 8);
   Float32List _singles = Float32List(256 * SdfWords.floats);
 
@@ -169,6 +170,8 @@ class SdfTextGpu implements SdfText {
     PbfGlyphs glyphs,
     MapView view,
   ) {
+    // A style of labels alone has nothing else to send its sprites.
+    _device.sprites.current();
     _size = size;
     _dpr = devicePixelRatio;
     _glyphs = glyphs;
@@ -279,6 +282,7 @@ class SdfTextGpu implements SdfText {
       _looks[n] = look;
       _layers[n] = layer;
       _icons[n] = icon ? 1 : 0;
+      _groups[n] = group;
       _shared = _shared && look.shared;
     }
     final placed = kind & (SdfBlock.onGround | SdfBlock.stands) != 0;
@@ -419,7 +423,11 @@ class SdfTextGpu implements SdfText {
   }
 
   @override
+  int group = 0;
+
+  @override
   void restart() {
+    group = 0;
     _again = _unlike = _laid = false;
     _count = 0;
     _old = null;
@@ -437,6 +445,7 @@ class SdfTextGpu implements SdfText {
       _looks,
       _layers,
       _icons,
+      _groups,
       _places,
       _singles,
       _follows,
@@ -456,6 +465,7 @@ class SdfTextGpu implements SdfText {
     _looks = next.looks;
     _layers = next.layers;
     _icons = next.icons;
+    _groups = next.groups;
     _places = next.places;
     _singles = next.singles;
     _follows = next.follows;
@@ -478,6 +488,7 @@ class SdfTextGpu implements SdfText {
     _looks[n] = old.looks[label];
     _layers[n] = old.layers[label];
     _icons[n] = old.icons[label];
+    _groups[n] = old.groups[label];
     final follows = _follows[n] = old.follows[label];
     final places = old.places;
     for (var i = 0; i < 8; i++) {
@@ -620,6 +631,7 @@ class SdfTextGpu implements SdfText {
     _looks = List.filled(more, null)..setRange(0, n, _looks);
     _layers = Int32List(more)..setRange(0, n, _layers);
     _icons = Uint8List(more)..setRange(0, n, _icons);
+    _groups = Int32List(more)..setRange(0, n, _groups);
     _places = Float32List(more * 8)..setRange(0, n * 8, _places);
     _blockOf = Int32List(more)..setRange(0, n, _blockOf);
     _entryOf = Int32List(more)..setRange(0, n, _entryOf);
@@ -751,7 +763,7 @@ class SdfTextGpu implements SdfText {
     ..[9] = linear ? 1 : 0;
 
   @override
-  bool get loading => false;
+  bool get loading => _device.sprites.loading;
 
   /// Where text drawn apart from the map goes on the web, as a page
   /// element of its own; null to lay it on the canvas.
@@ -934,7 +946,7 @@ class SdfTextGpu implements SdfText {
         icons += _icons[to++];
       }
       if (icons > 0) _layRun(run++, from, to, 1);
-      if (icons < to - from) _layRun(run++, from, to, 0);
+      if (icons < to - from) run = _layText(run, from, to);
       from = to;
     }
     _texts.fillRange(_count, _texts.length, null);
@@ -954,6 +966,24 @@ class SdfTextGpu implements SdfText {
     _blocks[_filling]
       ..data.clear()
       ..stale = true;
+  }
+
+  /// Lays the text of labels [from] to [to], one layer's, in a run for each
+  /// of its groups whose halos must cover the group before, and returns the
+  /// next run.
+  int _layText(int run, int from, int to) {
+    var start = from, first = -1;
+    for (var n = from; n < to; n++) {
+      if (_icons[n] == 1) continue;
+      if (first < 0) {
+        first = n;
+      } else if (_groups[n] != _groups[first] && _looks[n]!.halo != null) {
+        _layRun(run++, start, n, 0);
+        start = first = n;
+      }
+    }
+    _layRun(run++, start, to, 0);
+    return run;
   }
 
   void _layRun(int run, int from, int to, int icons) {
@@ -1087,6 +1117,7 @@ class _Queued {
     this.looks,
     this.layers,
     this.icons,
+    this.groups,
     this.places,
     this.singles,
     this.follows,
@@ -1098,6 +1129,7 @@ class _Queued {
         List.filled(n, null),
         Int32List(n),
         Uint8List(n),
+        Int32List(n),
         Float32List(n * 8),
         Float32List(n * SdfWords.floats),
         Uint8List(n),
@@ -1105,7 +1137,7 @@ class _Queued {
 
   final List<_KeptGlyphs?> texts;
   final List<SdfLook?> looks;
-  final Int32List layers;
+  final Int32List layers, groups;
   final Uint8List icons, follows;
   final Float32List places, singles;
 }

@@ -2,13 +2,12 @@ import 'dart:collection' show MapBase;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import '../style/expr.dart';
 import '../style/format.dart';
+import '../style/expr.dart';
 import '../style/sprites.dart';
 import 'text_style.dart';
 import 'label_rules.dart';
 import 'label_state.dart';
-import '../text/glyphs/maplibre_shaping.dart' show allowsVerticalText;
 import 'label_view.dart';
 import '../style/style_model.dart';
 import '../tiles/built_tile.dart';
@@ -218,8 +217,12 @@ class LabelStyle {
     return st.wantedKey = _spriteKey(st, c, symbol);
   }
 
+  static final _image = String.fromCharCode(formatImage);
+
   String _spriteKey(LabelState st, LabelCandidate c, SymbolLayer? symbol) {
     var key = st.vertical ? '${c.spriteKey}|v' : c.spriteKey;
+    // Text with an image in it is laid out by the image's size.
+    if (c.text.contains(_image)) key = '$key|${identityHashCode(sheet)}';
     if (lineShift(c) case (final ax, final ay, final ox, final oy)) {
       key = '$key|$ax,$ay,$ox,$oy';
     }
@@ -250,15 +253,23 @@ class LabelStyle {
   }
 
   /// Whether [c] may be written down the page: its layer allows it, it is
-  /// a point's plain text, and its script has upright vertical forms.
+  /// a point's text, and its script has upright vertical forms.
   bool mayBeVertical(LabelCandidate c, SymbolLayer? symbol) {
     final point = c.point;
     return symbol != null &&
         symbol.writingModes.contains(true) &&
         point != null &&
-        point.tile.props?[formatKey] == null &&
-        allowsVerticalText(c.text);
+        c.mayRunDown;
   }
+
+  /// Whether [c], a name along a line, is written downwards where its line
+  /// is steep: its layer keeps names upright along the line, and its script
+  /// has upright vertical forms.
+  bool mayRunDown(LabelCandidate c, SymbolLayer? symbol) =>
+      symbol != null &&
+      symbol.keepUpright &&
+      !symbol.glyphsUpright &&
+      c.mayRunDown;
 
   /// The side of the anchor [st] takes, which `text-justify: auto` makes
   /// its lines flush on.

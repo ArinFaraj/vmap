@@ -66,10 +66,12 @@ class TileWorkers {
   }
 
   /// Opens a session on worker number [on], or on the one with the fewest,
-  /// whose replies go to [onReply].
+  /// whose replies go to [onReply]. Should the worker die, [onDied] is told,
+  /// and the next session has another in its place.
   Future<TileSession> open(
     WorkerSetup setup,
     void Function(TileSession session, WorkerReply reply) onReply, {
+    void Function(TileSession session, Object error)? onDied,
     int? on,
   }) async {
     if (_closed) throw StateError('The workers are closed');
@@ -81,15 +83,22 @@ class TileWorkers {
       }
     }
     final worker = _workers[at] ??= _TileWorker();
-    final session = TileSession._(worker, worker._nextSession++, onReply);
-    worker._sessions[session._number] = session;
-    final wire = setup.toWire(known: worker._look);
-    worker._look = setup.look;
-    if (session._number > 0) {
-      await worker._started;
-      session._post(wire);
+    final number = worker._nextSession++;
+    final session = TileSession._(worker, number, onReply, onDied);
+    worker._sessions[number] = session;
+    if (number > 0) {
+      try {
+        await worker._started;
+        session._post(setup.toWire(known: worker._look));
+      } catch (_) {
+        worker._sessions.remove(number);
+        rethrow;
+      }
+      worker._look = setup.look;
       return session;
     }
+    final wire = setup.toWire();
+    worker._look = setup.look;
     try {
       await (worker._started = _start(worker, wire, at));
     } catch (_) {
@@ -104,11 +113,23 @@ class TileWorkers {
       tileWorkerMain,
       init,
       (message) => _onMessage(worker, message! as List<Object?>),
+      onDied: (error) => _died(worker, at, error),
       script: script,
       debugName: 'vmap-tiles-$at',
     );
     worker._link = link;
     if (_closed) link.close();
+  }
+
+  void _died(_TileWorker worker, int at, Object error) {
+    if (_closed) return;
+    if (_workers[at] == worker) _workers[at] = null;
+    final sessions = worker._sessions.values.toList();
+    worker._sessions.clear();
+    for (final session in sessions) {
+      session._died = error;
+      session._onDied?.call(session, error);
+    }
   }
 
   void _onMessage(_TileWorker worker, List<Object?> wire) {
@@ -162,11 +183,16 @@ class _TileWorker {
 /// directly, as the script of a page that started it does; messages of the
 /// others carry their number.
 class TileSession {
-  TileSession._(this._worker, this._number, this._onReply);
+  TileSession._(this._worker, this._number, this._onReply, this._onDied);
 
   final _TileWorker _worker;
   final int _number;
   final void Function(TileSession session, WorkerReply reply) _onReply;
+  final void Function(TileSession session, Object error)? _onDied;
+  Object? _died;
+
+  /// Why its worker died, or null while it runs.
+  Object? get died => _died;
 
   /// How many tiles the source waits for from here.
   int busy = 0;

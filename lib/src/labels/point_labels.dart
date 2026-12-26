@@ -444,11 +444,23 @@ class PointLabels {
       final fit = symbol.iconTextFit;
       final wide = fit == 'width' || fit == 'both';
       final tall = fit == 'height' || fit == 'both';
-      st
-        ..iconW = (wide ? spot.textW + left + right : icon.width) * by
-        ..iconH = (tall ? spot.textH + top + bottom : icon.height) * by
-        ..iconDx = (offsetX + (wide ? (right - left) / 2 : 0)) * by
-        ..iconDy = (offsetY + (tall ? (bottom - top) / 2 : 0)) * by;
+      if (st.vertical) {
+        // As MapLibre, fitted to the text as it is laid out before the label
+        // is turned a quarter, and turned with it.
+        final w = (wide ? spot.textH + left + right : icon.width) * by;
+        final h = (tall ? spot.textW + top + bottom : icon.height) * by;
+        st
+          ..iconW = h
+          ..iconH = w
+          ..iconDx = -(offsetY + (tall ? (bottom - top) / 2 : 0)) * by
+          ..iconDy = (offsetX + (wide ? (right - left) / 2 : 0)) * by;
+      } else {
+        st
+          ..iconW = (wide ? spot.textW + left + right : icon.width) * by
+          ..iconH = (tall ? spot.textH + top + bottom : icon.height) * by
+          ..iconDx = (offsetX + (wide ? (right - left) / 2 : 0)) * by
+          ..iconDy = (offsetY + (tall ? (bottom - top) / 2 : 0)) * by;
+      }
     } else {
       st
         ..iconW = icon.width * by
@@ -481,7 +493,7 @@ class PointLabels {
     var w = (turned ? st.iconH : st.iconW) / by;
     var h = (turned ? st.iconW : st.iconH) / by;
     var left = (turned ? st.iconDy : st.iconDx) / by - w / 2;
-    var top = (turned ? st.iconDx : st.iconDy) / by - h / 2;
+    var top = (turned ? -st.iconDx : st.iconDy) / by - h / 2;
     if (down == 'proportional') {
       if ((across == 'stretchOnly' && w / h < aspect) ||
           across == 'proportional') {
@@ -500,7 +512,7 @@ class PointLabels {
     st
       ..iconW = (turned ? h : w) * by
       ..iconH = (turned ? w : h) * by
-      ..iconDx = turned ? cy : cx
+      ..iconDx = turned ? -cy : cx
       ..iconDy = turned ? cx : cy;
   }
 

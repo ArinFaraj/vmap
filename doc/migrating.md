@@ -27,13 +27,18 @@ engine's `text`. The rest is by hand.
 | `engine.overlay = o`, `engine.edits = e` | `engine.data = [o]`, `engine.style = style.copyWith(edits: e)` |
 | `package:vmap/gestures.dart`, `package:vmap/engine_owner.dart` | `package:vmap/host.dart` |
 | `VmapLayer(options: VmapEngineOptions(style: s))` | `VmapLayer(style: s)`, with the other parameters beside it |
+| `controller.downloadRegion(bounds, minZoom:, maxZoom:)` | `VmapOffline(config).download(VmapRegion(name:, bounds:, maxZoom:))`, which needs no map and keeps terrain, sprites and glyphs too |
 
-A new name wins where both it and the old one are given.
+A new name wins where both it and the old one are set. What only the old one
+sets still counts.
 
 ## What behaves differently
 
 - **The cache has a size.** It keeps 256 MB and drops what was used longest
   ago. `VmapCache(dir, maxBytes: null)` keeps everything, as before.
+  What `downloadRegion` fetched stays.
+- **A map's sources share its workers.** `VmapConfig.workers` counts the
+  isolates of the whole map, not of each source.
 - **A new `config` takes effect.** The map starts afresh with it. A changed
   `network`, `rendering` or `fonts` was ignored.
 - **Camera moves answer.** `flyTo`, `easeTo` and `fitBounds` return a
@@ -43,7 +48,9 @@ A new name wins where both it and the old one are given.
   in debug builds. Only the app's own data and edits are checked, not the
   style.
 - **Markers stand on raised ground** and on the globe. One behind a hill is
-  still drawn, one on the far side of the globe is not.
+  drawn faintly, one on the far side of the globe is not.
+- **The map opens within its limits.** An `initialCamera` past `minZoom`,
+  `maxZoom` or `maxPitch` jumped to them at the first touch.
 - **The system's settings count.** Labels grow with the text size, up to 1.5
   times: `VmapLabelOptions(maxTextScale: 1)` keeps them as they were. With
   reduced motion on, flights are jumps.

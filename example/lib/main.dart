@@ -3,11 +3,13 @@ import 'package:vmap/vmap.dart';
 
 import 'samples/camera.dart';
 import 'samples/clusters.dart';
+import 'samples/controls.dart';
 import 'samples/follow.dart';
 import 'samples/highlight.dart';
 import 'samples/loading.dart';
 import 'samples/look.dart';
 import 'samples/markers.dart';
+import 'samples/offline.dart';
 import 'samples/route.dart';
 import 'samples/terrain.dart';
 
@@ -22,9 +24,11 @@ final samples = <String, WidgetBuilder>{
   'A route': (_) => const RouteSample(),
   'Highlight what was tapped': (_) => const HighlightSample(),
   'Move the camera': (_) => const CameraSample(),
+  'Compass, scale and location': (_) => const ControlsSample(),
   'Follow what moves': (_) => const FollowSample(),
   'Look and language': (_) => const LookSample(),
   'Terrain': (_) => const TerrainSample(),
+  'Keep an area offline': (_) => const OfflineSample(),
   'Loading and errors': (_) => const LoadingSample(),
 };
 

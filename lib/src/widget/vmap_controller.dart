@@ -78,6 +78,7 @@ class VmapController extends ChangeNotifier {
   final _clock = Stopwatch()..start();
   final _samples = <(int, VmapCamera)>[];
   VmapEngine? _engine;
+  int _followers = 0;
 
   /// Where the map looks.
   VmapCamera get camera => _camera;
@@ -221,15 +222,16 @@ class VmapController extends ChangeNotifier {
 
   /// [to] kept to the limits, and to the world.
   VmapCamera _allowed(VmapCamera to) {
-    final limits = _limits;
-    var kept = to.copyWith(
-      zoom: to.zoom.clamp(limits.minZoom, limits.maxZoom),
-      pitch: to.pitch.clamp(0, math.min(limits.maxPitch, MapView.maxPitch)),
-    );
+    var kept = _clamped(to);
     if (_size.height <= 0) return kept;
     if (_flat) kept = kept.constrained(_size.height);
     return _inBounds(kept);
   }
+
+  VmapCamera _clamped(VmapCamera to) => to.copyWith(
+    zoom: to.zoom.clamp(_limits.minZoom, _limits.maxZoom),
+    pitch: to.pitch.clamp(0, math.min(_limits.maxPitch, MapView.maxPitch)),
+  );
 
   VmapCamera _inBounds(VmapCamera camera) => switch (_limits.bounds) {
     final bounds? => camera.within(
@@ -545,6 +547,14 @@ extension VmapControllerHost on VmapController {
     required bool animates,
     required VmapEngine? engine,
   }) {
+    if (!identical(ticker, _ticker)) {
+      _ticker?.stop();
+      if (_motion case final motion?) {
+        _motion = null;
+        if (!motion.done.isCompleted) motion.done.complete(false);
+        _afterFrame(_told);
+      }
+    }
     _ticker = ticker;
     _animates = animates;
     _engine = engine;
@@ -558,7 +568,10 @@ extension VmapControllerHost on VmapController {
         if (_engine != null) then();
       });
 
-  void detach() {
+  /// Leaves the map [ticker] is of, unless another map has the controller
+  /// already.
+  void detach(Ticker ticker) {
+    if (!identical(ticker, _ticker)) return;
     stop();
     _ticker = null;
     _engine = null;
@@ -570,10 +583,12 @@ extension VmapControllerHost on VmapController {
   /// hear after the frame.
   void layout(Size size, {required bool flat}) {
     if (size == _size && flat == _flat) return;
+    final first = _size.isEmpty;
     _size = size;
     _flat = flat;
     if (size.isEmpty) return;
     final before = _camera;
+    if (first) _camera = _clamped(_camera);
     if (_opening case final opening?) {
       _opening = null;
       _camera = _allowed(
@@ -594,6 +609,11 @@ extension VmapControllerHost on VmapController {
   bool get placed => _placed;
 
   GroundView get ground => _ground;
+
+  /// How many of vmap's own controls follow places of the map, as markers
+  /// do.
+  int get followers => _followers;
+  set followers(int value) => _followers = value;
   void tick(Duration elapsed) => _tick(elapsed);
 
   /// What gestures on the map move.

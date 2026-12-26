@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../text/glyphs/glyph_layout.dart';
 import 'label_path.dart';
 import 'label_sprites.dart';
 import 'label_state.dart';
@@ -17,10 +18,19 @@ class GlyphGeometry {
   /// A name along a line's `text-offset` across the line, in ems.
   double lift(GlyphSprite sprite) => sprite.look.lineShift?.$4 ?? 0;
 
+  /// Its `text-offset` along the line, in ems, which goes by the line and
+  /// not by the text turned over on it.
+  double _twiceAlong(GlyphSprite sprite) =>
+      2 * (sprite.look.lineShift?.$3 ?? 0);
+
   /// Whether [st]'s text reads backwards along its line on the screen and
-  /// is turned over to stay upright.
-  bool flipped(LabelState st) =>
-      st.keepUpright && _view.runsLeft(st.worldX, st.worldY, st.angle);
+  /// is turned over to stay upright: a bent name by where its first and
+  /// last letters fall there, as MapLibre's `requiresOrientationChange`.
+  bool flipped(LabelState st) => st.keepUpright && _view.readsBack(st);
+
+  /// How far glyph [i] of [shaped] is turned from its label, in radians.
+  static double turnOfGlyph(ShapedText shaped, int i) =>
+      (shaped.turns?[i ~/ 5] ?? 0) * math.pi / 2;
 
   /// Calls [glyph] for each glyph of [st]'s text bent along its road on the
   /// screen, [em] pixels an em: the glyph's middle on the line at [cx],
@@ -45,14 +55,16 @@ class GlyphGeometry {
     final line = onScreenOffset(st, sprite, st.curve!, em);
     final lift = this.lift(sprite);
     final flip = flipped(st);
+    final aside = _twiceAlong(sprite) * em;
     final half = shaped.width * em / 2;
     final top = -shaped.height * em / 2;
     final g = shaped.glyphs;
     for (var i = 0; i < g.length; i += 5) {
       final advance = g[i + 4] * em;
       var mid = g[i + 2] * em + advance / 2 - half;
-      if (flip) mid = -mid;
-      final reach = math.max(advance / 2, 1.0);
+      if (flip) mid = aside - mid;
+      // One letter alone stands on its stretch of the line.
+      final reach = g.length == 5 ? 0.01 : math.max(advance / 2, 1.0);
       line.at(mid - reach, _along);
       final x0 = _along[0], y0 = _along[1];
       line.at(mid + reach, _along);
@@ -113,7 +125,7 @@ class GlyphGeometry {
     }
     final lift = this.lift(sprite);
     final line = offsetPath(path, middle, lift * unit);
-    final flip = flipped(st);
+    final flip = flipped(st), aside = _twiceAlong(sprite) * unit;
     final g = shaped.glyphs;
     if (_laid.length < g.length ~/ 5 * 6) {
       _laid = Float64List(g.length ~/ 5 * 6 * 2);
@@ -123,7 +135,7 @@ class GlyphGeometry {
     for (var i = 0; i < g.length; i += 5) {
       final advance = g[i + 4] * unit;
       var along = g[i + 2] * unit + advance / 2 - half;
-      if (flip) along = -along;
+      if (flip) along = aside - along;
       line.at(along, _along);
       var angle = _along[2];
       if (flip) angle += math.pi;
@@ -132,11 +144,17 @@ class GlyphGeometry {
       final down = (g[i + 3] - lift - shaped.height / 2) * unit;
       out
         ..[o++] = _along[0] - tx * advance / 2 + nx * down
-        ..[o++] = _along[1] - ty * advance / 2 + ny * down
-        ..[o++] = tx
-        ..[o++] = ty
-        ..[o++] = nx
-        ..[o++] = ny;
+        ..[o++] = _along[1] - ty * advance / 2 + ny * down;
+      final (ax, ay, bx, by) = switch (shaped.turns?[i ~/ 5]) {
+        1 => (nx, ny, -tx, -ty),
+        3 => (-nx, -ny, tx, ty),
+        _ => (tx, ty, nx, ny),
+      };
+      out
+        ..[o++] = ax
+        ..[o++] = ay
+        ..[o++] = bx
+        ..[o++] = by;
     }
     return out;
   }
@@ -177,6 +195,7 @@ class GlyphGeometry {
       st.worldY,
       st.angle,
       keep: st.keepUpright,
+      down: st.vertical,
     );
   }
 

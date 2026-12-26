@@ -84,4 +84,16 @@ void main() {
       isNull,
     );
   });
+
+  test('what stands behind a ridge shows as a trace', () {
+    final view = _view(pitch: 60);
+    final pixel = 1 / view.worldSize;
+    final y = 0.39 - 600 * pixel;
+    double ridge(double _, double wy) =>
+        (wy - (0.39 - 300 * pixel)).abs() < 60 * pixel ? 400 : 0;
+    expect(GroundView(view, ridge).showing(0.62, y), 0.2);
+    expect(GroundView(view, ridge).showing(0.62, 0.39), 1);
+    expect(GroundView(view, (_, _) => 0).showing(0.62, y), 1);
+    expect(GroundView(view).showing(0.62, y), 1);
+  });
 }

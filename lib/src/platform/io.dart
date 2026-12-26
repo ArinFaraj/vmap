@@ -176,12 +176,17 @@ Future<Uint8List> readFile(String path) => File(path).readAsBytes();
 int _writes = 0;
 
 /// Writes [bytes] at [path], whole or not at all: an app stopped half way
-/// through leaves no cut off file to be read as a tile or a style later.
-Future<void> writeFile(String path, List<int> bytes) async {
+/// through leaves no cut off file to be read as a tile or a style later. A
+/// device that loses its power may, unless [flush] waits for the disk.
+Future<void> writeFile(
+  String path,
+  List<int> bytes, {
+  bool flush = false,
+}) async {
   await File(path).parent.create(recursive: true);
   final part = File('$path.${Isolate.current.hashCode}-${_writes++}.part');
   try {
-    await part.writeAsBytes(bytes);
+    await part.writeAsBytes(bytes, flush: flush);
     await part.rename(path);
   } on FileSystemException {
     await deleteFile(part.path);
@@ -450,11 +455,12 @@ Float32List ownFloats(Float32List list) => list;
 Int32List ownInts(Int32List list) => list;
 
 class Worker {
-  Worker._(this._isolate, this._inbox, this._port);
+  Worker._(this._isolate, this._inbox, this._died);
 
   final Isolate _isolate;
   final ReceivePort _inbox;
-  final SendPort _port;
+  final ReceivePort? _died;
+  late final SendPort _port;
 
   /// Only a browser's page can start workers before the map does.
   bool get ahead => false;
@@ -463,6 +469,7 @@ class Worker {
 
   void close() {
     _inbox.close();
+    _died?.close();
     _isolate.kill(priority: Isolate.immediate);
   }
 }
@@ -490,21 +497,34 @@ Future<ui.Image> imageFromRaster(
 void prepareWorkers(int count, String? script) {}
 
 /// Starts [body] on an isolate of its own. It must be a top level function.
-/// [script] is for a browser only.
+/// [onDied] is told when an error in it ends the isolate. [script] is for a
+/// browser only.
 Future<Worker> startWorker(
   WorkerBody body,
   List<Object?> init,
   void Function(Object? message) onMessage, {
+  void Function(Object error)? onDied,
   String? script,
   String? debugName,
 }) async {
   final inbox = ReceivePort();
-  final isolate = await Isolate.spawn(_run, [
-    inbox.sendPort,
-    body,
-    init,
-  ], debugName: debugName);
+  final died = onDied == null ? null : ReceivePort();
+  final Isolate isolate;
+  try {
+    isolate = await Isolate.spawn(
+      _run,
+      [inbox.sendPort, body, init],
+      onError: died?.sendPort,
+      onExit: died?.sendPort,
+      debugName: debugName,
+    );
+  } catch (_) {
+    inbox.close();
+    died?.close();
+    rethrow;
+  }
   final ready = Completer<SendPort>();
+  final worker = Worker._(isolate, inbox, died);
   inbox.listen((message) {
     if (message is SendPort) {
       ready.complete(message);
@@ -512,7 +532,14 @@ Future<Worker> startWorker(
       onMessage(message);
     }
   });
-  return Worker._(isolate, inbox, await ready.future);
+  died?.listen((message) {
+    worker.close();
+    final why = message is List ? message.first : 'it ended';
+    final error = StateError('${debugName ?? 'A worker'} died: $why');
+    ready.isCompleted ? onDied!(error) : ready.completeError(error);
+  });
+  worker._port = await ready.future;
+  return worker;
 }
 
 Future<void> _run(List<Object?> args) async {

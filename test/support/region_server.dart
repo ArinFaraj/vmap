@@ -35,6 +35,12 @@ class RegionServer {
   bool Function(String path) broken = (_) => false;
   Duration delay = Duration.zero;
 
+  /// What a path is answered with in place of what it has, or null.
+  (int status, String body)? Function(String path) instead = (_) => null;
+
+  /// Paths left without an answer.
+  bool Function(String path) silent = (_) => false;
+
   late final String address = 'http://127.0.0.1:${_server.port}';
   String get style => '$address/style.json';
 
@@ -75,7 +81,12 @@ class RegionServer {
     if (delay > Duration.zero) await Future<void>.delayed(delay);
     final response = request.response;
     void json(Object value) => response.write(jsonEncode(value));
-    if (broken(path)) {
+    if (silent(path)) return;
+    if (instead(path) case (final status, final body)) {
+      response
+        ..statusCode = status
+        ..write(body);
+    } else if (broken(path)) {
       response.statusCode = 404 + 96;
     } else if (path == '/style.json') {
       json(document);

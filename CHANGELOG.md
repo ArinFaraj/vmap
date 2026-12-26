@@ -1,7 +1,68 @@
 ## Unreleased
 
-A new look for the built in styles, labels that cost a moving map far less, a
-faster start on the web, and tiles half the size.
+A new API beside the old one, regions kept offline, a compass, a scale bar and
+the user's place, a new look for the built in styles, labels that cost a moving
+map far less, a faster start on the web, and tiles half the size.
+
+**The new API**
+
+**One release where old and new names both work.** An app written for 0.31
+builds as it is, with deprecation notes. `dart fix --apply` does the simple
+renames, and doc/migrating.md has the rest. The old names go in the release
+after this one.
+
+- What a map takes is grouped by how long it lasts: `VmapConfig` (cache, user
+  agent, headers, workers, renderer, fonts), `VmapStyle` (languages, hills,
+  edits), `data`, and `VmapLimits`. They replace `network`, `rendering`,
+  `fonts`, `styleEdits`, `nameKeys`, `overlay`, `minZoom`, `maxZoom` and
+  `maxPitch`. A new `config` starts the map afresh; it was ignored before.
+- `data` takes several `VmapData`, each with its own `onTap`.
+- `VmapLimits(bounds:)` keeps the map inside an area.
+- `initialBounds`, or `fitBounds` on a controller not yet on a map, opens the
+  map on an area.
+- `flyTo`, `easeTo` and `fitBounds` answer whether the move arrived.
+- `onCameraMoveStarted` and `controller.moveReason` say whether the user or the
+  app moves the map.
+- `statusBuilder` covers the map while it loads and hears what is in the way,
+  and `controller.retry()` asks again. It replaces `loadingBuilder`.
+- Mistakes in the app's own layers and edits reach `onError` once, with the
+  `layer` and `source`. `VmapError.willRetry` says whether the map asks again.
+- Markers stand on raised ground and on the globe, and one behind a hill shows
+  as a trace. They take `onTap`, and `VmapMarker.fitted` is as large as its
+  child.
+- `VmapStyle(hills:)` raises the ground under any style, and
+  `VmapHills(exaggeration:)` sets how high. Colours in edits may be `Color`s.
+- Accessibility: screen readers find each marker by its name and zoom the map,
+  labels grow with the system's text size up to 1.5 times, and with reduced
+  motion flights are jumps.
+- What another map widget needs is in `package:vmap/host.dart`; `gestures.dart`
+  and `engine_owner.dart` are deprecated, and `web_worker.dart` was never for
+  apps.
+- `vmap_flutter_map`: `VmapLayer` takes `style`, `data` and the rest itself, and
+  `options` is deprecated.
+- Fixed: pictures of an overlay given when the map was first built were not
+  used.
+
+**Offline**
+
+- `VmapOffline` keeps named regions of the map on the device: tiles of every
+  source, heights, the style, sprites and the glyphs its names need. It needs no
+  map on screen, goes on where it stopped, and a map with the same `VmapCache`
+  draws from it without a network. It replaces `controller.downloadRegion`.
+- The disk cache drops what was used longest ago past `VmapCache.maxBytes`,
+  256 MB unless set.
+- All sources of a map share `VmapConfig.workers` isolates. New GeoJSON data
+  shows 15 to 35 percent sooner, and a page takes 10 to 15 percent less memory
+  in Chrome.
+
+**Controls**
+
+- `VmapCompass`, `VmapScaleBar` and `VmapUserLocation` lie over the map in a
+  `Stack`. Their colours follow the style's background, light or dark, or a
+  `VmapControlLook` of the app's own.
+- `VmapUserLocation` takes a stream of positions from the app, so vmap brings no
+  location plugin and asks for no permission. It can keep the user in the
+  middle, and the way they face up.
 
 **The built in styles**
 
@@ -36,6 +97,14 @@ faster start on the web, and tiles half the size.
   leaves out names along lines that buildings hide.
 - On a tilted map the built in styles leave out street names near the horizon
   that lie too flat to read; they showed as dark dashes in the haze.
+- Chinese and Japanese names stand upright down steep roads, with their images
+  and sizes.
+- A name is drawn whole when the style's glyphs lack one of its letters.
+- Overlapping labels of a layer with a sort key are drawn one by one, halo and
+  all.
+- A formatted label keeps its sizes and colours without the style's glyphs.
+- Fixed: the icons of a style with only labels could be drawn without the GPU,
+  or in the wrong size.
 - Fixed: a view crowded with labels could go on asking for frames and never
   come to rest.
 

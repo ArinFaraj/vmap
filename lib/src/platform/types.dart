@@ -21,6 +21,12 @@ class HttpFailure implements Exception {
   final int status;
   final String url;
 
+  /// Whether the server lacks what was asked for, or will not give it.
+  bool get lacking => status == 403 || status == 404 || status == 410;
+
+  /// Whether asking again may help.
+  bool get passing => status >= 500 || status == 429 || status == 408;
+
   @override
   String toString() => 'HTTP $status for $url';
 }
