@@ -120,7 +120,6 @@ class GpuMap extends MapRenderer {
   Future<void> _load() async {
     final context = _context = gpu.gpuContext;
     gpu.onGpuLost(context, _takenBack);
-    gpu.gpuHost.page?.joins(_frames.shown, () => onNeedsFrame?.call());
     try {
       final library = await gpu.loadShaderLibraryAsync(_bundle);
       if (!identical(context, _context) || _disposed) return;
@@ -369,6 +368,10 @@ class GpuMap extends MapRenderer {
     // draws with, the second warms up the rest into the spare frame, which
     // no frame has drawn into yet, and the third makes the text's where
     // labels are shown, its labels on the canvas until then.
+    gpu.gpuHost.page?.begins(
+      _frames.shown,
+      whole: f.oneImage && !(f.planes?.waits ?? true),
+    );
     if (_frame >= 2 && !_warm) _warmUp(device);
     if (_frame >= 3 && f.labelsVisible) sdf.build();
     final again = _frames.showAgain(view, _frame, planes: f.planes != null);
