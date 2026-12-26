@@ -45,24 +45,31 @@ Map<String, Object?> _fill(String id, String color, [Object? whole]) => {
 
 const _shade = {'id': 'shade', 'type': 'hillshade', 'source': 'dem'};
 
-StyleSheet _sheet(List<Map<String, Object?>> layers) => StyleSheet.compile({
-  'version': 8,
-  'sources': {
-    'mine': {
-      'type': 'vector',
-      'tiles': ['http://127.0.0.1:1/{z}/{x}/{y}'],
-    },
-    'dem': {
-      'type': 'raster-dem',
-      'tiles': ['http://127.0.0.1:1/{z}/{x}/{y}.png'],
-    },
-  },
-  'layers': layers,
-});
+StyleSheet _sheet(List<Map<String, Object?>> layers, {bool globe = false}) =>
+    StyleSheet.compile({
+      'version': 8,
+      if (globe) 'projection': {'type': 'globe'},
+      'sources': {
+        'mine': {
+          'type': 'vector',
+          'tiles': ['http://127.0.0.1:1/{z}/{x}/{y}'],
+        },
+        'dem': {
+          'type': 'raster-dem',
+          'tiles': ['http://127.0.0.1:1/{z}/{x}/{y}.png'],
+        },
+      },
+      'layers': layers,
+    });
 
 /// Flat ground under [sheet]'s layers, each covering the view, its raster
 /// layers all [picture], lit by [shade] when it is one of slopes.
-RenderFrame _frame(StyleSheet sheet, ui.Image picture, [PieceShade? shade]) {
+RenderFrame _frame(
+  StyleSheet sheet,
+  ui.Image picture, {
+  PieceShade? shade,
+  bool globe = false,
+}) {
   final view = MapView(
     centerX: 0.4,
     centerY: 0.4,
@@ -70,6 +77,7 @@ RenderFrame _frame(StyleSheet sheet, ui.Image picture, [PieceShade? shade]) {
     width: _side,
     height: _side,
     pitch: 20,
+    globeness: globe ? 1 : 0,
   );
   final world = view.worldSize;
   final origin = ui.Offset(0.4 * world - _side / 2, 0.4 * world - _side / 2);
@@ -108,7 +116,7 @@ RenderFrame _frame(StyleSheet sheet, ui.Image picture, [PieceShade? shade]) {
     styleZoom: 1,
     devicePixelRatio: 1,
     stats: VmapStats(),
-    terrain: Terrain(heights, 1, 0, 32896),
+    terrain: globe ? null : Terrain(heights, 1, 0, 32896),
     states: const [null],
     rasters: [
       for (final _ in sheet.rasters)
@@ -141,16 +149,17 @@ Future<int> _drawn(
   List<Map<String, Object?>> layers, {
   ui.Image? picture,
   List<PieceShade?> lights = const [null],
+  bool globe = false,
 }) async {
   final (library, _) = await gpuDevice();
   final heap = GpuHeap();
   final map = GpuMap.withShaders(library, heap);
   addTearDown(map.dispose);
-  final sheet = _sheet(layers);
+  final sheet = _sheet(layers, globe: globe);
   final worn = picture ?? await _picture();
   late ui.PictureRecorder recorder;
   for (final light in lights) {
-    final frame = _frame(sheet, worn, light);
+    final frame = _frame(sheet, worn, shade: light, globe: globe);
     final clock = Stopwatch()..start();
     for (final d in frame.ideal.single) {
       while (!map.makeReady(d.tile, 1, clock, 1 << 40)) {}
@@ -177,18 +186,32 @@ Future<int> _drawn(
 }
 
 void main() {
-  test(
-    'over raised ground a raster layer keeps its place among the fills',
-    skip: gpuSkip,
-    () async {
-      expect(await _drawn([_fill('a', '#f00'), _shade]), _blue);
-      expect(await _drawn([_shade, _fill('a', '#f00')]), _red);
-      expect(
-        await _drawn([_fill('a', '#f00'), _shade, _fill('b', '#0f0')]),
-        _green,
-      );
-    },
-  );
+  for (final (name, globe) in [('raised ground', false), ('the globe', true)]) {
+    test(
+      'over $name a raster layer keeps its place among the fills',
+      skip: gpuSkip,
+      () async {
+        final red = _fill('a', '#f00'), green = _fill('b', '#0f0');
+        expect(await _drawn([red, _shade], globe: globe), _blue);
+        expect(await _drawn([_shade, red], globe: globe), _red);
+        expect(await _drawn([red, _shade, green], globe: globe), _green);
+      },
+    );
+
+    test(
+      'over $name a background keeps its place above a fill',
+      skip: gpuSkip,
+      () async {
+        const background = {
+          'id': 'ground',
+          'type': 'background',
+          'paint': {'background-color': '#00f'},
+        };
+        final layers = [_fill('a', '#f00'), background];
+        expect(await _drawn(layers, globe: globe), _blue);
+      },
+    );
+  }
 
   test(
     'over raised ground slopes are lit as ShadeLight lights them, and again '
@@ -238,19 +261,6 @@ void main() {
           }
         }
       }
-    },
-  );
-
-  test(
-    'over raised ground a background keeps its place above a fill',
-    skip: gpuSkip,
-    () async {
-      const background = {
-        'id': 'ground',
-        'type': 'background',
-        'paint': {'background-color': '#00f'},
-      };
-      expect(await _drawn([_fill('a', '#f00'), background]), _blue);
     },
   );
 

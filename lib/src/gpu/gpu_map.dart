@@ -471,7 +471,7 @@ class GpuMap extends MapRenderer {
           );
         }
       });
-      if (globe != null && terrain == null) {
+      if (!drape.holdsVectors) {
         layers.setUpPasses((pass) => pass.globe = globe);
         _layOut(layers, f, heats, _Layout.globe, null);
       } else {
