@@ -5,6 +5,7 @@ import 'package:vmap/src/camera/view.dart';
 import 'package:vmap/src/style/hills.dart';
 import 'package:vmap/src/style/palette.dart';
 import 'package:vmap/src/style/raster_style.dart';
+import 'package:vmap/src/style/sign_shapes.dart';
 import 'package:vmap/src/style/style.dart';
 import 'package:vmap/src/style/style_model.dart';
 
@@ -21,7 +22,7 @@ void main() {
         },
       });
       expect(style.document, isNot(contains('terrain')));
-      expect(style.document, isNot(contains('sprite')));
+      expect(style.document!['sprite'], builtInSigns);
       expect(style.document, isNot(contains('glyphs')));
     }
   });

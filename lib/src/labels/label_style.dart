@@ -243,6 +243,19 @@ class LabelStyle {
     return st.wantedKey = _spriteKey(st, c, symbol);
   }
 
+  /// Whether two [spriteKey]s of a label of [layer] differ only in the side
+  /// its lines are flush on, one digit at the end of the key of a label whose
+  /// lines follow its anchor.
+  bool flushApart(SymbolLayer? layer, String? one, String other) {
+    final end = other.length - 1;
+    return layer != null &&
+        layer.anchors.isNotEmpty &&
+        one != null &&
+        one.length == other.length &&
+        other[end - 1] == '|' &&
+        one.startsWith(other.substring(0, end));
+  }
+
   static final _image = String.fromCharCode(formatImage);
 
   String _spriteKey(LabelState st, LabelCandidate c, SymbolLayer? symbol) {
