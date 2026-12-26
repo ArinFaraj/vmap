@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'browser_wheel.dart';
+import '../render/page_frames.dart';
 import 'gesture_options.dart';
 import 'gesture_target.dart';
 import 'wheel_zoom.dart';
@@ -162,6 +163,9 @@ class MapGestureRecognizer {
   bool _markerTouch = false;
   bool _longPressed = false;
   Timer? _longPress;
+
+  /// The frames the map moves in.
+  set frames(MapFrames value) => _scrollZoom.frames = value;
 
   late final WheelZoom _scrollZoom = WheelZoom(
     () => target,

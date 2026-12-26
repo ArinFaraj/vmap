@@ -19,6 +19,7 @@ import '../camera/map_camera.dart';
 import 'credit.dart';
 import 'engine_owner.dart';
 import 'marker.dart';
+import 'motion_ticker.dart';
 import '../options.dart';
 import '../style/data.dart';
 import '../render/custom_layer.dart';
@@ -244,7 +245,10 @@ class Vmap extends StatefulWidget {
 
 class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   VmapController? _ownController;
-  late final Ticker _ticker = createTicker((elapsed) => _c.tick(elapsed));
+  late final MotionTicker _ticker = MotionTicker(
+    this,
+    (elapsed) => _c.tick(elapsed),
+  );
 
   late final _owner = VmapEngineOwner(
     options: _options,
@@ -378,6 +382,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
 
   void _configureGestures() => _gestures
     ..target = _c.gestureTarget
+    ..frames = _engine.frames
     ..options = widget.gestures
     ..onTap = _tap
     ..onLongPress = widget.onLongPress == null ? null : _longPress;

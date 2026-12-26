@@ -123,7 +123,7 @@ class _PlanesViewState extends State<PlanesView> {
   }
 
   void _paintWithFlutter() {
-    widget.engine.drawsOnPage = false;
+    widget.engine.frames.onPage = false;
     _again.value++;
   }
 
@@ -148,7 +148,7 @@ class _PlanesViewState extends State<PlanesView> {
       ahead: widget.controller.destination,
     );
     _drawn();
-    widget.engine.drawsOnPage = _goesAlone;
+    widget.engine.frames.onPage = _goesAlone;
   }
 
   /// Draws the frame as Flutter paints, unless it was drawn already.
@@ -173,7 +173,7 @@ class _PlanesViewState extends State<PlanesView> {
   void _unlisten(PlanesView to) {
     to.engine
       ..removeListener(_changed)
-      ..drawsOnPage = false;
+      ..frames.onPage = false;
     to.controller.removeListener(_changed);
   }
 

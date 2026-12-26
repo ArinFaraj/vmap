@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 
 import 'camera/camera.dart';
@@ -990,20 +989,13 @@ class VmapEngine extends ChangeNotifier {
   void _requestFrame() {
     if (_framePending || _disposed) return;
     _framePending = true;
-    void tell() {
+    _frames.next(() {
       _framePending = false;
       if (!_disposed) notifyListeners();
-    }
-
-    if (_onPage) {
-      pageFrames!.begin(tell);
-    } else {
-      SchedulerBinding.instance.scheduleFrameCallback((_) => tell());
-    }
+    });
   }
 
-  /// Whether frames are drawn between Flutter's own.
-  bool _onPage = false;
+  final MapFrames _frames = MapFrames();
 
   /// Draws one frame of the map, [size] logical pixels, as [camera] sees
   /// it. This is what a widget hosting the engine calls from its painter:
@@ -1185,9 +1177,8 @@ extension VmapEngineGround on VmapEngine {
 
 /// Drawing a frame as planes, for the `Vmap` widget on the web.
 extension VmapEnginePlanes on VmapEngine {
-  /// Whether the map's next frame needs none of Flutter's, so the engine
-  /// asks for it from the page.
-  set drawsOnPage(bool value) => _onPage = value;
+  /// The frames the map moves in.
+  MapFrames get frames => _frames;
 
   /// Draws one frame as [paint] does, into [planes]: the canvas's pictures
   /// with the GPU's images handed over between them as page elements.

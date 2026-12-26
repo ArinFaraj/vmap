@@ -1,8 +1,8 @@
 import 'package:flutter/animation.dart';
 import 'package:flutter/painting.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/camera/map_camera.dart';
+import 'package:vmap/src/widget/motion_ticker.dart';
 import 'package:vmap/src/widget/vmap_controller.dart';
 import 'package:vmap/vmap.dart';
 
@@ -133,7 +133,7 @@ void main() {
     tester,
   ) async {
     final controller = VmapController(fiji);
-    final ticker = Ticker(controller.tick);
+    final ticker = MotionTicker(tester, controller.tick);
     addTearDown(ticker.dispose);
     controller
       ..attach(
