@@ -36,8 +36,8 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 - **GPU first.** All new work is on the GPU renderer. The canvas renderer is
   frozen: kept so a map still draws on Android 9 and older, Vivante devices,
   browsers without WebGL2 and in `flutter test`, but given no new features.
-  Standing 3D buildings, globe and terrain are GPU only; the canvas draws a
-  tilted map with its buildings flat.
+  Globe and terrain are GPU only; the canvas draws a tilted map with its
+  buildings.
 - **flutter_map is optional.** Its layer is the `vmap_flutter_map` adapter
   package beside the engine, so apps that do not use flutter_map do not
   pull it in.
@@ -54,7 +54,8 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 
 ## Next: steady on real devices
 
-- **Windows and Linux** run on real machines.
+- **Windows and Linux** run on real machines. CI draws a map on both, in
+  software.
 - **Impeller's OpenGL ES backend.** Force it on an Android phone with
   `io.flutter.embedding.android.ImpellerBackend=opengles` and run everything:
   depth and stencil, multisampling, buildings, terrain, globe.

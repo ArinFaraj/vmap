@@ -302,7 +302,7 @@ Vmap(
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `renderer` | `VmapRenderer.gpu` | `canvas` draws with Flutter's canvas, which runs everywhere: a tilted map with flat buildings, and no terrain or globe. The GPU renderer hands the map to it by itself where Flutter GPU does not run. |
+| `renderer` | `VmapRenderer.gpu` | `canvas` draws with Flutter's canvas, which runs everywhere: a tilted map with its buildings, and no terrain or globe. The GPU renderer hands the map to it by itself where Flutter GPU does not run. |
 | `antialias` | `true` | Smooths the edges of buildings, raised ground and the globe. The web never smooths them this way. |
 | `effects` | `VmapEffects.auto` | How much of the built in styles' light is drawn: `full` with cast shadows, about 40 MB of GPU memory while buildings stand, `reduced` without them. `auto` starts full and changes to reduced when the GPU falls behind. |
 | `glyphs` | `VmapGlyphs.style` | Where the letters of labels come from: the style's glyph ranges, or the app's fonts for every label with `VmapGlyphs.fonts`. |
@@ -651,7 +651,7 @@ no 3D there. It lives in this repository and is not on pub.dev yet.
 | Android 10 and newer | Impeller on Vulkan, or OpenGL ES where Vulkan is missing | a phone on each, and the emulator |
 | iOS | Impeller on Metal | an iPhone 13 Pro, and the simulator |
 | macOS | Impeller on Metal | a Mac, where most of vmap is developed |
-| Windows, Linux | Impeller | built by CI, not run yet |
+| Windows, Linux | Impeller | CI, which draws a map without a real GPU |
 | Web | WebGL2 | Chrome and Safari, and Firefox and WebKit headless |
 
 vmap draws with [Flutter GPU](https://github.com/flutter/flutter/blob/main/docs/engine/impeller/Flutter-GPU.md),

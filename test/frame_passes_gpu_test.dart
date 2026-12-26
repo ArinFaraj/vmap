@@ -78,6 +78,7 @@ void main() {
         warps: false,
       );
       expect(frames.shown.textPass, isNull);
+      await gpuFinished();
       final image = await recorder.endRecording().toImage(
         _side.toInt(),
         _side.toInt(),
@@ -169,6 +170,7 @@ void main() {
           sheet.runs.length,
           warps: false,
         );
+        await gpuFinished();
         final image = await recorder.endRecording().toImage(
           _side.toInt(),
           _side.toInt(),

@@ -12,7 +12,7 @@ does not read. CI fails when the spec has a name that is in neither.
 | | |
 | --- | --- |
 | Root | `projection` (`mercator`, `globe`, `vertical-perspective`, and a change between them by zoom), `sky`, `terrain`, `light`, `sprite`, `glyphs`, `transition` |
-| Layers | `background` with `background-pattern`, `fill`, `line`, `circle`, `symbol`, `raster`, `hillshade`, `color-relief`, `heatmap`, `fill-extrusion` (standing on a tilted `Vmap`, flat under flutter_map and on the canvas renderer) |
+| Layers | `background` with `background-pattern`, `fill`, `line`, `circle`, `symbol`, `raster`, `hillshade`, `color-relief`, `heatmap`, `fill-extrusion` (standing on a tilted `Vmap`, flat under flutter_map) |
 | Sources | any number of `vector`, `geojson`, `raster`, `raster-dem` and `image` sources. Tiles by TileJSON `url` or `tiles` templates (several addresses are spread over and fall back to one another), with the source's `minzoom`, `maxzoom`, `bounds` and `scheme`, GeoJSON inline or by address, with `cluster`, `clusterRadius`, `clusterMaxZoom`, `clusterMinPoints` and `clusterProperties`. `pmtiles://` archives over HTTP or on disk. Vector tiles as Mapbox Vector Tiles, or in the MapLibre Tile format for a source with `"encoding": "mlt"`. `promoteId`, and `generateId` for GeoJSON |
 | Order | layers are drawn in the style's order, across sources and with raster layers where the style puts them |
 | Fills | colour, opacity, `fill-outline-color`, `fill-pattern`, `fill-translate` with `fill-translate-anchor` |
@@ -59,7 +59,7 @@ and halo and an icon's size, colour and opacity, and all of them may read
 - 3D under flutter_map: its camera does not tilt, so the adapter draws flat
   buildings.
 - On the canvas renderer, the fallback where Flutter GPU does not run:
-  standing buildings, terrain and the globe.
+  terrain and the globe.
 
 The [roadmap](../ROADMAP.md) lists the kinds of render tests that still
 fail.
@@ -97,5 +97,5 @@ browser will not start, they run on the page's own thread, a tile at a time
 between frames.
 
 Where Flutter GPU does not run, the canvas renderer draws the same tiles
-with `Canvas.drawVertices`: a tilted map with flat buildings, and no terrain
-or globe.
+with `Canvas.drawVertices`: a tilted map with its buildings, and no
+terrain or globe.
