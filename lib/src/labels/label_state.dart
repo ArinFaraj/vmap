@@ -8,6 +8,7 @@ import 'occlusion.dart' show RoofUnder;
 import 'sdf_text.dart';
 import '../style/pins.dart';
 import '../style/sprites.dart';
+import '../text/glyphs/maplibre_shaping.dart' show allowsVerticalText;
 import '../tiles/built_tile.dart';
 
 /// A label a tile or a marker offers, which the label engine may place.
@@ -52,6 +53,9 @@ sealed class LabelCandidate {
   Object? sizeLayer;
 
   late final bool hasText = text.isNotEmpty;
+
+  /// Whether some of the text stands upright when written downwards.
+  late final bool mayRunDown = allowsVerticalText(text);
 
   /// Whether the text reads right to left, so its first letter is at its
   /// right edge.
@@ -413,7 +417,8 @@ class LabelState {
   /// Its icon drawn lying on the ground of a tilted map.
   bool iconOnGround = false;
 
-  /// Written down the page, in the vertical writing mode.
+  /// Written down the page, in the vertical writing mode: a point's text, or
+  /// a name along a line steep on the screen.
   bool vertical = false;
 
   /// Whether the glyph ranges its text is drawn from have been asked for.
@@ -482,6 +487,6 @@ class LabelState {
     }
     final long = widest * fontSize;
     final across = (1.35 + (lines - 1) * 1.2) * fontSize;
-    return vertical ? (across, long) : (long, across);
+    return vertical && candidate.road == null ? (across, long) : (long, across);
   }
 }

@@ -1399,7 +1399,9 @@ class LabelEngine {
       if (st.sprite?.dropped ?? false) st.sprite = null;
       // As MapLibre, each writing mode the layer names is tried in turn
       // until one fits.
-      final modes = road == null && _style.mayBeVertical(c, layer)
+      final modes = road != null
+          ? [_style.mayRunDown(c, layer) && _runsDown(st, road, fontSize)]
+          : _style.mayBeVertical(c, layer)
           ? layer!.writingModes
           : const [false];
       for (final vertical in modes) {
@@ -1441,6 +1443,25 @@ class LabelEngine {
       _stateCount += same.length;
       return same.isEmpty;
     });
+  }
+
+  /// Whether [st]'s name along [road] is to be written downwards. One that
+  /// shows changes only once its text is there written the other way.
+  bool _runsDown(LabelState st, TileLabel road, double fontSize) {
+    final sprite = st.sprite;
+    final length = sprite == null
+        ? road.text.runes.length * fontSize
+        : sprite.textWidth * fontSize / sprite.fontSize;
+    final before = st.vertical;
+    final down = _roads.rises(road, length - fontSize);
+    if (down == before || sprite == null) return down;
+    st.vertical = down;
+    final ready =
+        _sprites[_style.spriteKey(st)] != null ||
+        _rasterize(st, _queueZoom - 1 + zoomOffset, 0) != null;
+    st.vertical = before;
+    _style.bind(road);
+    return ready ? down : before;
   }
 
   /// Whether a building hides the marker [st], asked only of one that

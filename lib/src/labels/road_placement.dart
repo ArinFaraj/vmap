@@ -63,7 +63,8 @@ class RoadPlacement {
     // once its glyphs are laid out.
     // The offset and anchor's move along the road, turned round with a name
     // kept upright that reads against the road.
-    final flips = (layer?.keepUpright ?? true) && _roads.flipsAt(road);
+    final flips =
+        (layer?.keepUpright ?? true) && _roads.flipsAt(road, down: st.vertical);
     var shift = 0.0;
     if (_style.lineShift(road) case (final alignX, _, final offsetX, _)) {
       shift = alignX * textW + offsetX * fontSize;
@@ -71,6 +72,7 @@ class RoadPlacement {
     }
     var key = sprite == null ? -1 - fitKey : fitKey;
     if (shift < 0) key = ~key;
+    key = key * 2 + (st.vertical ? 1 : 0);
     if (st.roadFitKey != key) {
       st
         ..roadFitKey = key
@@ -121,6 +123,7 @@ class RoadPlacement {
       st.worldY,
       st.angle,
       keep: st.keepUpright,
+      down: st.vertical,
     );
     st.screenAngle = turn;
     final lift = (_style.lineShift(st.candidate)?.$4 ?? 0) * fontSize;

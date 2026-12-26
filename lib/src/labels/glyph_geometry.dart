@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../text/glyphs/glyph_layout.dart';
 import 'label_path.dart';
 import 'label_sprites.dart';
 import 'label_state.dart';
@@ -20,7 +21,12 @@ class GlyphGeometry {
   /// Whether [st]'s text reads backwards along its line on the screen and
   /// is turned over to stay upright.
   bool flipped(LabelState st) =>
-      st.keepUpright && _view.runsLeft(st.worldX, st.worldY, st.angle);
+      st.keepUpright &&
+      _view.runsBack(st.worldX, st.worldY, st.angle, down: st.vertical);
+
+  /// How far glyph [i] of [shaped] is turned from its label, in radians.
+  static double turnOfGlyph(ShapedText shaped, int i) =>
+      (shaped.turns?[i ~/ 5] ?? 0) * math.pi / 2;
 
   /// Calls [glyph] for each glyph of [st]'s text bent along its road on the
   /// screen, [em] pixels an em: the glyph's middle on the line at [cx],
@@ -132,11 +138,17 @@ class GlyphGeometry {
       final down = (g[i + 3] - lift - shaped.height / 2) * unit;
       out
         ..[o++] = _along[0] - tx * advance / 2 + nx * down
-        ..[o++] = _along[1] - ty * advance / 2 + ny * down
-        ..[o++] = tx
-        ..[o++] = ty
-        ..[o++] = nx
-        ..[o++] = ny;
+        ..[o++] = _along[1] - ty * advance / 2 + ny * down;
+      final (ax, ay, bx, by) = switch (shaped.turns?[i ~/ 5]) {
+        1 => (nx, ny, -tx, -ty),
+        3 => (-nx, -ny, tx, ty),
+        _ => (tx, ty, nx, ny),
+      };
+      out
+        ..[o++] = ax
+        ..[o++] = ay
+        ..[o++] = bx
+        ..[o++] = by;
     }
     return out;
   }
@@ -177,6 +189,7 @@ class GlyphGeometry {
       st.worldY,
       st.angle,
       keep: st.keepUpright,
+      down: st.vertical,
     );
   }
 
