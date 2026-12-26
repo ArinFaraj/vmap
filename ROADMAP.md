@@ -60,7 +60,8 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 
 ## Next: steady on real devices
 
-- **Windows and Linux** run on real machines.
+- **Windows and Linux** run on real machines. CI draws a map on both, in
+  software.
 - **Impeller's OpenGL ES backend.** Force it on an Android phone with
   `io.flutter.embedding.android.ImpellerBackend=opengles` and run everything:
   depth and stencil, multisampling, buildings, terrain, globe.
