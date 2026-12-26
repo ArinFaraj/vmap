@@ -18,6 +18,7 @@ import 'package:vmap/src/raster/shade_light.dart';
 import 'package:vmap/src/render/map_renderer.dart';
 import 'package:vmap/src/stats.dart';
 import 'package:vmap/src/style/expr.dart';
+import 'package:vmap/src/style/sprites.dart';
 import 'package:vmap/src/style/style_model.dart';
 import 'package:vmap/src/terrain/dem_tile.dart';
 import 'package:vmap/src/terrain/terrain.dart';
@@ -85,6 +86,7 @@ RenderFrame _frame(
   ui.Image picture, {
   PieceShade? shade,
   bool globe = false,
+  SpriteSheet? sprites,
 }) {
   final view = MapView(
     centerX: 0.4,
@@ -150,6 +152,7 @@ RenderFrame _frame(
         ],
     ],
     labelsVisible: false,
+    sprites: sprites,
   );
 }
 
@@ -166,6 +169,7 @@ Future<int> _drawn(
   ui.Image? picture,
   List<PieceShade?> lights = const [null],
   bool globe = false,
+  Map<String, SpriteImage>? sprites,
 }) async {
   final (library, _) = await gpuDevice();
   final heap = GpuHeap();
@@ -173,9 +177,16 @@ Future<int> _drawn(
   addTearDown(map.dispose);
   final sheet = _sheet(layers, globe: globe);
   final worn = picture ?? await _picture();
+  final named = sprites == null ? null : SpriteSheet(worn, sprites);
   late ui.PictureRecorder recorder;
   for (final light in lights) {
-    final frame = _frame(sheet, worn, shade: light, globe: globe);
+    final frame = _frame(
+      sheet,
+      worn,
+      shade: light,
+      globe: globe,
+      sprites: named,
+    );
     final clock = Stopwatch()..start();
     for (final d in frame.ideal.single) {
       while (!map.makeReady(d.tile, 1, clock, 1 << 40)) {}
@@ -204,6 +215,30 @@ Future<int> _drawn(
 
 void main() {
   for (final (name, globe) in [('raised ground', false), ('the globe', true)]) {
+    test(
+      'over $name a pattern shows once its pixels are on the GPU',
+      skip: gpuSkip,
+      () async {
+        const pattern = {
+          'id': 'background',
+          'type': 'background',
+          'paint': {'background-pattern': 'blue'},
+        };
+        final sprites = {
+          'blue': SpriteImage(const ui.Rect.fromLTWH(0, 0, 4, 4), 4, 4, 1),
+        };
+        expect(await _drawn([pattern], globe: globe, sprites: sprites), _blue);
+        final fill = {
+          'id': 'fill',
+          'type': 'fill',
+          'source': 'mine',
+          'source-layer': 'land',
+          'paint': {'fill-pattern': 'blue'},
+        };
+        expect(await _drawn([fill], globe: globe, sprites: sprites), _blue);
+      },
+    );
+
     test(
       'over $name a raster layer keeps its place among the fills',
       skip: gpuSkip,

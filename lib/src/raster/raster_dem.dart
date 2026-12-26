@@ -311,6 +311,12 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     int x,
     int y,
   ) async {
+    // The single pixel some servers send where they have no heights.
+    if (image.width < 2 || image.height < 2) {
+      image.dispose();
+      tile.empty = true;
+      return;
+    }
     final data = await imagePixels(image);
     tile
       ..pixels = data!.buffer.asUint8List()
@@ -986,11 +992,11 @@ final class TerrainTiles extends TileDrawing<TerrainLayer> {
       }
     }
     callOffUnused();
-    trimTiles(
-      _asked.of(asked.length, clock.elapsedMilliseconds) * 5,
-      (key) => heights.remove(tileIdOf(key)),
-    );
+    trimTiles(_asked.of(asked.length, clock.elapsedMilliseconds) * 5);
   }
+
+  @override
+  void dropped(int key) => heights.remove(tileIdOf(key));
 
   @override
   Future<void> keepDecoded(
