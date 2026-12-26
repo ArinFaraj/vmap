@@ -179,6 +179,46 @@ void main() {
     expect(v.screenCenter.x, 256.0);
   });
 
+  test('clipMatrix puts every point where project does, under padding', () {
+    for (final roll in [0.0, 20.0]) {
+      final view = MapView(
+        centerX: 0.5,
+        centerY: 0.4,
+        zoom: 5,
+        width: 400,
+        height: 600,
+        bearing: 30,
+        pitch: 50,
+        roll: roll,
+        pad: const EdgeInsets2(left: 40, bottom: 200),
+      );
+      final c = view.center;
+      final clip = view.clipMatrix(originX: c.x, originY: c.y);
+      for (final (dx, dy, h) in [
+        (0.0, 0.0, 0.0),
+        (90.0, 0.0, 0.0),
+        (0.0, 120.0, 0.0),
+        (-70.0, -150.0, 0.0),
+        (60.0, 80.0, 30.0),
+      ]) {
+        double row(int r) =>
+            clip[r] * dx + clip[4 + r] * dy + clip[8 + r] * h + clip[12 + r];
+        view.projectTo(c.x + dx, c.y + dy, h);
+        final reason = '$dx, $dy, $h rolled $roll';
+        expect(
+          (row(0) / row(3) + 1) / 2 * 400,
+          closeTo(view.outX, 1e-6),
+          reason: reason,
+        );
+        expect(
+          (1 - row(1) / row(3)) / 2 * 600,
+          closeTo(view.outY, 1e-6),
+          reason: reason,
+        );
+      }
+    }
+  });
+
   test('clipMatrix and matrix put a point in the same place under padding', () {
     // The canvas renderer draws through matrix() and the GPU one through
     // clipMatrix(). They must agree, with padding as much as without it,
@@ -215,12 +255,12 @@ void main() {
             // The canvas gives screen pixels, y down; clip space is -1..1,
             // y up.
             expect(
-              2 * (s.x - (cx + 1) * view.width / 2) / 2,
+              (s.x - (cx + 1) * view.width / 2).abs(),
               lessThan(0.05),
               reason: 'pad $pad pitch $pitch p $p x',
             );
             expect(
-              2 * (view.height / 2 - s.y - (1 - cy) * view.height / 2) / 2,
+              (s.y - (1 - cy) * view.height / 2).abs(),
               lessThan(0.05),
               reason: 'pad $pad pitch $pitch p $p y',
             );
