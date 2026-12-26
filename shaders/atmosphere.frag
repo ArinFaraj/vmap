@@ -85,6 +85,17 @@ vec4 atmosphere(vec3 r, vec3 r0, vec3 pSun, float iSun, float rPlanet, float rAt
     return vec4(color, opacity);
 }
 
+// Stars at rest behind the globe, a pixel or two wide.
+float stars(vec2 at) {
+    vec2 cell = floor(at / 22.0);
+    vec3 p = fract(vec3(cell.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yzx + 33.33);
+    vec3 roll = fract((p.xxy + p.yzz) * p.zyx);
+    float bright = max(roll.z - 0.5, 0.0) / 0.5;
+    float d = length(at - (cell + 0.15 + roll.xy * 0.7) * 22.0);
+    return bright * bright * (1.0 - smoothstep(0.3, 0.8 + bright * 0.7, d));
+}
+
 void main() {
     vec2 at = FlutterFragCoord().xy / u_size;
     vec3 view_direction = u_ray_x * (at.x * 2.0 - 1.0) + u_ray_y * (1.0 - at.y * 2.0) + u_ray_origin;
@@ -93,9 +104,20 @@ void main() {
         vec3 ray = normalize(view_direction);
         float along = max(dot(ray, u_globe_position), 0.0);
         float off = sqrt(max(dot(u_globe_position, u_globe_position) - along * along, 0.0)) / u_globe_radius;
-        float air = off > 1.0 ? exp((1.0 - off) * 38.0) : 0.12 + 0.88 * pow(off, 26.0);
+        float air = off > 1.0 ? exp((1.0 - off) * 38.0) : 0.04 + 0.96 * pow(off, 26.0);
         vec3 blue = mix(vec3(0.20, 0.45, 0.95), vec3(0.72, 0.88, 1.0), air * air);
         fragColor = vec4(blue, 1.0) * air * 0.85 * u_atmosphere_blend;
+        if (off > 1.0) {
+            float star = stars(FlutterFragCoord().xy) * (1.0 - air) * u_atmosphere_blend;
+            fragColor += vec4(0.85, 0.92, 1.0, 1.0) * star * 0.9;
+        } else {
+            // The side away from the light, at the lower right.
+            vec3 aside = (ray * along - u_globe_position) / u_globe_radius;
+            float lee = smoothstep(-0.1, 1.0, dot(aside, normalize(u_ray_x) - normalize(u_ray_y)) * 0.7071);
+            // From close by the whole view is one side of it.
+            lee *= smoothstep(1.3, 2.6, length(u_globe_position) / u_globe_radius);
+            fragColor += vec4(0.01, 0.03, 0.10, 1.0) * lee * 0.42 * (1.0 - fragColor.a) * u_atmosphere_blend;
+        }
         return;
     }
     vec4 color = atmosphere(

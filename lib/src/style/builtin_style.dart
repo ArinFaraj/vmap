@@ -25,7 +25,20 @@ Map<String, Object?> builtInStyle(
     {
       'id': 'background',
       'type': 'background',
-      'paint': {'background-color': tone(Tone.background)},
+      'paint': {
+        // Seen from space, dark land stands out from the sea.
+        'background-color': night
+            ? [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                3,
+                _blend(palette.background, _moonlit, 0.3),
+                6,
+                tone(Tone.background),
+              ]
+            : tone(Tone.background),
+      },
     },
   ];
 
@@ -51,7 +64,7 @@ Map<String, Object?> builtInStyle(
   void line(
     String id,
     String sourceLayer,
-    int color,
+    Object color,
     Object width, {
     Object? filter,
     double? minZoom,
@@ -76,7 +89,7 @@ Map<String, Object?> builtInStyle(
         'line-join': thin ? 'miter' : 'round',
       },
       'paint': {
-        'line-color': tone(color),
+        'line-color': color is int ? tone(color) : color,
         'line-width': width,
         'line-blur': ?blur,
         'line-opacity': ?opacity,
@@ -135,6 +148,18 @@ Map<String, Object?> builtInStyle(
     minZoom: 12,
     filter: ['in', 'class', 'pitch', 'stadium', 'playground', 'track'],
   );
+  layers.add({
+    'id': 'ice',
+    'type': 'fill',
+    'source': 'openmaptiles',
+    'source-layer': 'landcover',
+    'filter': ['==', 'class', 'ice'],
+    'paint': {
+      'fill-color': night
+          ? _blend(palette.background, _moonlit, 0.3)
+          : _blend(palette.background, _snow, 0.75),
+    },
+  });
   if (hills != null) {
     layers.add({
       'id': 'hills',
@@ -143,8 +168,8 @@ Map<String, Object?> builtInStyle(
       'paint': {
         'hillshade-illumination-anchor': 'map',
         'hillshade-illumination-direction': 300,
-        'hillshade-exaggeration': 0.6,
-        'hillshade-shadow-color': night ? '#03060e' : '#46557a',
+        'hillshade-exaggeration': 0.55,
+        'hillshade-shadow-color': night ? '#03060e' : '#4d5b73',
         'hillshade-highlight-color': night ? '#5f7394' : '#fffdf4',
         'hillshade-accent-color': night ? '#070b16' : '#6d7a80',
       },
@@ -280,12 +305,17 @@ Map<String, Object?> builtInStyle(
 
   for (final (suffix, level) in [('', ground), ('-bridge', bridge)]) {
     for (final (id, filter, width, minZoom, casing, _) in roads) {
+      // By night the edge of a highway is the light it throws. Every line of
+      // it has a blur, by day too, so they all share one shape in the tiles.
+      final highway = casing != Tone.casing;
+      final glow = night && highway;
       line(
         '$id$suffix-casing',
         'transportation',
         casing,
-        ['+', width, night ? _nightEdge : _casingExtra],
-        minZoom: minZoom,
+        ['+', width, glow ? _glow : (night ? _nightEdge : _casingExtra)],
+        minZoom: math.max(minZoom ?? 0, 8),
+        blur: glow ? _glow : (highway ? 0 : null),
         filter: ['all', filter, level],
       );
     }
@@ -300,12 +330,24 @@ Map<String, Object?> builtInStyle(
       thin: true,
       filter: ['all', path.$2, level],
     );
-    for (final (id, filter, width, minZoom, _, inner) in roads) {
+    for (final (id, filter, width, minZoom, casing, inner) in roads) {
       line(
         '$id$suffix',
         'transportation',
-        inner,
+        // From afar, without its edges, a highway has more of their colour.
+        casing == Tone.casing || night
+            ? inner
+            : [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                7,
+                _blend(Color(tones[inner]), Color(tones[casing]), 0.45),
+                9,
+                tone(inner),
+              ],
         width,
+        blur: casing == Tone.casing ? null : 0,
         minZoom: minZoom,
         filter: ['all', filter, level],
       );
@@ -324,6 +366,16 @@ Map<String, Object?> builtInStyle(
     'boundary',
     Tone.boundary,
     _stops([4, 8, 12], [0.5, 0.9, 1.4]),
+    minZoom: 3,
+    opacity: [
+      'interpolate',
+      ['linear'],
+      ['zoom'],
+      3,
+      0,
+      5,
+      0.6,
+    ],
     caps: false,
     filter: [
       'all',
@@ -442,7 +494,38 @@ Map<String, Object?> builtInStyle(
   label(
     'poi',
     'poi',
-    place(['<=', 'rank', 25]),
+    [
+      'all',
+      [
+        '==',
+        ['geometry-type'],
+        'Point',
+      ],
+      [
+        '<=',
+        ['get', 'rank'],
+        [
+          'step',
+          ['zoom'],
+          6,
+          15.5,
+          12,
+          16.5,
+          25,
+        ],
+      ],
+      [
+        '!',
+        [
+          'in',
+          ['get', 'class'],
+          [
+            'literal',
+            ['bus', 'bollard', 'gate', 'waste_basket', 'bicycle_parking'],
+          ],
+        ],
+      ],
+    ],
     size: 11.5,
     color: Tone.labelSecondary,
     minZoom: 14.5,
@@ -600,24 +683,24 @@ Map<String, Object?> builtInStyle(
     },
     'light': {
       'anchor': 'map',
-      'position': [1, night ? 140 : 256, night ? 42 : 50],
+      'position': [1, night ? 140 : 222, night ? 42 : 52],
       'intensity': 0.45,
       'color': night ? '#9fb4e8' : '#fff4e2',
     },
     'sky': night
         ? {
             'sky-color': '#060a1a',
-            'horizon-color': _fromSpace('#39435c'),
-            'fog-color': '#232c42',
+            'horizon-color': _fromSpace('#4b4a68'),
+            'fog-color': '#262f49',
             'sky-horizon-blend': 0.45,
             'horizon-fog-blend': 0.6,
             'fog-ground-blend': 0.4,
             'atmosphere-blend': _air,
           }
         : {
-            'sky-color': _fromSpace('#5ba6ea'),
-            'horizon-color': _fromSpace('#f2efe8'),
-            'fog-color': '#dbe5ec',
+            'sky-color': _fromSpace('#4f9fe8'),
+            'horizon-color': _fromSpace('#fbf3e6'),
+            'fog-color': '#dfe9f2',
             'sky-horizon-blend': 0.42,
             'horizon-fog-blend': 0.6,
             'fog-ground-blend': 0.4,
@@ -647,14 +730,14 @@ Map<String, Object?> builtInStyle(
 /// more. The package's own palettes have walls of paper.
 List<(int, String)> _walls(Color building, bool night) {
   const paper = [
-    (0, [243, 236, 225]),
-    (60, [238, 234, 228]),
-    (200, [230, 235, 241]),
+    (0, [244, 240, 233]),
+    (60, [241, 238, 233]),
+    (200, [234, 239, 245]),
   ];
   final own = night ? VmapPalette.dark.building : VmapPalette.light.building;
   double lit(double part) => night
-      ? 243 * math.sqrt(part / VmapPalette.dark.building.b)
-      : 243 * part / VmapPalette.light.building.r;
+      ? 244 * math.sqrt(part / VmapPalette.dark.building.b)
+      : 244 * part / VmapPalette.light.building.r;
   var low = [lit(building.r), lit(building.g), lit(building.b)];
   final most = low.reduce(math.max);
   if (most > 255) low = [for (final part in low) part * 255 / most];
@@ -668,6 +751,15 @@ List<(int, String)> _walls(Color building, bool night) {
         ]),
       ),
   ];
+}
+
+const _snow = Color(0xFFF4FAFF);
+const _moonlit = Color(0xFF5F7DB0);
+
+/// [from] with [share] of [to] in it.
+String _blend(Color from, Color to, double share) {
+  final mixed = Color.lerp(from, to, share)!;
+  return _hex([mixed.r * 255, mixed.g * 255, mixed.b * 255]);
 }
 
 String _hex(List<num> parts) => [
@@ -697,18 +789,18 @@ List<Object> _fromSpace(String color) => [
 ];
 
 const _day = <String, Object?>{
-  'sun': [1.08, 0.94, 0.74],
-  'sky': [0.33, 0.39, 0.51],
-  'bounce': [0.26, 0.26, 0.27],
+  'sun': [1.02, 0.92, 0.74],
+  'sky': [0.40, 0.45, 0.54],
+  'bounce': [0.42, 0.41, 0.41],
   'tint': [1, 1, 1],
   'shade': '#1c2a4a',
   'window': [0, 0, 0],
-  'shadow': 0.46,
+  'shadow': 0.52,
   'occlusion': 0.5,
   'windows': 0,
   'haze': 1,
   'haze-from': 1.5,
-  'haze-to': 3.8,
+  'haze-to': 4.2,
   'thin-rim': true,
   'buildings': 'building-3d',
   'building-zooms': [14.2, 15.2],
@@ -717,18 +809,18 @@ const _day = <String, Object?>{
 };
 
 const _night = <String, Object?>{
-  'sun': [0.031, 0.042, 0.066],
-  'sky': [0.018, 0.024, 0.038],
-  'bounce': [0.016, 0.018, 0.022],
-  'tint': [0.52, 0.57, 0.64],
+  'sun': [0.021, 0.035, 0.068],
+  'sky': [0.013, 0.021, 0.041],
+  'bounce': [0.010, 0.014, 0.026],
+  'tint': [0.44, 0.53, 0.66],
   'shade': '#02040c',
   'window': [1.0, 0.74, 0.44],
   'shadow': 0.3,
   'occlusion': 0.25,
-  'windows': 0.09,
+  'windows': 0.11,
   'haze': 1,
   'haze-from': 1.3,
-  'haze-to': 3.8,
+  'haze-to': 4.6,
   'thin-rim': true,
   'buildings': 'building-3d',
   'building-zooms': [14.2, 15.2],
@@ -761,4 +853,5 @@ final _service = _stops([12, 14, 16, 18, 20], [0.3, 1.0, 3.2, 7, 14]);
 final _path = _stops([13, 15, 17, 20], [0.5, 1.0, 2.2, 6]);
 final _rail = _stops([8, 13, 16, 20], [0.4, 0.9, 1.8, 4]);
 final _nightEdge = _stops([6, 12, 15, 18], [1.0, 2.6, 4.5, 7]);
+final _glow = _stops([8, 12, 15, 18], [3, 9, 18, 34]);
 final _casingExtra = _stops([6, 12, 15, 18], [1.0, 1.6, 2.2, 3.2]);
