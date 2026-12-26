@@ -290,7 +290,8 @@ Map<String, Object?> builtInStyle(
     ),
   ];
   const bridge = ['==', 'brunnel', 'bridge'];
-  const ground = ['!=', 'brunnel', 'bridge'];
+  const notBridge = ['!=', 'brunnel', 'bridge'];
+  const ground = ['!in', 'brunnel', 'bridge', 'tunnel'];
   final path = ('path', ['==', 'class', 'path'], _path, 13.5);
   final rail = (
     'rail',
@@ -301,6 +302,29 @@ Map<String, Object?> builtInStyle(
     ],
     _rail,
     null,
+  );
+
+  // A road underground lies under all others, paler and without edges.
+  line(
+    'tunnel',
+    'transportation',
+    [
+      'match',
+      ['get', 'class'],
+      ['motorway', 'trunk'],
+      tone(Tone.trunk),
+      ['primary', 'secondary', 'tertiary'],
+      tone(Tone.roadMajor),
+      tone(Tone.road),
+    ],
+    _tunnel,
+    filter: [
+      'all',
+      ['==', 'brunnel', 'tunnel'],
+      ['in', 'class', for (final (classes, _) in _tunnelWidths) ...classes],
+    ],
+    caps: false,
+    opacity: 0.45,
   );
 
   for (final (suffix, level) in [('', ground), ('-bridge', bridge)]) {
@@ -328,7 +352,7 @@ Map<String, Object?> builtInStyle(
       path.$3,
       minZoom: path.$4,
       thin: true,
-      filter: ['all', path.$2, level],
+      filter: ['all', path.$2, suffix.isEmpty ? notBridge : level],
     );
     for (final (id, filter, width, minZoom, casing, inner) in roads) {
       line(
@@ -396,12 +420,17 @@ Map<String, Object?> builtInStyle(
     ],
   );
 
+  final name = [
+    'coalesce',
+    for (final k in nameKeys) ['get', k],
+  ];
   void label(
     String id,
     String sourceLayer,
     Object filter, {
     required double size,
-    required int color,
+    Object? sizes,
+    required Object color,
     required double minZoom,
     double? maxZoom,
     int weight = 500,
@@ -411,6 +440,8 @@ Map<String, Object?> builtInStyle(
     double spacing = 0,
     double maxWidth = 9,
     Object? icon,
+    Object? order,
+    Object? text,
   }) {
     layers.add({
       'id': id,
@@ -422,22 +453,15 @@ Map<String, Object?> builtInStyle(
       'filter': filter,
       if (line) 'metadata': const {SymbolLayer.hiddenByBuildingsKey: true},
       'layout': {
-        'text-field': [
-          'coalesce',
-          for (final k in nameKeys) ['get', k],
-        ],
+        'text-field': text ?? name,
         'text-font': [
           '${weight >= 600 ? 'Semibold' : 'Medium'}${italic ? ' Italic' : ''}',
         ],
-        'text-size': size,
+        'text-size': sizes ?? size,
         'text-max-width': maxWidth,
         'text-letter-spacing': spacing / size,
         'symbol-placement': line ? 'line' : 'point',
-        'symbol-sort-key': [
-          'coalesce',
-          ['get', 'rank'],
-          50,
-        ],
+        'symbol-sort-key': order ?? _rank,
         if (uppercase) 'text-transform': 'uppercase',
         if (icon != null) ...{
           'icon-image': icon,
@@ -447,7 +471,7 @@ Map<String, Object?> builtInStyle(
         },
       },
       'paint': {
-        'text-color': tone(color),
+        'text-color': color is int ? tone(color) : color,
         'text-halo-color': tone(Tone.halo),
         'text-halo-width': 1.5,
       },
@@ -491,6 +515,9 @@ Map<String, Object?> builtInStyle(
     ['in', 'class', ...classes],
   ];
 
+  String kind(String hue) =>
+      _blend(palette.labelSecondary, _colour(hue), night ? 0.45 : 0.6);
+  final transit = kind(night ? '#7fb2ff' : '#2b62c9');
   label(
     'poi',
     'poi',
@@ -502,35 +529,116 @@ Map<String, Object?> builtInStyle(
         'Point',
       ],
       [
-        '<=',
-        ['get', 'rank'],
+        'step',
+        ['zoom'],
         [
-          'step',
-          ['zoom'],
-          6,
-          15.5,
-          12,
-          16.5,
-          25,
+          'all',
+          _sights,
+          ['<=', _rank, 6],
         ],
-      ],
-      [
-        '!',
+        15.5,
         [
-          'in',
-          ['get', 'class'],
+          'all',
+          _sights,
+          ['<=', _rank, 14],
+        ],
+        16.2,
+        [
+          'any',
+          _sights,
           [
-            'literal',
-            ['bus', 'bollard', 'gate', 'waste_basket', 'bicycle_parking'],
+            'all',
+            _everyday,
+            ['<=', _rank, 14],
           ],
         ],
+        17,
+        ['any', _sights, _everyday],
+        18,
+        true,
       ],
     ],
     size: 11.5,
-    color: Tone.labelSecondary,
+    color: [
+      'match',
+      ['get', 'class'],
+      ['railway', 'bus', 'aerialway', 'ferry_terminal', 'harbor'],
+      transit,
+      [
+        'park',
+        'garden',
+        'golf',
+        'zoo',
+        'cemetery',
+        'campsite',
+        'pitch',
+        'playground',
+      ],
+      kind(night ? '#6fcf97' : '#1f7a43'),
+      [
+        'attraction',
+        'museum',
+        'castle',
+        'monument',
+        'theatre',
+        'art_gallery',
+        'cinema',
+        'music',
+        'stadium',
+      ],
+      kind(night ? '#c9a2ff' : '#7a3fae'),
+      ['hospital', 'pharmacy', 'doctors'],
+      kind(night ? '#ff9a94' : '#c23a36'),
+      ['restaurant', 'fast_food', 'cafe', 'bar', 'beer', 'bakery', 'ice_cream'],
+      kind(night ? '#ffb877' : '#b5561c'),
+      tone(Tone.labelSecondary),
+    ],
     minZoom: 14.5,
     maxWidth: 8,
     icon: ['get', 'class'],
+    order: [
+      'case',
+      _sights,
+      _rank,
+      ['+', _rank, 100],
+    ],
+  );
+  label(
+    'airport',
+    'aerodrome_label',
+    [
+      'all',
+      ['has', 'iata'],
+      ['has', 'icao'],
+      [
+        'step',
+        ['zoom'],
+        [
+          '==',
+          ['get', 'class'],
+          'international',
+        ],
+        10.5,
+        true,
+      ],
+    ],
+    size: 12,
+    color: transit,
+    minZoom: 9,
+    maxZoom: 15.5,
+  );
+  label(
+    'park-name',
+    'park',
+    [
+      'all',
+      ['==', r'$type', 'Point'],
+      ['==', 'rank', 1],
+    ],
+    size: 11.5,
+    color: kind(night ? '#6fcf97' : '#1f7a43'),
+    minZoom: 8,
+    maxZoom: 14.5,
   );
   label(
     'road-minor',
@@ -579,14 +687,72 @@ Map<String, Object?> builtInStyle(
     spacing: 0.2,
   );
   label(
+    'sea',
+    'water_name',
+    [
+      'all',
+      ['==', r'$type', 'Point'],
+      ['in', 'class', 'ocean', 'sea'],
+    ],
+    size: 12,
+    sizes: _stops([1, 6], [10.5, 14]),
+    color: Tone.labelWater,
+    minZoom: 1.2,
+    maxZoom: 9,
+    maxWidth: 6,
+    // A sea many countries share is named in all their languages at once.
+    text: [
+      'case',
+      ['in', '/', name],
+      [
+        'coalesce',
+        ['get', 'name:en'],
+        name,
+      ],
+      name,
+    ],
+    italic: true,
+    spacing: 0.8,
+  );
+  label(
     'water-name',
     'water_name',
-    ['==', r'$type', 'Point'],
+    [
+      'all',
+      ['==', r'$type', 'Point'],
+      ['!in', 'class', 'ocean', 'sea'],
+    ],
     size: 11.5,
     color: Tone.labelWater,
     minZoom: 8,
     italic: true,
     spacing: 0.3,
+  );
+  label(
+    'water-name-line',
+    'water_name',
+    ['==', r'$type', 'LineString'],
+    size: 12,
+    color: Tone.labelWater,
+    minZoom: 8,
+    italic: true,
+    line: true,
+    spacing: 0.6,
+  );
+  label(
+    'river',
+    'waterway',
+    [
+      'all',
+      ['==', 'class', 'river'],
+      ['!=', 'brunnel', 'tunnel'],
+    ],
+    size: 12,
+    color: Tone.labelWater,
+    minZoom: 11.5,
+    italic: true,
+    line: true,
+    spacing: 0.6,
   );
   label(
     'suburb',
@@ -603,6 +769,7 @@ Map<String, Object?> builtInStyle(
     'place',
     place(['in', 'class', 'village', 'hamlet', 'isolated_dwelling']),
     size: 12,
+    sizes: _stops([9, 15], [11, 14]),
     color: Tone.labelPrimary,
     minZoom: 9,
     maxZoom: 15.5,
@@ -612,6 +779,14 @@ Map<String, Object?> builtInStyle(
     'place',
     place(['==', 'class', 'town']),
     size: 12.5,
+    sizes: _bySize(
+      const [
+        (6, [12, 11, 11]),
+        (10, [14, 13, 12]),
+        (14, [18, 16.5, 15]),
+      ],
+      const [9, 13],
+    ),
     color: Tone.labelPrimary,
     minZoom: 6,
     maxZoom: 14.5,
@@ -637,6 +812,7 @@ Map<String, Object?> builtInStyle(
       ['!=', 'capital', 2],
     ]),
     size: 14,
+    sizes: _citySizes,
     color: Tone.labelPrimary,
     minZoom: 3,
     maxZoom: 14.2,
@@ -649,7 +825,8 @@ Map<String, Object?> builtInStyle(
       ['==', 'class', 'city'],
       ['==', 'capital', 2],
     ]),
-    size: 15,
+    size: 14,
+    sizes: _citySizes,
     weight: 600,
     color: Tone.labelPrimary,
     minZoom: 3,
@@ -660,8 +837,17 @@ Map<String, Object?> builtInStyle(
     'place',
     place(['==', 'class', 'country']),
     size: 13,
+    sizes: _bySize(
+      const [
+        (1, [12, 10.5, 10]),
+        (4, [16, 13.5, 11]),
+        (7, [23, 18, 13]),
+      ],
+      const [2, 4],
+    ),
     weight: 600,
-    color: Tone.labelPrimary,
+    color: _blend(palette.labelSecondary, palette.labelPrimary, 0.4),
+    spacing: 0.7,
     minZoom: 1,
     maxZoom: 7,
     maxWidth: 7,
@@ -823,6 +1009,113 @@ const _night = <String, Object?>{
   'hill-pitches': [8, 30],
 };
 
+Color _colour(String hex) =>
+    Color(0xFF000000 | int.parse(hex.substring(1), radix: 16));
+
+const _rank = [
+  'coalesce',
+  ['get', 'rank'],
+  50,
+];
+
+Object _is(String property, List<String> names) => [
+  'match',
+  ['get', property],
+  names,
+  true,
+  false,
+];
+
+/// The places people look for or find their way by.
+final _sights = [
+  'any',
+  _is('subclass', const [
+    'station',
+    'subway',
+    'halt',
+    'light_rail',
+    'bus_station',
+    'ferry_terminal',
+    'attraction',
+    'museum',
+    'gallery',
+    'castle',
+    'monument',
+    'theatre',
+    'zoo',
+    'stadium',
+    'park',
+    'golf_course',
+    'university',
+    'hospital',
+    'townhall',
+    'public_building',
+  ]),
+];
+
+/// Everything else worth a name before the map is close enough for all.
+final _everyday = [
+  '!',
+  [
+    'any',
+    _is('class', const [
+      'atm',
+      'bicycle_parking',
+      'bollard',
+      'bus',
+      'dentist',
+      'doctors',
+      'entrance',
+      'gate',
+      'information',
+      'motorcycle_parking',
+      'office',
+      'parking',
+      'recycling',
+      'telephone',
+      'toilets',
+      'waste_basket',
+    ]),
+    _is('subclass', const [
+      'artwork',
+      'clinic',
+      'massage',
+      'nursing_home',
+      'parcel_locker',
+      'post_box',
+    ]),
+  ],
+];
+
+/// Text sizes at zooms, each for the places up to the first of [ranks],
+/// those up to the next, and the rest.
+List<Object> _bySize(List<(num, List<num>)> stops, List<num> ranks) => [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  for (final (zoom, sizes) in stops) ...[
+    zoom,
+    [
+      'case',
+      for (final (i, rank) in ranks.indexed) ...[
+        ['<=', _rank, rank],
+        sizes[i],
+      ],
+      sizes.last,
+    ],
+  ],
+];
+
+final _citySizes = _bySize(
+  const [
+    (3, [13, 12, 11, 11]),
+    (6, [17, 15, 13.5, 12]),
+    (10, [23, 20, 17, 14]),
+    (14, [28, 25, 22, 18]),
+  ],
+  const [2, 4, 8],
+);
+
 /// A width that grows evenly through a pinch: geometric between stops.
 List<Object> _stops(List<num> zooms, List<num> values) => [
   'interpolate',
@@ -845,6 +1138,26 @@ final _secondary = _stops(
 );
 final _minor = _stops([11, 13, 14, 16, 18, 20], [0.4, 1.0, 2.2, 6, 13, 26]);
 final _service = _stops([12, 14, 16, 18, 20], [0.3, 1.0, 3.2, 7, 14]);
+const _tunnelWidths = [
+  (['motorway', 'trunk'], [0.9, 1.8, 3.2, 6.0, 9.5, 17.0, 32.0]),
+  (['primary'], [0.6, 1.1, 2.6, 5.0, 8.5, 16.0, 30.0]),
+  (['secondary', 'tertiary'], [0.3, 0.6, 1.8, 4.0, 7.5, 15.0, 28.0]),
+  (['minor'], [0.1, 0.2, 0.7, 2.2, 6.0, 13.0, 26.0]),
+];
+final List<Object> _tunnel = [
+  'interpolate',
+  ['geometric'],
+  ['zoom'],
+  for (final (i, zoom) in const [5, 9, 12, 14, 16, 18, 20].indexed) ...[
+    zoom,
+    [
+      'match',
+      ['get', 'class'],
+      for (final (classes, widths) in _tunnelWidths) ...[classes, widths[i]],
+      0.1,
+    ],
+  ],
+];
 final _path = _stops([13, 15, 17, 20], [0.5, 1.0, 2.2, 6]);
 final _rail = _stops([8, 13, 16, 20], [0.4, 0.9, 1.8, 4]);
 final _nightEdge = _stops([6, 12, 15, 18], [1.0, 2.6, 4.5, 7]);

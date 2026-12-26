@@ -9,6 +9,7 @@ class LabelRules {
     required this.quantizesPoints,
     required this.roadsAsMapLibre,
     required this.leastRoadHeight,
+    required this.leastFacing,
   });
 
   /// vmap's look: lines a little tighter, icons on whole device pixels so
@@ -23,6 +24,7 @@ class LabelRules {
     quantizesPoints: false,
     roadsAsMapLibre: false,
     leastRoadHeight: 2.5,
+    leastFacing: 0.35,
   );
 
   /// A style drawn as MapLibre draws it, with its own glyph ranges.
@@ -35,6 +37,7 @@ class LabelRules {
     quantizesPoints: true,
     roadsAsMapLibre: true,
     leastRoadHeight: 0,
+    leastFacing: 0,
   );
 
   /// Line height in ems when the style gives none.
@@ -66,6 +69,11 @@ class LabelRules {
   /// on the screen. Far off the ground is seen so nearly from the side that
   /// a name on it is a dark dash nobody can read.
   final double leastRoadHeight;
+
+  /// How squarely the camera must see a place on the globe for it to be
+  /// named, from 0 at the globe's edge to 1, less as the map tilts. A name
+  /// nearer the edge hangs over it into the sky.
+  final double leastFacing;
 
   /// Whether a name lying on a tilted map, [size] an em, is seen too nearly
   /// from the side to be read where the label scale is [ratio]. [slant] is

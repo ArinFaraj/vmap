@@ -346,6 +346,11 @@ class LabelEngine {
       if (st.opacity > 0) st.candidate.key,
   };
 
+  /// The largest size a label under this camera is drawn at.
+  @visibleForTesting
+  double get debugLargestText =>
+      _frameStates.fold(0, (most, st) => math.max(most, st.placedSize));
+
   /// The colour and halo of the text of each label showing, by its key.
   @visibleForTesting
   Map<String, (int, int?)> get shownInks => {
@@ -1157,6 +1162,11 @@ class LabelEngine {
   /// does (`collision_index.ts`, `perspectiveRatioCutoff`).
   static const _perspectiveCutoff = 0.6;
 
+  /// Labels it would grow past this lie beside or behind the camera, where
+  /// the globe turning flat can still put them on the screen. Ground in view
+  /// comes to less than half of it.
+  static const _tooNear = 8.0;
+
   /// Whether the name of a road, at the point just projected, is one that
   /// [LabelRules.lostToTilt] leaves out.
   bool _lostToTilt(LabelCandidate c, double styleZoom, double slant) =>
@@ -1255,7 +1265,9 @@ class LabelEngine {
         _view.standAt(0);
         final sx = _view.x;
         final sy = _view.y;
-        if (_view.ratio < _perspectiveCutoff) continue;
+        if (_view.ratio < _perspectiveCutoff || _view.ratio > _tooNear) {
+          continue;
+        }
         if (noRoads && c.road != null) continue;
         if (tooFlat && _lostToTilt(c, styleZoom, slant)) continue;
         if (sx < -margin ||
@@ -1347,6 +1359,12 @@ class LabelEngine {
       }
     }
     var considered = _considered;
+    final globe = _view.tilted.globe;
+    final leastFacing = globe == null
+        ? 0.0
+        : _style.rules.leastFacing *
+              globe.transition *
+              math.cos(globe.view.pitch * math.pi / 180);
     while (_queueAt < _queue.length) {
       if (clock.elapsedMicroseconds > until) {
         _considered = considered;
@@ -1392,6 +1410,12 @@ class LabelEngine {
         st.occluded = false;
       }
       if (st.occluded && _view.ground != null) {
+        st.placed = false;
+        continue;
+      }
+      if (globe != null &&
+          leastFacing > 0 &&
+          globe.facing(c.worldX, c.worldY) < leastFacing) {
         st.placed = false;
         continue;
       }

@@ -53,6 +53,8 @@ jobs:
       - run: flutter test
       - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - run: flutter test --enable-impeller --enable-flutter-gpu --tags gpu
+      - run: flutter test --enable-impeller --enable-flutter-gpu --tags gpu
+        working-directory: vmap_scene
 
   gpu:
     strategy:
@@ -73,6 +75,8 @@ jobs:
       - run: flutter pub get
       - run: dart run tool/build_web_worker.dart
       - run: flutter test --enable-impeller --enable-flutter-gpu --tags gpu
+      - run: flutter test --enable-impeller --enable-flutter-gpu --tags gpu
+        working-directory: vmap_scene
 
   example-web:
     runs-on: ubuntu-latest

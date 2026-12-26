@@ -4,7 +4,8 @@ A custom layer draws with Flutter GPU inside the map: buildings and hills hide
 what it draws, and it hides them. This page stands a lit, turning tower in a
 street of Paris. It takes two small shaders and a build step beside the Dart
 code. For a flat shape or a plain block you do not need any of it: see
-[Lines and areas](lines-and-areas.md).
+[Lines and areas](lines-and-areas.md). For a glTF model, take
+[vmap_scene](../../vmap_scene/README.md).
 
 ## 1. The shaders
 

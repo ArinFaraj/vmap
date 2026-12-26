@@ -31,6 +31,7 @@ after this one.
 - `VmapClusters` gathers points; a tap zooms to where a cluster comes apart.
 - `controller.follow` keeps the camera on a place that moves until the user
   drags the map. The user and the app can zoom, turn and tilt meanwhile.
+- `featuresIn` takes `layers`, as `featuresAt` does.
 - `VmapLimits(bounds:)` keeps the map inside an area.
 - `initialBounds`, or `fitBounds` on a controller not yet on a map, opens the
   map on an area, with `initialPadding` around it. A controller made without a
@@ -83,6 +84,10 @@ after this one.
   pass, hidden by its buildings and hills and hiding them, on phones, desktops
   and the web. `package:vmap/custom_layer.dart` has what they need, the light the
   buildings stand in by day and night included.
+- `package:vmap/moving.dart` has `VmapRoute`, a route with a border, traffic
+  colours and the part already passed, that shows faintly through buildings, and
+  `VmapFleet`, thousands of things that glide to where they were last told to
+  be. Give both to `customLayers`. Neither builds a tile again.
 
 **Controls**
 
@@ -95,6 +100,13 @@ after this one.
 
 **The built in styles**
 
+- Names have an order: a city's name grows with its rank, countries are spaced
+  and grey, stations, parks and sights come before shops, and names take a
+  colour by kind. Seas, rivers and airports are named, and road tunnels are
+  see-through.
+- No place at the very edge of the globe is named.
+- The credit is dark on a dark map. `VmapCredit` in `package:vmap/host.dart`
+  shows it over other map widgets.
 - New colours by day and night, and a globe at low zooms, lit from one side
   among stars. Highways glow at night, and ice is white.
 - Fewer names of small places until the map comes close, and none of bus stops,
@@ -136,6 +148,9 @@ after this one.
 - A formatted label keeps its sizes and colours without the style's glyphs.
 - Fixed: names kept the colour and halo of the style before when a style of the
   same layers took its place, as night after day.
+- Fixed: a tilted map where the globe turns flat could draw the name of a place
+  beside the camera thousands of pixels high, which took a gigabyte or ended
+  the app.
 - Fixed: the icons of a style with only labels could be drawn without the GPU,
   or in the wrong size.
 - Fixed: a view crowded with labels could go on asking for frames and never
@@ -160,6 +175,8 @@ after this one.
 
 **Memory and tiles**
 
+- The globe takes 34 MB less for textures while its ground is one colour, and
+  up to 67 MB less further in.
 - A moving frame takes fewer draws and uniform writes: a flat Paris in Chrome
   100 draws instead of 195 (MapLibre GL JS 508), and a tilted New York 246
   instead of 441 (1,067).
