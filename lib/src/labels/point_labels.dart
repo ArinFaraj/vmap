@@ -190,9 +190,10 @@ class PointLabels {
     };
     // As MapLibre's attemptAnchorPlacement: an icon fitted to the text
     // moves with it, and a side where it collides is passed over.
+    final byIcon = st.iconScale / st.perspective;
     bool fittedIconClear(double dx, double dy) {
-      final ix = spot.x + st.iconDx + dx * st.iconScale;
-      final iy = spot.y + st.iconDy + dy * st.iconScale;
+      final ix = spot.x + st.iconDx + dx * byIcon;
+      final iy = spot.y + st.iconDy + dy * byIcon;
       return !_boxes.hits(
         ix - st.iconW / 2 - (pads?[3] ?? iconPad) - ml,
         iy - st.iconH / 2 - (pads?[0] ?? iconPad) - mt,
@@ -225,8 +226,8 @@ class PointLabels {
       // Now the text's place is settled, the box fitted about it is kept
       // from the anchor like any icon's.
       st
-        ..iconDx += st.dx * st.iconScale
-        ..iconDy += st.dy * st.iconScale;
+        ..iconDx += st.dx * byIcon
+        ..iconDy += st.dy * byIcon;
       _keepContentShape(st, icon);
     }
     final ix = spot.x + st.iconDx, iy = spot.y + st.iconDy;
@@ -416,11 +417,10 @@ class PointLabels {
       ..iconMoveY = 0;
     if (icon == null || symbol == null) return icon;
     // As MapLibre's icon shader, an icon grows and shrinks with its
-    // distance from a tilted camera as text does; a fitted icon takes its
-    // size from its text, which already has.
-    final by =
-        (asNumber(symbol.iconSize(context)) ?? 1) *
-        (symbol.textFit ? 1 : st.perspective);
+    // distance from a tilted camera as text does. Text already has where an
+    // icon is fitted to it, so only what is added to the text does here.
+    final size = asNumber(symbol.iconSize(context)) ?? 1;
+    final by = size * st.perspective;
     final (offsetX, offsetY) = symbol.iconOffset(context);
     st.iconScale = by;
     if (!symbol.textFit) {
@@ -444,11 +444,13 @@ class PointLabels {
       final fit = symbol.iconTextFit;
       final wide = fit == 'width' || fit == 'both';
       final tall = fit == 'height' || fit == 'both';
+      final across = (wide ? left + right : icon.width) * by;
+      final down = (tall ? top + bottom : icon.height) * by;
       if (st.vertical) {
         // As MapLibre, fitted to the text as it is laid out before the label
         // is turned a quarter, and turned with it.
-        final w = (wide ? spot.textH + left + right : icon.width) * by;
-        final h = (tall ? spot.textW + top + bottom : icon.height) * by;
+        final w = (wide ? spot.textH * size : 0) + across;
+        final h = (tall ? spot.textW * size : 0) + down;
         st
           ..iconW = h
           ..iconH = w
@@ -456,8 +458,8 @@ class PointLabels {
           ..iconDy = (offsetX + (wide ? (right - left) / 2 : 0)) * by;
       } else {
         st
-          ..iconW = (wide ? spot.textW + left + right : icon.width) * by
-          ..iconH = (tall ? spot.textH + top + bottom : icon.height) * by
+          ..iconW = (wide ? spot.textW * size : 0) + across
+          ..iconH = (tall ? spot.textH * size : 0) + down
           ..iconDx = (offsetX + (wide ? (right - left) / 2 : 0)) * by
           ..iconDy = (offsetY + (tall ? (bottom - top) / 2 : 0)) * by;
       }
