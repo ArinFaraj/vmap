@@ -210,7 +210,8 @@ class TextLook {
   /// and stands off it.
   final (double, double, double, double)? lineShift;
 
-  /// Written down the page, as MapLibre writes a vertical point label.
+  /// Written down the page, as MapLibre writes a vertical point label or the
+  /// name of a steep line.
   final bool vertical;
 
   /// The style's `text-font` for this label.
@@ -244,6 +245,79 @@ class TextLook {
   final double layoutWidth;
   final String? fontFamily;
   final List<String>? fontFamilyFallback;
+}
+
+/// A label's text laid out by Flutter: a paragraph, or the pieces of a name
+/// written down its line, the upright ones turned a quarter back.
+class _LaidText {
+  _LaidText.whole(ui.Paragraph paragraph, TextLook look)
+    : _pieces = [(paragraph, 0, false)],
+      _align = look.align,
+      _layoutWidth = look.layoutWidth,
+      _em = 0,
+      width = paragraph.longestLine,
+      height = paragraph.height;
+
+  factory _LaidText.down(
+    List<(ui.Paragraph, bool)> pieces,
+    TextLook look,
+    double spacing,
+  ) {
+    final placed = <(ui.Paragraph, double, bool)>[];
+    var pen = 0.0, height = 0.0;
+    for (final (paragraph, upright) in pieces) {
+      placed.add((paragraph, pen, upright));
+      pen += (upright ? look.fontSize : paragraph.longestLine) + spacing;
+      height = math.max(height, paragraph.height);
+    }
+    return _LaidText._(placed, look, math.max(0, pen - spacing), height);
+  }
+
+  _LaidText._(this._pieces, TextLook look, this.width, this.height)
+    : _align = ui.TextAlign.center,
+      _layoutWidth = look.layoutWidth,
+      _em = look.fontSize;
+
+  final List<(ui.Paragraph, double, bool)> _pieces;
+  final ui.TextAlign _align;
+  final double _layoutWidth, _em;
+  final double width, height;
+
+  Iterable<ui.Paragraph> get paragraphs => _pieces.map((p) => p.$1);
+
+  /// Draws the text in the box [boxWidth] wide whose corner is at [at].
+  void paint(ui.Canvas canvas, ui.Offset at, double boxWidth) {
+    if (_em == 0) {
+      canvas.drawParagraph(
+        _pieces.single.$1,
+        at.translate(switch (_align) {
+          ui.TextAlign.left => 0,
+          ui.TextAlign.right => boxWidth - _layoutWidth,
+          _ => (boxWidth - _layoutWidth) / 2,
+        }, 0),
+      );
+      return;
+    }
+    for (final (paragraph, pen, upright) in _pieces) {
+      final along = upright ? _em : paragraph.longestLine;
+      canvas
+        ..save()
+        ..translate(at.dx + pen + along / 2, at.dy + height / 2);
+      if (upright) canvas.rotate(-math.pi / 2);
+      canvas
+        ..drawParagraph(
+          paragraph,
+          ui.Offset(-_layoutWidth / 2, -paragraph.height / 2),
+        )
+        ..restore();
+    }
+  }
+
+  void dispose() {
+    for (final (paragraph, _, _) in _pieces) {
+      paragraph.dispose();
+    }
+  }
 }
 
 /// The drawn labels, one for each text and look, shared by every label
@@ -417,6 +491,70 @@ class LabelSprites {
     return vertical ? verticalPunctuation(joined) : joined;
   }
 
+  /// The sections of a formatted [look] with their sizes and colours, 0 for
+  /// the text's own; null when all are as the text itself.
+  static List<(String, double, int)>? _spans(TextLook look) {
+    final format = look.format;
+    if (format == null) return null;
+    final out = <(String, double, int)>[];
+    var plain = true;
+    for (final part in look.text.split(String.fromCharCode(formatMark))) {
+      if (part.isEmpty) continue;
+      final n = part.runes.first - formatIndexBase;
+      if (n < 0 || n >= format.length) {
+        out.add((part, 1, 0));
+        continue;
+      }
+      final spec = format[n];
+      final scale = spec is List && spec[0] is num
+          ? (spec[0] as num).toDouble()
+          : 1.0;
+      final color = spec is List && spec[2] is int ? spec[2] as int : 0;
+      plain &= scale == 1 && color == 0;
+      var text = plainText(part.substring(1));
+      // A mark stays with the letter it stands on.
+      if (out.isNotEmpty) {
+        final marks = _marks.matchAsPrefix(text)?.end ?? 0;
+        final (before, size, ink) = out.last;
+        out.last = (before + text.substring(0, marks), size, ink);
+        text = text.substring(marks);
+      }
+      if (text.isNotEmpty) out.add((text, scale, color));
+    }
+    return plain ? null : out;
+  }
+
+  static final _marks = RegExp(r'\p{M}*', unicode: true);
+
+  /// Whether the ranges have every letter of [text] that shows. MapLibre
+  /// draws the ones they lack with the page's own fonts; here the whole
+  /// label is, as a name of two fonts looks torn. One with an image in it
+  /// stays in the ranges, which alone can place that.
+  static bool _wholeIn(
+    GlyphRanges store,
+    int face,
+    List<RangeSection>? sections,
+    String text,
+  ) {
+    var at = face, marked = false, whole = true;
+    for (final c in text.runes) {
+      if (marked) {
+        marked = false;
+        final n = c - formatIndexBase;
+        at = sections != null && n >= 0 && n < sections.length
+            ? sections[n].face
+            : face;
+      } else if (c == formatMark) {
+        marked = true;
+      } else if (c == formatImage && sections != null) {
+        return true;
+      } else if (whole && store.glyph(at, c) == null && standsAlone(c)) {
+        whole = false;
+      }
+    }
+    return whole;
+  }
+
   static String _formsText(List<int> forms) => String.fromCharCodes([
     for (final c in forms)
       if (c >= 0) c,
@@ -446,37 +584,43 @@ class LabelSprites {
       final face = store.face(look.fontStack);
       final sections = _sections(store, face, format);
       final text = _rangeText(look.text, vertical: look.vertical);
+      final asked = look.vertical && look.road
+          ? text + verticalFormsIn(text)
+          : text;
       if (sections != null) {
-        final drawn = plainText(text);
+        final drawn = plainText(asked);
         for (final section in {for (final s in sections) s.face}) {
           if (!store.ready(section, drawn)) return null;
         }
       }
-      if (format == null && !store.ready(face, text)) return null;
-      final laid = layoutRanges(
-        store.glyph,
-        face,
-        text,
-        sections: sections,
-        imageSize: (run) {
-          final spec = format?[run];
-          if (spec is! List || spec[4] is! String) return null;
-          final image = _style.sheet?.entries[spec[4]];
-          return image == null ? null : (image.width, image.height);
-        },
-        textSize: look.fontSize,
-        vertical: look.vertical,
-        letterSpacing: look.letterSpacing,
-        lineHeight: look.lineHeight,
-        maxWidth: look.road
-            ? double.infinity
-            : look.layoutWidth / look.fontSize,
-        justify: switch (look.align) {
-          ui.TextAlign.left || ui.TextAlign.start => -1,
-          ui.TextAlign.right || ui.TextAlign.end => 1,
-          _ => 0,
-        },
-      );
+      if (format == null && !store.ready(face, asked)) return null;
+      final laid = !_wholeIn(store, face, sections, text)
+          ? null
+          : layoutRanges(
+              store.glyph,
+              face,
+              text,
+              sections: sections,
+              imageSize: (run) {
+                final spec = format?[run];
+                if (spec is! List || spec[4] is! String) return null;
+                final image = _style.sheet?.entries[spec[4]];
+                return image == null ? null : (image.width, image.height);
+              },
+              textSize: look.fontSize,
+              vertical: look.vertical,
+              alongLine: look.road,
+              letterSpacing: look.letterSpacing,
+              lineHeight: look.lineHeight,
+              maxWidth: look.road
+                  ? double.infinity
+                  : look.layoutWidth / look.fontSize,
+              justify: switch (look.align) {
+                ui.TextAlign.left || ui.TextAlign.start => -1,
+                ui.TextAlign.right || ui.TextAlign.end => 1,
+                _ => 0,
+              },
+            );
       if (laid != null) return _keep(key, _glyphSprite(laid, look, pass, true));
     }
     // A label the fonts shape for a style with glyph ranges breaks where
@@ -496,7 +640,19 @@ class LabelSprites {
         };
       }
     }
-    if (fonts != null) {
+    final pieces = look.vertical && look.road ? downwardPieces(plain) : null;
+    // vmap's own fonts lay text out at one size and in one colour.
+    final spans = pieces == null && !needsFontShaping(plain)
+        ? _spans(look)
+        : null;
+    if (fonts != null && pieces != null) {
+      final started = _clock.elapsedMicroseconds;
+      final down = _shapeDown(fonts, pieces, look);
+      work.layoutMicros += _clock.elapsedMicroseconds - started;
+      if (down != null) {
+        return _keep(key, _glyphSprite(down, look, pass, false));
+      }
+    } else if (fonts != null && spans == null) {
       final started = _clock.elapsedMicroseconds;
       shaped ??= layoutText(
         fonts,
@@ -526,58 +682,82 @@ class LabelSprites {
     final halo = look.halo;
     final haloWidth = look.haloWidth;
     final haloBlur = look.haloBlur;
-    ui.Paragraph lay([ui.Paint? foreground]) {
+    ui.Paragraph layPiece(String piece, ui.Paint? foreground) {
       final started = _clock.elapsedMicroseconds;
       final builder =
           ui.ParagraphBuilder(
-              ui.ParagraphStyle(
-                textAlign: look.align,
-                textDirection: look.rightToLeft
-                    ? ui.TextDirection.rtl
-                    : ui.TextDirection.ltr,
-                maxLines: look.road ? 1 : 3,
-                fontFamily: look.fontFamily,
-                fontSize: fontSize,
-                height: look.lineHeight,
-              ),
-            )
+            ui.ParagraphStyle(
+              textAlign: look.align,
+              textDirection: look.rightToLeft
+                  ? ui.TextDirection.rtl
+                  : ui.TextDirection.ltr,
+              maxLines: look.road ? 1 : 3,
+              fontFamily: look.fontFamily,
+              fontSize: fontSize,
+              height: look.lineHeight,
+            ),
+          )..pushStyle(
+            ui.TextStyle(
+              color: foreground == null ? ui.Color(look.color) : null,
+              foreground: foreground,
+              fontSize: fontSize,
+              fontFamily: look.fontFamily,
+              fontFamilyFallback: look.fontFamilyFallback,
+              fontWeight:
+                  ui.FontWeight.values[(look.weight ~/ 100 - 1).clamp(0, 8)],
+              fontVariations: [
+                ui.FontVariation('wght', look.weight.toDouble()),
+              ],
+              fontStyle: look.italic
+                  ? ui.FontStyle.italic
+                  : ui.FontStyle.normal,
+              letterSpacing: look.letterSpacing * fontSize,
+              height: look.lineHeight,
+            ),
+          );
+      if (spans == null) {
+        builder.addText(piece);
+      } else {
+        for (final (text, scale, color) in spans) {
+          builder
             ..pushStyle(
               ui.TextStyle(
-                color: foreground == null ? ui.Color(look.color) : null,
-                foreground: foreground,
-                fontSize: fontSize,
-                fontFamily: look.fontFamily,
-                fontFamilyFallback: look.fontFamilyFallback,
-                fontWeight:
-                    ui.FontWeight.values[(look.weight ~/ 100 - 1).clamp(0, 8)],
-                fontVariations: [
-                  ui.FontVariation('wght', look.weight.toDouble()),
-                ],
-                fontStyle: look.italic
-                    ? ui.FontStyle.italic
-                    : ui.FontStyle.normal,
-                letterSpacing: look.letterSpacing * fontSize,
-                height: look.lineHeight,
+                color: foreground == null && color != 0
+                    ? ui.Color(color)
+                    : null,
+                fontSize: fontSize * scale,
+                letterSpacing: look.letterSpacing * fontSize * scale,
               ),
             )
-            ..addText(plain);
+            ..addText(text)
+            ..pop();
+        }
+      }
       final laid = builder.build()
         ..layout(ui.ParagraphConstraints(width: look.layoutWidth));
       work.layoutMicros += _clock.elapsedMicroseconds - started;
       return laid;
     }
 
-    final paragraph = lay();
-    final textW = math.max(1, paragraph.longestLine).ceilToDouble();
-    final textH = paragraph.height.ceilToDouble();
+    final spacing = look.letterSpacing * fontSize;
+    _LaidText lay([ui.Paint? foreground]) => pieces == null
+        ? _LaidText.whole(layPiece(plain, foreground), look)
+        : _LaidText.down(
+            [
+              for (final (piece, upright) in pieces)
+                (layPiece(piece, foreground), upright),
+            ],
+            look,
+            spacing,
+          );
+
+    final laid = lay();
+    final textW = math.max(1, laid.width).ceilToDouble();
+    final textH = laid.height.ceilToDouble();
     final pixelW = ((textW + haloPad * 2) * dpr).ceil();
     final pixelH = ((textH + haloPad * 2) * dpr).ceil();
     final recorder = ui.PictureRecorder();
-    final at = ui.Offset(switch (look.align) {
-      ui.TextAlign.left => haloPad,
-      ui.TextAlign.right => haloPad + textW - look.layoutWidth,
-      _ => haloPad + textW / 2 - look.layoutWidth / 2,
-    }, haloPad);
+    const at = ui.Offset(haloPad, haloPad);
     // Where text is drawn straight to the page the halo is the text again
     // with its outline stroked, which costs far less than a layer of shifted
     // copies does.
@@ -597,13 +777,13 @@ class LabelSprites {
     // every frame, which a turned image is not.
     if (directLabels && !look.road) {
       final canvas = ui.Canvas(recorder);
-      if (outline != null) canvas.drawParagraph(outline, at);
-      canvas.drawParagraph(paragraph, at);
+      outline?.paint(canvas, at, textW);
+      laid.paint(canvas, at, textW);
       return _keep(
         key,
         PictureSprite(
           recorder.endRecording(),
-          [paragraph, ?outline],
+          [...laid.paragraphs, ...?outline?.paragraphs],
           textW + haloPad * 2,
           textH + haloPad * 2,
           textW,
@@ -614,7 +794,7 @@ class LabelSprites {
     }
     final canvas = ui.Canvas(recorder)..scale(dpr);
     if (outline != null) {
-      canvas.drawParagraph(outline, at);
+      outline.paint(canvas, at, textW);
     } else if (halo != null) {
       canvas.saveLayer(
         null,
@@ -633,12 +813,12 @@ class LabelSprites {
       for (var ring = 1; ring <= rings; ring++) {
         final reach = haloWidth * ring / rings / 1.5;
         for (final offset in _haloOffsets) {
-          canvas.drawParagraph(paragraph, at + offset * reach);
+          laid.paint(canvas, at + offset * reach, textW);
         }
       }
       canvas.restore();
     }
-    canvas.drawParagraph(paragraph, at);
+    laid.paint(canvas, at, textW);
     final picture = recorder.endRecording();
     final imageStart = _clock.elapsedMicroseconds;
     final image = picture.toImageSync(pixelW, pixelH);
@@ -646,12 +826,65 @@ class LabelSprites {
       ..imageMicros += _clock.elapsedMicroseconds - imageStart
       ..images += 1;
     picture.dispose();
-    paragraph.dispose();
+    laid.dispose();
     outline?.dispose();
     return _keep(
       key,
       ImageSprite(image, pixelW / dpr, pixelH / dpr, textW, textH, fontSize)
         ..usedPass = pass,
+    );
+  }
+
+  /// A name written down its line from [fonts], piece by piece, or null when
+  /// no font has them all: an upright character turned a quarter back about
+  /// the middle of the em it takes up.
+  static ShapedText? _shapeDown(
+    GlyphFonts fonts,
+    List<(String, bool)> pieces,
+    TextLook look,
+  ) {
+    final out = <double>[];
+    final turns = <int>[];
+    var pen = 0.0, height = 0.0;
+    for (final (text, upright) in pieces) {
+      final shaped = layoutText(
+        fonts,
+        text,
+        weight: look.weight,
+        letterSpacing: look.letterSpacing,
+        lineHeight: look.lineHeight,
+        maxWidth: double.infinity,
+        align: 0,
+        singleLine: true,
+        stack: look.fontStack,
+      );
+      if (shaped == null) return null;
+      height = shaped.height;
+      final g = shaped.glyphs;
+      final width = shaped.width;
+      for (var i = 0; i < g.length; i += 5) {
+        final along = upright
+            ? pen + 0.5 + g[i + 3] - height / 2
+            : pen + g[i + 2];
+        out.addAll([
+          g[i],
+          g[i + 1],
+          along,
+          upright ? height / 2 + width / 2 - g[i + 2] : g[i + 3],
+          upright ? height - 2 * g[i + 3] : g[i + 4],
+        ]);
+        turns.add(upright ? 3 : 0);
+      }
+      pen += (upright ? 1.0 : width) + look.letterSpacing;
+    }
+    return ShapedText(
+      Float32List.fromList(out),
+      math.max(0, pen - look.letterSpacing),
+      height,
+      1,
+      null,
+      null,
+      Uint8List.fromList(turns),
     );
   }
 
