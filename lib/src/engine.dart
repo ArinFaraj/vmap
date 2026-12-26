@@ -148,7 +148,9 @@ class VmapEngine extends ChangeNotifier {
       config.fonts,
       shapeInWorkers: !_styleGlyphs,
     );
+    _keepSources();
     this.featureStates = featureStates;
+    _useStates();
     _useImages();
     _loadStyle();
   }
@@ -523,11 +525,15 @@ class VmapEngine extends ChangeNotifier {
     edits ??= _edits;
     if (!overlaid) overlay = _overlay;
     final another = !style.sameBase(_style);
-    final added = overlay != _overlay || !listEquals(data, _data);
+    final added = overlay != _overlay || !_draw(data, _data);
     final edited =
         !another && !VmapStyleEdit.same(style.edits, _style.edits) ||
         !VmapStyleEdit.same(edits, _edits);
-    if (!another && !added && !edited) return;
+    if (!another && !added && !edited) {
+      _data = List.unmodifiable(data);
+      _useStates();
+      return;
+    }
     final base = _base, drawn = _drawn;
     // The style drawn, asked for again before another had loaded.
     final back = another && drawn != null && style.sameBase(drawn);
@@ -540,7 +546,11 @@ class VmapEngine extends ChangeNotifier {
     _data = List.unmodifiable(data);
     _overlay = overlay;
     _edits = List.unmodifiable(edits);
-    if (added) _useImages();
+    if (added) {
+      _useImages();
+      _keepSources();
+    }
+    _useStates();
     // A style at hand is applied, with all this, before the next frame.
     if (base != null && (back || !(another && style.url == null))) {
       final from = style.sameBase(drawn!) ? style : drawn;
@@ -558,6 +568,28 @@ class VmapEngine extends ChangeNotifier {
     if (another && !back) _loadStyle();
   }
 
+  /// Whether [data] draws what [before] did.
+  static bool _draw(List<VmapData> data, List<VmapData> before) {
+    var same = data.length == before.length;
+    for (var i = 0; i < math.min(data.length, before.length); i++) {
+      data[i].follows(before[i]);
+      same = same && data[i].draws(before[i]);
+    }
+    return same;
+  }
+
+  /// The sources of [_added], each one that says what it did before the same
+  /// object as before, which is how a source is known to be unchanged.
+  Map<String, Object?> _addedSources = const {};
+
+  void _keepSources() => _addedSources = {
+    for (final d in _added)
+      for (final MapEntry(key: name, value: source) in d.sources.entries)
+        name: jsonEquals(source, _addedSources[name])
+            ? _addedSources[name]
+            : source,
+  };
+
   void _useImages() =>
       _resources.useImages({for (final d in _added) ...d.images});
 
@@ -567,7 +599,7 @@ class VmapEngine extends ChangeNotifier {
       VmapStyleEdit.applyAll([
         ..._edits,
         ...from.edits,
-      ], addData(from.onHills(base), _added));
+      ], addData(from.onHills(base), _added, sources: _addedSources));
 
   /// The symbol layers of [document], all but their paint: what decides
   /// where labels are placed, which a change of paint keeps.
@@ -761,7 +793,15 @@ class VmapEngine extends ChangeNotifier {
   set featureStates(List<VmapFeatureState> value) {
     if (listEquals(value, _featureStates)) return;
     _featureStates = List.unmodifiable(value);
-    final changed = _states.replace(value);
+    _useStates();
+  }
+
+  /// Takes the states the app gave, those of its data the last word.
+  void _useStates() {
+    final changed = _states.replace([
+      ..._featureStates,
+      for (final d in _data) ...d.featureStates,
+    ]);
     if (changed.isEmpty) return;
     for (final i in _sheet?.stateBuiltSources ?? const <int>{}) {
       final source = _sources[i];

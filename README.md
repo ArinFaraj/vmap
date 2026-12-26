@@ -48,8 +48,9 @@
 - **Dart all the way down.** One widget, with no native map SDK under it and
   no platform channels. Markers are widgets, and gestures cover touch,
   mouse, trackpad and keyboard.
-- **Your data.** GeoJSON with clustering, heatmaps, feature state for
-  highlighting, and taps that tell you what was hit.
+- **Your data.** Your own objects as points, lines and areas, and GeoJSON,
+  with clusters, heatmaps, states for highlighting, and taps that tell you
+  which object was hit.
 - **Offline.** A disk cache, regions downloaded ahead, and PMTiles archives.
 
 ## Contents
@@ -111,8 +112,8 @@ That is a whole map: vmap's built in style over
 [OpenFreeMap](https://openfreemap.org) tiles, which need no key, with
 gestures and the tiles' credit in the corner. The
 [example app](example/lib/main.dart) has a small page for each thing an app
-does with a map: markers, points in clusters, a route, the camera, styles,
-terrain, loading and errors.
+does with a map: markers, points in clusters, a route, controls, the camera,
+following what moves, styles, terrain, loading and errors.
 
 What a map takes is grouped by how long it lasts:
 
@@ -405,8 +406,46 @@ follow the map from day to night, or a `VmapControlLook` of your own.
 
 ## Your own data
 
-`data` adds sources and layers to whatever style is showing, written as a
-MapLibre style writes them:
+`data` draws your own objects over whatever style is showing, and a tap gives
+the object back:
+
+```dart
+Vmap(
+  data: [
+    VmapData.points(
+      'shops',
+      shops,
+      at: (shop) => shop.place,
+      idOf: (shop) => shop.number,
+      layers: const [
+        VmapCircleLayer(
+          radius: VmapValue(8),
+          color: VmapValue.when('picked', yes: Colors.red, no: Colors.blue),
+        ),
+      ],
+      states: {
+        if (picked case final shop?) shop.number: {'picked'},
+      },
+      onTap: (shop, _) => setState(() => picked = shop),
+    ),
+    VmapData.path('route', route),
+  ],
+)
+```
+
+- `VmapData.points`, `lines` and `areas` take a list of objects, `path` one
+  line, and `geoJson` a document or its address. Without `layers` they have a
+  plain look.
+- The list is read when it is another list than before. Give a new list for a
+  change, and keep the old one from build to build when there is none.
+- A layer's `VmapValue` is one value, or goes by the zoom, by a property of
+  the object (`properties:`) or by its state. A change of states only
+  repaints.
+- `clusters: VmapClusters()` gathers points that lie close together, and a tap
+  zooms to where they come apart.
+
+`VmapData.json` takes sources and layers as a MapLibre style writes them, for
+everything else the style spec allows:
 
 ```dart
 Vmap(
@@ -446,7 +485,7 @@ Vmap(
   that does not exist, is told to `onError` once, with the `layer` and
   `source` it is in.
 - A GeoJSON source with `'cluster': true` clusters its points as MapLibre
-  does. `controller.clusterExpansionZoom`, `clusterChildren` and
+  does. For these and `VmapClusters`, `controller.clusterExpansionZoom`, `clusterChildren` and
   `clusterLeaves` tell where a tapped cluster comes apart and what it holds.
 
 ## Labels and languages

@@ -52,6 +52,8 @@ export 'src/style/palette.dart' show VmapPalette;
 export 'src/style/pins.dart' show VmapPin, VmapPins;
 export 'src/tiles/query.dart'
     show VmapClusterMember, VmapDownload, VmapFeature, VmapFeatureState;
+export 'src/data/clusters.dart' show VmapClusters;
+export 'src/data/layer.dart' hide layerJson;
 export 'src/style/sprites.dart' show VmapImage;
 export 'src/style/data.dart' show VmapData, VmapOverlay;
 export 'src/style/style.dart' show VmapStyle, VmapStyleEdit;

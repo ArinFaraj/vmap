@@ -78,8 +78,8 @@ content to the map.
   buffer, as MapLibre's custom layers do in WebGL.
 - **3D models on the map.** Place glTF models from flutter_scene at a place,
   with height, heading and scale, lit and depth tested with the buildings.
-- **Moving things.** Animated models and markers that follow a path, with the
-  camera able to follow them.
+- **Moving things.** Animated models and markers that follow a path. The camera
+  follows a place already, with `controller.follow`.
 - **Custom shaders** for a style layer or a whole tile, and styling hooks the
   MapLibre spec does not have.
 

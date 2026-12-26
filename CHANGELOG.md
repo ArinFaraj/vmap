@@ -17,6 +17,18 @@ after this one.
   `fonts`, `styleEdits`, `nameKeys`, `overlay`, `minZoom`, `maxZoom` and
   `maxPitch`. A new `config` starts the map afresh; it was ignored before.
 - `data` takes several `VmapData`, each with its own `onTap`.
+- `VmapData.points`, `lines`, `areas` and `path` draw the app's own objects
+  without GeoJSON, and a tap gives the object back. `VmapData.geoJson` takes a
+  document. Their `states` mark objects as picked and the like, and only
+  repaint. Moving 10,000 points holds the UI thread about 4 ms after they are
+  set, from 44 ms with GeoJSON (Linux, software GPU).
+- Typed layers (`VmapCircleLayer`, `VmapLineLayer`, `VmapFillLayer`,
+  `VmapExtrusionLayer`, `VmapSymbolLayer`, `VmapHeatmapLayer`), written from
+  the MapLibre style spec, with values by zoom, property or state
+  (`VmapValue`).
+- `VmapClusters` gathers points; a tap zooms to where a cluster comes apart.
+- `controller.follow` keeps the camera on a place that moves until the user
+  drags the map. The user and the app can zoom, turn and tilt meanwhile.
 - `VmapLimits(bounds:)` keeps the map inside an area.
 - `initialBounds`, or `fitBounds` on a controller not yet on a map, opens the
   map on an area.
