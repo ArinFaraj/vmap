@@ -9,6 +9,7 @@ import '../tiles/extrusion.dart' show BuiltExtrusion;
 import '../tiles/tiles.dart' show LoadedTile, TileDraw;
 import '../camera/view.dart';
 import '../stats.dart';
+import 'custom_layer.dart';
 import 'frame_planes.dart';
 import 'zoom_history.dart';
 
@@ -53,7 +54,11 @@ class RenderFrame {
     this.before,
     this.labelsVisible = true,
     this.standing = 1,
+    this.custom = const [],
   });
+
+  /// The app's own layers, in the order they are drawn.
+  final List<VmapCustomLayer> custom;
 
   /// How much of their height the buildings of a style with a look have.
   final double standing;
