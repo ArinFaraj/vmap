@@ -513,16 +513,12 @@ class LabelSprites {
         marked = true;
       } else if (c == formatImage && sections != null) {
         return true;
-      } else if (whole && store.glyph(at, c) == null && _shows(c)) {
+      } else if (whole && store.glyph(at, c) == null && standsAlone(c)) {
         whole = false;
       }
     }
     return whole;
   }
-
-  static final _unseen = RegExp(r'[\s\p{C}\p{M}\p{Z}]', unicode: true);
-
-  static bool _shows(int c) => !_unseen.hasMatch(String.fromCharCode(c));
 
   static String _formsText(List<int> forms) => String.fromCharCodes([
     for (final c in forms)

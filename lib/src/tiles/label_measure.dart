@@ -85,16 +85,19 @@ class LabelMeasure {
         missedGlyphs = true;
       } else {
         var width = 0.0;
-        var glyphs = 0;
+        var glyphs = 0, whole = true;
         for (final c in forms) {
           final g = ranges.glyph(face, c);
           if (g != null) {
             width += g.advance / GlyphPbf.em + spacing;
             glyphs++;
+          } else if (standsAlone(c)) {
+            whole = false;
+            break;
           }
         }
         // As MapLibre's shaping, no spacing follows the last letter.
-        if (glyphs > 0) return width - spacing;
+        if (glyphs > 0 && whole) return width - spacing;
         if (forms.isEmpty) return 0;
       }
     }
