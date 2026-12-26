@@ -249,9 +249,12 @@ class TileStore {
     return !had;
   }
 
+  /// Whether the server has given a tile, so a 403 is not for all of them.
+  bool serves = false;
+
   /// Tile [z]/[x]/[y] as [read] gives it, from the cache or the server, for a
   /// region to keep; past the cache with [fresh]. Some servers answer 403
-  /// for a tile they do not have.
+  /// for a tile they do not have, which counts once it [serves] any.
   Future<Uint8List?> forRegion(
     int z,
     int x,
@@ -264,9 +267,13 @@ class TileStore {
       if (bytes.isNotEmpty) return bytes;
     }
     try {
-      return await _fetch(z, x, y);
+      final bytes = await _fetch(z, x, y);
+      serves = serves || bytes != null;
+      return bytes;
     } on HttpFailure catch (e) {
-      if (archive == null && e.lacking) return null;
+      if (archive == null && e.lacking && (serves || e.status != 403)) {
+        return null;
+      }
       rethrow;
     }
   }
