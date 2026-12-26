@@ -699,12 +699,14 @@ class TilePool {
   /// The features of tile [id] within [radius] tile units of ([x], [y])
   /// that the style draws at [styleZoom], or with a [box] of half a width
   /// and half a height, those touching the box of that size around it.
+  /// [pixel] is as in [FindInTile.pixel].
   Future<List<TileHit>> query(
     TileId id,
     double x,
     double y,
     double radius,
     double styleZoom, {
+    double pixel = 0,
     (double, double)? box,
   }) async => switch (await _ask(
     (job) => FindInTile(
@@ -714,6 +716,7 @@ class TilePool {
       y: y,
       radius: radius,
       styleZoom: styleZoom,
+      pixel: pixel,
       box: box,
     ),
   )) {

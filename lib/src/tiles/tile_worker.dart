@@ -431,6 +431,7 @@ class _Session {
               find.y,
               find.radius,
               find.styleZoom,
+              pixel: find.pixel,
               box: find.box,
             ),
           );
