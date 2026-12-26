@@ -45,7 +45,7 @@ class ShadeLight {
   /// OpenGL ES 2 device has room for.
   static const mostInShader = 4;
 
-  /// The light as `shaders/slope_light.glsl` reads it: how it shades, the
+  /// The light as `shaders/gpu/slope_light.glsl` reads it: how it shades, the
   /// accent, then for each of [mostInShader] lights where it shines from and
   /// its share of the colours.
   late final Float32List uniforms = () {
