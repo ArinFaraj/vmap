@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'cluster.dart';
+import '../data/packed.dart';
 import '../style/expr.dart';
 import 'mvt.dart';
 import 'built_tile.dart';
@@ -78,24 +79,49 @@ class GeoJsonTiles {
         // name is left out rather than taken for an id.
         props.remove(r'$id');
         if (id != null) props[r'$id'] = id;
-        final filter = _filter;
-        if (filter != null) {
-          final geometry = json['geometry'];
-          _context
-            ..props = props
-            ..geometryType = switch (geometry is Map
-                ? geometry['type']
-                : null) {
-              'Point' || 'MultiPoint' => 'Point',
-              'LineString' || 'MultiLineString' => 'LineString',
-              'Polygon' || 'MultiPolygon' => 'Polygon',
-              _ => '',
-            };
-          if (!filter(_context)) return;
-        }
-        _geometry(json['geometry'], props);
+        final geometry = json['geometry'];
+        if (!_passes(props, geometry is Map ? geometry['type'] : null)) return;
+        _geometry(geometry, props);
+      case packedType:
+        _readPacked(PackedFeatures(json));
       default:
         _geometry(json, const {});
+    }
+  }
+
+  bool _passes(Map<String, Object?> props, Object? geometryType) {
+    final filter = _filter;
+    if (filter == null) return true;
+    _context
+      ..props = props
+      ..geometryType = switch (geometryType) {
+        'Point' || 'MultiPoint' => 'Point',
+        'LineString' || 'MultiLineString' => 'LineString',
+        'Polygon' || 'MultiPolygon' => 'Polygon',
+        _ => '',
+      };
+    return filter(_context);
+  }
+
+  void _readPacked(PackedFeatures packed) {
+    final type = switch (packed.kind) {
+      'Point' => mvtPoint,
+      'LineString' => mvtLine,
+      _ => mvtPolygon,
+    };
+    for (var i = 0; i < packed.length; i++) {
+      final props = packed.properties(i);
+      if (!_passes(props, packed.kind)) continue;
+      final parts = [
+        for (final part in packed.parts(i))
+          Float64List.fromList([
+            for (var p = 0; p < part.length; p += 2) ...[
+              worldX(part[p]),
+              _projectY(part[p + 1]),
+            ],
+          ]),
+      ];
+      _add(type, props, type == mvtPolygon ? _wind(parts) : parts);
     }
   }
 
@@ -139,12 +165,14 @@ class GeoJsonTiles {
 
   /// The rings of one polygon wound the way vector tiles wind them: the
   /// outer ring one way, its holes the other.
-  List<Float64List> _polygon(List<Object?> rings) {
+  List<Float64List> _polygon(List<Object?> rings) => _wind([
+    for (final ring in rings) ring is List ? _ring(ring) : Float64List(0),
+  ]);
+
+  static List<Float64List> _wind(List<Float64List> rings) {
     final out = <Float64List>[];
     for (var i = 0; i < rings.length; i++) {
-      final raw = rings[i];
-      if (raw is! List) continue;
-      final ring = _ring(raw);
+      final ring = rings[i];
       if (ring.length < 6) continue;
       final outer = i == 0;
       if ((_area(ring) > 0) != outer) {
