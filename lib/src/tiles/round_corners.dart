@@ -1,13 +1,14 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../terrain/terrain.dart' show earthCircumference;
 import 'built_tile.dart';
 
 /// Tile units, of a tile at [z] whose row is [y], to [metres] at its middle.
 double tileUnitsForMeters(double metres, int z, int y) {
   final n = math.pi - 2 * math.pi * (y + 0.5) / (1 << z);
   final lat = math.atan(0.5 * (math.exp(n) - math.exp(-n)));
-  return metres / (40075016.68557849 * math.cos(lat)) * (1 << z) * tileExtent;
+  return metres / (earthCircumference * math.cos(lat)) * (1 << z) * tileExtent;
 }
 
 /// Whether a wall lies along a tile's clipped edge, outside the tile.
