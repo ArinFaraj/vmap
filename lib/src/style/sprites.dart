@@ -278,8 +278,10 @@ class SpriteSheet {
     try {
       for (final density in densities) {
         try {
-          final index = await _get(client, headers, '$stem$density.json$tail');
-          final picture = await _get(client, headers, '$stem$density.png$tail');
+          final [index, picture] = await Future.wait([
+            for (final kind in const ['json', 'png'])
+              _get(client, headers, '$stem$density.$kind$tail'),
+          ]);
           if (index == null || picture == null) continue;
           final text = utf8.decode(index);
           if (saveAs != null) {
