@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Draws a few of the fixed views from a server, downloads a region around
 # each, stops the server, and draws them again in a new process from the
-# regions alone. Fails when a picture is not the same.
+# regions alone. Fails when a picture is not the same, or when the map closer
+# than its region shows no tiles.
 #
 #     tool/offline_views.sh [out dir] [view,view]
 #
