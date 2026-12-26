@@ -115,7 +115,7 @@ class _PlanesViewState extends State<PlanesView> {
     _stale = true;
     if (!_goesAlone) return _paintWithFlutter();
     switch (SchedulerBinding.instance.schedulerPhase) {
-      case SchedulerPhase.idle:
+      case SchedulerPhase.idle || SchedulerPhase.postFrameCallbacks:
         pageFrames!.paint(_drawAlone);
       case _:
         // Moved by one of Flutter's frames, it is drawn at the end of it.
