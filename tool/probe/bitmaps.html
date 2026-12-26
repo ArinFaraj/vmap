@@ -1,0 +1,18 @@
+<body style="margin:0;background:#8cf"><canvas id=c width=300 height=300></canvas><script>
+const gl0=document.getElementById('c').getContext('webgl2');gl0.clearColor(1,0,0,1);gl0.clear(gl0.COLOR_BUFFER_BIT);
+(async()=>{const out=[];window.out=out;
+const g=document.createElement('canvas').getContext('webgl2');
+const e=g.getExtension('WEBGL_debug_renderer_info');out.push(g.getParameter(e?e.UNMASKED_RENDERER_WEBGL:g.RENDERER));
+const read=(src)=>{const t=g.createTexture();g.bindTexture(g.TEXTURE_2D,t);g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,src);const f=g.createFramebuffer();g.bindFramebuffer(g.FRAMEBUFFER,f);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,t,0);const p=new Uint8Array(4);g.readPixels(3,3,1,1,g.RGBA,g.UNSIGNED_BYTE,p);g.deleteTexture(t);return p.join()};
+const two=(b)=>{const c=new OffscreenCanvas(8,8).getContext('2d',{willReadFrequently:true});c.drawImage(b,0,0);return c.getImageData(3,3,1,1).data.join()};
+const code=`onmessage=async(e)=>{const {n,o,how}=e.data;try{const d=new ImageData(n,n);for(let i=0;i<d.data.length;i+=4)d.data.set([200,100,50,128],i);const b=await createImageBitmap(d,...o?[{premultiplyAlpha:o}]:[]);
+postMessage(how==='plain'?b:{a:[1,b],w:b.width},[b])}catch(x){postMessage('ERR '+x)}}`;
+const w=new Worker(URL.createObjectURL(new Blob([code])));
+const ask=(m)=>new Promise(r=>{const t=setTimeout(()=>r('silent'),4000);w.onmessage=e=>{clearTimeout(t);r(e.data)};w.postMessage(m)});
+for(const n of [8,256,512])for(const o of [null,'default','premultiply','none'])for(const how of ['plain','list']){let b=await ask({n,o,how});const all=b;if(b?.a)b=b.a[1];
+let s;try{s=b instanceof ImageBitmap?`${b.width} gl ${read(b)} 2d ${two(b)}`:`${b} of ${JSON.stringify(all)}`}catch(x){s='ERR '+x}out.push([n,o,how,s].join(' '))}
+let nulls=0;for(const o of ['default','premultiply']){nulls=0;const keep=[];for(let i=0;i<80;i++){const r=await ask({n:512,o,how:'list'});if(!(r?.a?.[1] instanceof ImageBitmap))nulls++;else keep.push(r.a[1])}out.push(`80 kept at 512, ${o}: ${nulls} lost`);keep.forEach(b=>b.close())}
+const many=[];for(let i=0;i<20;i++){const c=document.createElement('canvas');c.width=900;c.height=650;const x=c.getContext('webgl2',{antialias:false,stencil:true});many.push(x)}
+await new Promise(r=>setTimeout(r,500));out.push('20 contexts, lost: '+many.map(x=>x?+x.isContextLost():'none').join(''));
+out.push('errors after: '+gl0.isContextLost()+g.isContextLost());out.push('done')})().catch(e=>out.push('FAIL '+e));
+</script>
