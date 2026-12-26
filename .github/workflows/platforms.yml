@@ -95,9 +95,7 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
-          working-directory: example
-          script: |
-            bash -o pipefail -c 'flutter test integration_test -d emulator-5554 | tee "$RUNNER_TEMP/draws.txt"' || { adb logcat -d | grep -iE 'flutter|impeller' | grep -A4 ERROR: | cut -c1-400 | head -200; exit 1; }
+          script: tool/draw_on_emulator.sh
 
       - name: What was drawn, beside the run
         if: always()
