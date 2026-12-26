@@ -555,6 +555,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  vmap_scene:
+    dependency: "direct main"
+    description:
+      path: "../vmap_scene"
+      relative: true
+    source: path
+    version: "0.1.0"
   web:
     dependency: "direct main"
     description:
