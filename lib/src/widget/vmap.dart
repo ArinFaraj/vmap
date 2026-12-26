@@ -172,7 +172,8 @@ class Vmap extends StatefulWidget {
   final void Function(LatLng point)? onLongPress;
 
   /// Called when the camera starts to move, and when the user takes over
-  /// from the app or the other way round, before [onCameraMove].
+  /// from the app or the other way round, before [onCameraMove]. Opening on
+  /// an area and keeping to the limits at a new size are nobody's move.
   final void Function(VmapMoveReason reason)? onCameraMoveStarted;
 
   /// Called as the camera moves, by a gesture or from code.
@@ -425,7 +426,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     if (camera != _lastCamera) {
       _lastCamera = camera;
       final reason = _c.moveReason;
-      final started = !_cameraPending || reason != _movedBy;
+      final started = !_c.placed && (!_cameraPending || reason != _movedBy);
       _movedBy = reason;
       _cameraPending = true;
       if (started) widget.onCameraMoveStarted?.call(reason);
