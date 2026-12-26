@@ -188,6 +188,22 @@ after this one.
 - `vmap_start.js`, an optional script for the page, has the first view's tiles
   built while Flutter loads. With it the same picture takes 349 ms in Chrome,
   483 in Firefox and 481 in WebKit. See the README.
+- A moving map in Chrome takes less than a third of the processor time: 3 ms a
+  frame over all threads in a flat Zurich instead of 10.5, and 4.5 in a tilted
+  New York instead of 11.7 (MapLibre GL JS 6.7 and 8.9; Linux, software GPU). A
+  map without markers or other widgets that follow it draws between Flutter's
+  frames, in flights, flings and wheel zooms too, and the page shows its canvas
+  with no copy.
+- A page with a map takes about 20 MB less memory in Chrome at 2560 by 1600
+  pixels: 110 MB in a flat Zurich instead of 132 (MapLibre GL JS 65). Flutter
+  without a map takes 56.
+- The sky and the air around the globe are drawn on the GPU with the map, not on
+  a canvas of their own.
+- The sprites, the shaders and the fonts are asked for before Flutter starts by
+  `vmap_start.js`, and a style's sprite picture beside its index. With an answer
+  taking 40 ms, a flat Zurich shows 110 ms sooner with the script.
+- Fixed: where Flutter takes a second over a frame, a map whose hills went flat
+  could be empty for a frame.
 - `onIdle` waits for sprites, glyphs and late names, so it is called later than
   before.
 - A map comes back when the browser takes its WebGL context away, as phones do

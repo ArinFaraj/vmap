@@ -226,7 +226,12 @@ class _PlanesViewState extends State<PlanesView> {
   /// The time from which a frame of Flutter's has the page as it is laid
   /// out now, while none has reached it.
   double? _since;
-  static const _patienceMicros = 1000000;
+
+  /// How long to wait for word of it. A map going to the canvas shows right
+  /// meanwhile, and let go early it is empty where Flutter takes a second
+  /// over a frame.
+  int get _patienceMicros =>
+      widget.showing == MapShowing.canvas ? 10000000 : 1000000;
 
   /// Waits for Flutter's canvases to catch up with the page's elements.
   void _await() {
