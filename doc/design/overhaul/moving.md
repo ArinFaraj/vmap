@@ -30,8 +30,8 @@ New York draws 156 or 182 between runs without the layers too, by which tiles
 the move had loaded.
 
 - **Progress.** A frame in which only the progress changes writes the route's
-  one uniform block of 288 bytes for each copy of the world in view. No point
-  and no tile is sent again [R].
+  one uniform block of 288 bytes [M], one for each copy of the world in view.
+  No point and no tile is sent again [R].
 - **Moving things.** No tile is built again. A thing on its way costs nothing
   on flat ground until it is told again: the shader works out where it is. Told
   again it is 48 bytes, once for each of four buffers [R].
