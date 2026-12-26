@@ -7,6 +7,7 @@ import 'samples/highlight.dart';
 import 'samples/loading.dart';
 import 'samples/look.dart';
 import 'samples/markers.dart';
+import 'samples/offline.dart';
 import 'samples/route.dart';
 import 'samples/terrain.dart';
 
@@ -23,6 +24,7 @@ final samples = <String, WidgetBuilder>{
   'Move the camera': (_) => const CameraSample(),
   'Look and language': (_) => const LookSample(),
   'Terrain': (_) => const TerrainSample(),
+  'Keep an area offline': (_) => const OfflineSample(),
   'Loading and errors': (_) => const LoadingSample(),
 };
 
