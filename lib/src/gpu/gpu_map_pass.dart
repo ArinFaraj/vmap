@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import '../camera/globe.dart';
 import '../terrain/terrain.dart' show perMetreAt;
 import '../camera/view.dart';
+import '../render/custom_layer.dart';
 import '../render/map_renderer.dart';
 import '../render/pattern_growth.dart';
 import '../style/expr.dart';
@@ -612,16 +613,44 @@ class MapPass {
       ..drawIndexed(count);
   }
 
-  /// Draws [layer]'s buildings at [opacity], standing and depth tested,
-  /// after the flat layers. Below 1 they are drawn as
-  /// MapLibre draws them, in this pass: their depth alone first, then their
-  /// colour where it is the nearest, each pixel once, so the walls behind
-  /// do not show through those in front.
+  /// Lays the buildings' light and shade on the ground.
   void layLight() {
     city?.layGround(_device, renderPass);
     _marked = -1;
   }
 
+  /// Draws the app's [layer] as part of [frame], and puts the pass back as
+  /// the map's own layers expect it.
+  void drawCustom(VmapCustomLayer layer, VmapCustomFrame frame) {
+    renderPass
+      ..clearBindings()
+      ..setCullMode(gpu.CullMode.none)
+      ..setWindingOrder(gpu.WindingOrder.clockwise)
+      ..setDepthWriteEnable(true)
+      ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
+      ..setStencilConfig(gpu.StencilConfig())
+      ..setColorBlendEnable(true)
+      ..setColorBlendEquation(overBlend);
+    try {
+      layer.draw(frame, renderPass);
+    } finally {
+      final width = (_view.width * _frame.devicePixelRatio).round();
+      final height = (_view.height * _frame.devicePixelRatio).round();
+      renderPass
+        ..clearBindings()
+        ..setPrimitiveType(gpu.PrimitiveType.triangle)
+        ..setStencilConfig(gpu.StencilConfig())
+        ..setCullMode(gpu.CullMode.none)
+        ..setViewport(gpu.Viewport(width: width, height: height))
+        ..setScissor(gpu.Scissor(width: width, height: height));
+    }
+  }
+
+  /// Draws [layer]'s buildings at [opacity], standing and depth tested,
+  /// after the flat layers. Below 1 they are drawn as
+  /// MapLibre draws them, in this pass: their depth alone first, then their
+  /// colour where it is the nearest, each pixel once, so the walls behind
+  /// do not show through those in front.
   void drawBuildings(ExtrusionLayer layer, {double opacity = 1}) {
     if (opacity >= 1) {
       _drawBuildings(layer, _Walls.whole, 1);
