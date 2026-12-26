@@ -32,6 +32,7 @@ class TileAsks {
     required bool variableZoom,
   }) {
     final source = _source;
+    source.wantedFirst.clear();
     source.wantedNow.clear();
     source.wantedLater.clear();
     source.standIns.clear();
@@ -40,6 +41,14 @@ class TileAsks {
     // have left by then after them.
     final soon = camera.soon;
     final arriving = soon == null ? null : _cover(soon, variableZoom);
+    if (arriving != null) {
+      final zoom = math
+          .min(soon!.zoom, camera.ahead?.zoom ?? double.infinity)
+          .floor();
+      for (final id in missing.followedBy(arriving)) {
+        _wantStandIn(id, zoom);
+      }
+    }
     for (final id in missing) {
       if (!_wantInView(id, later: arriving != null && !arriving.contains(id))) {
         _wantOver(id);
@@ -84,6 +93,24 @@ class TileAsks {
     }
   }
 
+  /// How many levels over a tile the one is that stands in for it: one of
+  /// them covers the ground of 64 tiles, a few screens each way.
+  static const _standInLevels = 3;
+
+  /// Asks for a tile that covers the ground of [id], where the camera is or
+  /// soon will be, when no tile here does. It goes before every sharper one:
+  /// on a slow network a fling else outruns them all over bare ground. A
+  /// camera on its way out to [zoom] needs one coarser still.
+  void _wantStandIn(TileId id, int zoom) {
+    final tiles = _source.tiles;
+    if (id.z == 0 || tiles.containsKey(id)) return;
+    for (var z = id.z - 1; z >= 0; z--) {
+      if (tiles.containsKey(_over(id, z))) return;
+    }
+    final over = _over(id, math.max(0, math.min(id.z, zoom) - _standInLevels));
+    if (!_source.retries.resting(over, nowMs)) _source.wantedFirst.add(over);
+  }
+
   /// Asks for [id], a tile the view needs, and returns true unless it
   /// failed too lately.
   bool _wantInView(TileId id, {required bool later}) {
@@ -122,6 +149,7 @@ class TileAsks {
         if (source.raises && have.wantsBuildings) source.lacking.add(have);
       }
     } else if (!source.retries.resting(id, nowMs) &&
+        !source.wantedFirst.contains(id) &&
         !source.wantedNow.contains(id)) {
       (later ? source.wantedLater : source.wantedNow).add(id);
     }
