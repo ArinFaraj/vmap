@@ -21,6 +21,7 @@
   <a href="https://arinfaraj.github.io/vmap/"><b>Try the live demo</b></a> |
   <a href="https://arinfaraj.github.io/vmap/compare/compare.html">Side by side with MapLibre GL JS</a> |
   <a href="#get-started">Get started</a> |
+  <a href="doc/guides/README.md">Guides</a> |
   <a href="https://pub.dev/documentation/vmap/latest/">API reference</a> |
   <a href="example/lib/main.dart">Example app</a> |
   <a href="CHANGELOG.md">Changelog</a>
@@ -48,13 +49,13 @@
 - **Dart all the way down.** One widget, with no native map SDK under it and
   no platform channels. Markers are widgets, and gestures cover touch,
   mouse, trackpad and keyboard.
-- **Your data.** GeoJSON with clustering, heatmaps, feature state for
-  highlighting, and taps that tell you what was hit.
+- **Your data.** Your own objects or GeoJSON as points, lines, areas,
+  clusters and heatmaps, and taps that give back the object that was hit.
 - **Offline.** A disk cache, regions downloaded ahead, and PMTiles archives.
 
 ## Contents
 
-- [Get started](#get-started)
+- [Get started](#get-started), and the [guides](doc/guides/README.md)
 - The map: [Styles](#styles), [The camera](#the-camera),
   [Gestures](#gestures), [3D, terrain and the globe](#3d-terrain-and-the-globe),
   [Rendering options](#rendering-options)
@@ -91,35 +92,46 @@ switches it on and asks for the internet. Elsewhere it takes a line or two:
 When it is off, debug builds say which switch is missing, `onError` hears a
 `VmapErrorKind.gpu` error, and the map draws with the canvas.
 
-**3. Show a map.**
+**3. Show a map.** This is a whole `lib/main.dart`:
 
 ```dart
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:vmap/vmap.dart';
 
-class MapPage extends StatelessWidget {
-  const MapPage({super.key});
-
-  @override
-  Widget build(BuildContext context) => const Vmap(
-    initialCamera: VmapCamera(center: LatLng(36.19, 44.01), zoom: 14),
-  );
-}
+void main() => runApp(
+  const MaterialApp(
+    home: Vmap(
+      initialCamera: VmapCamera(center: LatLng(36.19, 44.01), zoom: 14),
+    ),
+  ),
+);
 ```
 
-That is a whole map: vmap's built in style over
-[OpenFreeMap](https://openfreemap.org) tiles, which need no key, with
-gestures and the tiles' credit in the corner. The
-[example app](example/lib/main.dart) has a small page for each thing an app
-does with a map: markers, points in clusters, a route, the camera, styles,
-terrain, loading and errors.
+It draws vmap's built in style over [OpenFreeMap](https://openfreemap.org)
+tiles, which need no key, with gestures and the tiles' credit in the corner.
+
+**4. Go on from there.** Each guide opens with a program to paste and run, and
+the [example app](example/lib/main.dart) has them side by side:
+[markers](doc/guides/markers.md) |
+[your own points](doc/guides/points.md) |
+[lines and areas](doc/guides/lines-and-areas.md) |
+[taps and highlights](doc/guides/taps.md) |
+[the camera](doc/guides/camera.md) |
+[location and controls](doc/guides/location.md) |
+[look and language](doc/guides/look.md) |
+[3D and terrain](doc/guides/terrain.md) |
+[offline](doc/guides/offline.md) |
+[loading and errors](doc/guides/errors.md) |
+[testing](doc/guides/testing.md) |
+[the web](doc/guides/web.md) |
+[flutter_map](doc/guides/flutter-map.md)
 
 What a map takes is grouped by how long it lasts:
 
 | Parameter | What it says | A new value |
 | --- | --- | --- |
 | `config: VmapConfig(...)` | what the map is made with: disk cache, user agent, headers, renderer, fonts | starts the map afresh |
-| `initialCamera`, `initialBounds` | where it opens | does nothing |
+| `initialCamera`, `initialBounds` | where it opens, without a `controller` | does nothing |
 | `style: VmapStyle...` | the base map, its languages, hills and edits | is drawn, keeping what still fits |
 | `data: [VmapData...]`, `markers`, `featureStates` | what the app puts on it | is drawn, the old staying until the new is ready |
 | `limits: VmapLimits(...)`, `gestures`, `labels`, `textStyle`, `pins` | how it behaves | applies at once |
@@ -134,7 +146,7 @@ written for 0.31 builds as it is, with deprecation notes:
 Vmap(style: VmapStyle.light)   // the default, built in
 Vmap(style: VmapStyle.dark)    // built in
 Vmap(style: VmapStyle.url('https://tiles.openfreemap.org/styles/liberty'))
-Vmap(style: VmapStyle.json(myStyleDocument))
+Vmap(style: VmapStyle.json(document))
 ```
 
 <p align="center">
@@ -178,7 +190,8 @@ Vmap(
 
 These are MapLibre's `setPaintProperty`, `setLayoutProperty`, `setFilter`
 and `setLayerZoomRange`. A paint change animates as the style's transitions
-say; the others rebuild the tiles behind what is on screen.
+say; the others rebuild the tiles behind what is on screen. The guide
+[Look and language](doc/guides/look.md) lists the layers of the built in style.
 
 ## The camera
 
@@ -193,11 +206,12 @@ Vmap(controller: controller)
 
 controller.flyTo(const VmapCamera(center: LatLng(35.56, 45.44), zoom: 15, pitch: 55));
 controller.easeTo(controller.camera.copyWith(bearing: 90));
-controller.fitBounds(VmapBounds.around(points), padding: const EdgeInsets.all(40));
-controller.camera = someCamera; // jump
+controller.fitBounds(VmapBounds.around(places), padding: const EdgeInsets.all(40));
+controller.camera = camera; // jump
 ```
 
-Each move answers whether it arrived: `await controller.flyTo(...)` is false
+A map with a controller opens where the controller says, not at
+`initialCamera`. Each move answers whether it arrived: `await controller.flyTo(...)` is false
 when a touch or another move took over. To open on an area, give the map
 `initialBounds`, or call `fitBounds` on the controller before the map is
 built.
@@ -205,7 +219,7 @@ built.
 `limits` says where the camera may go, by a gesture or from code:
 
 ```dart
-Vmap(limits: VmapLimits(minZoom: 6, maxZoom: 18, bounds: country))
+Vmap(limits: VmapLimits(minZoom: 6, maxZoom: 18, bounds: area))
 ```
 
 `onCameraMoveStarted` says who moves the map, the user or the app, which is
@@ -215,7 +229,8 @@ Zooms are MapLibre's: the world is 512 pixels wide at zoom 0. `flyTo`
 follows MapLibre's path, rising over long distances, and a released gesture
 or an interrupted animation keeps its speed. `VmapCamera.padding` keeps part
 of the map free, under a bottom sheet for example. `toScreen` and
-`toLatLng` convert between places and points on the map.
+`toLatLng` convert between places and points on the map, and `follow` keeps
+the map on something that moves: see [The camera](doc/guides/camera.md).
 
 ## Gestures
 
@@ -330,24 +345,12 @@ For everything at a point, or in an area, ask the controller:
 
 ```dart
 final here = await controller.featuresAt(point);
-final inView = await controller.featuresIn(VmapBounds.around(corners));
+final inView = await controller.featuresIn(area);
 ```
 
-To highlight a feature, give it state that the style reads with
-`['feature-state', name]`:
-
-```dart
-Vmap(
-  featureStates: [
-    if (picked != null) VmapFeatureState.of(picked!, const {'picked': true}),
-  ],
-)
-```
-
-with a paint property such as
-`['case', ['==', ['feature-state', 'picked'], true], '#E5484D', '#1A73E8']`.
-The feature needs an id: a GeoJSON feature's `id`, the id its vector tile
-carries, or a property named by the source's `promoteId`.
+To light up a feature, give it state, which only repaints. The guide
+[Taps and highlights](doc/guides/taps.md) does so for the buildings of the base
+map and for data of your own.
 
 ## Markers
 
@@ -363,7 +366,7 @@ Vmap(
       width: 32,
       height: 32,
       alignment: Alignment.topCenter, // the box sits above the point
-      onTap: showCafe,
+      onTap: () => print('the cafe'),
       child: const Icon(Icons.location_on, size: 32),
     ),
     const VmapMarker.fitted( // as large as its child
@@ -405,55 +408,57 @@ follow the map from day to night, or a `VmapControlLook` of your own.
 
 ## Your own data
 
-`data` adds sources and layers to whatever style is showing, written as a
-MapLibre style writes them:
+`data` draws your own objects over the style, or under one of its layers, and
+gives back the one that was tapped:
 
 ```dart
 Vmap(
   data: [
-    VmapData.json(
-      sources: {
-        'route': {
-          'type': 'geojson',
-          'data': {
-            'type': 'LineString',
-            'coordinates': [[44.0053, 36.1930], [44.0087, 36.1890]],
-          },
-        },
-      },
+    VmapData.points(
+      'shops',
+      shops,
+      at: (shop) => shop.place,
+      idOf: (shop) => shop.id,
+      clusters: const VmapClusters(),
       layers: const [
-        {
-          'id': 'route',
-          'type': 'line',
-          'source': 'route',
-          'layout': {'line-cap': 'round'},
-          'paint': {'line-color': '#1A73E8', 'line-width': 5},
-        },
+        VmapCircleLayer(
+          radius: VmapValue.zoom([(10, 4), (16, 10)]),
+          color: VmapValue.when('picked', yes: Colors.red, no: Colors.blue),
+        ),
       ],
-      onTap: (feature, point) => print('the route'),
+      states: {
+        ?picked?.id: const {'picked'},
+      },
+      onTap: (shop, _) => print(shop.name),
     ),
+    VmapData.path('route', places),
   ],
 )
 ```
 
+| Write | For |
+| --- | --- |
+| `VmapData.points`, `lines`, `areas` | a list of your own objects |
+| `VmapData.path` | one line, such as a route |
+| `VmapData.geoJson` | a GeoJSON document, or the address of one |
+| `VmapData.json` | sources and layers as a MapLibre style writes them, for all the style spec allows |
+
 - `onTap` gets the taps on these layers, before the map's own `onFeatureTap`
-  and `onTap`, which do not hear of them.
-- A layer with `'before': 'some-layer-id'` is drawn under that style layer.
-- A source's `data` may also be the address of a GeoJSON file.
-- Change a source's `data` to move things: the old features stay up until
-  the new ones are ready, so a moving dot does not blink.
-- A mistake in a layer or an edit, such as a misspelt property or a source
-  that does not exist, is told to `onError` once, with the `layer` and
-  `source` it is in.
-- A GeoJSON source with `'cluster': true` clusters its points as MapLibre
-  does. `controller.clusterExpansionZoom`, `clusterChildren` and
-  `clusterLeaves` tell where a tapped cluster comes apart and what it holds.
+  and `onTap`, which do not hear of them. A tap on a cluster zooms to where it
+  comes apart.
+- To move or add things give another list, not the old one changed. What was
+  there stays up until the new is ready, so a moving dot does not blink.
+- A mistake, such as a misspelt property or a source that does not exist, is
+  told to `onError` once, with the `layer` and `source` it is in.
+
+The guides are [Your own points](doc/guides/points.md) and
+[Lines and areas](doc/guides/lines-and-areas.md).
 
 ## Labels and languages
 
 ```dart
 Vmap(
-  style: VmapStyle.url(styleUrl, languages: ['ckb', 'en']),
+  style: const VmapStyle.builtIn(languages: ['ckb', 'en']),
   textStyle: const VmapTextStyle(fontFamily: 'Inter'),
 )
 ```
@@ -480,13 +485,15 @@ otherwise.
 ## Offline
 
 ```dart
-final config = VmapConfig(cache: VmapCache('${dir.path}/vmap'));
+final folder = await getApplicationSupportDirectory(); // from path_provider
+final config = VmapConfig(cache: VmapCache('${folder.path}/vmap'));
 
-Vmap(config: config)
+Vmap(config: config, style: VmapStyle.light)
 
 final offline = VmapOffline(config);
 final region = VmapRegion(
   name: 'erbil',
+  style: VmapStyle.light, // the same as the map's
   bounds: VmapBounds(const LatLng(36.10, 43.90), const LatLng(36.30, 44.15)),
   maxZoom: 16,
 );
@@ -503,7 +510,8 @@ it checks the server for the style and its sprites. It holds 256 MB unless
 A region is a part of the map kept until you delete it, whatever the cache
 drops: every tile of the style and of your `data` from the whole world down
 to `maxZoom`, the heights of its terrain, the style, its sprites and the
-glyphs its names are written in. It needs no map on screen, and a map with
+glyphs its names are written in. A region is of one style, so give it the
+map's. It needs no map on screen, and a map with
 the same config draws from it by itself, also from a new start without a
 network. Errors of a download come through its stream. Manage the regions of a
 directory from one isolate. `count` tells how many tiles a region takes, `regions` lists them,
@@ -519,6 +527,7 @@ A source whose address starts with `pmtiles://` is read from a
 [PMTiles](https://docs.protomaps.com/pmtiles/) archive, on a server that
 answers range requests or on the device. `VmapConfig` also sets the
 user agent and headers sent with every request, for servers that want a key.
+The guide [Offline](doc/guides/offline.md) has a whole page that downloads.
 
 ## Loading, events and errors
 
@@ -536,13 +545,15 @@ Vmap(
   onCameraMove: (camera) {},
   onCameraIdle: (camera) {},
   onIdle: () {},
-  onError: (error) => log('${error.kind} ${error.url}: ${error.cause}'),
+  onError: (error) => debugPrint('$error'),
 )
 ```
 
 The status builder covers the map until it first draws tiles, and hears what
 is in the way. `onError` hears every style, tile, sprite, font or GPU
-failure; `willRetry` says whether the map asks again by itself.
+failure; `willRetry` says whether the map asks again by itself. The guide
+[Loading and errors](doc/guides/errors.md) also says where to look when a map
+shows the wrong thing.
 
 When the system asks for less motion, camera flights are jumps and a released
 gesture does not glide.
@@ -603,7 +614,8 @@ draw vmap's maps in it with the
 [vmap_flutter_map](https://github.com/ArinFaraj/vmap/tree/main/vmap_flutter_map)
 package: a layer that goes where a `TileLayer` would, markers whose names
 the map writes, and vmap's gestures. flutter_map does not tilt, so there is
-no 3D there. It lives in this repository and is not on pub.dev yet.
+no 3D there. It lives in this repository and is not on pub.dev yet; the guide
+[flutter_map](doc/guides/flutter-map.md) says how to take it from there.
 
 ## Platforms
 
