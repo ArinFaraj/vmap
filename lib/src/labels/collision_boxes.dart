@@ -36,6 +36,17 @@ class CollisionBoxes {
   int group = 0;
   Int32List _groups = Int32List(256);
 
+  /// Names a label that several layers draw at one place, zero for none. The
+  /// boxes one [layer] took for it are invisible to it in another.
+  int twin = 0;
+  int layer = 0;
+  final Map<int, (int, int)> _twins = {};
+
+  bool _ofTwin(int number) {
+    final of = _twins[number];
+    return of != null && of.$1 == twin && of.$2 != layer;
+  }
+
   /// For each entry, 1 when it is a circle, as MapLibre's grid keeps the
   /// collision circles of names along lines: kept as its bounding box,
   /// weighed as the circle inside it.
@@ -79,6 +90,7 @@ class CollisionBoxes {
 
   void clear() {
     _count = 0;
+    _twins.clear();
     for (final i in _used) {
       _grid[i].clear();
     }
@@ -120,6 +132,7 @@ class CollisionBoxes {
     _circles[number] = circle ? 1 : 0;
     _seen[number] = 0;
     _groups[number] = group;
+    if (twin != 0) _twins[number] = (twin, layer);
     _never[number] = never ? 1 : 0;
     final x1 = _at(r), y1 = _at(b);
     for (var cy = _at(t); cy <= y1; cy++) {
@@ -169,6 +182,7 @@ class CollisionBoxes {
           _seen[number] = query;
           final owner = _groups[number];
           if (owner != 0 && owner != group) continue;
+          if (twin != 0 && _ofTwin(number)) continue;
           if (cooperative && _never[number] == 0) continue;
           final i = number * 4;
           if (l < boxes[i + 2] &&
@@ -228,6 +242,7 @@ class CollisionBoxes {
           _seen[number] = query;
           final owner = _groups[number];
           if (owner != 0 && owner != group) continue;
+          if (twin != 0 && _ofTwin(number)) continue;
           if (cooperative && _never[number] == 0) continue;
           final i = number * 4;
           if (_circles[number] == 1) {

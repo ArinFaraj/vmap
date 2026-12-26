@@ -20,6 +20,7 @@ import 'engine_owner.dart';
 import 'marker.dart';
 import '../options.dart';
 import '../style/data.dart';
+import '../render/custom_layer.dart';
 import '../style/pins.dart';
 import '../tiles/query.dart';
 import '../style/style.dart';
@@ -54,6 +55,7 @@ class Vmap extends StatefulWidget {
     this.data = const [],
     this.featureStates = const [],
     this.markers = const [],
+    this.customLayers = const [],
     this.pins,
     this.textStyle = const VmapTextStyle(),
     this.labels = const VmapLabelOptions(),
@@ -115,6 +117,11 @@ class Vmap extends StatefulWidget {
 
   /// Widgets drawn above the map at places. Map labels keep clear of them.
   final List<VmapMarker> markers;
+
+  /// Layers the app draws itself with Flutter GPU, among the map's own: see
+  /// `package:vmap/custom_layer.dart`. Keep each in a `State`, as the map
+  /// knows it by identity.
+  final List<VmapCustomLayer> customLayers;
 
   /// Draws places of interest as round pins instead of the style's icons.
   final VmapPins? pins;
@@ -252,6 +259,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     style: widget.style,
     data: widget.data,
     featureStates: widget.featureStates,
+    customLayers: widget.customLayers,
     pins: widget.pins,
     textStyle: _textStyle,
     labels: widget.labels,

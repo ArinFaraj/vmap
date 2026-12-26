@@ -10,6 +10,7 @@ import 'camera/camera.dart';
 import 'engine_options.dart';
 import 'errors.dart';
 import 'frame_painter.dart';
+import 'render/custom_layer.dart';
 import 'render/frame_planes.dart';
 import 'gpu/gpu_map.dart';
 import 'camera/bounds.dart';
@@ -67,6 +68,7 @@ class VmapEngine extends ChangeNotifier {
     VmapStyle style = VmapStyle.light,
     List<VmapData> data = const [],
     List<VmapFeatureState> featureStates = const [],
+    List<VmapCustomLayer> customLayers = const [],
     VmapPins? pins,
     VmapTextStyle textStyle = const VmapTextStyle(),
     VmapLabelOptions labels = const VmapLabelOptions(),
@@ -89,6 +91,7 @@ class VmapEngine extends ChangeNotifier {
          labels,
          configOf(config, network: network, rendering: rendering, fonts: fonts),
          featureStates,
+         customLayers,
          debugRenderer,
        );
 
@@ -104,6 +107,7 @@ class VmapEngine extends ChangeNotifier {
         options.labels,
         options.config,
         options.featureStates,
+        options.customLayers,
         null,
       );
 
@@ -117,6 +121,7 @@ class VmapEngine extends ChangeNotifier {
     VmapLabelOptions labels,
     this.config,
     List<VmapFeatureState> featureStates,
+    List<VmapCustomLayer> customLayers,
     MapRenderer? debugRenderer,
   ) : _data = List.unmodifiable(data),
       _edits = List.unmodifiable(edits),
@@ -133,6 +138,7 @@ class VmapEngine extends ChangeNotifier {
                   effects: config.rendering.effects,
                 )
               : null) {
+    _labels.clock = _clock;
     _labels.stateOf = (source, id) => _states.at(_sources[source].def.name, id);
     if (config.rendering.renderer == VmapRenderer.gpu && _renderer == null) {
       _gpuFailed(_gpuOff);
@@ -148,7 +154,9 @@ class VmapEngine extends ChangeNotifier {
       shapeInWorkers: !_styleGlyphs,
     );
     _keepSources();
-    this.featureStates = featureStates;
+    this
+      ..featureStates = featureStates
+      ..customLayers = customLayers;
     _useStates();
     _useImages();
     _loadStyle();
@@ -168,7 +176,8 @@ class VmapEngine extends ChangeNotifier {
       ..pins = options.pins
       ..textStyle = options.textStyle
       ..labels = options.labels
-      ..featureStates = options.featureStates;
+      ..featureStates = options.featureStates
+      ..customLayers = options.customLayers;
   }
 
   /// What the engine was made with.
@@ -750,6 +759,11 @@ class VmapEngine extends ChangeNotifier {
     _requestFrame();
   }
 
+  /// The app's own layers, drawn by the GPU renderer in the map's own pass.
+  List<VmapCustomLayer> get customLayers => _painter.customLayers;
+  set customLayers(List<VmapCustomLayer> value) =>
+      _painter.customLayers = value;
+
   /// Markers the app draws above the map. Map labels keep clear of each
   /// one, and a marker's name is placed beside it ahead of every map label;
   /// when there is no room the name hides and the marker stays.
@@ -1094,6 +1108,13 @@ class _Host implements FrameHost {
 extension VmapEngineLoads on VmapEngine {
   /// How many styles have loaded, each counted once it is applied.
   int get stylesLoaded => _stylesLoaded;
+}
+
+/// What drives the map's fades and placements, for benchmarks: one that waits
+/// for a slow GPU stops it meanwhile, so the map does the work of a frame
+/// at the screen's rate.
+extension VmapEngineClock on VmapEngine {
+  Stopwatch get clock => _clock;
 }
 
 /// The ground as the last frame drew it, for what stands on it above the

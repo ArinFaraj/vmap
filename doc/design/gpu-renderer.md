@@ -55,6 +55,12 @@ layers name more than 80 style slots:
   translate, blur) at the current zoom and writes them into the uniform
   block the vertex shader reads. Nothing about a tile's geometry is rebuilt
   when the zoom changes.
+- A fill layer with few edges in a tile has them in the stream as thin quads
+  after its triangles, so its smooth edge needs no line draw of its own. One
+  with more keeps the line draw (see
+  [custom-layer.md](overhaul/custom-layer.md)).
+- What a tile of buildings needs from the frame, its tile and its place on
+  the globe is one uniform block.
 
 ## Vertex format
 
@@ -111,7 +117,7 @@ buildings are drawn as MapLibre draws them: depth alone first, then colour
 where the depth is their own, each pixel once.
 
 Only frames that need it are multisampled: the globe, raised ground, and
-buildings on a tilted map. A flat map's edges are smoothed by its fills'
+buildings on a tilted map, and a map with a custom layer. A flat map's edges are smoothed by its fills'
 outlines and its lines' faded edges, as MapLibre's are without its
 `antialias` option. The web never multisamples.
 
@@ -124,6 +130,17 @@ and coloured from its slot. A slot is drawn again only when what it shows
 changed, a few a frame, so a map at rest or turning over the same ground
 costs next to nothing. Buildings, circles and labels stand on the ground
 in the frame's own pass. More in [terrain.md](terrain.md).
+
+The globe without raised ground draws its flat vector layers in the frame's
+pass, over the atlas. If the style shows a raster or a background above one
+of them, all go into the atlas instead, in the style's order.
+
+## An app's own layers
+
+A `VmapCustomLayer` draws in the frame's pass, with its depth, stencil and
+sample count, under a style layer it names or over the buildings. It places
+itself with a matrix in metres around a point near what it draws, which is
+exact at any zoom.
 
 ## Memory
 
@@ -181,6 +198,10 @@ globe's atmosphere (Flutter fragment shaders), pins, and labels where the
 renderer has no distance field text. Over raised ground the GPU drapes the
 backgrounds and tiled rasters itself.
 
+Hillshade lit from the screen's side is a fragment shader over the slopes of
+a tile, so neither a turn of the map nor new paint makes a picture again. Lit
+from the map's side it is a picture made once a paint.
+
 ## Flutter GPU features looked at and left
 
 Checked on 2026-11-21 against Flutter 3.50. None is a reason to raise the
@@ -192,8 +213,7 @@ minimum Flutter from 3.47.1.
   each with a pass that reads others, the image under the labels keeps its
   pass open after the frame is "presented", and the web shim has no
   surface. With two frames in flight at most, a ring of three is never
-  drawn into while the raster thread can still be showing it. Worth
-  another look when custom layers bring their own targets.
+  drawn into while the raster thread can still be showing it.
 - **`BindingSet`** (3.50, flutter/flutter#190400) resolves a group of
   bindings once. A tile's uniforms are written to a new place in the arena
   every frame, so a set would be made again per tile per frame, and the

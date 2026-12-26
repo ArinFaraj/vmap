@@ -31,16 +31,8 @@ terrain/rtt-mipmap-minification/pitch-70	raised ground
 terrain/skirts-auto	raised ground
 is-supported-script/filter	text
 is-supported-script/layout	text
-regressions/mapbox-gl-js#5546	text
-regressions/mapbox-gl-js#6548	text
-regressions/mapbox-gl-native#11729	text
-symbol-cross-fade/chinese-fading-after-initial-load	text
-symbol-cross-fade/chinese-no-fading-Initial-load	text
-symbol-sort-key/text-expression	text
 text-arabic/persian-and-urdu	text
 text-field/formatted-grapheme-sections	text
-text-field/formatted-images-vertical	text
-text-field/formatted-vertical-align-vertical-text	text
 text-keep-upright/line-placement-true-offset	text
 text-keep-upright/line-placement-true-pitched	text
 text-keep-upright/line-placement-true-roll-pitch-bearing	text
@@ -48,13 +40,6 @@ text-local-glyphs/cjk	text
 text-local-glyphs/missing	text
 text-local-glyphs/no-glyphs	text
 text-local-ideographs/cjk-symbols	text
-text-writing-mode/line_label/chinese	text
-text-writing-mode/line_label/chinese-punctuation	text
-text-writing-mode/line_label/mixed	text
-text-writing-mode/line_label/mixed-upright-digits	text
-text-writing-mode/line_label/mixed-upright-edge-cases	text
-text-writing-mode/point_label/cjk-variable-anchors-vertical-horizontal-mode-icon-text-fit	text
-text-writing-mode/point_label/mixed-multiline-vertical-horizontal-mode-icon-text-fit	text
 fill-extrusion-pattern/2x-on-1x-add-image-dds	patterns, gradients and mitres
 fill-extrusion-pattern/feature-expression	patterns, gradients and mitres
 fill-extrusion-pattern/function	patterns, gradients and mitres

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -40,6 +41,16 @@ Future<(gpu.ShaderLibrary, GpuDevice)> gpuDevice([GpuHeap? heap]) async {
     library,
     GpuDevice(GpuPipelines(library), heap ?? GpuHeap(), fail: (e) => throw e),
   );
+}
+
+/// Completes once the GPU has finished what it was given. On Flutter 3.52 a
+/// picture read back right after a submit can lack what was submitted.
+Future<void> gpuFinished() {
+  final done = Completer<void>();
+  gpu.gpuContext.createCommandBuffer().submit(
+    completionCallback: (_) => done.complete(),
+  );
+  return done.future;
 }
 
 /// Runs a GPU text's [draw] with no guard, so a refusal fails the test.

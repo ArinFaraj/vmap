@@ -85,7 +85,7 @@ class VmapController extends ChangeNotifier {
 
   /// Jumps to [to] at once, stopping any animation.
   set camera(VmapCamera to) {
-    stop();
+    _keepsFollowing(to) ? _halt() : stop();
     _set(to, VmapMoveReason.code);
   }
 
@@ -306,6 +306,7 @@ class VmapController extends ChangeNotifier {
           fieldOfView: mix(from.fieldOfView, to.fieldOfView),
         );
       }),
+      following: _keepsFollowing(to),
     );
   }
 
@@ -418,9 +419,10 @@ class VmapController extends ChangeNotifier {
   /// a smooth ride let them change every frame, as an animation from one
   /// known place to the next does.
   ///
-  /// The user can zoom, tilt and turn meanwhile, around the middle. The
+  /// The user can zoom, tilt and turn meanwhile, around the middle, and so
+  /// can the app, by [easeTo] or [camera] with the centre the camera has. The
   /// future completes once the map no longer follows: the user dragged it
-  /// away, or the app moved it or called [stop].
+  /// away, the app moved it elsewhere or called [stop], or the map is gone.
   Future<void> follow(
     ValueListenable<LatLng> place, {
     ValueListenable<double>? bearing,
@@ -431,12 +433,16 @@ class VmapController extends ChangeNotifier {
     return following.ended.future;
   }
 
-  void _unfollow() {
+  /// Whether [to] leaves the middle of the map to the place followed.
+  bool _keepsFollowing(VmapCamera to) =>
+      (_following?._there ?? false) && to.center == _camera.center;
+
+  void _unfollow({bool quietly = false}) {
     final following = _following;
     if (following == null) return;
     _following = null;
     following.end();
-    notifyListeners();
+    if (!quietly) notifyListeners();
   }
 
   /// Asks again at once for what could not be loaded, rather than after the
@@ -455,13 +461,13 @@ class VmapController extends ChangeNotifier {
     _halt();
   }
 
-  void _halt() {
+  void _halt({bool quietly = false}) {
     final motion = _motion;
     if (motion == null) return;
     _motion = null;
     _ticker?.stop();
     if (!motion.done.isCompleted) motion.done.complete(false);
-    notifyListeners();
+    if (!quietly) notifyListeners();
   }
 
   Future<bool> _run(
@@ -470,7 +476,7 @@ class VmapController extends ChangeNotifier {
     bool carry = true,
     bool following = false,
   }) {
-    final speed = carry ? _velocity : _still;
+    final speed = carry && !isFollowing ? _velocity : _still;
     if (reason == VmapMoveReason.code && !following) _unfollow();
     _halt();
     final ticker = _ticker;
@@ -534,7 +540,8 @@ class VmapController extends ChangeNotifier {
 
   @override
   void dispose() {
-    stop();
+    _unfollow(quietly: true);
+    _halt(quietly: true);
     super.dispose();
   }
 }
@@ -572,7 +579,8 @@ extension VmapControllerHost on VmapController {
   /// already.
   void detach(Ticker ticker) {
     if (!identical(ticker, _ticker)) return;
-    stop();
+    _unfollow(quietly: true);
+    _halt(quietly: true);
     _ticker = null;
     _engine = null;
   }

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import '../camera/globe.dart';
 import '../camera/view.dart';
 import '../platform.dart' show imagePixels, imagePixelsNow;
+import '../raster/shade_light.dart';
 import '../render/map_renderer.dart';
 import '../style/expr.dart';
 import '../style/style_model.dart';
@@ -296,6 +297,37 @@ class Drape {
   @visibleForTesting
   int get atlasHeight => _height;
 
+  /// Whether the last atlas holds the vector layers too. On the globe without
+  /// terrain they are laid on the sphere itself, as MapLibre draws them, which
+  /// is sharper; but over the atlas, so a style with a picture above one of
+  /// them has them all in it.
+  bool holdsVectors = true;
+
+  static bool _vectorsUnder(RenderFrame frame) {
+    final RenderFrame(:sheet, :styleZoom) = frame;
+    var under = false;
+    for (final run in sheet.runs) {
+      if (run.source >= 0) {
+        for (var at = run.first; !under && at < run.end; at++) {
+          under = sheet.layers[at].showsAt(styleZoom);
+        }
+        continue;
+      }
+      if (!under) continue;
+      final (from, to) = run.raster >= 0
+          ? (
+              sheet.rasters[run.raster].minZoom,
+              sheet.rasters[run.raster].maxZoom,
+            )
+          : (
+              sheet.backgrounds[run.background].minZoom,
+              sheet.backgrounds[run.background].maxZoom,
+            );
+      if (styleZoom >= from && styleZoom < to) return true;
+    }
+    return false;
+  }
+
   /// Draws the flat layers of every tile of ground under [view] into its
   /// slot, in a command buffer added to [buffers] ahead of the frame's.
   void drawAtlas(List<gpu.CommandBuffer> buffers, RenderFrame frame) {
@@ -395,7 +427,8 @@ class Drape {
         (math.min(l + w, left + span) - math.max(l, left)) *
         (math.min(t + h, top + span) - math.max(t, top)) /
         (span * span);
-    final vectorsInAtlas = !(view.globe != null && frame.terrain == null);
+    final vectorsInAtlas = holdsVectors =
+        view.globe == null || frame.terrain != null || _vectorsUnder(frame);
     // What slot [i] is drawn from: the tiles and pictures in it, as they
     // stand, and the style at this zoom, to a sixteenth of a level. Not
     // ready while a picture in it is still on its way to the GPU. Tiles are
@@ -415,6 +448,7 @@ class Drape {
         identityHashCode(_device.sprites.sheet),
         Object.hashAll([for (final s in frame.states) identityHashCode(s)]),
         frame.transitioning ? _frame : 0,
+        vectorsInAtlas,
       );
       if (vectorsInAtlas) {
         for (final (s, tiles) in ideal.indexed) {
@@ -507,6 +541,12 @@ class Drape {
             meanwhile == null ? 0 : identityHashCode(meanwhile),
             meanwhile != null && _pictures[meanwhile] != null,
             (p.opacity * 64).round(),
+            // Which way the light falls, in hundredths of a degree: it may
+            // turn with the screen, where all else about it is the style's.
+            switch (p.shade) {
+              null => 0,
+              final shade => (shade.light.lights[0] * 18000 / math.pi).round(),
+            },
             ((g.left - left) / span * 256).round(),
             ((g.top - top) / span * 256).round(),
             (g.width / span * 256).round(),
@@ -609,8 +649,6 @@ class Drape {
       }
     }
 
-    // On the globe without terrain the vector layers are laid on the
-    // sphere directly, as MapLibre draws them.
     MapPass? vectorsIn(
       gpu.RenderPass pass,
       Float64List clip,
@@ -826,7 +864,8 @@ class Drape {
 
   /// Draws the raster tiles over the slot whose clip matrix is [clip] and
   /// whose tile spans [span] from [left], [top], under its other layers, as
-  /// flat ground with the ground's pipeline.
+  /// flat ground with the ground's pipeline, or for slopes the one that
+  /// lights them.
   void _drawPictures(
     gpu.RenderPass pass,
     List<RasterPiece> pieces,
@@ -835,7 +874,8 @@ class Drape {
     double top,
     double span,
   ) {
-    var bound = false;
+    final pipelines = _device.pipelines;
+    gpu.RenderPipeline? bound;
     for (final piece in pieces) {
       final target = piece.target;
       if (target.left >= left + span ||
@@ -854,9 +894,11 @@ class Drape {
         source = meanwhile.$2;
       }
       final (_, texture, width, height) = picture;
-      if (!bound) {
-        _bindFlatGround(pass);
-        bound = true;
+      final shade = piece.shade;
+      final pipeline = shade == null ? pipelines.ground : pipelines.hillshade;
+      if (!identical(pipeline, bound)) {
+        _bindFlatGround(pass, pipeline);
+        bound = pipeline;
       }
       _device.blocks.times(
         clip,
@@ -878,9 +920,26 @@ class Drape {
       final filter = piece.smooth
           ? gpu.MinMagFilter.linear
           : gpu.MinMagFilter.nearest;
+      if (shade != null) {
+        final (top, more) = latitudesOver(
+          shade,
+          source.top,
+          source.height,
+          height,
+        );
+        _shade
+          ..[0] = top
+          ..[1] = more
+          ..[2] = piece.opacity
+          ..setAll(4, shade.light.uniforms);
+        pass.bindUniform(
+          pipelines.hillshadeInfo,
+          _device.host.emplace(_shadeBytes),
+        );
+      }
       pass
         ..bindTexture(
-          _device.pipelines.groundDrape,
+          shade == null ? pipelines.groundDrape : pipelines.hillshadeSlopes,
           texture,
           sampler: gpu.SamplerOptions(minFilter: filter, magFilter: filter),
         )
@@ -897,12 +956,16 @@ class Drape {
     _device.blocks.frame[27] = 1;
   }
 
-  /// Binds the ground pipeline drawing flat into a slot, for pictures and
-  /// background colours.
-  void _bindFlatGround(gpu.RenderPass pass) {
+  /// What the hillshade pipeline lights a piece of slopes with.
+  final Float32List _shade = Float32List(60);
+  late final ByteData _shadeBytes = ByteData.sublistView(_shade);
+
+  /// Binds the ground pipeline, or [pipeline] with the same vertex shader,
+  /// drawing flat into a slot, for pictures and background colours.
+  void _bindFlatGround(gpu.RenderPass pass, [gpu.RenderPipeline? pipeline]) {
     pass
       ..clearBindings()
-      ..bindPipeline(_device.pipelines.ground)
+      ..bindPipeline(pipeline ?? _device.pipelines.ground)
       ..setCullMode(gpu.CullMode.none)
       ..setColorBlendEnable(true)
       ..setColorBlendEquation(overBlend)
@@ -1116,6 +1179,9 @@ class Drape {
     _inFlight[image] = true;
     ui.Image? filtered;
     try {
+      // Made while the slopes are on their way, not in the frame that draws
+      // them.
+      if (piece.shade != null) _device.pipelines.hillshade;
       if (piece.filter case final filter?) {
         final recorder = ui.PictureRecorder();
         ui.Canvas(recorder)

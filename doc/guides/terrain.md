@@ -56,6 +56,9 @@ class MountainPage extends StatelessWidget {
 - **The globe** shows when the built in style is zoomed far out, as with any
   style whose `projection` is `globe`.
 
+Something of your own among the buildings is on the page
+[Your own 3D](own-3d.md).
+
 All of it needs the GPU. If buildings lie flat and the ground does not rise,
 Flutter GPU is off: see [Show a map](show-a-map.md#2-switch-flutter-gpu-on).
 Buildings cast shadows, which takes about 40 MB of the GPU's memory;

@@ -1,0 +1,205 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
+
+import '../camera/globe.dart';
+import '../camera/mercator.dart';
+import '../camera/view.dart';
+import '../gpu/gpu_shim/gpu.dart' as gpu;
+import '../terrain/terrain.dart';
+
+/// Something of the app's own drawn with Flutter GPU in the map's render
+/// pass, among the style's layers and against the depth of its buildings and
+/// raised ground.
+///
+/// Make one and keep it, in a `State` for example: the map knows a layer by
+/// identity, and a new object each build would load again each time. A layer
+/// belongs to one map at a time. The canvas renderer does not draw it.
+abstract class VmapCustomLayer {
+  /// A layer drawn below the style's layer [before], and drawn again when
+  /// [repaint] tells its listeners.
+  VmapCustomLayer({this.before, this.repaint});
+
+  /// The id of the style layer this one is drawn under. Null, or an id the
+  /// style lacks, puts it over the buildings and under the labels, which is
+  /// the place for anything solid: depth sorts it with the buildings.
+  ///
+  /// Raised ground and the globe wear the style's flat layers as a texture,
+  /// so there every custom layer is drawn over them.
+  final String? before;
+
+  /// Asks for a frame when it notifies, as `CustomPainter.repaint` does. A
+  /// map at rest draws nothing, so a layer that moves needs one: an
+  /// `Animation`, or a `ValueNotifier` with the place of a vehicle.
+  final Listenable? repaint;
+
+  /// Makes the layer's pipelines, buffers and textures. The layer is not
+  /// drawn until this is done. Called again after [unload] when a browser
+  /// took its WebGL context back, and all that was made in it.
+  FutureOr<void> load() {}
+
+  /// Draws what [draw] samples, into textures of the layer's own, before the
+  /// map's pass begins.
+  void prepare(VmapCustomFrame frame) {}
+
+  /// Draws the layer into [pass], the map's own.
+  ///
+  /// The pass starts with nothing bound, depth tested and written, colours
+  /// premultiplied and blended over the map, and both sides of a triangle
+  /// drawn. What is changed is put back afterwards. The stencil holds the
+  /// map's tiles: a layer may not write it.
+  ///
+  /// While tiles fade in a frame is drawn twice and mixed, and this is called
+  /// for each, so it must not count frames.
+  void draw(VmapCustomFrame frame, gpu.RenderPass pass);
+
+  /// Lets go of what [load] made: the layer left the map, or the GPU was
+  /// lost.
+  void unload() {}
+}
+
+/// The frame a [VmapCustomLayer] is drawn in.
+class VmapCustomFrame {
+  /// The frame as the renderer draws it. For the engine and for tests.
+  @internal
+  VmapCustomFrame({
+    required this._view,
+    required this._origin,
+    required this._clip,
+    required this._emplace,
+    required this.pixelRatio,
+    required this.sampleCount,
+    required this.colorFormat,
+    required this.sunDirection,
+    required this.sunColor,
+    required this.sunIntensity,
+    this._terrain,
+  });
+
+  final MapView _view;
+  final ui.Offset _origin;
+  final Float64List _clip;
+  final Terrain? _terrain;
+  final gpu.BufferView Function(ByteData bytes) _emplace;
+
+  /// The map's size in logical pixels, and how many of the screen's pixels
+  /// each is wide.
+  ui.Size get size => ui.Size(_view.width, _view.height);
+  final double pixelRatio;
+
+  /// The camera's zoom, its bearing and its pitch in degrees.
+  double get zoom => _view.zoom;
+  double get bearing => _view.bearing;
+  double get pitch => _view.pitch;
+
+  /// The samples a pixel of the map's pass has, 1 or 4, and its colour
+  /// format. Flutter GPU fits a pipeline to both by itself.
+  final int sampleCount;
+  final gpu.PixelFormat colorFormat;
+
+  /// Where the style's light comes from, of length one and in the axes of
+  /// [matrixAt]; its colour; and how strong it is, from 0 to 1.
+  final Vector3 sunDirection;
+  final ui.Color sunColor;
+  final double sunIntensity;
+
+  /// How high the ground stands at [place] as it is drawn, in metres above
+  /// the height the camera looks at. Zero on flat ground.
+  double groundAt(LatLng place) {
+    final terrain = _terrain;
+    if (terrain == null) return 0;
+    return terrain.at(
+      worldX(place.longitude),
+      worldY(place.latitude),
+      _view.zoom.floor(),
+    );
+  }
+
+  /// From metres around [place] to the map's clip space: x to the east, y to
+  /// the north and z up from the ground there, or from [height] metres over
+  /// it. Null where the globe hides the place.
+  ///
+  /// Multiply it with a model's own matrix, and hand the product to the
+  /// vertex shader.
+  Matrix4? matrixAt(LatLng place, {double height = 0}) {
+    final view = _view;
+    final mx = worldX(place.longitude), my = worldY(place.latitude);
+    final globe = view.globe;
+    if (globe != null && !_faces(globe, mx, my)) return null;
+    final up = groundAt(place) + height;
+    final flat = _flat(mx, my, up, place.latitude);
+    if (globe == null) return flat;
+    final round = _round(globe, mx, my, up);
+    final amount = globe.transition;
+    if (amount >= 0.999) return round;
+    final a = flat.storage, b = round.storage;
+    for (var i = 0; i < 16; i++) {
+      a[i] += (b[i] - a[i]) * amount;
+    }
+    return flat;
+  }
+
+  static bool _faces(Globe globe, double mx, double my) {
+    final (x, y, z) = Globe.surface(mx, my);
+    return globe.faces(x, y, z);
+  }
+
+  Matrix4 _flat(double mx, double my, double up, double latitude) {
+    final view = _view, world = view.worldSize;
+    final copy = view.globe == null ? (view.centerX - mx).roundToDouble() : 0.0;
+    final metre =
+        world / (earthCircumference * math.cos(latitude * math.pi / 180));
+    return Matrix4.fromFloat64List(Float64List.fromList(_clip))
+      ..translateByDouble(
+        (mx + copy) * world - _origin.dx,
+        my * world - _origin.dy,
+        up * perMetreAt(view),
+        1,
+      )
+      ..scaleByDouble(metre, -metre, metre, 1);
+  }
+
+  Matrix4 _round(Globe globe, double mx, double my, double up) {
+    const radius = 6371008.8;
+    final (x, y, z) = Globe.surface(mx, my);
+    final lng = mx * 2 * math.pi + math.pi;
+    final sin = math.sin(lng), cos = math.cos(lng);
+    final level = math.sqrt(1 - y * y);
+    final lift = 1 + up / radius;
+    const m = 1 / radius;
+    final unit = 1 / _view.cameraToCenterDistance;
+    final clip = Matrix4.zero();
+    for (var i = 0; i < 16; i++) {
+      clip.storage[i] = globe.matrix[i] * unit;
+    }
+    return clip..multiply(
+      Matrix4(
+        cos * m,
+        0,
+        -sin * m,
+        0, //
+        -sin * y * m,
+        level * m,
+        -cos * y * m,
+        0,
+        x * m,
+        y * m,
+        z * m,
+        0,
+        x * lift,
+        y * lift,
+        z * lift,
+        1,
+      ),
+    );
+  }
+
+  /// Hands [bytes], one uniform block laid out as std140, to the GPU for this
+  /// frame, for `RenderPass.bindUniform`. The memory is the map's and is used
+  /// again a few frames later.
+  gpu.BufferView uniform(ByteData bytes) => _emplace(bytes);
+}

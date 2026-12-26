@@ -17,6 +17,18 @@ after this one.
   `fonts`, `styleEdits`, `nameKeys`, `overlay`, `minZoom`, `maxZoom` and
   `maxPitch`. A new `config` starts the map afresh; it was ignored before.
 - `data` takes several `VmapData`, each with its own `onTap`.
+- `VmapData.points`, `lines`, `areas` and `path` draw the app's own objects
+  without GeoJSON, and a tap gives the object back. `VmapData.geoJson` takes a
+  document. Their `states` mark objects as picked and the like, and only
+  repaint. Moving 10,000 points holds the UI thread about 4 ms after they are
+  set, from 44 ms with GeoJSON (Linux, software GPU).
+- Typed layers (`VmapCircleLayer`, `VmapLineLayer`, `VmapFillLayer`,
+  `VmapExtrusionLayer`, `VmapSymbolLayer`, `VmapHeatmapLayer`), written from
+  the MapLibre style spec, with values by zoom, property or state
+  (`VmapValue`).
+- `VmapClusters` gathers points; a tap zooms to where a cluster comes apart.
+- `controller.follow` keeps the camera on a place that moves until the user
+  drags the map. The user and the app can zoom, turn and tilt meanwhile.
 - `VmapLimits(bounds:)` keeps the map inside an area.
 - `initialBounds`, or `fitBounds` on a controller not yet on a map, opens the
   map on an area.
@@ -54,6 +66,12 @@ after this one.
 - All sources of a map share `VmapConfig.workers` isolates. New GeoJSON data
   shows 15 to 35 percent sooner, and a page takes 10 to 15 percent less memory
   in Chrome.
+
+**Your own 3D**
+
+- `customLayers` takes the app's own Flutter GPU layers, drawn in the map's
+  pass, hidden by its buildings and hills and hiding them, on phones, desktops
+  and the web. `package:vmap/custom_layer.dart` has what they need.
 
 **Controls**
 
@@ -99,6 +117,8 @@ after this one.
   that lie too flat to read; they showed as dark dashes in the haze.
 - Chinese and Japanese names stand upright down steep roads, with their images
   and sizes.
+- Two layers that differ only in paint both draw their names, as for a glow
+  under a text. The second used to make way for the first.
 - A name is drawn whole when the style's glyphs lack one of its letters.
 - Overlapping labels of a layer with a sort key are drawn one by one, halo and
   all.
@@ -127,6 +147,9 @@ after this one.
 
 **Memory and tiles**
 
+- A moving frame takes fewer draws and uniform writes: a flat Paris in Chrome
+  100 draws instead of 195 (MapLibre GL JS 508), and a tilted New York 246
+  instead of 441 (1,067).
 - Tiles take about half the GPU memory: buildings 20 bytes a vertex instead of
   52, fills and lines 16 instead of 24, indices 16 bits instead of 32 but in
   the densest fills and lines. Ten zoom 14 tiles of Paris go from 134 to 68 MB.
@@ -145,9 +168,11 @@ after this one.
 
 - Over terrain, raster, hillshade and background layers keep their place in
   the style. They were drawn under every fill and line.
-- `hillshade-illumination-anchor` is read. Its default, `viewport`, turns the
-  light with the map: the shade changes when the map stops turning. Set `map`
-  for the light of earlier versions.
+- `hillshade-illumination-anchor` is read. Its default, `viewport`, keeps the
+  light on its side of the screen: the shade follows a turning map in every
+  frame. Set `map` for the light of earlier versions. A change of hillshade
+  paint shows on tiles already loaded.
+- On the globe a raster or background above a vector layer keeps its place.
 - Terrain takes up to 67 MB less memory in styles without a
   `fill-layer-opacity` or `line-layer-opacity`.
 - Fixed: a slope beside the camera could be missing, leaving a black corner.
@@ -156,6 +181,9 @@ after this one.
 
 **Loading and failures**
 
+- Fixed: Android phones on OpenGL ES whose driver allows a shader no more than
+  the 256 uniform vectors every phone has, and the Android emulator, drew the
+  map on the canvas, without terrain or the globe. They draw it on the GPU.
 - `onError` hears a source that could not start, with its address, and the
   loading cover goes.
 - GeoJSON named by an address reports a failed download, or an answer that is

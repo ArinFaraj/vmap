@@ -95,6 +95,40 @@ void main() {
     expect(c.camera.center.longitude, lessThan(_start.longitude - 1e-4));
   });
 
+  testWidgets('the app zooms while the map follows', (tester) async {
+    final (c, _) = await _pump(tester);
+    final place = ValueNotifier(_start);
+    c.follow(place).ignore();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    c.easeTo(c.camera.copyWith(zoom: 14)).ignore();
+    for (var i = 1; i <= 20; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      place.value = LatLng(36.19 + i * 0.001, 44.01);
+    }
+    await tester.pumpAndSettle();
+    expect(c.isFollowing, isTrue);
+    expect(c.camera.zoom, closeTo(14, 1e-6));
+    expect(c.camera.center, _near(place.value));
+    c.camera = c.camera.copyWith(zoom: 13);
+    expect((c.isFollowing, c.camera.zoom), (true, 13));
+  });
+
+  testWidgets('a map that goes ends it while others listen', (tester) async {
+    final (c, _) = await _pump(tester);
+    var ended = false;
+    c.follow(ValueNotifier(_start)).then((_) => ended = true).ignore();
+    await tester.pumpWidget(
+      ListenableBuilder(
+        listenable: c,
+        builder: (context, _) => const SizedBox(),
+      ),
+    );
+    await tester.pump();
+    expect((ended, c.isFollowing), (true, false));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('another move, or a touch on the way, ends it', (tester) async {
     final (c, _) = await _pump(tester);
     final place = ValueNotifier(_start);
@@ -102,7 +136,7 @@ void main() {
     c.follow(place).then((_) => ended++).ignore();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    c.easeTo(c.camera.copyWith(zoom: 10)).ignore();
+    c.easeTo(const VmapCamera(center: LatLng(36, 44), zoom: 10)).ignore();
     await tester.pumpAndSettle();
     expect((ended, c.isFollowing), (1, false));
     expect(c.camera.zoom, 10);

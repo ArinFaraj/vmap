@@ -82,9 +82,9 @@ projection/identity/hillshade	later	the identity projection
 projection/identity/image	later	the identity projection
 projection/identity/tiles	later	the identity projection
 raster-npot-mipmap/pitch-60	equal	edge pixels
-regressions/mapbox-gl-js#6548	equal	edge pixels
+regressions/mapbox-gl-js#4928	equal	a map 70.4 pixels wide in a picture of 70: MapLibre squeezes it, vmap cuts it, so the icon lies 0.2 pixels off
+regressions/mapbox-gl-native#11729	equal	a local font, which differs by machine
 resampling/hillshade/tile-boundaries	equal	edge pixels
-runtime-styling/image-add-1x-image-2x-screen	equal	edge pixels
 sky/atmosphere-blend/default	equal	edge pixels
 sky/atmosphere-blend/function	equal	edge pixels
 sky/fog-color/default	equal	the skyline's edge pixels

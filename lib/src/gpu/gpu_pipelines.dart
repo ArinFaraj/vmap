@@ -28,7 +28,6 @@ class GpuPipelines {
     buildingFrame = _buildingVertex.getUniformSlot('FrameInfo');
     buildingDem = _buildingVertex.getUniformSlot('DemInfo');
     buildingHeights = _buildingVertex.getUniformSlot('heights');
-    buildingTile = _buildingVertex.getUniformSlot('TileInfo');
     buildingPatterns = _buildingVertex.getUniformSlot('PatternInfo');
     buildingSheet = _buildingFragment.getUniformSlot('SheetInfo');
     buildingSprites = _buildingFragment.getUniformSlot('sprite_sheet');
@@ -38,8 +37,6 @@ class GpuPipelines {
     cityFrame = _cityVertex.getUniformSlot('FrameInfo');
     cityDem = _cityVertex.getUniformSlot('DemInfo');
     cityHeights = _cityVertex.getUniformSlot('heights');
-    cityTile = _cityVertex.getUniformSlot('TileInfo');
-    cityPlace = _cityVertex.getUniformSlot('PlaceInfo');
     cityLook = _cityFragment.getUniformSlot('LookInfo');
     cityCast = _cityFragment.getUniformSlot('cast_map');
     citySoft = _cityFragment.getUniformSlot('soft_map');
@@ -64,6 +61,10 @@ class GpuPipelines {
     groundDem = _groundVertex.getUniformSlot('DemInfo');
     groundHeights = _groundVertex.getUniformSlot('heights');
     groundDrape = _groundFragment.getUniformSlot('drape');
+
+    _hillshadeFragment = shader('HillshadeFragment');
+    hillshadeInfo = _hillshadeFragment.getUniformSlot('ShadeInfo');
+    hillshadeSlopes = _hillshadeFragment.getUniformSlot('slopes');
 
     _globeVertex = shader('GlobeVertex');
     _globeFragment = shader('GlobeFragment');
@@ -96,8 +97,6 @@ class GpuPipelines {
   late final gpu.UniformSlot cityFrame,
       cityDem,
       cityHeights,
-      cityTile,
-      cityPlace,
       cityLook,
       cityCast,
       citySoft,
@@ -147,6 +146,7 @@ class GpuPipelines {
       _buildingFragment,
       _groundVertex,
       _groundFragment,
+      _hillshadeFragment,
       _globeVertex,
       _globeFragment,
       _stencilVertex,
@@ -218,6 +218,13 @@ class GpuPipelines {
     _groundFragment,
   );
 
+  /// A tile's slopes, lit, over flat ground: [ground]'s vertex shader, so it
+  /// draws with [ground]'s slots but for the picture.
+  late final gpu.RenderPipeline hillshade = _onPositions(
+    _groundVertex,
+    _hillshadeFragment,
+  );
+
   late final gpu.RenderPipeline globe = _onPositions(
     _globeVertex,
     _globeFragment,
@@ -237,8 +244,8 @@ class GpuPipelines {
   );
 
   /// Makes every pipeline not made yet: each is a late final field, made
-  /// the first time it is read. [flatWide] waits for a style that needs it,
-  /// and so do those of [makeLight].
+  /// the first time it is read. [flatWide] and [hillshade] wait for a style
+  /// that needs them, and so do those of [makeLight].
   void makeAll() {
     [flat, buildings, ground, globe, stencil, heat, composite];
   }
@@ -280,7 +287,6 @@ class GpuPipelines {
       buildingFrame,
       buildingDem,
       buildingHeights,
-      buildingTile,
       buildingPatterns,
       buildingSheet,
       buildingSprites,
@@ -288,6 +294,8 @@ class GpuPipelines {
       groundDem,
       groundHeights,
       groundDrape,
+      hillshadeInfo,
+      hillshadeSlopes,
       globeFrame,
       globeDrape,
       stencilFrame,
