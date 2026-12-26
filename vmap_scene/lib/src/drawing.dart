@@ -52,9 +52,13 @@ class Drawing {
   }
 
   /// Hands the GPU where the models of [standing] stand in [frame].
-  void ready(VmapCustomFrame frame, Standing standing) {
+  void ready(
+    VmapCustomFrame frame,
+    Standing standing, {
+    required bool shadows,
+  }) {
     _count = standing.count;
-    _shaded = standing.shaded;
+    _shaded = shadows ? standing.shaded : 0;
     if (_count == 0) return;
     BufferView block(List<double> numbers) =>
         frame.uniform(ByteData.sublistView(Float32List.fromList(numbers)));
@@ -91,9 +95,9 @@ class Drawing {
   static double _bright(Vector3 light) =>
       light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722;
 
-  void draw(RenderPass pass, {required bool shadows}) {
+  void draw(RenderPass pass) {
     if (_count == 0) return;
-    if (shadows && _shaded > 0) _drawShadows(pass);
+    if (_shaded > 0) _drawShadows(pass);
     final p = _pipelines;
     pass
       ..bindPipeline(p.model)

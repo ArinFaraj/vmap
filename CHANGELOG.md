@@ -83,6 +83,10 @@ after this one.
   pass, hidden by its buildings and hills and hiding them, on phones, desktops
   and the web. `package:vmap/custom_layer.dart` has what they need, the light the
   buildings stand in by day and night included.
+- `package:vmap/moving.dart` has `VmapRoute`, a route with a border, traffic
+  colours and the part already passed, that shows faintly through buildings, and
+  `VmapFleet`, thousands of things that glide to where they were last told to
+  be. Give both to `customLayers`. Neither builds a tile again.
 
 **Controls**
 

@@ -88,6 +88,7 @@ class _RoutePageState extends State<RoutePage> {
   layer of the style to draw it under: `poi` is the first of the built in
   style's names and icons, so they stay readable over the route.
   [Look and language](look.md) says how to find other layers.
-- A path that moves is another list: `route = [...route, place]`.
+- A path that moves is another list: `route = [...route, place]`. For a drive
+  along a route take [Routes and moving things](moving.md).
 - `VmapExtrusionLayer` in place of `VmapFillLayer` stands areas up as blocks
   when the map tilts.

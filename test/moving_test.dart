@@ -228,6 +228,13 @@ void main() {
       expect(fleet.placeOf(1), isNull);
     });
 
+    test('keep their heading when a source has none to give', () {
+      final fleet = VmapFleet<int>()
+        ..move(1, const LatLng(1, 1), heading: 90)
+        ..move(1, const LatLng(1, 1), heading: double.nan);
+      expect(fleet.headingOf(1), 90);
+    });
+
     test('ask for one frame however many are told to move', () {
       final fleet = VmapFleet<int>();
       var asked = 0;

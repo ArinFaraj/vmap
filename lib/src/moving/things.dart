@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'places.dart';
 
@@ -100,6 +101,24 @@ class Things {
     if (takes <= 0) return 1;
     if (_leaving.contains(i)) return 0;
     return ((_now - _ways[w + 4]) / takes).clamp(0.0, 1.0);
+  }
+
+  /// Whether a thing still on its way passes over [ground], in fractions of
+  /// the world with x running on past its edges.
+  bool goesOver(ui.Rect ground) {
+    for (var i = 0; i < count; i++) {
+      final w = i * _wayFloats;
+      if (_ways[w + 4] + _ways[w + 5] <= _now) continue;
+      final top = math.min(_ways[w + 1], _ways[w + 3]);
+      if (top > ground.bottom) continue;
+      if (math.max(_ways[w + 1], _ways[w + 3]) < ground.top) continue;
+      final left = math.min(_ways[w], _ways[w + 2]);
+      final right = math.max(_ways[w], _ways[w + 2]);
+      if ((ground.left - right).ceil() <= (ground.right - left).floor()) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Where thing [i] was last drawn, in fractions of the world.

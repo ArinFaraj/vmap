@@ -37,6 +37,8 @@ the move had loaded.
   again it is 48 bytes, once for each of four buffers [R].
 - **A map without them** draws, binds and writes as before, and its pictures are
   the same on four fixed views [M].
+- **Out of view.** Things and progress that glide where the view does not show
+  them ask for no frames, but on the globe and over raised ground.
 - **Dart.** A path of 100,000 points takes 40 to 100 ms to set, unoptimized;
   10,000 calls of `move` take 5 ms, unoptimized [M]. Set very long paths once,
   not each frame.

@@ -173,7 +173,8 @@ class VmapRoute extends MapLayer implements LaidLayer {
 
   @override
   @internal
-  bool get moving => _shown != _to;
+  bool get moving => _shown != _to && _seen;
+  bool _seen = true;
 
   void _advance() {
     final now = _clock.read();
@@ -187,7 +188,7 @@ class VmapRoute extends MapLayer implements LaidLayer {
 
   /// The points on the GPU, by the zoom they are enough for.
   final Map<int, _Level> _levels = {};
-  static const _whole = 99, _mostLevels = 3, _fewPoints = 512;
+  static const _whole = 99, _mostLevels = 7, _fewPoints = 512;
 
   /// The points left out at a zoom are this near the line, in pixels there.
   static const _off = 0.25;
@@ -262,6 +263,7 @@ class VmapRoute extends MapLayer implements LaidLayer {
     drawn();
     _advance();
     _draws.clear();
+    _seen = true;
     // Raised ground wears the route.
     if (_line.points < 2 || frame.terrain != null) return;
     final view = frame.view;
@@ -294,6 +296,7 @@ class VmapRoute extends MapLayer implements LaidLayer {
         ),
       );
     }
+    _seen = _draws.isNotEmpty;
   }
 
   @override

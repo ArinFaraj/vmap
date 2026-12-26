@@ -151,7 +151,8 @@ class VmapFleet<T extends Object> extends MapLayer {
   /// Moves the thing [id] to [place] and turns it to [heading], degrees
   /// clockwise from north, evenly [over] a while. Give the time until the next
   /// position is due and it never stands still in between. One told to move
-  /// again on its way goes on from where it is.
+  /// again on its way goes on from where it is. A heading that is not a number,
+  /// as some position sources give at rest, is as one left out.
   ///
   /// A thing not seen before appears at [place]. What is left out stays as it
   /// was: [icon], one of [icons]; its [scale]; its [opacity]; and the [color]
@@ -175,7 +176,8 @@ class VmapFleet<T extends Object> extends MapLayer {
       _ids.add(id);
       takes = 0;
     }
-    _things.send(i, x, y, heading, takes);
+    final known = heading != null && heading.isFinite;
+    _things.send(i, x, y, known ? heading : null, takes);
     _paint(i, icon, scale, opacity, color);
     changed();
   }
@@ -300,7 +302,8 @@ class VmapFleet<T extends Object> extends MapLayer {
 
   @override
   @internal
-  bool get moving => _things.moving;
+  bool get moving => _things.moving && _seen;
+  bool _seen = true;
 
   gpu.Texture? _atlas;
   gpu.BufferView? _shapes;
@@ -406,11 +409,13 @@ class VmapFleet<T extends Object> extends MapLayer {
         seconds: things.seconds,
         raised: terrain != null,
       );
+    _seen = true;
     if (view.globe != null) {
       _draws.add(device.host.emplace(_block.bytes));
       return;
     }
     final ground = groundInView(view).inflate(64 / view.worldSize);
+    _seen = terrain != null || !things.moving || things.goesOver(ground);
     final over = things.crossed ? 0.5 : 0.0;
     for (final world in worldsOf(ground, -over, 1 + over)) {
       _block.world(view, world);
@@ -461,7 +466,8 @@ class VmapFleet<T extends Object> extends MapLayer {
         _risen.add(i);
       }
     }
-    return _heights.send(_high, 1, count, changed: all ? null : _risen);
+    // All there is room for, as one added on flat ground is not looked up.
+    return _heights.send(_high, 1, room, changed: all ? null : _risen);
   }
 
   @override
