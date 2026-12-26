@@ -51,3 +51,7 @@ many pixels of each picture changed.
 `tool/readme_shots.sh` draws the README's pictures, on macOS.
 
 In a browser: `flutter run -d chrome -t lib/main_web.dart`.
+
+`flutter run -t lib/custom_layer.dart` shows a layer of an app's own: a lit
+box in a street of Paris, drawn with its own shaders in the map's pass.
+`hook/build.dart` compiles them.
