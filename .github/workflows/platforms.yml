@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,18 +26,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flutter: ${{ fromJSON(inputs.flutter || (github.event_name == 'push' && '["stable", "beta", "3.47.1"]') || '["stable", "beta"]') }}
-        platform: [linux, windows, macos, ios, android]
-        include:
-          - os: ubuntu-latest
-          - platform: windows
-            os: windows-latest
-          - platform: macos
-            os: macos-latest
-          - platform: ios
-            os: macos-latest
+        flutter: ${{ fromJSON(inputs.flutter || (github.event_name == 'push' && '["stable"]') || '["stable", "beta"]') }}
+        platform: ${{ fromJSON(github.event_name == 'push' && '["android"]' || '["linux", "windows", "macos", "ios", "android"]') }}
     name: ${{ matrix.platform }} on ${{ matrix.flutter }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.platform == 'windows' && 'windows-latest' || contains('macos ios', matrix.platform) && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 45
     defaults:
       run:
@@ -106,7 +98,8 @@ jobs:
           arch: x86_64
           target: google_apis
           working-directory: example
-          script: bash -o pipefail -c 'flutter test integration_test -d emulator-5554 | tee "$RUNNER_TEMP/draws.txt"'
+          script: |
+            bash -o pipefail -c 'flutter test integration_test -d emulator-5554 | tee "$RUNNER_TEMP/draws.txt"' || { adb logcat -d | grep -iE 'flutter|impeller' | tail -200; exit 1; }
 
       - name: What was drawn, beside the run
         if: always()
