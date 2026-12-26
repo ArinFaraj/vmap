@@ -1,7 +1,8 @@
 #include "moving.glsl"
 
 // One moving thing: a picture lying on the ground or standing on it, on its
-// way between two places. own[0].x is how opaque what buildings hide is.
+// way between two places. own[0] holds how opaque what buildings
+// hide is, the pixels in a metre, and the height the ground is counted from.
 
 // Each picture, two entries: its corner and its size in the atlas, as shares
 // of it; then its width and height in screen pixels, the width below zero for
@@ -21,7 +22,7 @@ in vec4 goes;
 // When it left, in seconds, one over the seconds it takes, its size, and the
 // colour its picture is multiplied by, packed.
 in vec4 way;
-// The ground under it, in metres.
+// The ground under it, in metres above the sea.
 in float height;
 
 out vec2 v_uv;
@@ -35,7 +36,8 @@ void main() {
   vec4 source = move_icons.icon[at];
   vec4 shape = move_icons.icon[at + 1];
   vec2 p = mix(from_centre(leaves.xyz), from_centre(goes.xyz), t);
-  vec4 middle = project(p, height);
+  float ground = height - move_frame.own[0].z;
+  vec4 middle = project(p, ground);
   if (opacity <= 0.0 || way.z <= 0.0 || middle.w < 0.02) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
@@ -53,13 +55,13 @@ void main() {
     float angle = turned * (2.0 * PI / 4096.0);
     vec2 to = vec2(cos(angle), sin(angle));
     off = vec2(off.x * to.x - off.y * to.y, off.x * to.y + off.y * to.x);
-    gl_Position = project(p + off * grown(p), height);
+    gl_Position = project(p + off * grown(p), ground);
   }
   if (move_frame.screen.w > 0.5) {
     // On a slope part of a flat picture is under the ground: it is as near as
     // a point over its middle.
     float up = abs(shape.x) * way.z * 0.75 / move_frame.own[0].y;
-    vec4 over = project(p, height + up);
+    vec4 over = project(p, ground + up);
     gl_Position.z = over.z / over.w * gl_Position.w;
   }
 }
