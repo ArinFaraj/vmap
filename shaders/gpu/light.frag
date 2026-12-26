@@ -9,7 +9,8 @@ uniform LookInfo {
   vec4 sky_color;
   vec4 bounce_color;
   // The haze: its colour and strength, then where it starts and is whole, in
-  // camera distances, and how fast it thins with height.
+  // camera distances, how fast it thins with height, and how far off the last
+  // buildings stand, zero where all do.
   vec4 haze_color;
   vec4 haze;
   // From the near light map's place to the far one's: scale, move; w the
@@ -100,6 +101,8 @@ void main() {
     float open = soft_at(p, 0.0).g;
     float closed = (1.0 - open) * look_info.sky_color.a;
     dark = 1.0 - (1.0 - shade) * (1.0 - closed);
+    float last = look_info.haze.w;
+    if (last > 0.0) dark *= 1.0 - smoothstep(last * 0.7, last, d);
   }
   float haze = haze_at(d, 0.0);
   vec3 color = look_info.shade_color.rgb * dark * (1.0 - haze) + look_info.haze_color.rgb * haze;
