@@ -51,6 +51,8 @@ after this one.
 - Accessibility: screen readers find each marker by its name and zoom the map,
   labels grow with the system's text size up to 1.5 times, and with reduced
   motion flights are jumps.
+- doc/guides has a page for each task, each opening with a program to paste and
+  run. The example app has a page for what is under a tap on the base map.
 - What another map widget needs is in `package:vmap/host.dart`; `gestures.dart`
   and `engine_owner.dart` are deprecated, and `web_worker.dart` was never for
   apps.

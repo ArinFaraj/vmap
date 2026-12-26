@@ -68,12 +68,12 @@ class _CameraPageState extends State<CameraPage> {
 | To open on | Write |
 | --- | --- |
 | a place | `Vmap(initialCamera: VmapCamera(center: ..., zoom: ...))` |
-| a place, with a controller | `VmapController(VmapCamera(...))` |
 | an area | `Vmap(initialBounds: ...)` |
-| an area with room around it | `VmapController()..fitBounds(area, padding: ...)` |
+| an area with more room around it | `Vmap(initialBounds: ..., initialPadding: ...)` |
+| where your controller says | `VmapController(VmapCamera(...))` |
 
-A map with a controller opens where the controller says and does not look at
-`initialCamera`. A controller made with nothing looks at the whole world.
+A controller made with a camera, or moved before the map is built, has the last
+word: the map then does not look at `initialCamera` or `initialBounds`.
 
 `VmapBounds` takes the south west corner and the north east one, and
 `VmapBounds.around(places)` is the smallest that holds them all.

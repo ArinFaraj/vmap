@@ -59,8 +59,8 @@ counter it began with: delete it, or see [Testing](testing.md).
 
 - `LatLng` is latitude first, then longitude. GeoJSON is the other way round.
 - `initialCamera` says where the map opens, and a new value later does
-  nothing. To move the map give it a `VmapController`, which then says where
-  it opens too: see [The camera](camera.md).
+  nothing. To move the map give it a `VmapController`: see
+  [The camera](camera.md).
 - Styles, data and options are compared by content, so writing them in
   `build` is fine.
 - Tell tile servers who asks, with

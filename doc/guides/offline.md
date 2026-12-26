@@ -108,16 +108,14 @@ cache too, so it shows nothing about the region.
   temporary files.
 - Check that the terms of your tile server allow downloads.
 
-Without a network `onError` still hears of what the map asked a server for: the
-source once, and each tile that is in view and not in a region. The rest draws,
-so do not take such an error for a failed map.
+Without a network `onError` hears once of tiles the map asked for that are not in
+a region. The rest draws, so do not take such an error for a failed map.
 
 ## The area
 
-- `maxZoom` is the closest the map is looked at. A map that opens closer
-  without a network finds no tiles and stays empty, so keep the user from it:
-  `limits: const VmapLimits(maxZoom: 16)`. For many tiles 14 is the deepest
-  level there is, and a larger `maxZoom` costs next to nothing more.
+- `maxZoom` is the closest the map has all its detail. Closer than that it draws
+  the region's deepest tiles enlarged. For many tiles 14 is the deepest level
+  there is, and a larger `maxZoom` costs next to nothing more.
 - Outside `bounds` there are only the tiles that reach over the edge. Take the
   bounds larger than the place itself by what is seen around it at the lowest
   zoom, and for a [tilted view](terrain.md) by some kilometres the way it

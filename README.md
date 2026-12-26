@@ -132,7 +132,7 @@ What a map takes is grouped by how long it lasts:
 | Parameter | What it says | A new value |
 | --- | --- | --- |
 | `config: VmapConfig(...)` | what the map is made with: disk cache, user agent, headers, renderer, fonts | starts the map afresh |
-| `initialCamera`, `initialBounds` | where it opens, without a `controller` | does nothing |
+| `initialCamera`, `initialBounds` | where it opens, unless a `controller` says | does nothing |
 | `style: VmapStyle...` | the base map, its languages, hills and edits | is drawn, keeping what still fits |
 | `data: [VmapData...]`, `markers`, `featureStates` | what the app puts on it | is drawn, the old staying until the new is ready |
 | `limits: VmapLimits(...)`, `gestures`, `labels`, `textStyle`, `pins` | how it behaves | applies at once |
@@ -211,11 +211,9 @@ controller.fitBounds(VmapBounds.around(places), padding: const EdgeInsets.all(40
 controller.camera = camera; // jump
 ```
 
-A map with a controller opens where the controller says, not at
-`initialCamera`. Each move answers whether it arrived: `await controller.flyTo(...)` is false
-when a touch or another move took over. To open on an area, give the map
-`initialBounds`, or call `fitBounds` on the controller before the map is
-built.
+A controller made without a camera opens where the map's `initialCamera` or
+`initialBounds` says. Each move answers whether it arrived:
+`await controller.flyTo(...)` is false when a touch or another move took over.
 
 `limits` says where the camera may go, by a gesture or from code:
 

@@ -70,6 +70,8 @@ class _TapsPageState extends State<TapsPage> {
   already, drawn `before` one of the style's layers, which is under it.
 - `onFeatureTap` gets the topmost feature under the finger, a moment after
   `onTap` gets the place, as it reads the tiles off the UI thread.
+- A circle or a line is hit up to its drawn edge and 6 pixels past it, and an area
+  anywhere inside.
 - A `VmapFeature` has its `properties`, its `sourceLayer` in the tiles, the
   style `layers` that draw it and its `geometry`. What the properties are is up
   to the tiles: the built in style reads
@@ -78,7 +80,7 @@ class _TapsPageState extends State<TapsPage> {
 - `tappableLayers: const ['poi']` reports only those layers, by the ids of the
   style.
 - State goes by the feature's `id`. Not every feature has one, and state for a
-  feature without an id does nothing. Its `geometry` can be drawn as data of
+  feature without an id does nothing but tell `onError`, once. Its `geometry` can be drawn as data of
   your own instead, though it ends at the edge of its tile.
 
 ## Your own data
