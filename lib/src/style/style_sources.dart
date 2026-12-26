@@ -133,6 +133,10 @@ final class TiledSource extends VectorSource {
   final String? tiles;
   final TileCover cover;
 
+  /// What the style gives for the tiles, which stays while the addresses a
+  /// TileJSON names change.
+  String get address => tiles ?? tileJsonUrl ?? '';
+
   /// The tiles are in the MapLibre Tile format, as `"encoding": "mlt"`
   /// says, rather than Mapbox Vector Tiles.
   final bool mlt;
