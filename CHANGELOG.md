@@ -81,7 +81,8 @@ after this one.
 
 - `customLayers` takes the app's own Flutter GPU layers, drawn in the map's
   pass, hidden by its buildings and hills and hiding them, on phones, desktops
-  and the web. `package:vmap/custom_layer.dart` has what they need.
+  and the web. `package:vmap/custom_layer.dart` has what they need, the light the
+  buildings stand in by day and night included.
 
 **Controls**
 
