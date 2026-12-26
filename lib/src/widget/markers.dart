@@ -172,10 +172,8 @@ class _MarkerFlow extends FlowDelegate {
     }
     for (var i = 0; i < context.childCount; i++) {
       final m = markers[i];
-      final at = ground.toScreen(
-        worldX(m.point.longitude),
-        worldY(m.point.latitude),
-      );
+      final wx = worldX(m.point.longitude), wy = worldY(m.point.latitude);
+      final at = ground.toScreen(wx, wy);
       if (at == null) continue;
       final box = context.getChildSize(i)!;
       final a = m.alignment ?? Alignment.center;
@@ -188,7 +186,11 @@ class _MarkerFlow extends FlowDelegate {
         continue;
       }
       shown.add(i);
-      context.paintChild(i, transform: Matrix4.translationValues(left, top, 0));
+      context.paintChild(
+        i,
+        transform: Matrix4.translationValues(left, top, 0),
+        opacity: ground.showing(wx, wy),
+      );
     }
   }
 
