@@ -12,7 +12,8 @@ for dir in . vmap_flutter_map example bench demo; do
 done
 dart run tool/build_web_worker.dart
 dart format --output=none --set-exit-if-changed \
-  lib test tool bench/lib example/lib example/test demo/lib vmap_flutter_map
+  lib test tool bench/lib example/lib example/test \
+  example/integration_test demo/lib vmap_flutter_map
 flutter analyze
 flutter test
 (cd vmap_flutter_map && flutter test)
