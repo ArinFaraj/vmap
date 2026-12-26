@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import '../style/expr.dart';
-import '../style/format.dart';
 import '../style/sprites.dart';
 import 'text_style.dart';
 import 'label_rules.dart';
@@ -249,13 +248,12 @@ class LabelStyle {
   }
 
   /// Whether [c] may be written down the page: its layer allows it, it is
-  /// a point's plain text, and its script has upright vertical forms.
+  /// a point's text, and its script has upright vertical forms.
   bool mayBeVertical(LabelCandidate c, SymbolLayer? symbol) {
     final point = c.point;
     return symbol != null &&
         symbol.writingModes.contains(true) &&
         point != null &&
-        point.tile.props?[formatKey] == null &&
         c.mayRunDown;
   }
 
