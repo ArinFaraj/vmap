@@ -69,6 +69,26 @@ final class _OffscreenPresenter extends _Presenter {
   WebGlTexture? _held;
   Texture? _heldDepth;
 
+  /// The textures given a frame of the canvas to hold, each until no frame
+  /// has gone to one for [_lingers]: a map that draws its frames in the
+  /// canvas needs them for its first ones only. A frame is shown in the
+  /// turn that draws it, so nothing is lost.
+  final Set<Texture> _spilled = {};
+  final Stopwatch _spilledAt = Stopwatch();
+  Timer? _letGo;
+  static const _lingers = Duration(seconds: 1);
+
+  void _emptySpilled(WebGlContext context) {
+    final left = _lingers - _spilledAt.elapsed;
+    if (left > Duration.zero) {
+      _letGo = Zone.root.createTimer(left, () => _emptySpilled(context));
+      return;
+    }
+    _letGo = null;
+    context._emptyTextures(_spilled);
+    _spilled.clear();
+  }
+
   @override
   _Canvas get canvas => _Canvas._(_offscreen);
 
@@ -131,6 +151,13 @@ final class _OffscreenPresenter extends _Presenter {
     final depth = _heldDepth;
     _held = null;
     _heldDepth = null;
+    _spilled
+      ..add(held)
+      ..addAll([?depth]);
+    _spilledAt
+      ..reset()
+      ..start();
+    _letGo ??= Zone.root.createTimer(_lingers, () => _emptySpilled(context));
     final gl = context._gl;
     final fbo = context._framebufferFor(held, 0, 0, depth);
     context._state.disable(web.WebGL2RenderingContext.SCISSOR_TEST);

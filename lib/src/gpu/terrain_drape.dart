@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import '../camera/globe.dart';
 import '../camera/view.dart';
@@ -244,7 +244,11 @@ class Drape {
     final depth = _device.scratch(
       _width,
       height,
-      gpu.gpuContext.defaultDepthStencilFormat,
+      // Nothing in the atlas is depth tested. Native keeps a format every
+      // device draws to.
+      kIsWeb
+          ? gpu.gpuContext.defaultStencilFormat
+          : gpu.gpuContext.defaultDepthStencilFormat,
       1,
     );
     // The atlas keeps the slots not drawn in a frame, so every pass on it

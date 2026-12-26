@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -59,7 +60,12 @@ class SdfTextGpu implements SdfText {
 
   /// What text is drawn into when it does not go in the map's pass, a
   /// ring for the frames the GPU may still be drawing, and their images.
-  final List<(PassTarget, ui.Image)> _targets = [];
+  /// On the web a frame leaves its texture as it is shown, so one is enough
+  /// there and it has no image. They go once text has gone elsewhere for
+  /// [_lingers]: most maps need them for their first frames only.
+  final List<(PassTarget, ui.Image?)> _targets = [];
+  Timer? _letGo;
+  static const _lingers = Duration(seconds: 1);
 
   /// On the web a texture's image is a copy taken when it is asked for:
   /// the last frame's copy, let go when the next one is taken.
@@ -755,9 +761,9 @@ class SdfTextGpu implements SdfText {
   /// than into an image of its own.
   TextPass? _into;
 
-  /// Text drawn into a texture of its own while its map waits to be laid
-  /// down, handed to the page after it by [layKept].
-  gpu.Texture? _kept;
+  /// Whether this frame's text waits for its map to be laid down, to be
+  /// drawn and handed to the page after it by [layKept].
+  bool _kept = false;
 
   /// Starts a frame whose text is drawn apart from the map, in [planes] on
   /// the web, unless [drawInto] gives it the map's pass.
@@ -774,9 +780,17 @@ class SdfTextGpu implements SdfText {
 
   ui.Canvas _layKept(ui.Canvas canvas) {
     final kept = _kept, planes = _planes;
-    _kept = null;
-    if (kept == null || planes == null) return canvas;
-    return planes.hand([gpu.gpuHost.page!.bitmap(kept)], null);
+    _kept = false;
+    if (!kept || planes == null) return canvas;
+    return _handApart(canvas, planes);
+  }
+
+  /// Draws the text apart and hands it to [planes], and returns the canvas
+  /// to draw on after it.
+  ui.Canvas _handApart(ui.Canvas canvas, FramePlanes planes) {
+    final own = _drawApart();
+    if (own == null) return canvas;
+    return planes.hand([gpu.gpuHost.page!.bitmap(own.$1.texture)], null);
   }
 
   _TextGoes _goes(bool drawnBelow) {
@@ -796,7 +810,14 @@ class SdfTextGpu implements SdfText {
       _guard(canvas, () => _end(canvas, drawnBelow));
 
   ui.Canvas _end(ui.Canvas canvas, bool drawnBelow) {
-    switch (_goes(drawnBelow)) {
+    final goes = _goes(drawnBelow);
+    if (goes == _TextGoes.nowhere || goes == _TextGoes.intoMap) {
+      if (_targets.isNotEmpty) _letGo ??= Timer(_lingers, _dropTargets);
+    } else {
+      _letGo?.cancel();
+      _letGo = null;
+    }
+    switch (goes) {
       case _TextGoes.nowhere:
         break;
       case _TextGoes.intoMap:
@@ -814,18 +835,16 @@ class SdfTextGpu implements SdfText {
           _layOn(canvas, own, image);
         }
       case _TextGoes.inPage:
-        if (_drawApart() case (final own, _)?) {
-          return _planes!.hand([gpu.gpuHost.page!.bitmap(own.texture)], null);
-        }
+        return _handApart(canvas, _planes!);
       case _TextGoes.inPageAfterMap:
-        _kept = _drawApart()?.$1.texture;
+        _kept = true;
     }
     return canvas;
   }
 
   /// Draws the text into an image of its own, the next of [_targets]; null
   /// on a screen with no pixels.
-  (PassTarget, ui.Image)? _drawApart() {
+  (PassTarget, ui.Image?)? _drawApart() {
     final width = (_size.width * _dpr).round();
     final height = (_size.height * _dpr).round();
     if (width <= 0 || height <= 0) return null;
@@ -837,14 +856,13 @@ class SdfTextGpu implements SdfText {
   }
 
   /// Lays the text drawn in [own], shown by [image], on [canvas].
-  void _layOn(ui.Canvas canvas, PassTarget own, ui.Image image) {
-    var shown = image;
-    if (kIsWeb) {
+  void _layOn(ui.Canvas canvas, PassTarget own, ui.Image? image) {
+    if (image == null) {
       _webCopy?.dispose();
-      shown = _webCopy = own.texture.asImage();
+      _webCopy = own.texture.asImage();
     }
     canvas.drawImageRect(
-      shown,
+      image ?? _webCopy!,
       ui.Rect.fromLTWH(
         0,
         0,
@@ -857,38 +875,47 @@ class SdfTextGpu implements SdfText {
   }
 
   /// The next of [_targets], made again when the screen's size changed.
-  (PassTarget, ui.Image) _ownTarget(int width, int height) {
+  (PassTarget, ui.Image?) _ownTarget(int width, int height) {
     if (_targets.isNotEmpty &&
         (_targets.first.$1.texture.width != width ||
             _targets.first.$1.texture.height != height)) {
-      for (final (_, image) in _targets) {
-        image.dispose();
-      }
-      _targets.clear();
+      _dropTargets();
     }
-    while (_targets.length < 3) {
+    while (_targets.length < (kIsWeb ? 1 : 3)) {
       final texture = gpu.gpuContext.createTexture(
         gpu.StorageMode.devicePrivate,
         width,
         height,
         format: _device.color,
       );
-      _targets.add((PassTarget(texture), texture.asImage()));
+      gpu.gpuHost.page?.showsOnce(texture);
+      _targets.add((PassTarget(texture), kIsWeb ? null : texture.asImage()));
     }
     final target = _targets[_next];
     _next = (_next + 1) % _targets.length;
     return target;
   }
 
-  /// Lets go of the images the text was drawn into.
-  void dispose() {
+  /// Lets go of the images the text was drawn into. A picture that shows
+  /// one holds on to it.
+  void _dropTargets() {
+    _letGo?.cancel();
+    _letGo = null;
+    if (_targets.isEmpty) return;
     for (final (_, image) in _targets) {
-      image.dispose();
+      image?.dispose();
     }
+    gpu.forgetFramebuffers(
+      drop: [for (final (target, _) in _targets) target.texture],
+    );
     _targets.clear();
+    _next = 0;
     _webCopy?.dispose();
     _webCopy = null;
   }
+
+  /// Lets go of what it draws text into.
+  void dispose() => _dropTargets();
 
   final List<_Segment> _segments = [];
 
