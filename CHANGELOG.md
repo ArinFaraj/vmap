@@ -5,7 +5,10 @@ faster start on the web, and tiles half the size.
 
 **The built in styles**
 
-- New colours by day and night, and a globe at low zooms.
+- New colours by day and night, and a globe at low zooms, lit from one side
+  among stars. Highways glow at night, and ice is white.
+- Fewer names of small places until the map comes close, and none of bus stops,
+  gates, bollards, bins and bicycle racks.
 - Buildings lie flat from above and rise as the map tilts and comes closer,
   with cast shadows, light from the sky, haze in the distance and lit windows
   at night. Street names hide behind them. Styles an app brings look as they
