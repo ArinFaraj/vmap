@@ -129,6 +129,9 @@ class VmapRegionProgress {
 /// [delete]. The system may empty a folder for caches when it is short of
 /// room, so name one for the app's own files. Browsers keep no regions; see
 /// [supported]. Check that the terms of the tile server allow downloads.
+///
+/// Download and delete regions from one isolate of the app: calls wait for
+/// each other within an isolate, and not for those of another.
 class VmapOffline {
   /// Keeps regions in the cache directory of [config], and fetches them with
   /// its user agent and headers.
@@ -191,25 +194,31 @@ class VmapOffline {
   /// or lost its network, goes on where it was when asked for again. With
   /// [refresh] everything is fetched anew, the old tiles staying in use until
   /// then. The stream ends with a [VmapError] when the style cannot be read,
-  /// the network is lost or the device is full.
+  /// the network is lost, the device is full, the region is being downloaded
+  /// already or none can be kept, as in a browser.
   Stream<VmapRegionProgress> download(
     VmapRegion region, {
     bool refresh = false,
-  }) => _run(_job(region, refresh: refresh));
+  }) {
+    try {
+      return _run(_job(region, refresh: refresh));
+    } catch (e) {
+      return Stream.error(VmapError(VmapErrorKind.tiles, e));
+    }
+  }
 
   /// Deletes the region called [name], stopping its download first. Tiles
   /// another region needs stay.
   Future<void> delete(String name) async {
     final directory = _directory;
-    await _running[(directory, name)]?.call();
-    return _inTurn(directory, () {
-      final busy = _running.keys.any((k) => k.$1 == directory);
-      return _delete(directory, name, busy);
+    return _inTurn(directory, () async {
+      await _running[(directory, name)]?.call();
+      await _delete(directory, name);
     });
   }
 
-  static Future<void> _delete(String directory, String name, bool busy) =>
-      runAside(() => RegionRecords(directory).delete(name, busy: busy));
+  static Future<void> _delete(String directory, String name) =>
+      runAside(() => RegionRecords(directory).delete(name));
 
   static Future<void> _settle(String directory, String name) =>
       runAside(() => RegionRecords(directory).settle(name));
@@ -263,72 +272,90 @@ class VmapOffline {
   static Stream<VmapRegionProgress> _run(RegionJob job) {
     final RegionJob(:directory, :name, :countOnly) = job;
     final key = (directory, name);
-    final ended = Completer<void>();
-    final begun = Completer<void>();
+    final begun = Completer<void>(), ended = Completer<void>();
+    final off = Completer<void>();
     late final StreamController<VmapRegionProgress> out;
     Worker? worker;
-    var stopped = false;
+    var running = false, writing = false;
 
-    Future<void> stop() {
-      stopped = true;
-      worker?.send(null);
-      return ended.future;
-    }
-
-    Future<void> end([Object? error]) async {
+    void end([Object? error]) {
       if (ended.isCompleted) return;
       worker?.close();
-      if (_running[key] == stop) _running.remove(key);
-      if (!begun.isCompleted) begun.complete();
+      if (running) _running.remove(key);
       ended.complete();
-      if (error != null) out.addError(error);
-      unawaited(out.close());
-    }
-
-    Future<void> heard(Object? message) async {
-      if (!begun.isCompleted) begun.complete();
-      if (message is! RegionStep) {
-        return end(
+      if (error != null && !off.isCompleted) {
+        out.addError(
           VmapError(
-            message is HttpFailure && message.url == job.styleUrl
+            error is HttpFailure && error.url == job.styleUrl
                 ? VmapErrorKind.style
                 : VmapErrorKind.tiles,
-            message ?? StateError('The download stopped'),
+            error,
           ),
         );
       }
+      unawaited(out.close());
+    }
+
+    // Never waits for a turn, as a deletion calls it in its own.
+    Future<void> stop() {
+      if (!off.isCompleted) off.complete();
+      writing ? worker!.send(null) : end();
+      return ended.future;
+    }
+
+    Future<void> heard(Object? message) async {
+      if (ended.isCompleted) return;
+      if (message == regionPlanned) {
+        return _inTurn(directory, () async {
+          if (ended.isCompleted) return;
+          writing = true;
+          worker!.send(null);
+          await Future.any([begun.future, ended.future]);
+        });
+      }
+      if (message is! RegionStep) {
+        return end(message ?? StateError('The download stopped'));
+      }
+      if (!begun.isCompleted) begun.complete();
       VmapKeptRegion? region;
       if (message.finished && !countOnly) {
-        await _inTurn(directory, () => _settle(directory, name));
+        final settled = _inTurn(directory, () => _settle(directory, name));
+        // One that fails is made good by the next download of the region.
+        await Future.any([settled.catchError((_) {}), off.future]);
         final record = await RegionRecords(directory).named(name);
         if (record != null) region = _kept(record);
       }
+      if (ended.isCompleted) return;
       final (:done, :total, :bytes, :failed, :finished) = message;
-      if (!stopped) {
+      if (!off.isCompleted) {
         out.add(VmapRegionProgress._(done, total, bytes, failed, region));
       }
-      if (finished) await end();
+      if (finished) end();
     }
 
-    Future<void> start() => _inTurn(directory, () async {
-      if (stopped) return end();
-      if (!countOnly && _running.containsKey(key)) {
-        return end(StateError('The region $name is being downloaded already'));
+    Future<void> start() async {
+      if (!countOnly) {
+        if (_running.containsKey(key)) {
+          return end(
+            StateError('The region $name is being downloaded already'),
+          );
+        }
+        _running[key] = stop;
+        running = true;
       }
-      if (!countOnly) _running[key] = stop;
       try {
-        worker = await startWorker(
+        final made = worker = await startWorker(
           regionMain,
           [job],
           heard,
+          onDied: end,
           debugName: 'vmap-offline',
         );
-        if (stopped) worker!.send(null);
+        if (ended.isCompleted) made.close();
       } catch (e) {
-        return end(e);
+        end(e);
       }
-      await begun.future;
-    });
+    }
 
     out = StreamController(onListen: () => unawaited(start()), onCancel: stop);
     return out.stream;

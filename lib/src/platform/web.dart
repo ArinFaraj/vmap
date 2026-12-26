@@ -95,7 +95,11 @@ bool fileExists(String path) => false;
 Future<Uint8List> readFile(String path) =>
     throw UnsupportedError('There are no files in a browser');
 
-Future<void> writeFile(String path, List<int> bytes) async {}
+Future<void> writeFile(
+  String path,
+  List<int> bytes, {
+  bool flush = false,
+}) async {}
 
 Future<void> deleteFile(String path) async {}
 
@@ -480,17 +484,26 @@ class Worker {
 /// Runs [body] in a worker when [script] names one, which then has to
 /// be the tile worker's script, and otherwise on the page's own thread
 /// between frames. A script the browser refuses or that does not load is
-/// replaced by the page's thread, with what it was sent so far.
+/// replaced by the page's thread, with what it was sent so far. [onDied] is
+/// told of an error in one that ran, which is closed.
 Future<Worker> startWorker(
   WorkerBody body,
   List<Object?> init,
   void Function(Object? message) onMessage, {
+  void Function(Object error)? onDied,
   String? script,
   String? debugName,
 }) async {
   final worker = Worker();
+  void died(Object error) {
+    if (worker._closed) return;
+    if (onDied == null) throw error;
+    worker.close();
+    onDied(error);
+  }
+
   if (script == null) {
-    _onPage(worker, body, init, onMessage);
+    _onPage(worker, body, init, onMessage, died);
     return worker;
   }
   final web.Worker real;
@@ -498,7 +511,7 @@ Future<Worker> startWorker(
     real = _workerOf(script, debugName);
     worker.ahead = _ahead[real] ?? false;
   } on Object {
-    _onPage(worker, body, init, onMessage);
+    _onPage(worker, body, init, onMessage, died);
     return worker;
   }
   var answered = false;
@@ -510,9 +523,15 @@ Future<Worker> startWorker(
     if (message != null && !worker._closed) onMessage(message);
   }).toJS;
   real.onerror = ((web.Event event) {
-    if (answered || worker._closed) return;
+    if (worker._closed || (answered && onDied == null)) return;
+    if (answered) {
+      final why = event.isA<web.ErrorEvent>()
+          ? (event as web.ErrorEvent).message
+          : 'an error';
+      return died(StateError('${debugName ?? 'A worker'} died: $why'));
+    }
     real.terminate();
-    _onPage(worker, body, init, onMessage);
+    _onPage(worker, body, init, onMessage, died);
     for (final message in unanswered) {
       worker.send(message);
     }
@@ -533,6 +552,7 @@ void _onPage(
   WorkerBody body,
   List<Object?> init,
   void Function(Object? message) onMessage,
+  void Function(Object error) died,
 ) {
   // Each message is a task of its own, as it would be in a worker, so a
   // frame can be drawn between two of them.
@@ -547,6 +567,6 @@ void _onPage(
       Timer.run(() {
         if (!worker._closed) onMessage(message);
       });
-    }, inbox.stream),
+    }, inbox.stream).catchError(died),
   );
 }

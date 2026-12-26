@@ -255,8 +255,7 @@ class TilePool {
       ? null
       : '${config.cacheDirectory}/source-${cacheKey(tileJsonUrl)}.txt';
 
-  /// Starts the source. One that fails closes the workers it spawned and
-  /// starts again after a rest.
+  /// Starts the source, and again after a rest when that fails.
   Future<void> _start() async {
     try {
       final def = _def;
@@ -276,12 +275,25 @@ class TilePool {
       }
       startError = null;
     } catch (e) {
-      startError = e;
-      _closeWorkers();
-      if (_closed) return;
-      _retry.later(() => _starting = _start());
-      onStartFailed?.call(e);
+      _startFailed(e);
     }
+  }
+
+  void _startFailed(Object error) {
+    startError = error;
+    _closeWorkers();
+    if (_closed) return;
+    _retry.later(() => _starting = _start());
+    onStartFailed?.call(error);
+  }
+
+  /// Starts the source again once a worker of its own has died.
+  Future<void> _onDied(TileSession worker, Object error) async {
+    if (_closed || !_workers.contains(worker)) return;
+    _closeWorkers();
+    _readEnded(error);
+    await _starting;
+    if (!_closed && startError == null) _startFailed(error);
   }
 
   /// Starts on the tile address [direct] the style gives.
@@ -444,11 +456,13 @@ class TilePool {
       else
         for (var i = 0; i < _host.count; i++) _open(template, on: i),
     ]);
-    if (_closed) {
+    final died = workers.map((w) => w.died).nonNulls.firstOrNull;
+    if (_closed || died != null) {
       for (final w in workers) {
         w.close();
       }
-      return;
+      if (_closed) return;
+      throw died!;
     }
     _workers.addAll(workers);
   }
@@ -473,6 +487,7 @@ class TilePool {
         gpu: gpu,
       ),
       _onReply,
+      onDied: _onDied,
       on: on,
     );
     if (_states.isNotEmpty) _sendStates(worker);
@@ -486,6 +501,8 @@ class TilePool {
         _onResult(worker, outcome);
       case TileKept(:final bytes):
         DiskCache.of(config)?.grew(bytes);
+      case DataRead(:final failure?) when _dataRead == null:
+        if (!_closed) onStartFailed?.call(failure);
       case DataRead(:final failure):
         _readEnded(failure);
       case TileRelabeled(:final tile, :final labels):
@@ -748,17 +765,28 @@ class TilePool {
     _stopAsking?.call();
     _readEnded(null);
     _store?.close();
-    for (final q in _queries.values) {
-      q.complete(null);
-    }
-    _queries.clear();
     _closeWorkers();
     if (_ownsHost) _host.close();
   }
 
   void _closeWorkers() {
-    _heldBy.clear();
-    _raising.clear();
+    for (final q in _queries.values) {
+      q.complete(null);
+    }
+    for (final jobs in [
+      _queries,
+      _heldBy,
+      _raising,
+      _inflight,
+      _jobWorker,
+      _askedAt,
+      _unwanted,
+    ]) {
+      jobs.clear();
+    }
+    for (final ids in [_inflightIds, _cancelling, _later, _stale]) {
+      ids.clear();
+    }
     for (final w in _workers) {
       w.close();
     }

@@ -45,7 +45,19 @@ the same `VmapCache` draws from them by itself.
   an area cannot be.
 - **What a region will hold is written down before anything is fetched**, so
   one deleted meanwhile leaves it that, and a download that broke off can be
-  deleted or go on.
+  deleted or go on. The style and TileJSON are read before that, take the place
+  of nothing kept until they parse, and hold up no other call.
+- **Glyphs, sprites and other files beside tiles go only while every record is
+  whole**, as a download still finds out which it needs. What stays goes with
+  a later deletion.
+- **While one record cannot be read nothing is let go**, since what it needs
+  is not known. Records are flushed to the disk, tiles are not: one a power
+  cut emptied or cut short is read from the network, and fetched again with
+  the region.
+- **A map never deletes a region's file.** A picture may fail to decode for a
+  reason that passes, as an app in the background.
+- **One isolate manages regions.** Calls wait for each other within an
+  isolate only.
 - **From the whole world down.** There is no least zoom to choose: the levels
   above an area are a few tiles, and without them zooming out shows nothing.
 - **Heights have a ring of one tile more**, since hills are shaded and
@@ -54,11 +66,13 @@ the same `VmapCache` draws from them by itself.
   map does, with the joined forms of Arabic letters, and the ranges it takes are
   fetched last. All ranges of one font are 256 files.
 - **A tile the server does not have is noted**, so it is not asked for again.
+  403 and 410 count as 404 does, as some servers answer so for a missing tile.
   Vector tiles are packed with gzip, a third off in Paris.
 - **The style and its TileJSON are asked for anew when there is a network**,
   for three seconds at most, and read from the region when there is none.
 - **A download runs on an isolate of its own**, eight tiles at a time, tries
-  a failed one twice more, and stops when 24 in a row fail or the disk is full.
+  a failed one twice more, and stops when the network fails 24 in a row or the
+  disk is full. A tile the server refuses is a failure of that tile alone.
 
 A tile that lies outside every region, as one at the horizon of a tilted map,
 is still asked for, and its failure reaches `onError` as any other.
@@ -86,6 +100,8 @@ and each change of GeoJSON data started a new one. Now a map has
   changed in it.
 - The data of a GeoJSON source goes to its own worker alone. It used to go to
   every worker of every source.
+- A worker that dies is told of through `onError`, and its sources start on a
+  new one after a rest. GeoJSON that cannot be read fails its source alone.
 - The first source on a worker speaks to it as before, so the page script of
   step 2B needs no change.
 
