@@ -11,14 +11,12 @@ on:
       flutter:
         description: A JSON list of channels and versions
         default: '["stable", "beta", "3.47.1"]'
-  push:
-    branches: [overhaul/3-platforms]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,8 +24,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flutter: ${{ fromJSON(inputs.flutter || (github.event_name == 'push' && '["stable", "beta", "3.47.1"]') || '["stable", "beta"]') }}
-        platform: ${{ fromJSON(github.event_name == 'push' && '["android"]' || '["linux", "windows", "macos", "ios", "android"]') }}
+        flutter: ${{ fromJSON(inputs.flutter || '["stable", "beta"]') }}
+        platform: [linux, windows, macos, ios, android]
     name: ${{ matrix.platform }} on ${{ matrix.flutter }}
     runs-on: ${{ matrix.platform == 'windows' && 'windows-latest' || contains('macos ios', matrix.platform) && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 45
@@ -53,9 +51,6 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - run: git apply tool/gles-uniform-limit.patch
-        if: github.event_name == 'push'
-        working-directory: .
       - run: flutter pub get && dart run tool/build_web_worker.dart
         working-directory: .
       - name: The package's own tests
