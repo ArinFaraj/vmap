@@ -129,13 +129,12 @@ class VmapModelLayer extends gpu.VmapCustomLayer {
       drawing.model.radius,
       farFirst: drawing.blended,
     );
-    drawing.ready(frame, _standing);
+    drawing.ready(frame, _standing, shadows: _shadows);
   }
 
   @override
-  void draw(gpu.VmapCustomFrame frame, gpu.RenderPass pass) {
-    _drawing!.draw(pass, shadows: _shadows);
-  }
+  void draw(gpu.VmapCustomFrame frame, gpu.RenderPass pass) =>
+      _drawing!.draw(pass);
 
   @override
   void unload() => _drawing = null;

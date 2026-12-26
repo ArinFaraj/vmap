@@ -332,6 +332,11 @@ lies over the buildings and under the labels, or under a style layer with
 on phones, desktops and the web, and the canvas renderer leaves it out.
 The guide [Your own 3D](doc/guides/own-3d.md) builds a whole one.
 
+`package:vmap/moving.dart` has two that are ready: `VmapRoute` shows a route
+with its progress, and `VmapFleet` thousands of vehicles that glide between
+their positions. See
+[Routes and moving things](doc/guides/moving.md).
+
 ## Rendering options
 
 ```dart

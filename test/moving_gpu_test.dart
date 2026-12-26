@@ -404,6 +404,48 @@ void main() {
     expect(high.$1, closeTo(thing.$1, 1));
   });
 
+  test('things added on flat ground stand on it', skip: gpuSkip, () async {
+    final map = await _Map.open();
+    final fleet = VmapFleet<int>(icons: [_square(0xFFFF0000)]);
+    final heights = DemTiles()
+      ..add(
+        const TileId(0, 0, 0),
+        DemTile.decode(
+          Uint8List(64 * 64 * 4)..fillRange(0, 64 * 64 * 4, 128),
+          64,
+          terrarium: true,
+        ),
+      );
+    for (var i = 0; i < 3; i++) {
+      fleet.move(i, map.at(1948 + i * 100, 2048));
+    }
+    final view = map.view(pitch: 60);
+    map.terrain = Terrain(heights, 1, 0, 32896 - 32768 - 20);
+    await map.paint(view, [fleet], frames: 40);
+    fleet
+      ..remove(1)
+      ..remove(2);
+    map.terrain = null;
+    await map.paint(view, [fleet], frames: 5);
+    fleet.move(1, map.at(2048, 2048));
+    final p = await map.paint(view, [fleet]);
+    expect(p.of(map.at(2048, 2048), const ui.Offset(0, -2)), _red);
+  });
+
+  test('what glides out of view lets the map rest', skip: gpuSkip, () async {
+    final map = await _Map.open();
+    final fleet = VmapFleet<int>()..move(1, const LatLng(10, 10));
+    final route = VmapRoute(path: const [LatLng(10, 10), LatLng(11, 11)]);
+    await map.paint(map.view(), [route, fleet]);
+    fleet.move(1, const LatLng(11, 11), over: const Duration(minutes: 1));
+    route.moveTo(1000, over: const Duration(minutes: 1));
+    await map.paint(map.view(), [route, fleet]);
+    expect(map.waiting, isFalse);
+    fleet.move(1, map.at(2048, 2048), over: const Duration(minutes: 1));
+    await map.paint(map.view(), [route, fleet]);
+    expect(map.waiting, isTrue);
+  });
+
   test(
     'a long route is the same line with few of its points',
     skip: gpuSkip,

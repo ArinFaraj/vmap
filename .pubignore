@@ -1,5 +1,5 @@
-# Development only: the benchmark app, tools, the flutter_map adapter
-# (published on its own), internal notes and generated files.
+# Development only: the benchmark app, tools, the flutter_map adapter and the
+# package for models (published on their own), internal notes and generated files.
 #
 # pub reads this file for the adapter too, and the /vmap_flutter_map/ line
 # hides all of it: `dart pub publish` in that folder needs the line taken
@@ -8,6 +8,7 @@
 /demo/
 /tool/
 /vmap_flutter_map/
+/vmap_scene/
 /docs/
 /doc/design/
 /doc/images/
