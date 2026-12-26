@@ -80,8 +80,8 @@ reference):
   whole line, an offset line's sideways vector, or a circle's blur.
 
 A tile with a line that has an offset and a distance, or dashes over a
-gradient, has a fifth float for the second of them, and the shader build
-`map_wide.vert` that reads it.
+gradient, has a fifth float for the second of them. The shader is the same:
+a vertex layout without the fifth float leaves its input zero.
 
 The shader puts a line vertex at `base + extrusion * halfWidth[slot]`, so
 a width change is a uniform write, not a rebuild.
