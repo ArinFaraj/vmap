@@ -29,6 +29,21 @@ engine's `text`. The rest is by hand.
 | `VmapLayer(options: VmapEngineOptions(style: s))` | `VmapLayer(style: s)`, with the other parameters beside it |
 | `controller.downloadRegion(bounds, minZoom:, maxZoom:)` | `VmapOffline(config).download(VmapRegion(name:, bounds:, maxZoom:))`, which needs no map and keeps terrain, sprites and glyphs too |
 
+`VmapData.json` stays for whole sources and layers. For objects of the app's
+own there is a shorter way, which also costs less to update:
+
+| JSON | Typed |
+| --- | --- |
+| a GeoJSON source of points, with its layers | `VmapData.points(id, items, at: ..., layers: [VmapCircleLayer(...)])` |
+| lines, polygons | `VmapData.lines(..., along: ...)`, `VmapData.areas(..., outline: ...)`, or `VmapData.path(id, places)` for one line |
+| a GeoJSON document you already have | `VmapData.geoJson(id, document, layers: [...])` |
+| `'cluster': true`, two layers for clusters and a tap that zooms | `clusters: VmapClusters()` |
+| `featureStates` and `['feature-state', 'picked']` | `states: {id: {'picked'}}` and `VmapValue.when('picked', yes: ..., no: ...)` |
+| `['interpolate', ['linear'], ['zoom'], ...]` | `VmapValue.zoom([(10, 3), (16, 9)])` |
+
+A list of items is read again only when it is another list: give a new list
+rather than change the old one.
+
 A new name wins where both it and the old one are set. What only the old one
 sets still counts.
 
