@@ -487,7 +487,7 @@ void main() {
     final dark = StyleSheet.compile(VmapStyle.dark.document!);
     expect(light.shape, dark.shape);
     expect(light.layers, isNotEmpty);
-    expect(light.symbols, hasLength(14));
+    expect(light.symbols, hasLength(19));
     final casing = light.layers.whereType<LineLayer>().first;
     expect(casing.width(at(14)), isA<double>());
   });
