@@ -37,6 +37,7 @@ class _TapsPageState extends State<TapsPage> {
               'type': 'fill',
               'source': 'openmaptiles',
               'source-layer': 'building',
+              'before': 'building-3d',
               'paint': {
                 'fill-color': '#E5484D',
                 'fill-opacity': [
@@ -65,6 +66,8 @@ class _TapsPageState extends State<TapsPage> {
 }
 ```
 
+- The red is a layer of the page's own over the tiles the map has loaded
+  already, drawn `before` one of the style's layers, which is under it.
 - `onFeatureTap` gets the topmost feature under the finger, a moment after
   `onTap` gets the place, as it reads the tiles off the UI thread.
 - A `VmapFeature` has its `properties`, its `sourceLayer` in the tiles, the

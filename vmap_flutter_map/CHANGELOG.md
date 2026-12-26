@@ -1,8 +1,9 @@
 ## 0.1.0
 
 - `VmapLayer` draws any MapLibre style in a `FlutterMap`, where a
-  `TileLayer` would go. It makes its engine from a `VmapEngineOptions`, or
-  draws with an app's own as `engine`, and reports `VmapError`s.
+  `TileLayer` would go. It takes the style, data, labels and config that a
+  `Vmap` takes, or draws with an app's own `engine`, and reports
+  `VmapError`s.
 - `NamedMarker` is a flutter_map `Marker` with a name the map writes beside
   it, clear of the other labels.
 - `VmapGestures` moves a `FlutterMap` as a `Vmap` moves: touch, the mouse

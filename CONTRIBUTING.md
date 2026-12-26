@@ -25,6 +25,8 @@ code. `tool/check.sh` builds it too.
 | To | Run |
 | --- | --- |
 | run what CI checks: formatting, the analyzer, every package's tests and the publish dry run | `tool/check.sh`, with `--gpu` on a Mac or Linux for the Flutter GPU tests too |
+| compile and run the code in the guides and READMEs, and follow their links | `dart run tool/check_guides.dart` |
+| make the flutter_map adapter's package as pub.dev takes it | `tool/adapter_package.sh` |
 | run the unit and golden tests | `flutter test` |
 | run the tests that draw with Flutter GPU, on a Mac or Linux | `flutter test --enable-impeller --enable-flutter-gpu --tags gpu` |
 | build the web worker | `dart run tool/build_web_worker.dart` |
@@ -51,6 +53,8 @@ code. `tool/check.sh` builds it too.
   fewer. The body, when there is one, says why.
 - Code comments explain what the code cannot say for itself, such as a
   platform quirk or a spec requirement. Most code needs none.
+- A block of Dart in a guide or README compiles: one with imports as a whole
+  file, any other as a piece that knows the names in `tool/guides/names.dart`.
 - User facing changes get a line in `CHANGELOG.md` under the next version.
 
 ## Generated files
