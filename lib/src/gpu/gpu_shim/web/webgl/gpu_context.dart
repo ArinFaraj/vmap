@@ -30,6 +30,10 @@ final class WebGlContext extends GpuContext {
       );
     }
     _gl = gl;
+    (_canvas as web.EventTarget).addEventListener(
+      'webglcontextlost',
+      ((web.Event _) => _tellLost()).toJS,
+    );
     // Enabled before any compile: the browser then compiles and links on
     // threads of its own, and a program's status is read at its first bind.
     _gl.getExtension('KHR_parallel_shader_compile');
@@ -56,6 +60,21 @@ final class WebGlContext extends GpuContext {
       // LOWER_LEFT_EXT keeps the default origin, ZERO_TO_ONE_EXT the range.
       clipControl.clipControlEXT(0x8CA1, 0x935F);
       _clipDepthZeroToOne = true;
+    }
+  }
+
+  /// Whether the browser took the context back, with all that was made in
+  /// it: after a GPU reset, or on a phone to give another page the memory.
+  bool get lost => _gl.isContextLost();
+
+  /// Called when [lost] turns true.
+  final Set<void Function()> _onLost = {};
+
+  void _tellLost() {
+    final told = [..._onLost];
+    _onLost.clear();
+    for (final tell in told) {
+      tell();
     }
   }
 
@@ -661,8 +680,23 @@ final class WebGlContext extends GpuContext {
   }
 }
 
-/// The default graphics context. Lazily initialized.
-final WebGlContext webGlContext = WebGlContext._createDefault();
+/// The default graphics context, made when it is first asked for.
+WebGlContext get webGlContext => _context ??= WebGlContext._createDefault();
+WebGlContext? _context;
+
+/// Puts a context on a canvas of its own in the place of a lost one, and
+/// returns whether there is one to draw with.
+bool _renewContext() {
+  if (_context case final now? when !now.lost) return true;
+  try {
+    final made = WebGlContext._createDefault();
+    if (made.lost) return false;
+    _context = made;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
 /// Blit [texture]'s contents onto the GpuContext's `OffscreenCanvas` and
 /// return it as a `ui.Image` for display in a Flutter widget. Web-only;

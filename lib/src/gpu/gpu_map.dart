@@ -41,12 +41,15 @@ const _bundle = 'packages/vmap/build/shaderbundles/vmap_gpu.shaderbundle';
 /// where Flutter GPU is missing, [create] gives null and the canvas draws.
 class GpuMap extends MapRenderer {
   GpuMap._(bool multisample, this._heap, [this._effects = VmapEffects.auto])
-    : _frames = GpuFrames(multisample: multisample);
+    : _multisample = multisample,
+      _frames = GpuFrames(multisample: multisample);
 
   /// A renderer drawing with [library], its frames counted in [heap].
   @visibleForTesting
   factory GpuMap.withShaders(gpu.ShaderLibrary library, GpuHeap heap) =>
-      GpuMap._(false, heap).._library = library;
+      GpuMap._(false, heap)
+        .._context = gpu.gpuContext
+        .._library = library;
 
   /// A renderer when this device runs Flutter GPU, otherwise null. With
   /// [multisample] false edges are cut at pixel centres, as MapLibre draws
@@ -77,8 +80,9 @@ class GpuMap extends MapRenderer {
   final VmapEffects _effects;
   final SlowGpu _slow = SlowGpu();
 
-  final GpuHeap _heap;
-  final GpuFrames _frames;
+  final bool _multisample;
+  GpuHeap _heap;
+  GpuFrames _frames;
   int _frame = 0;
 
   /// Shows the last frame again every other frame, as a GPU that cannot
@@ -104,20 +108,83 @@ class GpuMap extends MapRenderer {
   @override
   bool get fadesTiles => true;
 
+  /// What [_library] and all else held on the GPU were made in.
+  late gpu.GpuContext _context;
+
   Future<void> _load() async {
+    final context = _context = gpu.gpuContext;
+    gpu.onGpuLost(context, _takenBack);
     try {
-      _library = await gpu.loadShaderLibraryAsync(_bundle);
-      if (_library == null) throw StateError('no shader bundle at $_bundle');
+      final library = await gpu.loadShaderLibraryAsync(_bundle);
+      if (!identical(context, _context) || _disposed) return;
+      if (library == null) throw StateError('no shader bundle at $_bundle');
+      _library = library;
     } catch (e) {
-      _lose(e);
+      if (identical(context, _context)) _lose(e);
     }
   }
 
   @override
-  bool supports(StyleSheet sheet) => _library != null && !_failed;
+  bool supports(StyleSheet sheet) => _library != null && !_off;
 
   @override
-  bool get loading => _library == null && !_failed;
+  bool get loading => !_failed && (_library == null || _lost);
+
+  bool get _off => _failed || _lost;
+
+  bool _disposed = false;
+
+  /// Set from when the browser takes the context back until there is
+  /// another.
+  bool _lost = false;
+
+  /// When the browser took a context back lately. One that keeps doing so
+  /// gets the canvas instead of a map made again and again.
+  final List<Duration> _losses = [];
+  final Stopwatch _clock = Stopwatch()..start();
+  static const _mostLosses = 3, _lossesWithin = Duration(minutes: 1);
+
+  Timer? _renewal;
+  static const _firstRenewal = Duration(milliseconds: 100), _renewals = 7;
+
+  /// Starts over in a new context: every tile is fetched and built again,
+  /// as the GPU's copy was the only one.
+  void _takenBack() {
+    if (_off || _disposed) return;
+    final now = _clock.elapsed;
+    _losses
+      ..removeWhere((at) => now - at > _lossesWithin)
+      ..add(now);
+    if (_losses.length > _mostLosses) {
+      _giveUp(StateError('the browser keeps taking the WebGL context back'));
+      return;
+    }
+    _lost = true;
+    scheduleMicrotask(() {
+      if (_disposed) return;
+      _letGo();
+      _library = null;
+      _heap = GpuHeap();
+      _frames = GpuFrames(multisample: _multisample);
+      _frame = 0;
+      _warm = _shrinking = false;
+      _renew(_renewals, _firstRenewal);
+      onNeedsFrame?.call();
+    });
+  }
+
+  void _renew(int tries, Duration wait) {
+    _renewal = Timer(wait, () {
+      if (gpu.renewGpu()) {
+        _lost = false;
+        _load();
+      } else if (tries > 1) {
+        _renew(tries - 1, wait * 2);
+      } else {
+        _giveUp(StateError('the browser gives no new WebGL context'));
+      }
+    });
+  }
 
   /// Set when the shaders or pipelines could not be made on this device,
   /// so the canvas draws the map.
@@ -126,7 +193,7 @@ class GpuMap extends MapRenderer {
   /// Made on the first frame drawn, never before: on OpenGL ES a pipeline
   /// made before the app has a surface can deadlock (flutter/flutter#193890).
   _Ready? _ready() {
-    if (_failed) return null;
+    if (_off) return null;
     if (_made case final made?) return made;
     final library = _library;
     if (library == null) return null;
@@ -134,7 +201,8 @@ class GpuMap extends MapRenderer {
       final device = GpuDevice(
         GpuPipelines(library),
         _heap,
-        fail: (e) => onFailure?.call(e),
+        fail: (e) =>
+            gpu.isGpuLost(_context) ? _takenBack() : onFailure?.call(e),
       );
       final sdf = SdfTextGpu(device, library, guard: _guard);
       if (kIsWeb) _startPipelines(device, sdf);
@@ -227,17 +295,28 @@ class GpuMap extends MapRenderer {
     }
   }
 
+  /// Starts over where the browser took the context back, and otherwise
+  /// gives the map to the canvas.
+  void _lose(Object error) {
+    if (_off || _disposed) return;
+    if (gpu.isGpuLost(_context)) {
+      _takenBack();
+    } else {
+      _giveUp(error);
+    }
+  }
+
   /// Gives the map to the canvas. A pass held for the frame's text is sent,
   /// as no later GPU frame will send it, and what the GPU held is let go
   /// once the frame, which may still lay its images, ends.
-  void _lose(Object error) {
+  void _giveUp(Object error) {
     _failed = true;
     try {
       _frames.shown.sendText();
     } catch (_) {
       // The same device refusing again; its first refusal is reported.
     }
-    scheduleMicrotask(dispose);
+    scheduleMicrotask(_letGo);
     onFailure?.call(error);
   }
 
@@ -626,7 +705,7 @@ class GpuMap extends MapRenderer {
 
   @override
   bool textIntoMap() {
-    if (_failed) return false;
+    if (_off) return false;
     final sdf = _made?.sdf;
     final pass = _frames.shown.textPass;
     if (sdf == null || !sdf.ready || pass == null) return false;
@@ -636,7 +715,7 @@ class GpuMap extends MapRenderer {
 
   @override
   bool presentUntil(ui.Canvas canvas, int run) {
-    if (_failed) return false;
+    if (_off) return false;
     return _guard(true, () {
       _frames.shown.presentUntil(
         canvas,
@@ -648,10 +727,17 @@ class GpuMap extends MapRenderer {
     });
   }
 
-  /// Lets go of everything it holds on the GPU; called again, it does
-  /// nothing more.
   @override
   void dispose() {
+    _disposed = true;
+    _renewal?.cancel();
+    gpu.onGpuLost(_context, _takenBack, listen: false);
+    _letGo();
+  }
+
+  /// Lets go of everything it holds on the GPU; called again, it does
+  /// nothing more.
+  void _letGo() {
     for (final data in [..._heap.tiles]) {
       data.tile.releaseRenderer();
     }

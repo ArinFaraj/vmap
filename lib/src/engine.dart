@@ -87,7 +87,11 @@ class VmapEngine extends ChangeNotifier {
     if (rendering.renderer == VmapRenderer.gpu && _renderer == null) {
       _gpuFailed(_gpuOff);
     }
-    _renderer?.onFailure = _gpuFailed;
+    _renderer
+      ?..onFailure = _gpuFailed
+      ..onNeedsFrame = () {
+        if (!_disposed) notifyListeners();
+      };
     prepareWorkers(network.workers, workerScript);
     _fontsLoaded = _resources.loadFonts(fonts, shapeInWorkers: !_styleGlyphs);
     _loadStyle();

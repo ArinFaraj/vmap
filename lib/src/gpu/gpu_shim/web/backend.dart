@@ -59,6 +59,10 @@ abstract base class WebBackend {
   void checkPipeline(RenderPipeline pipeline);
 
   void forgetFramebuffers(List<Texture> drop);
+
+  bool isGpuLost(GpuContext context);
+  void onGpuLost(GpuContext context, void Function() lost, bool listen);
+  bool renewGpu();
 }
 
 final WebBackend _backend = createWebGlBackend();
@@ -363,3 +367,20 @@ void forgetFramebuffers({List<Texture> drop = const []}) =>
 /// finished them.
 void submitCounted(CommandBuffer commands, void Function() done) =>
     commands.submit(completionCallback: (_) => done());
+
+/// Whether what was made in [context] is gone: the browser took the context
+/// back, or another has taken its place since.
+bool isGpuLost(GpuContext context) => _backend.isGpuLost(context);
+
+/// Calls [lost] once when the browser takes [context] back, or with
+/// [listen] false no longer does.
+void onGpuLost(
+  GpuContext context,
+  void Function() lost, {
+  bool listen = true,
+}) => _backend.onGpuLost(context, lost, listen);
+
+/// Has [gpuContext] answer a new context where the browser took it back.
+/// Returns whether it is one to draw with. Shaders are loaded again, as is
+/// all else made in the old one.
+bool renewGpu() => _backend.renewGpu();

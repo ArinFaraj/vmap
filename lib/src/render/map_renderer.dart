@@ -202,6 +202,9 @@ abstract class MapRenderer {
   /// the canvas draws instead.
   void Function(Object error)? onFailure;
 
+  /// Told when it needs a frame drawn that nothing else asks for.
+  void Function()? onNeedsFrame;
+
   /// Whether it is still getting ready, its shaders loading. The engine
   /// draws only the background meanwhile, rather than the canvas for a
   /// moment and then this.

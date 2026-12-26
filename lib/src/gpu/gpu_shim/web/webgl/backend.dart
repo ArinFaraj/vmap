@@ -103,6 +103,19 @@ final class _WebGlBackend extends WebBackend {
   void checkPipeline(RenderPipeline pipeline) => pipeline.webGl._ensureLinked();
 
   @override
+  bool isGpuLost(GpuContext context) =>
+      !identical(context, _context) || webGlContext.lost;
+
+  @override
+  void onGpuLost(GpuContext context, void Function() lost, bool listen) {
+    final listeners = (context as WebGlContext)._onLost;
+    listen ? listeners.add(lost) : listeners.remove(lost);
+  }
+
+  @override
+  bool renewGpu() => _renewContext();
+
+  @override
   void forgetFramebuffers(List<Texture> drop) {
     webGlContext._forgetFramebuffers();
     for (final texture in drop) {
