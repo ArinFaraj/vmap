@@ -2,6 +2,7 @@ import 'dart:collection' show MapBase;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import '../style/format.dart';
 import '../style/expr.dart';
 import '../style/sprites.dart';
 import 'text_style.dart';
@@ -216,8 +217,12 @@ class LabelStyle {
     return st.wantedKey = _spriteKey(st, c, symbol);
   }
 
+  static final _image = String.fromCharCode(formatImage);
+
   String _spriteKey(LabelState st, LabelCandidate c, SymbolLayer? symbol) {
     var key = st.vertical ? '${c.spriteKey}|v' : c.spriteKey;
+    // Text with an image in it is laid out by the image's size.
+    if (c.text.contains(_image)) key = '$key|${identityHashCode(sheet)}';
     if (lineShift(c) case (final ax, final ay, final ox, final oy)) {
       key = '$key|$ax,$ay,$ox,$oy';
     }

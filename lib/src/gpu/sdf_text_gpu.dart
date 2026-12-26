@@ -170,6 +170,8 @@ class SdfTextGpu implements SdfText {
     PbfGlyphs glyphs,
     MapView view,
   ) {
+    // A style of labels alone has nothing else to send its sprites.
+    _device.sprites.current();
     _size = size;
     _dpr = devicePixelRatio;
     _glyphs = glyphs;
@@ -761,7 +763,7 @@ class SdfTextGpu implements SdfText {
     ..[9] = linear ? 1 : 0;
 
   @override
-  bool get loading => false;
+  bool get loading => _device.sprites.loading;
 
   /// Where text drawn apart from the map goes on the web, as a page
   /// element of its own; null to lay it on the canvas.
