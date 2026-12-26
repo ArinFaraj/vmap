@@ -80,6 +80,18 @@ class MapGlide {
 
   Duration get duration => Duration(microseconds: (_seconds * 1e6).round());
 
+  /// Whether the map still moves fast enough [after] the release that a
+  /// touch is there to catch it.
+  bool runsAt(Duration after) {
+    final seconds = after.inMicroseconds / 1e6;
+    double left(double speed, double tau) =>
+        speed.abs() * math.exp(-seconds / tau);
+    return left(pan.distance, glideSeconds) > 100 ||
+        left(zoom, _zoomSeconds) > 0.3 ||
+        left(turn, _turnSeconds) > 15 ||
+        left(tilt, _tiltSeconds) > 15;
+  }
+
   /// How far the glide has taken the camera from where it was released, at
   /// [t] of its [duration].
   MapGestureStep at(double t) {

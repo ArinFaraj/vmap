@@ -440,6 +440,33 @@ class MapView {
     );
   }
 
+  /// How many pixels of ground a drag moves for one pixel of the finger, at
+  /// most: nearer the horizon a pixel is worth more than anyone can steer.
+  static const _mostGrip = 30.0;
+
+  /// The point under screen point [sx], [sy] on a plane [height] world
+  /// pixels above the ground at the centre, for a drag that holds it. Close
+  /// to the horizon and above it, where there is no such point, it goes on
+  /// from the last one at an even pace.
+  WorldPoint grip(double sx, double sy, double height) {
+    final dx = sx - _sx, dy = sy - _sy;
+    final rx = dx * _cosR - dy * _sinR, ry = dx * _sinR + dy * _cosR;
+    final d = cameraToCenterDistance;
+    final eyeV = d * _sinP, eyeH = d * _cosP;
+    final above = eyeH - math.min(height, eyeH * 0.8);
+    final nearest = math.sqrt(above * d / _mostGrip);
+    final sinks = eyeH + ry * _sinP;
+    final held = math.max(sinks, nearest);
+    final heldY = _sinP == 0 ? ry : (held - eyeH) / _sinP;
+    final t = above / held;
+    final u = rx * t;
+    final v =
+        eyeV +
+        (heldY * _cosP - eyeV) * t +
+        (ry - heldY) * above * d / (held * held);
+    return (x: _cx + _cosB * u - _sinB * v, y: _cy + _sinB * u + _cosB * v);
+  }
+
   /// [unproject] for an offset from the screen's centre in the unrolled
   /// picture.
   WorldPoint? _unprojectUnrolled(double rx, double ry) {
