@@ -244,6 +244,22 @@ void main() {
     },
   );
 
+  test('progress writes one uniform block a frame', skip: gpuSkip, () async {
+    final map = await _Map.open();
+    final route = VmapRoute(
+      path: [for (var i = 0; i < 2000; i++) map.at(1900 + i / 10, 2048)],
+      look: _look,
+    );
+    final view = map.view();
+    await map.paint(view, [route]);
+    final host = route.device.host;
+    route.progress = route.length / 2;
+    await map.paint(view, [route], frames: 1);
+    final written = host.written;
+    await map.paint(view, const [], frames: 1);
+    expect(written - host.written, 288);
+  });
+
   test(
     'a see-through route is as strong at its corners',
     skip: gpuSkip,
