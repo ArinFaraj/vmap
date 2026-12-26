@@ -18,6 +18,7 @@ import '../tiles/tile_id.dart';
 import '../camera/view.dart';
 import 'image_warp.dart';
 import 'raster_dem.dart';
+import 'shade_light.dart';
 
 class RasterTile {
   ui.Image? image;
@@ -72,10 +73,18 @@ class RasterTile {
   bool shading = false;
   bool shadeAgain = false;
 
-  /// The slopes a tile of heights was shaded from, kept where it may be lit
-  /// from another side, and the bearing [image] is lit for.
+  /// Whether [image] holds the slopes of a tile of heights, to be lit as it
+  /// is drawn, and the latitudes of the tile's top and bottom.
+  bool sloped = false;
+  double north = 0, south = 0;
+
+  /// The slopes [image] was shaded from where no shader lights them, kept to
+  /// shade it again, and the light it was last shaded with.
   Uint8List? slopes;
-  double litFor = 0;
+  ShadeLight? lit;
+
+  /// The last of its layer's lights that [lit] was found to be the same as.
+  int litAsOf = -1;
 }
 
 /// Makes [drawings] those of [layers], in order: restyled when [keep],
@@ -327,6 +336,7 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
           filter: layerPaint.colorFilter,
           smooth: !layer.nearestAt(context),
           meanwhile: null,
+          shade: null,
         ));
       }
       return;
@@ -691,7 +701,7 @@ abstract class TileDrawing<L extends TiledRasterLayer>
         meanwhile = (before, source);
       }
     }
-    drawn.add((
+    final piece = (
       image: image,
       source: source,
       target: target,
@@ -699,11 +709,24 @@ abstract class TileDrawing<L extends TiledRasterLayer>
       filter: layerPaint.colorFilter,
       smooth: layerPaint.filterQuality != ui.FilterQuality.none,
       meanwhile: meanwhile,
-    ));
-    if (drape) return;
+      shade: from == null ? null : shadeOver(from, image, source),
+    );
+    drawn.add(piece);
+    if (!drape) lay(canvas, piece);
+  }
+
+  /// How [source] of [image], which [tile] shows, is lit as it is drawn; null
+  /// for a picture drawn as it is.
+  @protected
+  PieceShade? shadeOver(RasterTile tile, ui.Image image, ui.Rect source) =>
+      null;
+
+  /// Draws [piece] on [canvas].
+  @protected
+  void lay(ui.Canvas canvas, RasterPiece piece) {
     final color = layerPaint.color;
-    layerPaint.color = color.withValues(alpha: opacity);
-    canvas.drawImageRect(image, source, target, layerPaint);
+    layerPaint.color = color.withValues(alpha: piece.opacity);
+    canvas.drawImageRect(piece.image, piece.source, piece.target, layerPaint);
     layerPaint.color = color;
   }
 
@@ -997,6 +1020,15 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     }
   }
 
+  /// Lets go of every tile, to be read again.
+  @protected
+  void forgetTiles() {
+    for (final t in heldTiles.values) {
+      t.image?.dispose();
+    }
+    heldTiles.clear();
+  }
+
   @override
   void hidden() {
     frameNumber++;
@@ -1021,10 +1053,7 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     super.close();
     _retry.stop();
     tileStore?.close();
-    for (final t in heldTiles.values) {
-      t.image?.dispose();
-    }
-    heldTiles.clear();
+    forgetTiles();
   }
 }
 

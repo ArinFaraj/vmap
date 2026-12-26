@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import '../raster/shade_light.dart' show PieceShade;
 import '../style/expr.dart';
 import '../labels/sdf_text.dart';
 import '../style/sprites.dart';
@@ -17,7 +18,8 @@ import 'zoom_history.dart';
 /// laid on [target], in pixels from the canvas origin, at [opacity] through
 /// [filter], smoothed unless the layer asks for its nearest pixels. A GPU
 /// that has no texture of [image] yet draws [meanwhile] in its place: the
-/// image it replaced, or the tile standing in for it.
+/// image it replaced, or the tile standing in for it. With a [shade], [image]
+/// holds a hillshade tile's slopes, to be lit as they are drawn.
 typedef RasterPiece = ({
   ui.Image image,
   ui.Rect source,
@@ -26,6 +28,7 @@ typedef RasterPiece = ({
   ui.ColorFilter? filter,
   bool smooth,
   (ui.Image, ui.Rect)? meanwhile,
+  PieceShade? shade,
 });
 
 /// Raster images the GPU has a texture of.

@@ -3,21 +3,26 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import '../camera/mercator.dart';
 import '../camera/view.dart';
 import '../platform.dart';
+import '../render/map_renderer.dart' show RasterPiece;
 import '../style/expr.dart';
 import '../style/raster_style.dart';
 import '../terrain/dem_tile.dart';
 import '../tiles/recent_peak.dart';
 import '../tiles/tile_id.dart';
 import 'raster.dart';
+import 'shade_light.dart';
+import 'slope_shader.dart';
 
-/// Tiles of heights, shaded as light falling on the ground. Each tile is
-/// shaded again as the tiles around it arrive, so its edges blend, and,
-/// where the light turns with the screen, once the map stops turning.
+/// Tiles of heights, shaded as light falling on the ground. Where the light
+/// turns with the screen a tile is kept as its slopes, which a shader lights
+/// in every frame. Where it stays, or no shader can light it, a tile is a
+/// picture shaded once, and again when its light changes. Each is worked out
+/// again as the tiles around it arrive, so its edges blend.
 final class ShadedTiles extends TileDrawing<HillshadeLayer> {
   ShadedTiles(
     super.layer, {
@@ -25,7 +30,9 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     required super.onLoaded,
     required super.onError,
     required super.rest,
-  });
+  }) {
+    if (layer.relief.turnsWithScreen) unawaited(SlopeShader.load());
+  }
 
   /// See-through shading would be twice as dark where tiles lap, so the
   /// tiles share their edges exactly, drawn without anti-aliasing so every
@@ -49,18 +56,61 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     ..isAntiAlias = false
     ..colorFilter = null;
 
-  /// How long the map has to hold its bearing before its tiles are lit from
-  /// the new side.
+  /// How long the map has to hold its bearing before pictures already drawn,
+  /// tiles' own or raised ground's, are lit from the new side.
   static const _still = Duration(milliseconds: 120);
 
   /// How many tiles are lit again at once.
   static const _lanes = 4;
 
-  /// The bearing tiles are lit for, in degrees, and the last frame's.
+  /// The bearing the ground is lit for, in degrees, and the last frame's.
   double _litFor = 0;
   double? _bearing;
   Timer? _settling;
   bool _relighting = false;
+
+  /// What the light on pictures comes from but for their place, and how many
+  /// times that changed, so that a still light is not weighed every frame.
+  (ReliefPaint, double)? _changing;
+  int _lightNumber = 0;
+
+  /// This frame's light, for the shader, the same one while it shines the
+  /// same, and the frame's time.
+  ShadeLight? _light;
+  double _nowMs = 0;
+
+  final _painter = SlopePainter();
+
+  /// Whether tiles are lit by the shader as they are drawn. It holds from
+  /// before the first tile is worked out until the style changes.
+  bool get _byShader => SlopeShader.ready && layer.relief.suitsShader;
+
+  @override
+  void restyle(RasterLayer next) {
+    final before = _byShader;
+    super.restyle(next);
+    if (_byShader != before) forgetTiles();
+  }
+
+  @override
+  PieceShade? shadeOver(RasterTile tile, ui.Image image, ui.Rect source) {
+    if (!tile.sloped) return null;
+    final perRow = (tile.south - tile.north) / (image.height - 2 * ringCells);
+    return (
+      light: _light!,
+      north: tile.north + perRow * (source.top - ringCells),
+      south: tile.north + perRow * (source.bottom - ringCells),
+    );
+  }
+
+  @override
+  void lay(ui.Canvas canvas, RasterPiece piece) {
+    if (piece.shade case final shade?) {
+      _painter.draw(canvas, piece, shade);
+    } else {
+      super.lay(canvas, piece);
+    }
+  }
 
   @override
   void draw(
@@ -72,10 +122,25 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     MapView view, {
     required bool drape,
   }) {
-    if (layer.relief.turnsWithScreen) _follow(view.bearing);
+    final relief = layer.relief, byShader = _byShader;
+    if (relief.turnsWithScreen) {
+      _follow(view.bearing, atOnce: byShader && !drape);
+    }
+    if (byShader) {
+      final light = _lightOf(relief, context, _litFor);
+      if (!(_light?.shadesAs(light) ?? false)) _light = light;
+      _painter.begin();
+    } else if (_changing != (relief, _litFor)) {
+      _changing = (relief, _litFor);
+      _lightNumber++;
+    }
+    _nowMs = context.nowMs;
     super.draw(canvas, context, zoom, origin, size, view, drape: drape);
     if (urlTemplate == null) return;
-    if (_settling == null && _unlit().isNotEmpty) unawaited(_relight());
+    if (!byShader) {
+      if (_settling == null) _catchUp();
+      _dropSlopes();
+    }
     if (_settling != null || _relighting) waiting++;
   }
 
@@ -107,11 +172,15 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     }
   }
 
-  void _follow(double bearing) {
-    if (bearing == _bearing) return;
-    if (_bearing == null) {
+  /// Lights the ground for [bearing]: [atOnce] where each frame lights it
+  /// anew, else once the map stops turning. A slot of raised ground is drawn
+  /// again with all that lies in it, too dear for every slot in every frame.
+  void _follow(double bearing, {required bool atOnce}) {
+    if (atOnce || _bearing == null) {
+      _settling?.cancel();
+      _settling = null;
       _litFor = bearing;
-    } else {
+    } else if (bearing != _bearing) {
       _settling?.cancel();
       _settling = bearing == _litFor
           ? null
@@ -124,36 +193,84 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     _bearing = bearing;
   }
 
-  /// The tiles of the last frame lit for another bearing than [_litFor],
-  /// those being shaded left out.
-  List<(int, RasterTile)> _unlit() => [
-    if (layer.relief.turnsWithScreen)
-      for (final MapEntry(:key, value: tile) in heldTiles.entries)
-        if (tile.usedFrame == frameNumber &&
-            tile.slopes != null &&
-            tile.litFor != _litFor &&
-            !tile.shading)
-          (key, tile),
-  ];
+  /// The light over tile row [y] at zoom [z] that a picture is shaded with.
+  ShadeLight _lightOver(int z, int y) => _lightOf(
+    layer.relief,
+    EvalContext()
+      ..zoom = z.toDouble()
+      ..nowMs = _nowMs,
+    _litFor,
+    north: latitudeAt(y / (1 << z)),
+    south: latitudeAt((y + 1) / (1 << z)),
+  );
 
-  /// Lights the tiles in view for [_litFor], and shows them all at once, so
-  /// no two beside each other are lit from different sides for long.
-  Future<void> _relight() async {
+  /// The pictures of the last frame shaded with another light than now falls
+  /// on them, those being shaded left out.
+  List<(RasterTile, int, ShadeLight)> _unlit() {
+    final out = <(RasterTile, int, ShadeLight)>[];
+    for (final MapEntry(:key, value: tile) in heldTiles.entries) {
+      final lit = tile.lit;
+      if (lit == null ||
+          tile.litAsOf == _lightNumber ||
+          tile.usedFrame != frameNumber ||
+          tile.shading) {
+        continue;
+      }
+      final id = tileIdOf(key);
+      final light = _lightOver(id.z, id.y);
+      if (light.shadesAs(lit)) {
+        tile.litAsOf = _lightNumber;
+      } else {
+        out.add((tile, key, light));
+      }
+    }
+    return out;
+  }
+
+  /// Has the pictures in view that are lit wrong shaded again, those whose
+  /// slopes are gone from their heights, read once more.
+  void _catchUp() {
+    final again = <(RasterTile, int, ShadeLight)>[];
+    for (final (tile, key, light) in _unlit()) {
+      if (tile.slopes != null) {
+        again.add((tile, key, light));
+        continue;
+      }
+      final id = tileIdOf(key);
+      unawaited(loadTile(tile, id.z, id.x, id.y));
+      if (tile.loading) waiting++;
+    }
+    if (again.isNotEmpty) unawaited(_relight(again));
+  }
+
+  /// Lets go of the slopes of tiles out of view for a while: they are half as
+  /// large as the pictures, and few tiles are ever shaded again.
+  void _dropSlopes() {
+    for (final tile in heldTiles.values) {
+      if (frameNumber - tile.usedFrame > slopesKept) tile.slopes = null;
+    }
+  }
+
+  /// How many frames a tile keeps its slopes out of view.
+  @visibleForTesting
+  static const slopesKept = 60;
+
+  /// Shades the pictures in view with the light now on them, and shows them
+  /// all at once, so no two beside each other are lit from different sides
+  /// for long.
+  Future<void> _relight(List<(RasterTile, int, ShadeLight)> tiles) async {
     if (_relighting) return;
     _relighting = true;
-    final relief = layer.relief, bearing = _litFor;
-    final tiles = _unlit();
     final lit = <(int, RasterTile, Uint8List, ui.Image)>[];
     try {
       final left = tiles.iterator;
       Future<void> lane() async {
         while (!closed && left.moveNext()) {
-          final (key, tile) = left.current;
-          final slopes = tile.slopes!;
-          final id = tileIdOf(key);
-          final light = _lightOver(relief, id.z, id.y, bearing);
-          tile.litFor = bearing;
-          final (:image, slopes: _) = await _shade(
+          final (tile, key, light) = left.current;
+          final slopes = tile.slopes;
+          if (slopes == null) continue;
+          tile.lit = light;
+          final (:image, slopes: _) = await _render(
             ShadeInput.slopes(slopes, tile.width, tile.height),
             light,
           );
@@ -170,7 +287,7 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
         // Shaded again meanwhile with a tile beside it that arrived.
         if (closed ||
             !identical(heldTiles[key], tile) ||
-            !identical(tile.slopes, slopes)) {
+            !identical(tile.slopes ?? slopes, slopes)) {
           image.dispose();
         } else {
           tile.replaceImage(image);
@@ -201,6 +318,7 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
       ..height = image.height
       ..edges = _edgesOf(data.buffer.asUint8List(), image.width, image.height);
     image.dispose();
+    if (layer.relief.turnsWithScreen) await SlopeShader.load();
     await _reshade(tile, z, x, y);
     for (final (dx, dy) in _around) {
       final beside = _beside(z, x + dx, y + dy);
@@ -251,7 +369,7 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     ];
   }
 
-  /// Shades [tile] with what is known of the tiles around it, and again
+  /// Works [tile] out with what is known of the tiles around it, and again
   /// when one of them arrived meanwhile.
   Future<void> _reshade(RasterTile tile, int z, int x, int y) async {
     if (tile.shading) {
@@ -262,7 +380,6 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     try {
       do {
         tile.shadeAgain = false;
-        final relief = layer.relief;
         final pixels = tile.pixels;
         if (pixels == null) return;
         final n = 1 << z;
@@ -284,17 +401,18 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
               return edges[i ^ 1];
             }(),
         ];
-        final bearing = relief.turnsWithScreen ? _litFor : 0.0;
-        final (:image, :slopes) = await _shade(
+        final byShader = _byShader;
+        final light = _lightOver(z, y);
+        final (:image, :slopes) = await _render(
           ShadeInput.heights(
             pixels,
             tile.width,
             tile.height,
-            terrarium: relief.terrarium,
+            zoom: z,
+            terrarium: layer.relief.terrarium,
             sides: sides,
-            keepSlopes: relief.turnsWithScreen,
           ),
-          _lightOver(relief, z, y, bearing),
+          byShader ? null : light,
         );
         if (closed || !identical(_beside(z, x, y), tile)) {
           image.dispose();
@@ -302,8 +420,11 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
         }
         tile
           ..replaceImage(image)
+          ..sloped = byShader
+          ..north = light.north
+          ..south = light.south
           ..slopes = slopes
-          ..litFor = bearing;
+          ..lit = byShader ? null : light;
         if (complete && !tile.shadeAgain) tile.pixels = null;
         onLoaded();
       } while (tile.shadeAgain);
@@ -312,38 +433,31 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     }
   }
 
-  /// The light [relief] throws over row [y] of tiles at zoom [z], of a map
-  /// turned to [bearing].
-  static ShadeLight _lightOver(
+  /// The light [relief] throws on a map turned to [bearing], its paint read
+  /// in [context], on ground from latitude [north] to [south].
+  static ShadeLight _lightOf(
     ReliefPaint relief,
-    int z,
-    int y,
-    double bearing,
-  ) {
-    final context = EvalContext()..zoom = z.toDouble();
+    EvalContext context,
+    double bearing, {
+    double north = 0,
+    double south = 0,
+  }) {
     List<double> premultiplied(Object? colour, Rgba fallback) {
       final c = Rgba.of(colour) ?? fallback;
       return [c.r * c.a, c.g * c.a, c.b * c.a, c.a];
     }
 
-    final count = [
-      relief.directions.length,
-      relief.altitudes.length,
-      relief.shadows.length,
-      relief.highlights.length,
-    ].reduce(math.max);
+    final turned = relief.turnsWithScreen ? bearing : 0.0;
     T at<T>(List<T> values, int i) => values[math.min(i, values.length - 1)];
-    final n = 1 << z;
     return ShadeLight(
       method: ShadeLight.methods.indexOf(relief.method).clamp(0, 4),
       intensity: (asNumber(relief.exaggeration(context)) ?? 0.5).toDouble(),
-      zoom: z,
-      north: latitudeAt(y / n),
-      south: latitudeAt((y + 1) / n),
+      north: north,
+      south: south,
       accent: premultiplied(relief.accent?.call(context), Rgba.black),
       lights: [
-        for (var i = 0; i < count; i++) ...[
-          (at(relief.directions, i) + bearing) * math.pi / 180,
+        for (var i = 0; i < relief.lights; i++) ...[
+          (at(relief.directions, i) + turned) * math.pi / 180,
           at(relief.altitudes, i) * math.pi / 180,
           ...premultiplied(at(relief.shadows, i)(context), Rgba.black),
           ...premultiplied(at(relief.highlights, i)(context), Rgba.black),
@@ -352,31 +466,48 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     );
   }
 
-  /// Turns a tile of heights, or its slopes, into a picture of shadow and
-  /// highlight, one cell larger on every side than the tile.
-  static Future<({ui.Image image, Uint8List? slopes})> _shade(
+  /// Turns a tile of heights, or its slopes, into a picture one cell larger
+  /// on every side than the tile: of shadow and highlight under [light], with
+  /// the slopes it was made from, or of the slopes themselves without one.
+  static Future<({ui.Image image, Uint8List? slopes})> _render(
     ShadeInput input,
-    ShadeLight light,
+    ShadeLight? light,
   ) async {
     final width = input.width + 2, height = input.height + 2;
     if (kIsWeb) {
-      final (raster, slopes) = await ShadeWorker.instance.shade(input, light);
+      final (raster, slopes) = await ShadeWorker.instance.render(input, light);
       return (
         image: await imageFromRaster(raster, width, height, readable: true),
         slopes: slopes,
       );
     }
-    final (shaded, slopes) = await _shadeAside(input, light);
+    final (picture, slopes) = await _renderAside(input, light);
     return (
-      image: await imageFromRgba(shaded, width, height, readable: true),
+      image: await imageFromRgba(picture, width, height, readable: true),
       slopes: slopes,
     );
   }
 
-  static Future<(Uint8List, Uint8List?)> _shadeAside(
+  static Future<(Uint8List, Uint8List?)> _renderAside(
     ShadeInput input,
-    ShadeLight light,
-  ) => runAside(() => input.shade(light));
+    ShadeLight? light,
+  ) => runAside(() => input.render(light));
+}
+
+extension on ReliefPaint {
+  /// How many lights shine: only one method takes more than one.
+  int get lights => method != 'multidirectional'
+      ? 1
+      : [
+          directions.length,
+          altitudes.length,
+          shadows.length,
+          highlights.length,
+        ].reduce(math.max);
+
+  /// Light that stays on the ground is not worked out anew in every frame:
+  /// a picture of it costs the GPU next to nothing to draw.
+  bool get suitsShader => turnsWithScreen && lights <= ShadeLight.mostInShader;
 }
 
 /// What a tile is shaded from: its heights and those along the tiles
@@ -386,48 +517,37 @@ class ShadeInput {
     this.cells,
     this.width,
     this.height, {
+    required this.zoom,
     required this.terrarium,
     this.sides = const [null, null, null, null],
-    this.keepSlopes = false,
   }) : sloped = false;
 
   ShadeInput.slopes(this.cells, this.width, this.height)
     : sloped = true,
+      zoom = 0,
       terrarium = false,
-      sides = const [null, null, null, null],
-      keepSlopes = false;
-
-  ShadeInput._(
-    this.cells,
-    this.width,
-    this.height,
-    this.terrarium,
-    this.sides,
-    this.keepSlopes,
-    this.sloped,
-  );
+      sides = const [null, null, null, null];
 
   /// Four bytes of height a cell, or as [slopesOf] gives them.
   final Uint8List cells;
   final int width, height;
+
+  /// The tile's zoom, which its heights are steepened for.
+  final int zoom;
   final bool terrarium;
   final List<Uint8List?> sides;
-
-  /// Whether [shade] gives the slopes too.
-  final bool keepSlopes;
 
   /// Whether [cells] are slopes.
   final bool sloped;
 
-  /// The tile's picture, and its slopes when they are to be kept.
-  (Uint8List, Uint8List?) shade(ShadeLight light) {
+  /// The tile's picture under [light], and its slopes when they are new; or
+  /// with no light a picture of the slopes alone.
+  (Uint8List, Uint8List?) render(ShadeLight? light) {
     final slopes = sloped
         ? cells
-        : slopesOf(cells, width, height, terrarium, light.zoom, sides: sides);
-    return (
-      shadeSlopes(slopes, width, height, light),
-      keepSlopes ? slopes : null,
-    );
+        : slopesOf(cells, width, height, terrarium, zoom, sides: sides);
+    if (light == null) return (pictureOfSlopes(slopes), null);
+    return (shadeSlopes(slopes, width, height, light), sloped ? null : slopes);
   }
 }
 
@@ -461,9 +581,9 @@ class ShadeWorker {
   final Map<int, Completer<(Object, Uint8List?)>> _waiting = {};
   int _next = 0;
 
-  /// [input] shaded as [ShadeInput.shade] does, its picture ready for
+  /// What [ShadeInput.render] makes of [input], its picture ready for
   /// [imageFromRaster].
-  Future<(Object, Uint8List?)> shade(ShadeInput input, ShadeLight light) {
+  Future<(Object, Uint8List?)> render(ShadeInput input, ShadeLight? light) {
     final id = _next++;
     final done = _waiting[id] = Completer<(Object, Uint8List?)>();
     final message = <Object?>[
@@ -471,17 +591,18 @@ class ShadeWorker {
       input.cells,
       input.width,
       input.height,
+      input.zoom,
       input.terrarium ? 1 : 0,
-      light.method,
-      light.intensity,
-      light.zoom,
-      light.north,
-      light.south,
-      Float64List.fromList(light.accent),
-      Float64List.fromList(light.lights),
-      ...input.sides,
-      input.keepSlopes ? 1 : 0,
       input.sloped ? 1 : 0,
+      ...input.sides,
+      if (light != null) ...[
+        light.method,
+        light.intensity,
+        light.north,
+        light.south,
+        Float64List.fromList(light.accent),
+        Float64List.fromList(light.lights),
+      ],
     ];
     final worker = _worker;
     if (worker == null) {
@@ -506,28 +627,31 @@ Future<void> shadeWorkerMain(
 ) async {
   await for (final request in inbox) {
     final m = request! as List<Object?>;
+    final cells = m[1]! as Uint8List;
     final width = m[2]! as int, height = m[3]! as int;
-    final (shaded, slopes) =
-        ShadeInput._(
-          m[1]! as Uint8List,
-          width,
-          height,
-          m[4] == 1,
-          [for (var i = 12; i < 16; i++) m[i] as Uint8List?],
-          m[16] == 1,
-          m[17] == 1,
-        ).shade(
-          ShadeLight(
-            method: m[5]! as int,
-            intensity: (m[6]! as num).toDouble(),
-            zoom: m[7]! as int,
-            north: (m[8]! as num).toDouble(),
-            south: (m[9]! as num).toDouble(),
-            accent: m[10]! as Float64List,
-            lights: m[11]! as Float64List,
-          ),
-        );
-    send([m[0], await rasterForPage(shaded, width + 2, height + 2), slopes]);
+    final input = m[6] == 1
+        ? ShadeInput.slopes(cells, width, height)
+        : ShadeInput.heights(
+            cells,
+            width,
+            height,
+            zoom: m[4]! as int,
+            terrarium: m[5] == 1,
+            sides: [for (var i = 7; i < 11; i++) m[i] as Uint8List?],
+          );
+    final (picture, slopes) = input.render(
+      m.length == 11
+          ? null
+          : ShadeLight(
+              method: m[11]! as int,
+              intensity: (m[12]! as num).toDouble(),
+              north: (m[13]! as num).toDouble(),
+              south: (m[14]! as num).toDouble(),
+              accent: m[15]! as Float64List,
+              lights: m[16]! as Float64List,
+            ),
+    );
+    send([m[0], await rasterForPage(picture, width + 2, height + 2), slopes]);
   }
 }
 
@@ -636,17 +760,18 @@ Uint8List colorHeights(
   return out;
 }
 
-/// Shades a grid of heights as [light] says, the way MapLibre's hillshade
+/// Shades a grid of heights, a tile at zoom [z], as [light] says, the way MapLibre's hillshade
 /// shaders do, into premultiplied RGBA that is clear on flat ground.
 Uint8List shadeHeights(
   Uint8List pixels,
   int width,
   int height,
   bool terrarium,
+  int z,
   ShadeLight light, {
   List<Uint8List?> sides = const [null, null, null, null],
 }) => shadeSlopes(
-  slopesOf(pixels, width, height, terrarium, light.zoom, sides: sides),
+  slopesOf(pixels, width, height, terrarium, z, sides: sides),
   width,
   height,
   light,
@@ -737,6 +862,19 @@ Uint8List slopesOf(
   return out;
 }
 
+/// The [slopes] of a tile as the red and green of an opaque picture, for the
+/// shader to read.
+Uint8List pictureOfSlopes(Uint8List slopes) {
+  final out = Uint8List(slopes.length * 2);
+  for (var from = 0, o = 0; from < slopes.length; from += 2, o += 4) {
+    out
+      ..[o] = slopes[from]
+      ..[o + 1] = slopes[from + 1]
+      ..[o + 3] = 255;
+  }
+  return out;
+}
+
 /// Shades the [slopes] of a tile [width] by [height] cells, as [slopesOf]
 /// gives them, into premultiplied RGBA of as many cells.
 Uint8List shadeSlopes(
@@ -763,140 +901,6 @@ Uint8List shadeSlopes(
     }
   }
   return out;
-}
-
-/// What a hillshade layer lights its ground with, as MapLibre's hillshade
-/// shader takes it: plain values, so a tile is shaded off the UI isolate.
-class ShadeLight {
-  ShadeLight({
-    required this.method,
-    required this.intensity,
-    required this.zoom,
-    required this.north,
-    required this.south,
-    required this.accent,
-    required this.lights,
-  });
-
-  static const methods = [
-    'standard',
-    'combined',
-    'igor',
-    'multidirectional',
-    'basic',
-  ];
-
-  /// An index into [methods].
-  final int method;
-
-  /// `hillshade-exaggeration`.
-  final double intensity;
-
-  /// The tile's zoom, and the latitudes of its top and bottom edges.
-  final int zoom;
-  final double north, south;
-
-  /// The standard method's accent colour, premultiplied.
-  final List<double> accent;
-
-  /// Per light: its direction and altitude in radians, then its shadow and
-  /// highlight colours, premultiplied.
-  final List<double> lights;
-
-  int get _count => lights.length ~/ 10;
-
-  static double _mod(double x, double y) => x - y * (x / y).floorToDouble();
-
-  static double _aspect(double dx, double dy) =>
-      dx != 0 ? math.atan2(dy, -dx) : math.pi / 2 * (dy > 0 ? 1 : -1);
-
-  void _mixInto(List<double> out, int light, int at, double by) {
-    for (var k = 0; k < 4; k++) {
-      out[k] += lights[light * 10 + at + k] * by;
-    }
-  }
-
-  /// The colour, premultiplied, of ground sloping [dx] east and [dy] south
-  /// per unit, into [out].
-  void shade(double dx, double dy, List<double> out) {
-    out.fillRange(0, 4, 0);
-    switch (method) {
-      case 1:
-        final (sx, sy) = (dx * intensity * 2, dy * intensity * 2);
-        final cang = math
-            .acos(_lit(0, sx, sy).clamp(-1.0, 1.0))
-            .clamp(0.0, math.pi / 2);
-        final steep =
-            math.atan(math.sqrt(sx * sx + sy * sy)) * 4 / math.pi / math.pi;
-        _mixInto(out, 0, 2, cang * steep);
-        _mixInto(out, 0, 6, (math.pi / 2 - cang) * steep);
-      case 2:
-        final (sx, sy) = (dx * intensity * 2, dy * intensity * 2);
-        final aspect = _aspect(sx, sy);
-        final azimuth = lights[0] + math.pi;
-        final slope = math.atan(math.sqrt(sx * sx + sy * sy)) * 2 / math.pi;
-        final facing =
-            1 - (_mod((aspect + azimuth) / math.pi + 0.5, 2) - 1).abs();
-        _mixInto(out, 0, 2, slope * facing);
-        _mixInto(out, 0, 6, slope * (1 - facing));
-      case 3:
-        final (sx, sy) = (dx * intensity * 2, dy * intensity * 2);
-        for (var l = 0; l < _count; l++) {
-          final shade = _lit(l, sx, sy, multi: true).clamp(0.0, 1.0);
-          if (shade > 0.5) {
-            _mixInto(out, l, 6, (2 * shade - 1) / _count);
-          } else {
-            _mixInto(out, l, 2, (1 - 2 * shade) / _count);
-          }
-        }
-      case 4:
-        final (sx, sy) = (dx * intensity * 2, dy * intensity * 2);
-        final shade = _lit(0, sx, sy).clamp(0.0, 1.0);
-        if (shade > 0.5) {
-          _mixInto(out, 0, 6, 2 * shade - 1);
-        } else {
-          _mixInto(out, 0, 2, 1 - 2 * shade);
-        }
-      default:
-        _standard(dx, dy, out);
-    }
-  }
-
-  /// How squarely light [l] falls on ground sloping [sx], [sy].
-  double _lit(int l, double sx, double sy, {bool multi = false}) {
-    final azimuth = lights[l * 10] + (multi ? 0 : math.pi);
-    final altitude = lights[l * 10 + 1];
-    final cosAz = multi ? -math.cos(azimuth) : math.cos(azimuth);
-    final sinAz = multi ? -math.sin(azimuth) : math.sin(azimuth);
-    final cosAlt = math.cos(altitude), sinAlt = math.sin(altitude);
-    return (sinAlt - (sy * cosAz * cosAlt - sx * sinAz * cosAlt)) /
-        math.sqrt(1 + sx * sx + sy * sy);
-  }
-
-  /// MapLibre's own method: an accent by steepness under a shadow or
-  /// highlight by which way the ground faces.
-  void _standard(double dx, double dy, List<double> out) {
-    final azimuth = lights[0] + math.pi;
-    final slope = math.atan(0.625 * math.sqrt(dx * dx + dy * dy));
-    final aspect = _aspect(dx, dy);
-    final base = 1.875 - intensity * 1.75;
-    const most = math.pi / 2;
-    final scaled = intensity != 0.5
-        ? (math.pow(base, slope) - 1) / (math.pow(base, most) - 1) * most
-        : slope;
-    final strength = (intensity * 2).clamp(0.0, 1.0);
-    final accentShare = (1 - math.cos(scaled)) * strength;
-    final facing = (_mod((aspect + azimuth) / math.pi + 0.5, 2) - 1).abs();
-    final shadeShare = math.sin(scaled) * strength;
-    final shadeAlpha =
-        (lights[5] + (lights[9] - lights[5]) * facing) * shadeShare;
-    for (var k = 0; k < 4; k++) {
-      final shade =
-          (lights[2 + k] + (lights[6 + k] - lights[2 + k]) * facing) *
-          shadeShare;
-      out[k] = accent[k] * accentShare * (1 - shadeAlpha) + shade;
-    }
-  }
 }
 
 /// The heights of a `terrain` source: the tiles a view asks for, decoded
