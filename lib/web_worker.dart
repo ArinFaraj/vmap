@@ -16,7 +16,7 @@ import 'src/raster/raster_dem.dart' show ShadeWorker, shadeWorkerMain;
 import 'src/text/glyphs/glyph_worker.dart'
     show GlyphRasterWorker, glyphWorkerMain;
 import 'src/tiles/ahead.dart';
-import 'src/tiles/worker.dart' show tileWorkerMain;
+import 'src/tiles/tile_worker.dart' show tileWorkerMain;
 
 /// Builds tiles, draws label glyphs or shades heights for the page that
 /// started this worker, as the first message it is sent asks.

@@ -118,9 +118,7 @@ void main() {
   List<Object?> setup(Map<String, Object?> style) => WorkerSetup(
     template: '',
     config: const VmapNetworkOptions(),
-    style: style,
-    nameKeys: null,
-    zoomOffset: 0,
+    look: TileLook(style: style),
     source: 0,
     gpu: true,
   ).toWire();
