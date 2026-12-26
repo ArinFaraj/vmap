@@ -58,14 +58,20 @@ class Drawing {
     if (_count == 0) return;
     BufferView block(List<double> numbers) =>
         frame.uniform(ByteData.sublistView(Float32List.fromList(numbers)));
-    final (sun, sky, ground) = lightOf(frame);
+    final sun = frame.sunLight, sky = frame.skyLight;
     _places = frame.uniform(standing.bytes);
+    // The built in styles light the lowest floors by night: so are models.
+    final night = (1 - _bright(sky) / 0.1).clamp(0.0, 1.0);
     _scene = block([
       ...sun.storage,
       0,
       ...sky.storage,
       0,
-      ...ground.storage,
+      ...frame.groundLight.storage,
+      0,
+      0.19 * night,
+      0.10 * night,
+      0.045 * night,
       0,
     ]);
     for (final part in _parts) {
@@ -84,16 +90,6 @@ class Drawing {
 
   static double _bright(Vector3 light) =>
       light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722;
-
-  /// The linear light of the sun, the sky and the ground: the style's light as
-  /// it falls on a white building.
-  static (Vector3, Vector3, Vector3) lightOf(VmapCustomFrame frame) {
-    double linear(double part) => math.pow(part, 2.2).toDouble();
-    final color = frame.sunColor;
-    final full = Vector3(linear(color.r), linear(color.g), linear(color.b));
-    final shade = full * linear(1 - frame.sunIntensity);
-    return (full - shade, shade, shade);
-  }
 
   void draw(RenderPass pass, {required bool shadows}) {
     if (_count == 0) return;
@@ -309,6 +305,7 @@ class _Pipelines {
       VertexAttribute(name: name, format: format, offsetInBytes: offset),
   ];
 
+  static const _lift = ('lift', VertexFormat.float32x3, 116);
   static const _position = ('position', VertexFormat.float32x3, 0);
 
   late final Shader _modelVertex = _shader('ModelVertex'),
@@ -331,6 +328,7 @@ class _Pipelines {
         _each(const [
           ('eye', VertexFormat.float32x3, 88),
           ('tint', VertexFormat.float32x4, 100),
+          _lift,
         ]),
       ],
     ),
@@ -371,7 +369,7 @@ class _Pipelines {
             VertexAttribute(name: 'corner', format: VertexFormat.float32x2),
           ],
         ),
-        _each(const [('lift', VertexFormat.float32x2, 116)]),
+        _each(const [_lift]),
       ],
     ),
   );

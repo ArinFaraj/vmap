@@ -9,8 +9,8 @@ import 'layer.dart';
 /// The places of a model that a frame shows, as the shaders read them.
 class Standing {
   /// To the screen, sixteen numbers; the sun, the way up and the eye as the
-  /// model sees them, three each; its tint, four; its height over the ground
-  /// and its shadow's, two.
+  /// model sees them, three each; its tint, four; its height over the ground,
+  /// its shadow's and its scale, three.
   static const floats = 32;
 
   Float32List _floats = Float32List(floats * 16);
@@ -79,7 +79,8 @@ class Standing {
         ..[at + 27] = _linear(tint.b)
         ..[at + 28] = tint.a
         ..[at + 29] = place.height / scale
-        ..[at + 30] = shadowLift / scale;
+        ..[at + 30] = shadowLift / scale
+        ..[at + 31] = scale;
       _order.add((
         farFirst
             ? -(m[3] * middle.x + m[7] * middle.y + m[11] * middle.z + m[15])
