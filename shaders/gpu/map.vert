@@ -23,10 +23,10 @@ frame_info;
 
 // Three vec4 per slot: the colour, premultiplied; the half width, the
 // offset, the dash length and the dash period; and a line's translate and
-// blur, all in tile units. 240 vec4 fit the 256 uniform vectors every
-// OpenGL ES 3 vertex shader has.
+// blur, all in tile units. With the other blocks' 18 they fit the 256
+// uniform vectors every OpenGL ES 3 vertex shader has.
 uniform SlotInfo {
-  vec4 slot[240];
+  vec4 slot[228];
 }
 slot_info;
 

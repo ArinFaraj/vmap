@@ -187,6 +187,9 @@ after this one.
 
 **Loading and failures**
 
+- Fixed: Android phones on OpenGL ES whose driver allows a shader no more than
+  the 256 uniform vectors every phone has, and the Android emulator, drew the
+  map on the canvas, without terrain or the globe. They draw it on the GPU.
 - `onError` hears a source that could not start, with its address, and the
   loading cover goes.
 - GeoJSON named by an address reports a failed download, or an answer that is
