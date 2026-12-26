@@ -4,10 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vmap/src/controls/compass.dart';
-import 'package:vmap/src/controls/control_look.dart';
-import 'package:vmap/src/controls/scale_bar.dart';
-import 'package:vmap/src/controls/user_location.dart';
 import 'package:vmap/vmap.dart';
 
 const _here = LatLng(36.19, 44.01);
@@ -397,6 +393,34 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.camera.center, left);
       expect(ended, 1);
+    });
+
+    testWidgets('keeps up with a user who went on while the map came', (
+      tester,
+    ) async {
+      final c = _map(zoom: 18, center: const LatLng(36.195, 44.01));
+      final positions = StreamController<VmapPosition>();
+      addTearDown(positions.close);
+      var ended = 0;
+      await _pump(
+        tester,
+        c,
+        VmapUserLocation(
+          c,
+          positions: positions.stream,
+          follow: VmapFollow.position,
+          onFollowEnded: () => ended++,
+          glide: const Duration(milliseconds: 100),
+        ),
+      );
+      positions.add(const VmapPosition(_here));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      const further = LatLng(36.1905, 44.01);
+      positions.add(const VmapPosition(further));
+      await tester.pumpAndSettle();
+      expect(ended, 0);
+      expect(c.camera.center.latitude, closeTo(further.latitude, 1e-6));
     });
 
     testWidgets('lets taps through to the map', (tester) async {

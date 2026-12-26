@@ -82,7 +82,14 @@ class ControlLookBuilder extends StatefulWidget {
 
   final VmapController controller;
   final VmapControlLook? look;
-  final Widget Function(BuildContext context, VmapControlLook look) builder;
+
+  /// Given what draws the map too, once there is a map.
+  final Widget Function(
+    BuildContext context,
+    VmapControlLook look,
+    VmapEngine? engine,
+  )
+  builder;
 
   @override
   State<ControlLookBuilder> createState() => _ControlLookBuilderState();
@@ -124,15 +131,20 @@ class _ControlLookBuilderState extends State<ControlLookBuilder> {
     if (identical(engine, _engine)) return;
     _engine?.removeListener(_read);
     _engine = engine?..addListener(_read);
-    _read();
+    if (!_read()) _changed();
   }
 
-  void _read() {
+  bool _read() {
     final background = _engine?.backgroundColor;
-    if (background == null) return;
+    if (background == null) return false;
     final dark = background.computeLuminance() < 0.2;
-    if (dark == _dark) return;
+    if (dark == _dark) return false;
     _dark = dark;
+    _changed();
+    return true;
+  }
+
+  void _changed() {
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -147,5 +159,6 @@ class _ControlLookBuilderState extends State<ControlLookBuilder> {
   Widget build(BuildContext context) => widget.builder(
     context,
     widget.look ?? (_dark ? VmapControlLook.dark : VmapControlLook.light),
+    _engine,
   );
 }

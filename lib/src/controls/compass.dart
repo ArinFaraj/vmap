@@ -125,7 +125,7 @@ class _VmapCompassState extends State<VmapCompass> {
               child: ControlLookBuilder(
                 controller: widget.controller,
                 look: widget.look,
-                builder: (context, look) => RepaintBoundary(
+                builder: (context, look, _) => RepaintBoundary(
                   child: CustomPaint(
                     size: Size.square(widget.size),
                     painter: _CompassPainter(widget.controller, look),

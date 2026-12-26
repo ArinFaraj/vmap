@@ -3,6 +3,7 @@ import 'package:vmap/vmap.dart';
 
 import 'samples/camera.dart';
 import 'samples/clusters.dart';
+import 'samples/controls.dart';
 import 'samples/highlight.dart';
 import 'samples/loading.dart';
 import 'samples/look.dart';
@@ -22,6 +23,7 @@ final samples = <String, WidgetBuilder>{
   'A route': (_) => const RouteSample(),
   'Highlight what was tapped': (_) => const HighlightSample(),
   'Move the camera': (_) => const CameraSample(),
+  'Compass, scale and location': (_) => const ControlsSample(),
   'Look and language': (_) => const LookSample(),
   'Terrain': (_) => const TerrainSample(),
   'Keep an area offline': (_) => const OfflineSample(),

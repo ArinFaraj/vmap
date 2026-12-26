@@ -98,7 +98,7 @@ class VmapScaleBar extends StatelessWidget {
   Widget build(BuildContext context) => ControlLookBuilder(
     controller: controller,
     look: look,
-    builder: (context, look) => _Bar(this, look),
+    builder: (context, look, _) => _Bar(this, look),
   );
 }
 
