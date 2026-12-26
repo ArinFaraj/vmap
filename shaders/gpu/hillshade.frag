@@ -1,4 +1,4 @@
-#include "../slope_light.glsl"
+#include "slope_light.glsl"
 
 in vec2 v_uv;
 
