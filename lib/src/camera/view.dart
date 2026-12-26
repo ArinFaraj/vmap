@@ -324,15 +324,16 @@ class MapView {
     final amount = globe.transition;
     var sx = globe.outX, sy = globe.outY;
     var depth = globe.outW / cameraToCenterDistance;
-    if (!globe.outFaces) {
-      sx = sy = -1e6;
-    }
+    // Mixed before the division by depth, as the shaders mix the two: mixed
+    // after it, a place behind the flat map's camera landed on the screen.
     if (amount < 1) {
-      _projectFlat(x, y, h);
-      sx = outX + (sx - outX) * amount;
-      sy = outY + (sy - outY) * amount;
-      depth = outDepth + (depth - outDepth) * amount;
+      _projectFlat(x, y, h, rolls: false);
+      final flat = outDepth * (1 - amount), round = depth * amount;
+      depth = flat + round;
+      sx = (outX * flat + sx * round) / depth;
+      sy = (outY * flat + sy * round) / depth;
     }
+    if (!globe.outFaces) sx = sy = -1e6;
     if (roll != 0 && sx > -1e5) {
       final dx = sx - _sx, dy = sy - _sy;
       sx = dx * _cosR + dy * _sinR + _sx;
@@ -364,15 +365,20 @@ class MapView {
       ..[11] = _sy;
   }
 
-  void _projectFlat(double x, double y, double h) {
+  void _projectFlat(double x, double y, double h, {bool rolls = true}) {
     final dx = x - _cx, dy = y - _cy;
     final u = _cosB * dx + _sinB * dy;
     final v = -_sinB * dx + _cosB * dy;
     final w = 1 - _k * v - h * _cosP / cameraToCenterDistance;
     final ox = u / w, oy = (_cosP * v - _sinP * h) / w;
+    outDepth = w;
+    if (!rolls) {
+      outX = ox + _sx;
+      outY = oy + _sy;
+      return;
+    }
     outX = ox * _cosR + oy * _sinR + _sx;
     outY = -ox * _sinR + oy * _cosR + _sy;
-    outDepth = w;
   }
 
   /// Where a ground point lands on the screen, in logical pixels.
