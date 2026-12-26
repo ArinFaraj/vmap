@@ -33,8 +33,11 @@ class _Rate {
 
   void reset() => _samples.clear();
 
+  /// Two fingers that move at once come as two events of one time, of which
+  /// only the last knows where both are.
   void add(Duration at, double value) {
     final t = at.inMicroseconds;
+    if (_samples.isNotEmpty && _samples.last.$1 == t) _samples.removeLast();
     _samples.add((t, value));
     while (_samples.length > 2 && t - _samples.first.$1 > 100000) {
       _samples.removeAt(0);
@@ -117,9 +120,9 @@ class MapGestureRecognizer {
     SystemMouseCursors.grab,
   );
 
-  /// Whether a gesture is under way: fingers down, or a wheel zoom not
-  /// yet come to rest.
-  bool get active => _fingers.isNotEmpty || _scrollZoom.zooming;
+  /// Whether a gesture is under way: fingers down, on the map or on a
+  /// trackpad, or a wheel zoom not yet come to rest.
+  bool get active => _fingers.isNotEmpty || _trackpad || _scrollZoom.zooming;
 
   /// The next pointer down is on something above the map that takes its
   /// own tap, as a marker: it may still pan the map.
@@ -129,6 +132,9 @@ class MapGestureRecognizer {
   static const _tapTime = Duration(milliseconds: 250);
   static const _longPressTime = Duration(milliseconds: 500);
   static const _tapSlop = 8.0;
+
+  /// MapLibre's clickTolerance: a mouse does not tremble as a finger does.
+  static const _clickSlop = 3.0;
   static const _doubleTapReach = 48.0;
 
   final Map<int, Offset> _fingers = {};
@@ -137,6 +143,9 @@ class MapGestureRecognizer {
 
   var _gesture = _Gesture.undecided;
   Offset _lastFocal = Offset.zero;
+
+  /// Where the ground that lay between the fingers of the last pinch is.
+  Offset _pinched = Offset.zero;
   double _lastSpan = 0;
   double _lastAngle = 0;
   double _spanAtStart = 0;
@@ -155,8 +164,17 @@ class MapGestureRecognizer {
   Offset _tapUpPosition = Offset.zero;
   bool _secondTap = false;
   Offset _quickAnchor = Offset.zero;
-  double _quickStartZoom = 0;
   int _most = 0;
+
+  /// The glide the last release began, and when.
+  (MapGlide, Duration)? _glide;
+
+  /// Whether the finger that came down caught a map still gliding, which is
+  /// no tap on what happened to be under it.
+  bool _caught = false;
+
+  /// The key press the map still follows, and when it came.
+  (MapGestureStep, Duration)? _pressed;
 
   bool _onMarker = false;
   bool _markerTouch = false;
@@ -251,7 +269,16 @@ class MapGestureRecognizer {
     final onMarker = _onMarker;
     _onMarker = false;
     if (options.keyboard) focus.requestFocus();
-    target.stop();
+    if (_fingers.isEmpty) {
+      final glide = _glide;
+      _caught =
+          glide != null &&
+          target.isMoving &&
+          glide.$1.runsAt(e.timeStamp - glide.$2);
+    }
+    _glide = null;
+    _pressed = null;
+    if (options.any) target.stop();
     _fingers[e.pointer] = e.localPosition;
     _downAt[e.pointer] = e.timeStamp;
     _most = math.max(_most, _fingers.length);
@@ -271,7 +298,6 @@ class MapGestureRecognizer {
       if (_secondTap) {
         _gesture = _Gesture.quickZoom;
         _quickAnchor = e.localPosition;
-        _quickStartZoom = target.zoom;
         _zoomOutTap = mouse && keys.isShiftPressed;
       } else if (mouse &&
           (e.buttons & kSecondaryMouseButton != 0 ||
@@ -330,7 +356,8 @@ class MapGestureRecognizer {
     if (!_fingers.containsKey(e.pointer)) return;
     _fingers[e.pointer] = e.localPosition;
     final start = _fingersAtStart[e.pointer];
-    if (start != null && (e.localPosition - start).distance > _tapSlop) {
+    final slop = e.kind == PointerDeviceKind.mouse ? _clickSlop : _tapSlop;
+    if (start != null && (e.localPosition - start).distance > slop) {
       _moved = true;
       _longPress?.cancel();
     }
@@ -339,15 +366,14 @@ class MapGestureRecognizer {
     switch (_gesture) {
       case _Gesture.quickZoom:
         if (_pinchZooms) {
-          final zoom = _quickStartZoom + (focal.dy - _quickAnchor.dy) / 160;
-          _zoomTotal = zoom - _quickStartZoom;
-          target.jump(
-            MapGestureStep(around: _quickAnchor, zoomBy: zoom - target.zoom),
-          );
+          final by = (focal.dy - _lastFocal.dy) / 160;
+          _zoomTotal += by;
+          target.jump(MapGestureStep(around: _quickAnchor, zoomBy: by));
         }
       case _Gesture.pan:
         if (options.dragPan) {
           _panTotal += focal - _lastFocal;
+          _pinched += focal - _lastFocal;
           target.jump(MapGestureStep(from: _lastFocal, to: focal));
         }
       case _Gesture.turnTilt:
@@ -451,6 +477,7 @@ class MapGestureRecognizer {
         turn: turn,
       ),
     );
+    _pinched = focal;
     _lastSpan = span;
     _lastAngle = angle;
   }
@@ -463,13 +490,13 @@ class MapGestureRecognizer {
     final gesture = _gesture;
     final focal = gesture == _Gesture.quickZoom ? _quickAnchor : _lastFocal;
     final end = e.timeStamp;
-    final short =
+    final still =
         e is PointerUpEvent &&
         downAt != null &&
-        end - downAt < _tapTime &&
         start != null &&
         (e.localPosition - start).distance < _tapSlop &&
         !_moved;
+    final short = still && end - downAt < _tapTime;
     if (_fingers.remove(e.pointer) == null) return;
     if (_fingers.isNotEmpty) {
       _restart(end);
@@ -480,7 +507,9 @@ class MapGestureRecognizer {
     _releaseContextMenu();
     final drawn = box.value;
     box.value = null;
-    final release = _released(gesture, most, short, drawn);
+    final release = e is PointerUpEvent
+        ? _released(gesture, most, short, still, drawn)
+        : _Release.held;
     _gesture = _Gesture.undecided;
     _tapUpAt = null;
     _markerTouch = false;
@@ -500,15 +529,21 @@ class MapGestureRecognizer {
       case _Release.tap:
         _tapUpAt = end;
         _tapUpPosition = e.localPosition;
-        onTap?.call(e.localPosition);
+        if (!_caught) onTap?.call(e.localPosition);
         onSettle?.call();
       case _Release.fling:
-        _coast(focal, end);
+        _coast(focal, end, most: most);
         onSettle?.call();
     }
   }
 
-  _Release _released(_Gesture gesture, int most, bool short, Rect? drawn) {
+  _Release _released(
+    _Gesture gesture,
+    int most,
+    bool short,
+    bool still,
+    Rect? drawn,
+  ) {
     if (gesture == _Gesture.box && drawn != null && _moved) return _Release.box;
     if (_longPressed) return _Release.held;
     if (_tapZooms && most == 2 && short && gesture != _Gesture.tilt) {
@@ -518,7 +553,7 @@ class MapGestureRecognizer {
       if (_moved) return _Release.quickZoomDrag;
       if (_tapZooms) return _Release.doubleTap;
     }
-    if (most == 1 && short && gesture != _Gesture.turnTilt) {
+    if (most == 1 && still && gesture != _Gesture.turnTilt) {
       return _markerTouch ? _Release.markerTap : _Release.tap;
     }
     return _Release.fling;
@@ -528,16 +563,22 @@ class MapGestureRecognizer {
 
   /// Lets every part of the movement coast together at the speed it had:
   /// a pan that was zooming keeps zooming as it slides.
-  void _coast(Offset focal, Duration end) {
+  void _coast(Offset focal, Duration end, {int most = 1}) {
     if (!options.inertia) return;
+    final zoom = _zoomRate.perSecond(end), turn = _turnRate.perSecond(end);
+    // The fingers of a pinch never lift at quite the same time: it coasts
+    // about the place between them, not about the last one.
+    final pinched = most > 1 && (zoom != 0 || turn != 0);
     final glide = MapGlide.of(
-      focal: focal,
+      focal: pinched ? _pinched : focal,
       pan: Offset(_focalX.perSecond(end), _focalY.perSecond(end)),
-      zoom: _zoomRate.perSecond(end),
-      turn: _turnRate.perSecond(end),
+      zoom: zoom,
+      turn: turn,
       tilt: _tiltRate.perSecond(end),
     );
-    if (glide != null) target.glide(glide);
+    if (glide == null) return;
+    _glide = (glide, end);
+    target.glide(glide);
   }
 
   double _clampZoom(double zoom) =>
@@ -586,7 +627,7 @@ class MapGestureRecognizer {
             lines: false,
             shift: HardwareKeyboard.instance.isShiftPressed,
             at: localPosition,
-          ));
+          ), notched: event.kind == PointerDeviceKind.mouse);
         case PointerScrollInertiaCancelEvent():
           target.stop();
         default:
@@ -594,13 +635,14 @@ class MapGestureRecognizer {
     });
   }
 
-  /// A wheel event, zoomed by as MapLibre GL JS's scroll zoom does.
-  void wheel(WheelInput input) {
+  /// A wheel event, zoomed by as MapLibre GL JS's scroll zoom does. One known
+  /// to come from a mouse is [notched].
+  void wheel(WheelInput input, {bool notched = false}) {
     if (!options.scrollZoom) return;
     _scrollZoom
       ..zoomRate = options.zoomRate
       ..wheelZoomRate = options.wheelZoomRate
-      ..wheel(input);
+      ..wheel(input, notched: notched);
   }
 
   void panZoomStart(PointerPanZoomStartEvent e) {
@@ -610,6 +652,8 @@ class MapGestureRecognizer {
     _trackpadLast = Offset.zero;
     _trackpadScale = 1;
     _trackpadTurn = 0;
+    _glide = null;
+    _pressed = null;
     _fingersAtStart.clear();
     _lastFocal = e.localPosition;
     _resetChannels(e.timeStamp);
@@ -661,28 +705,34 @@ class MapGestureRecognizer {
       _gesture = _Gesture.undecided;
       return KeyEventResult.handled;
     }
+    // What is left of the last press is added to this one, so quick presses
+    // go as far as slow ones. A key held down only keeps going.
+    final last = _pressed;
+    final gone = last == null || !target.isMoving || e is KeyRepeatEvent
+        ? 1.0
+        : ((e.timeStamp - last.$2).inMicroseconds / _keyTime.inMicroseconds)
+              .clamp(0.0, 1.0);
+    final left = last?.$1.scaled(1 - Curves.ease.transform(gone));
     // As MapLibre's: from the nearest whole zoom, two levels with shift.
     final zoomStep = shift ? 2 : 1;
     final zoom = target.zoom;
+    final from = zoom + (left?.zoomBy ?? 0);
+    double zoomTo(int by) => _clampZoom(from.roundToDouble() + by) - zoom;
     final turn = shift ? _keyTurn(key) : null;
     final tilt = shift ? _keyTilt(key) : null;
     final MapGestureStep step;
     if (key == LogicalKeyboardKey.equal ||
         key == LogicalKeyboardKey.add ||
         key == LogicalKeyboardKey.numpadAdd) {
-      step = MapGestureStep(
-        zoomBy: _clampZoom(zoom.roundToDouble() + zoomStep) - zoom,
-      );
+      step = MapGestureStep(zoomBy: zoomTo(zoomStep));
     } else if (key == LogicalKeyboardKey.minus ||
         key == LogicalKeyboardKey.underscore ||
         key == LogicalKeyboardKey.numpadSubtract) {
-      step = MapGestureStep(
-        zoomBy: _clampZoom(zoom.roundToDouble() - zoomStep) - zoom,
-      );
+      step = MapGestureStep(zoomBy: zoomTo(-zoomStep));
     } else if (turn != null && options.rotate) {
-      step = MapGestureStep(turn: turn);
+      step = MapGestureStep(turn: turn + (left?.turn ?? 0));
     } else if (tilt != null && options.pitch) {
-      step = MapGestureStep(tilt: tilt);
+      step = MapGestureStep(tilt: tilt + (left?.tilt ?? 0));
     } else {
       final by = switch (key) {
         LogicalKeyboardKey.arrowLeft => const Offset(-100, 0),
@@ -693,11 +743,15 @@ class MapGestureRecognizer {
       };
       if (by == null) return KeyEventResult.ignored;
       final middle = target.size.center(Offset.zero);
-      step = MapGestureStep(from: middle + by, to: middle);
+      final rest = left?.from == null ? Offset.zero : left!.from! - left.to!;
+      step = MapGestureStep(from: middle + by + rest, to: middle);
     }
-    target.ease(step, const Duration(milliseconds: 200));
+    _pressed = (step, e.timeStamp);
+    target.ease(step, _keyTime);
     return KeyEventResult.handled;
   }
+
+  static const _keyTime = Duration(milliseconds: 200);
 
   static double? _keyTurn(LogicalKeyboardKey key) => switch (key) {
     LogicalKeyboardKey.arrowLeft => -15,

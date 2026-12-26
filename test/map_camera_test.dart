@@ -2,6 +2,8 @@ import 'package:flutter/animation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/src/camera/grip.dart';
+import 'package:vmap/src/camera/ground.dart';
 import 'package:vmap/src/camera/map_camera.dart';
 import 'package:vmap/src/widget/vmap_controller.dart';
 import 'package:vmap/vmap.dart';
@@ -13,6 +15,8 @@ const _sulaymaniyah = VmapCamera(
   pitch: 50,
   bearing: 40,
 );
+
+final _grip = CameraGrip((camera) => GroundView(camera.view(1080, 2200)));
 
 void main() {
   test('a flight starts and ends where asked', () {
@@ -50,7 +54,12 @@ void main() {
     for (final pitch in [0.0, 55.0]) {
       final from = _erbil.copyWith(pitch: pitch, bearing: 20);
       final view = from.view(1080, 2200);
-      final to = from.around(view, 120, 300, newZoom: 16.3, turn: 25);
+      final to = _grip.zoomAbout(
+        from,
+        const Offset(120, 300),
+        zoom: 16.3,
+        turn: 25,
+      );
       final a = view.unproject(120, 300)!;
       final toView = to.view(1080, 2200);
       final b = toView.unproject(120, 300)!;
@@ -63,7 +72,11 @@ void main() {
   test('dragging moves the ground with the finger, tilted too', () {
     final from = _erbil.copyWith(pitch: 45);
     final view = from.view(1080, 2200);
-    final to = from.panned(view, 540, 1500, 700, 900);
+    final to = _grip.drag(
+      from,
+      const Offset(540, 1500),
+      const Offset(700, 900),
+    );
     final a = view.unproject(540, 1500)!;
     final toView = to.view(1080, 2200);
     final b = toView.unproject(700, 900)!;

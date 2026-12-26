@@ -98,6 +98,25 @@ after this one.
   location plugin and asks for no permission. It can keep the user in the
   middle, and the way they face up.
 
+**Moving the map**
+
+- The place under the finger stays under it over hills and on the globe. It
+  slipped by up to 123 pixels in a drag of 240 over hills, and by 66 on the
+  globe. The globe keeps its size when it is dragged towards a pole.
+- A pinch coasts about the place between its fingers, not about the last one to
+  lift, and one at the deepest zoom leaves the map in place.
+- A single notch of the wheel eases, and quick presses of `+`, `-` and the
+  arrows add up.
+- A touch that stops a fling is no tap. A slow tap is one, up to a long press. A
+  mouse drags after 3 pixels, from 8.
+- A wheel or a trackpad takes over from a flight of the app, and with all
+  gestures off touches leave flights alone.
+- While the map moves over ground with no tiles, a coarser tile is asked for
+  first. Four flings on a slow network show an empty screen for 2.2 seconds,
+  from 4.7 (canvas renderer, a server with 400 ms of delay and 150 kB/s).
+- Fixed: a fast fling up a tilted map could jump back or speed up.
+- Fixed: a drag that the system takes away went on to coast.
+
 **The built in styles**
 
 - Names have an order: a city's name grows with its rank, countries are spaced
@@ -151,6 +170,8 @@ after this one.
 - Fixed: a tilted map where the globe turns flat could draw the name of a place
   beside the camera thousands of pixels high, which took a gigabyte or ended
   the app.
+- Fixed: names and markers slid beside their places as the globe turns flat on a
+  tilted map.
 - Fixed: the icons of a style with only labels could be drawn without the GPU,
   or in the wrong size.
 - Fixed: a view crowded with labels could go on asking for frames and never
@@ -193,6 +214,10 @@ after this one.
   York. A layer's paint is worked out again only when something it depends on
   changes.
 - Tiles cut from a deeper zoom's ancestor are cut 2.6 times as fast.
+
+- When memory is short, pictures and heights off the screen are let go too.
+- Fixed: a flat map could go on drawing frames after the globe or raised ground.
+- Fixed: patterns could stay missing on the globe and on raised ground.
 
 **Terrain**
 

@@ -9,6 +9,8 @@ import 'package:latlong2/latlong.dart';
 
 import '../engine.dart';
 import '../camera/bounds.dart';
+import '../camera/globe.dart';
+import '../camera/grip.dart';
 import '../camera/ground.dart';
 import '../camera/limits.dart';
 import '../gestures/gesture_target.dart';
@@ -138,8 +140,42 @@ class VmapController extends ChangeNotifier {
 
   MapView get _view => _camera.view(_size.width, _size.height);
 
-  GroundView get _ground =>
-      _engine?.groundOf(_camera, _size) ?? GroundView(_view);
+  GroundView get _ground => _see(_camera);
+
+  GroundView _see(VmapCamera camera) =>
+      _engine?.groundOf(camera, _size) ??
+      GroundView(camera.view(_size.width, _size.height));
+
+  late final CameraGrip _grip = CameraGrip(_see);
+
+  /// Whether the user moves the map over ground that is held meanwhile.
+  bool _holds = false;
+
+  void _hold() {
+    if (_holds) return;
+    _holds = true;
+    _engine?.holdsGround = true;
+  }
+
+  /// Lets go of the ground, and has [camera] name the place and the zoom it
+  /// now looks at. The picture stays as it is.
+  void _letGo() {
+    if (!_holds) return;
+    _holds = false;
+    _camera = _grounded();
+    _engine?.holdsGround = false;
+  }
+
+  bool _settle() {
+    final before = _camera;
+    _letGo();
+    if (_camera == before) return false;
+    notifyListeners();
+    return true;
+  }
+
+  VmapCamera _grounded() =>
+      _size.isEmpty ? _camera : _engine?.onGround(_camera, _size) ?? _camera;
 
   /// Where [point] is on the map, in logical pixels from its top left, or
   /// null when it is not in front of the camera or no map has laid this
@@ -236,9 +272,18 @@ class VmapController extends ChangeNotifier {
   }
 
   VmapCamera _clamped(VmapCamera to) => to.copyWith(
-    zoom: to.zoom.clamp(_limits.minZoom, _limits.maxZoom),
+    zoom: to.zoom.clamp(_leastZoom(to), _limits.maxZoom),
     pitch: to.pitch.clamp(0, math.min(_limits.maxPitch, MapView.maxPitch)),
   );
+
+  /// The least zoom at the latitude of [at]: a globe keeps its size as it
+  /// turns, which takes a smaller zoom nearer the poles.
+  double _leastZoom(VmapCamera at) {
+    final least = _limits.minZoom;
+    if (_flat) return least;
+    final globeness = _engine?.globenessAt(least) ?? 0;
+    return least + globeness * Globe.zoomAdjustment(0, at.center.latitude);
+  }
 
   VmapCamera _inBounds(VmapCamera camera) => switch (_limits.bounds) {
     final bounds? => camera.within(
@@ -385,32 +430,28 @@ class VmapController extends ChangeNotifier {
 
   /// [from] moved by [step].
   VmapCamera _stepped(VmapCamera from, MapGestureStep step) {
+    final (a, b) = (step.from, step.to);
+    return _turned(
+      a == null || b == null || isFollowing ? from : _grip.drag(from, a, b),
+      step,
+    );
+  }
+
+  /// [from] zoomed, turned and tilted by [step]. A zoom the limits cut short
+  /// moves the map no further than it zooms.
+  VmapCamera _turned(VmapCamera from, MapGestureStep step) {
     var at = from;
-    final follows = isFollowing;
-    if (step.from case final a? when !follows) {
-      final b = step.to!;
-      at = at.panned(
-        at.view(_size.width, _size.height),
-        a.dx,
-        a.dy,
-        b.dx,
-        b.dy,
-      );
-    }
     if (step.zoomBy != 0 || step.turn != 0) {
-      final anchor = follows ? null : step.anchor;
+      final zoom = step.zoomBy == 0
+          ? at.zoom
+          : _allowed(at.copyWith(zoom: at.zoom + step.zoomBy)).zoom;
+      final anchor = isFollowing ? null : step.anchor;
       at = anchor == null
           ? at.copyWith(
-              zoom: at.zoom + step.zoomBy,
+              zoom: zoom,
               bearing: normalBearing(at.bearing + step.turn),
             )
-          : at.around(
-              at.view(_size.width, _size.height),
-              anchor.dx,
-              anchor.dy,
-              newZoom: at.zoom + step.zoomBy,
-              turn: step.turn,
-            );
+          : _grip.zoomAbout(at, anchor, zoom: zoom, turn: step.turn);
     }
     if (step.tilt != 0) at = at.copyWith(pitch: at.pitch + step.tilt);
     return at;
@@ -485,6 +526,7 @@ class VmapController extends ChangeNotifier {
     bool following = false,
   }) {
     final speed = carry && !isFollowing ? _velocity : _still;
+    if (reason == VmapMoveReason.code) _letGo();
     if (reason == VmapMoveReason.code && !following) _unfollow();
     _halt();
     final ticker = _ticker;
@@ -578,6 +620,11 @@ extension VmapControllerHost on VmapController {
     if (!_size.isEmpty) _afterFrame(() => _set(_camera, _reason));
   }
 
+  /// Ends the user's hold on the ground once the map has come to rest.
+  /// Returns whether that gave the camera another name for what it sees,
+  /// which listeners have then heard.
+  bool settle() => _settle();
+
   void _afterFrame(VoidCallback then) =>
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (_engine != null) then();
@@ -589,6 +636,7 @@ extension VmapControllerHost on VmapController {
     if (!identical(ticker, _ticker)) return;
     _unfollow(quietly: true);
     _halt(quietly: true);
+    _letGo();
     _ticker = null;
     _engine = null;
   }
@@ -672,7 +720,7 @@ class _GestureTarget implements MapGestureTarget {
   double get zoom => _c._camera.zoom;
 
   @override
-  double get minZoom => _c._limits.minZoom;
+  double get minZoom => _c._leastZoom(_c._camera);
 
   @override
   double get maxZoom => _c._limits.maxZoom;
@@ -691,6 +739,10 @@ class _GestureTarget implements MapGestureTarget {
     if (_c._following case final following? when !following.gives(step)) {
       _c._unfollow();
     }
+    if (_c._motionReason == VmapMoveReason.code && !_c.isFollowing) _c._halt();
+    _c._hold();
+    // Zooming in goes towards the ground in view, not to the height held.
+    if (step.zoomBy > 0) _c._camera = _c._grounded();
     _c._set(_c._stepped(_c._camera, step), VmapMoveReason.gesture);
   }
 
@@ -700,7 +752,8 @@ class _GestureTarget implements MapGestureTarget {
     Duration duration, {
     Curve curve = Curves.ease,
   }) {
-    final start = _c._camera;
+    _c._hold();
+    final start = _c._camera = _c._grounded();
     unawaited(
       _c._run(
         _Motion(
@@ -715,10 +768,18 @@ class _GestureTarget implements MapGestureTarget {
   @override
   void glide(MapGlide glide) {
     if (!_c._animates || _c.isFollowing) return;
+    _c._hold();
     final start = _c._camera;
+    final whole = glide.at(1);
+    final by = whole.to! - whole.from!, far = by.distance;
+    final slid = _c._grip.slide(start, glide.focal, by);
     unawaited(
       _c._run(
-        _Motion(glide.duration, (t) => _c._stepped(start, glide.at(t))),
+        _Motion(glide.duration, (t) {
+          final step = glide.at(t);
+          final gone = far == 0 ? 0.0 : (step.to! - step.from!).distance / far;
+          return _c._turned(slid(gone), step);
+        }),
         reason: VmapMoveReason.gesture,
         carry: false,
       ),
@@ -740,6 +801,7 @@ class _Motion {
     final seconds = duration.inMicroseconds / 1e6;
     return _Motion(duration, (t) {
       final base = at(t);
+      if (t >= 1) return base;
       final s = t * seconds;
       final k = s * math.exp(-s / MapGlide.glideSeconds) * (1 - t);
       return cameraAt(
