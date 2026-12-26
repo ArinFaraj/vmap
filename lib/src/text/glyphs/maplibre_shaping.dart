@@ -210,7 +210,10 @@ ShapedText? layoutRanges(
     }
     if (glyphs.isNotEmpty) {
       maxLength = math.max(maxLength, x - spacing);
-      final indent = (x - spacing) * share;
+      // As MapLibre's justifyLine, by the last glyph's own advance, which
+      // is less than the em one standing in vertical text takes.
+      final last = glyphs.length - 5;
+      final indent = (glyphs[last + 2] + glyphs[last + 4]) * share;
       for (var i = 0; i < glyphs.length; i += 5) {
         glyphs[i + 2] -= indent;
       }

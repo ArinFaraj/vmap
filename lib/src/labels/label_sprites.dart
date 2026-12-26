@@ -491,6 +491,32 @@ class LabelSprites {
     return vertical ? verticalPunctuation(joined) : joined;
   }
 
+  /// The sections of a formatted [look] with their sizes and colours, 0 for
+  /// the text's own; null when all are as the text itself.
+  static List<(String, double, int)>? _spans(TextLook look) {
+    final format = look.format;
+    if (format == null) return null;
+    final out = <(String, double, int)>[];
+    var plain = true;
+    for (final part in look.text.split(String.fromCharCode(formatMark))) {
+      if (part.isEmpty) continue;
+      final n = part.runes.first - formatIndexBase;
+      if (n < 0 || n >= format.length) {
+        out.add((part, 1, 0));
+        continue;
+      }
+      final spec = format[n];
+      final scale = spec is List && spec[0] is num
+          ? (spec[0] as num).toDouble()
+          : 1.0;
+      final color = spec is List && spec[2] is int ? spec[2] as int : 0;
+      plain &= scale == 1 && color == 0;
+      final text = plainText(part.substring(1));
+      if (text.isNotEmpty) out.add((text, scale, color));
+    }
+    return plain ? null : out;
+  }
+
   /// Whether the ranges have every letter of [text] that shows. MapLibre
   /// draws the ones they lack with the page's own fonts; here the whole
   /// label is, as a name of two fonts looks torn. One with an image in it
@@ -606,6 +632,10 @@ class LabelSprites {
       }
     }
     final pieces = look.vertical && look.road ? downwardPieces(plain) : null;
+    // vmap's own fonts lay text out at one size and in one colour.
+    final spans = pieces == null && !needsFontShaping(plain)
+        ? _spans(look)
+        : null;
     if (fonts != null && pieces != null) {
       final started = _clock.elapsedMicroseconds;
       final down = _shapeDown(fonts, pieces, look);
@@ -613,7 +643,7 @@ class LabelSprites {
       if (down != null) {
         return _keep(key, _glyphSprite(down, look, pass, false));
       }
-    } else if (fonts != null) {
+    } else if (fonts != null && spans == null) {
       final started = _clock.elapsedMicroseconds;
       shaped ??= layoutText(
         fonts,
@@ -647,37 +677,53 @@ class LabelSprites {
       final started = _clock.elapsedMicroseconds;
       final builder =
           ui.ParagraphBuilder(
-              ui.ParagraphStyle(
-                textAlign: look.align,
-                textDirection: look.rightToLeft
-                    ? ui.TextDirection.rtl
-                    : ui.TextDirection.ltr,
-                maxLines: look.road ? 1 : 3,
-                fontFamily: look.fontFamily,
-                fontSize: fontSize,
-                height: look.lineHeight,
-              ),
-            )
+            ui.ParagraphStyle(
+              textAlign: look.align,
+              textDirection: look.rightToLeft
+                  ? ui.TextDirection.rtl
+                  : ui.TextDirection.ltr,
+              maxLines: look.road ? 1 : 3,
+              fontFamily: look.fontFamily,
+              fontSize: fontSize,
+              height: look.lineHeight,
+            ),
+          )..pushStyle(
+            ui.TextStyle(
+              color: foreground == null ? ui.Color(look.color) : null,
+              foreground: foreground,
+              fontSize: fontSize,
+              fontFamily: look.fontFamily,
+              fontFamilyFallback: look.fontFamilyFallback,
+              fontWeight:
+                  ui.FontWeight.values[(look.weight ~/ 100 - 1).clamp(0, 8)],
+              fontVariations: [
+                ui.FontVariation('wght', look.weight.toDouble()),
+              ],
+              fontStyle: look.italic
+                  ? ui.FontStyle.italic
+                  : ui.FontStyle.normal,
+              letterSpacing: look.letterSpacing * fontSize,
+              height: look.lineHeight,
+            ),
+          );
+      if (spans == null) {
+        builder.addText(piece);
+      } else {
+        for (final (text, scale, color) in spans) {
+          builder
             ..pushStyle(
               ui.TextStyle(
-                color: foreground == null ? ui.Color(look.color) : null,
-                foreground: foreground,
-                fontSize: fontSize,
-                fontFamily: look.fontFamily,
-                fontFamilyFallback: look.fontFamilyFallback,
-                fontWeight:
-                    ui.FontWeight.values[(look.weight ~/ 100 - 1).clamp(0, 8)],
-                fontVariations: [
-                  ui.FontVariation('wght', look.weight.toDouble()),
-                ],
-                fontStyle: look.italic
-                    ? ui.FontStyle.italic
-                    : ui.FontStyle.normal,
-                letterSpacing: look.letterSpacing * fontSize,
-                height: look.lineHeight,
+                color: foreground == null && color != 0
+                    ? ui.Color(color)
+                    : null,
+                fontSize: fontSize * scale,
+                letterSpacing: look.letterSpacing * fontSize * scale,
               ),
             )
-            ..addText(piece);
+            ..addText(text)
+            ..pop();
+        }
+      }
       final laid = builder.build()
         ..layout(ui.ParagraphConstraints(width: look.layoutWidth));
       work.layoutMicros += _clock.elapsedMicroseconds - started;

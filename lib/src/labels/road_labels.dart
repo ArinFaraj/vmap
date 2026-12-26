@@ -46,6 +46,7 @@ class RoadLabels {
     double? maxBend,
     bool mapLibre = false,
     double shift = 0,
+    double inset = 0,
   }) {
     final line = road.tile.line!;
     final half = textW / 2 / unitPx;
@@ -55,19 +56,23 @@ class RoadLabels {
     // the road by its offset, and gone when it runs off either end of the
     // line; its bends were held to the layer's max angle when the anchor
     // was chosen.
-    if (mapLibre &&
-        (road.anchorAlong + moved - half < 0 ||
-            road.anchorAlong + moved + half > road.lineLength)) {
+    // It measures from the middle of the first letter to that of the last,
+    // each [inset] from its end of the text.
+    final reach = half - inset / unitPx;
+    if (mapLibre
+        ? road.anchorAlong + moved - reach < 0 ||
+              road.anchorAlong + moved + reach > road.lineLength
+        : road.lineLength < textW * 1.15 / unitPx) {
       return false;
     }
-    final need = mapLibre ? 2 * half : textW * 1.15 / unitPx;
-    if (road.lineLength < need) return false;
     // Centred on its anchor, moved along the road just enough to stay on it.
-    final middle = road.anchorAlong.clamp(half, road.lineLength - half);
+    final middle = mapLibre
+        ? road.anchorAlong
+        : road.anchorAlong.clamp(half, road.lineLength - half);
     // The stretch the glyphs lie on, moved by the offset, whose bends are
     // weighed; the name is laid out from its anchor in the middle.
-    final from = middle - half + math.min(0, moved);
-    final to = middle + half + math.max(0, moved);
+    final from = math.max(0.0, middle - half + math.min(0, moved));
+    final to = math.min(road.lineLength, middle + half + math.max(0, moved));
     var walked = 0.0;
     var ax = 0.0, ay = 0.0, bx = 0.0, by = 0.0;
     var first = -1;
@@ -105,7 +110,8 @@ class RoadLabels {
       final px = line[i * 2] - ax;
       final py = line[i * 2 + 1] - ay;
       if (mapLibre || (px * cy - py * cx).abs() / chord > limit) {
-        return curved &&
+        final bent =
+            curved &&
             _bend(
               st,
               road,
@@ -116,6 +122,17 @@ class RoadLabels {
               mapLibre ? double.infinity : maxBend,
               moved: moved,
             );
+        if (bent && reach <= 0) {
+          // MapLibre turns one letter alone by the stretch its anchor is on.
+          final a = st.angle = road.anchorAngle;
+          final step = 8 / _view.world;
+          st
+            ..headX = road.worldX - math.cos(a) * step
+            ..headY = road.worldY - math.sin(a) * step
+            ..tailX = road.worldX + math.cos(a) * step
+            ..tailY = road.worldY + math.sin(a) * step;
+        }
+        return bent;
       }
     }
     st.curve = null;
