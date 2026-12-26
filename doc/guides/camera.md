@@ -122,8 +122,9 @@ await controller.follow(bus);
 ```
 
 The map keeps the place in the middle each time it changes, until the user
-drags the map away: then the future completes and `controller.isFollowing` is
-false. Give `bearing` too to turn the map the way it goes. For the user's own
+drags the map away or the app moves it elsewhere: then the future completes and
+`controller.isFollowing` is false. Zooming, turning and tilting leave it
+following. Give `bearing` too to turn the map the way it goes. For the user's own
 place see [Location and controls](location.md).
 
 ## Gestures
