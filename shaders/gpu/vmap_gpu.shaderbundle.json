@@ -43,6 +43,10 @@
     "type": "fragment",
     "file": "shaders/gpu/terrain.frag"
   },
+  "HillshadeFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/hillshade.frag"
+  },
   "HeatVertex": {
     "type": "vertex",
     "file": "shaders/gpu/heat.vert"

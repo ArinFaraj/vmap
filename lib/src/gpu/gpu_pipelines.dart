@@ -65,6 +65,10 @@ class GpuPipelines {
     groundHeights = _groundVertex.getUniformSlot('heights');
     groundDrape = _groundFragment.getUniformSlot('drape');
 
+    _hillshadeFragment = shader('HillshadeFragment');
+    hillshadeInfo = _hillshadeFragment.getUniformSlot('ShadeInfo');
+    hillshadeSlopes = _hillshadeFragment.getUniformSlot('slopes');
+
     _globeVertex = shader('GlobeVertex');
     _globeFragment = shader('GlobeFragment');
     globeFrame = _globeVertex.getUniformSlot('FrameInfo');
@@ -147,6 +151,7 @@ class GpuPipelines {
       _buildingFragment,
       _groundVertex,
       _groundFragment,
+      _hillshadeFragment,
       _globeVertex,
       _globeFragment,
       _stencilVertex,
@@ -218,6 +223,13 @@ class GpuPipelines {
     _groundFragment,
   );
 
+  /// A tile's slopes, lit, over flat ground: [ground]'s vertex shader, so it
+  /// draws with [ground]'s slots but for the picture.
+  late final gpu.RenderPipeline hillshade = _onPositions(
+    _groundVertex,
+    _hillshadeFragment,
+  );
+
   late final gpu.RenderPipeline globe = _onPositions(
     _globeVertex,
     _globeFragment,
@@ -237,8 +249,8 @@ class GpuPipelines {
   );
 
   /// Makes every pipeline not made yet: each is a late final field, made
-  /// the first time it is read. [flatWide] waits for a style that needs it,
-  /// and so do those of [makeLight].
+  /// the first time it is read. [flatWide] and [hillshade] wait for a style
+  /// that needs them, and so do those of [makeLight].
   void makeAll() {
     [flat, buildings, ground, globe, stencil, heat, composite];
   }
@@ -288,6 +300,8 @@ class GpuPipelines {
       groundDem,
       groundHeights,
       groundDrape,
+      hillshadeInfo,
+      hillshadeSlopes,
       globeFrame,
       globeDrape,
       stencilFrame,
