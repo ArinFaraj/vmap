@@ -168,6 +168,11 @@ class _PlanesViewState extends State<PlanesView> {
   /// Whether this frame's map goes on the last picture.
   bool _whole = false;
 
+  /// Whether a page element has shown a frame. Until then a frame drawn
+  /// whole goes on the first picture, under the empty elements: above them
+  /// Flutter would need a canvas of its own, and keep it.
+  bool _shown = false;
+
   void _drawWhole() {
     _whole = true;
     final since = _since;
@@ -192,6 +197,7 @@ class _PlanesViewState extends State<PlanesView> {
       for (var i = gpu.length; i < _places; i++) {
         _planes.onHand!(i, const GpuPlane([]));
       }
+      if (gpu.isNotEmpty) _shown = true;
     }
     final places = refused ?? gpu.length;
     if (!_trails && places != _places) {
@@ -273,7 +279,9 @@ class _FramePainter extends CustomPainter {
       // Something is always drawn here, or Flutter would do without this
       // canvas in one frame and add it in another.
       ..drawRect(Offset.zero & size, Paint()..color = const Color(0x00000000));
-    if (state._pictures.firstOrNull case final first?) {
+    if (state._whole && !state._shown) {
+      state._map.paint(canvas, size);
+    } else if (state._pictures.firstOrNull case final first?) {
       canvas.drawPicture(first);
     }
   }
@@ -293,7 +301,9 @@ class _PicturePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (state._whole) {
-      if (index == state._places) state._map.paint(canvas, size);
+      if (state._shown && index == state._places) {
+        state._map.paint(canvas, size);
+      }
       return;
     }
     final all = state._pictures;
