@@ -451,6 +451,21 @@ final class WebGlContext extends GpuContext {
     _framebufferCache.clear();
   }
 
+  /// Lets go of the storage of [textures] and the framebuffers made on it.
+  void _emptyTextures(Set<Texture> textures) {
+    _leavePass();
+    _framebufferCache.removeWhere((key, framebuffer) {
+      if (!textures.contains(key.$1) && !textures.contains(key.$4)) {
+        return false;
+      }
+      _gl.deleteFramebuffer(framebuffer);
+      return true;
+    });
+    for (final texture in textures) {
+      texture.webGl._empty();
+    }
+  }
+
   web.WebGLFramebuffer _framebufferFor(
     Texture color,
     int mipLevel,
@@ -510,7 +525,7 @@ final class WebGlContext extends GpuContext {
     }
 
     if (depth != null) {
-      if (depth.sampleCount == 1) {
+      if (!depth.webGl._inRenderbuffer) {
         gl.framebufferTexture2D(
           web.WebGL2RenderingContext.FRAMEBUFFER,
           web.WebGL2RenderingContext.DEPTH_STENCIL_ATTACHMENT,
@@ -521,7 +536,9 @@ final class WebGlContext extends GpuContext {
       } else {
         gl.framebufferRenderbuffer(
           web.WebGL2RenderingContext.FRAMEBUFFER,
-          web.WebGL2RenderingContext.DEPTH_STENCIL_ATTACHMENT,
+          depth.format == PixelFormat.s8UInt
+              ? web.WebGL2RenderingContext.STENCIL_ATTACHMENT
+              : web.WebGL2RenderingContext.DEPTH_STENCIL_ATTACHMENT,
           web.WebGL2RenderingContext.RENDERBUFFER,
           depth.webGl.glRenderbuffer,
         );

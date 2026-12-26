@@ -68,6 +68,12 @@ const Map<PixelFormat, _GlFormat> _formatTable = <PixelFormat, _GlFormat>{
     web.WebGL2RenderingContext.FLOAT_32_UNSIGNED_INT_24_8_REV,
     8,
   ),
+  PixelFormat.s8UInt: _GlFormat(
+    web.WebGL2RenderingContext.STENCIL_INDEX8,
+    web.WebGL2RenderingContext.STENCIL_INDEX8,
+    web.WebGL2RenderingContext.UNSIGNED_BYTE,
+    1,
+  ),
   // Block-compressed formats. The internal format is an extension constant
   // (the matching extension must be enabled, see supportsTextureCompression);
   // format/type/bytesPerTexel are unused (size comes from _compressedBlockBytes).
@@ -128,8 +134,8 @@ final class WebGlTexture extends Texture {
     _glFormat = entry;
 
     final gl = _gpuContext._gl;
-    if (sampleCount != 1) {
-      // MSAA. We use a renderbuffer for color storage; bindable as an FBO
+    if (_inRenderbuffer) {
+      // MSAA, or stencil alone, which WebGL2 has no texture of. We use a renderbuffer for color storage; bindable as an FBO
       // attachment but not directly sampleable. Resolve to a sibling
       // single-sample texture for shader reads at end of pass.
       _renderbuffer = gl.createRenderbuffer();
@@ -142,7 +148,7 @@ final class WebGlTexture extends Texture {
       );
       gl.renderbufferStorageMultisample(
         web.WebGL2RenderingContext.RENDERBUFFER,
-        sampleCount,
+        sampleCount == 1 ? 0 : sampleCount,
         entry.internalFormat,
         width,
         height,
@@ -154,7 +160,7 @@ final class WebGlTexture extends Texture {
   /// The texture with its storage, made at its first use: a frame drawn in
   /// the canvas itself never touches its own.
   web.WebGLTexture? _allocate() {
-    if (sampleCount != 1 || !_valid) return null;
+    if (_inRenderbuffer || !_valid) return null;
     final gl = _gpuContext._gl;
     final target = glTarget;
     final texture = gl.createTexture();
@@ -200,16 +206,24 @@ final class WebGlTexture extends Texture {
     return texture;
   }
 
+  /// Lets go of the texture's storage and what it held; its next use makes
+  /// it again.
+  void _empty() {
+    final texture = _madeTexture;
+    if (texture == null) return;
+    _madeTexture = null;
+    _lastMinFilter = _lastMagFilter = _lastWrapS = _lastWrapT = -1;
+    _lastAnisotropy = -1;
+    _gpuContext._state.unbindTexture(texture);
+    _gpuContext._gl.deleteTexture(texture);
+  }
+
   void _delete() {
     if (!_valid) return;
     _valid = false;
-    final texture = _madeTexture, renderbuffer = _renderbuffer;
-    _madeTexture = null;
+    final renderbuffer = _renderbuffer;
     _renderbuffer = null;
-    if (texture != null) {
-      _gpuContext._state.unbindTexture(texture);
-      _gpuContext._gl.deleteTexture(texture);
-    }
+    _empty();
     if (renderbuffer != null) _gpuContext._gl.deleteRenderbuffer(renderbuffer);
   }
 
@@ -265,6 +279,10 @@ final class WebGlTexture extends Texture {
 
   @override
   bool get isValid => _valid;
+
+  /// Whether its storage is a renderbuffer, drawn to and never read.
+  bool get _inRenderbuffer => sampleCount != 1 || format == PixelFormat.s8UInt;
+
   bool get isDepthOrStencil => _isDepthOrStencilFormat(format);
 
   /// Internal: GL texture object (single-sample) or null for MSAA.

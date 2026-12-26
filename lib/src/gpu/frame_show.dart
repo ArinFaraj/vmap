@@ -16,7 +16,8 @@ class FrameShow {
   _KeptFrame? _frame;
 
   /// The copies of the frames before this one, let go when this one's
-  /// first is taken: the canvas may still be showing them until then.
+  /// first is taken or handed to the page: the canvas may still be showing
+  /// them until then.
   final List<ui.Image> _stale = [];
 
   final ui.Paint _paint = ui.Paint()..filterQuality = ui.FilterQuality.low;
@@ -128,16 +129,19 @@ class FrameShow {
       image.handed = true;
       planes.hand([page], warp);
     }
+    _dropStale();
+  }
+
+  void _dropStale() {
+    for (final copy in _stale) {
+      copy.dispose();
+    }
+    _stale.clear();
   }
 
   /// Copies those of [images] not copied yet out of their textures.
   void _copy(_KeptFrame frame, Iterable<FrameImage> images) {
-    if (frame.snapshots.isEmpty) {
-      for (final copy in _stale) {
-        copy.dispose();
-      }
-      _stale.clear();
-    }
+    if (frame.snapshots.isEmpty) _dropStale();
     for (final image in images) {
       if (image.copied) continue;
       final copy = image.texture.asImage();
