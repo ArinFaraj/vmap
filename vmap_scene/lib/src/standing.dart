@@ -1,0 +1,189 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:vector_math/vector_math_64.dart';
+import 'package:vmap/custom_layer.dart';
+
+import 'layer.dart';
+
+/// The places of a model that a frame shows, as the shaders read them.
+class Standing {
+  /// To the screen, sixteen numbers; the sun, the way up and the eye as the
+  /// model sees them, three each; its tint, four; its height over the ground,
+  /// its shadow's and its scale, three.
+  static const floats = 32;
+
+  Float32List _floats = Float32List(floats * 16);
+  Float32List _sorted = Float32List(0);
+
+  /// How many are in view, and how many of those, the first, are large enough
+  /// on the screen for a shadow to be seen.
+  int count = 0, shaded = 0;
+
+  ByteData get bytes => ByteData.sublistView(_floats, 0, count * floats);
+
+  /// How far off each is, to put them in order.
+  final List<(double, int)> _order = [];
+
+  static const _shadowPixels = 5.0, _leastPixels = 0.4;
+
+  /// Finds which of [places] are in view, for a model inside the ball round
+  /// [middle]. The large ones come first, or, with [farFirst], the far ones.
+  void stand(
+    List<VmapModelPlace> places,
+    VmapCustomFrame frame,
+    Vector3 middle,
+    double radius, {
+    bool farFirst = false,
+  }) {
+    count = shaded = 0;
+    _order.clear();
+    if (_floats.length < places.length * floats) {
+      _floats = Float32List(places.length * floats * 5 ~/ 4);
+    }
+    final half = frame.size.height * frame.pixelRatio / 2;
+    final sun = frame.sunDirection;
+    final sunUp = Vector3.zero(), up = Vector3.zero();
+    for (final place in places) {
+      final clip = frame.matrixAt(place.place, height: place.height);
+      if (clip == null) continue;
+      final turn = turnOf(place);
+      final scale = place.scale;
+      final m = clip.storage, t = turn.storage;
+      // The place's own axes to the model's: to the east, the north and up.
+      for (var row = 0; row < 4; row++) {
+        final e = m[row], n = m[row + 4], u = m[row + 8];
+        for (var c = 0; c < 3; c++) {
+          m[row + c * 4] =
+              (e * t[c * 3] + n * t[c * 3 + 1] + u * t[c * 3 + 2]) * scale;
+        }
+      }
+      final pixels = _sizeInView(m, middle, radius, half);
+      if (pixels < _leastPixels) continue;
+      sunUp.setFrom(sun);
+      up.setValues(0, 0, 1);
+      turn
+        ..transposeMultiplied(sunUp)
+        ..transposeMultiplied(up);
+      final at = count * floats;
+      for (var i = 0; i < 16; i++) {
+        _floats[at + i] = m[i];
+      }
+      _put(at + 16, sunUp);
+      _put(at + 19, up);
+      _put(at + 22, eyeOf(m));
+      final tint = place.tint;
+      _floats
+        ..[at + 25] = _linear(tint.r)
+        ..[at + 26] = _linear(tint.g)
+        ..[at + 27] = _linear(tint.b)
+        ..[at + 28] = tint.a
+        ..[at + 29] = place.height / scale
+        ..[at + 30] = shadowLift / scale
+        ..[at + 31] = scale;
+      _order.add((
+        farFirst
+            ? -(m[3] * middle.x + m[7] * middle.y + m[11] * middle.z + m[15])
+            : -pixels,
+        count,
+      ));
+      if (pixels >= _shadowPixels) shaded++;
+      count++;
+    }
+    if (farFirst && shaded > 0) shaded = count;
+    if (farFirst || shaded > 0 && shaded < count) _sort();
+  }
+
+  /// How far over the ground a shadow is drawn, in metres.
+  static const shadowLift = 0.05;
+
+  void _sort() {
+    _order.sort((a, b) => a.$1.compareTo(b.$1));
+    if (_sorted.length < _floats.length) {
+      _sorted = Float32List(_floats.length);
+    }
+    for (var i = 0; i < count; i++) {
+      final from = _order[i].$2 * floats;
+      _sorted.setRange(i * floats, (i + 1) * floats, _floats, from);
+    }
+    final spare = _floats;
+    _floats = _sorted;
+    _sorted = spare;
+  }
+
+  void _put(int at, Vector3 v) => _floats
+    ..[at] = v.x
+    ..[at + 1] = v.y
+    ..[at + 2] = v.z;
+
+  static double _linear(double part) => math.pow(part, 2.2).toDouble();
+
+  /// The radius of the ball on the screen in pixels, or zero where it is out
+  /// of view.
+  static double _sizeInView(
+    Float64List m,
+    Vector3 middle,
+    double radius,
+    double half,
+  ) {
+    final x = middle.x, y = middle.y, z = middle.z;
+    double at(int row) =>
+        m[row] * x + m[row + 4] * y + m[row + 8] * z + m[row + 12];
+    double long(double a, double b, double c) =>
+        math.sqrt(a * a + b * b + c * c);
+    final w = at(3);
+    if (w + radius * long(m[3], m[7], m[11]) <= 0) return 0;
+    for (var row = 0; row < 2; row++) {
+      final p = at(row);
+      for (final side in const [-1, 1]) {
+        final reach = long(
+          m[3] + side * m[row],
+          m[7] + side * m[row + 4],
+          m[11] + side * m[row + 8],
+        );
+        // Its shadow may be in view where it is not.
+        if (w + side * p < -reach * radius * 3) return 0;
+      }
+    }
+    if (w <= 0) return half;
+    return radius * long(m[1], m[5], m[9]) / w * half;
+  }
+
+  /// The place that [m] takes to a w, an x and a y of zero: the camera.
+  static Vector3 eyeOf(Float64List m) {
+    final a = Vector3(m[0], m[4], m[8]), b = Vector3(m[1], m[5], m[9]);
+    final c = Vector3(m[3], m[7], m[11]);
+    final bc = b.cross(c), ca = c.cross(a), ab = a.cross(b);
+    final whole = a.dot(bc);
+    if (whole == 0) return Vector3(0, 0, 1);
+    return (bc * m[12] + ca * m[13] + ab * m[15]) / -whole;
+  }
+
+  /// From a model's axes, x to its left, y up and z ahead, to the map's.
+  static Matrix3 turnOf(VmapModelPlace place) {
+    const degree = math.pi / 180;
+    final heading = place.heading * degree;
+    final pitch = place.pitch * degree, roll = place.roll * degree;
+    final sh = math.sin(heading), ch = math.cos(heading);
+    final sp = math.sin(pitch), cp = math.cos(pitch);
+    final sr = math.sin(roll), cr = math.cos(roll);
+    final ahead = Vector3(sh * cp, ch * cp, sp);
+    final level = Vector3(-ch, sh, 0);
+    final over = ahead.cross(level);
+    final left = level * cr + over * sr;
+    final up = over * cr - level * sr;
+    return Matrix3.columns(left, up, ahead);
+  }
+}
+
+extension on Matrix3 {
+  /// Turns [v] back, as this only turns.
+  void transposeMultiplied(Vector3 v) {
+    final s = storage, x = v.x, y = v.y, z = v.z;
+    v.setValues(
+      s[0] * x + s[1] * y + s[2] * z,
+      s[3] * x + s[4] * y + s[5] * z,
+      s[6] * x + s[7] * y + s[8] * z,
+    );
+  }
+}
