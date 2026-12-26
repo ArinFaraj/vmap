@@ -151,6 +151,32 @@ void main() {
     },
   );
 
+  test('on a slow network the first tiles share it with few others', () async {
+    late final HttpServer server;
+    server = await _serve((request) async {
+      if (request.uri.path == '/tiles.json') {
+        return _answerTileJson(request, server.port);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await request.response.close();
+    });
+    final loaded = <TileId>{};
+    final pool = _poolOf(server, loaded: loaded.add);
+    const over = TileId(1, 1, 1);
+    final sharp = [for (var x = 0; x < 6; x++) TileId(3, x, 4)];
+    pool.want(const [TileId(0, 0, 0)]);
+    await _until(() => loaded.isNotEmpty);
+    expect(pool.latencyMs, greaterThan(400));
+
+    pool.want(sharp, first: const [over]);
+    expect(pool.isLoading(over), isTrue);
+    expect(sharp.where(pool.isLoading), hasLength(2));
+    await _until(() => loaded.contains(over));
+    await _until(
+      () => sharp.every((t) => pool.isLoading(t) || loaded.contains(t)),
+    );
+  });
+
   test(
     'a source that starts after failing no longer reports the failure',
     () async {

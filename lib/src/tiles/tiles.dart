@@ -428,6 +428,10 @@ class TileSource {
   final Set<TileId> wantedNow = {}, wantedLater = {};
   bool _hadWanted = false;
 
+  /// The tiles asked for this frame before those, to stand in for them over
+  /// ground that is bare until they come.
+  final Set<TileId> wantedFirst = {};
+
   /// The tiles asked for this frame to stand in for ones that failed.
   final Set<TileId> standIns = {};
 
@@ -634,9 +638,16 @@ class TileSource {
       if (t.z == 0) continue;
       if (idOf(t) case final id?) tiles[id.parent]?.usedFrame = frame;
     }
-    final wanting = wantedNow.isNotEmpty || wantedLater.isNotEmpty;
+    final wanting =
+        wantedFirst.isNotEmpty ||
+        wantedNow.isNotEmpty ||
+        wantedLater.isNotEmpty;
     if (wanting || _hadWanted || pool.loading) {
-      pool.want([...wantedNow], later: [...wantedLater]);
+      pool.want(
+        [...wantedNow],
+        later: [...wantedLater],
+        first: [...wantedFirst],
+      );
     }
     _hadWanted = wanting;
     final raising = _raise(nowMs, prepare);
