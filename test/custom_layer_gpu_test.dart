@@ -18,6 +18,7 @@ import 'package:vmap/src/render/map_renderer.dart';
 import 'package:vmap/src/stats.dart';
 import 'package:vmap/src/style/expr.dart';
 import 'package:vmap/src/style/style_model.dart';
+import 'package:vmap/src/style/style.dart';
 import 'package:vmap/src/tiles/tile_builder.dart';
 import 'package:vmap/src/tiles/tile_id.dart';
 import 'package:vmap/src/tiles/tiles.dart';
@@ -51,6 +52,7 @@ class _Pane extends VmapCustomLayer {
   final bool fails, clings;
   int loads = 0, unloads = 0, draws = 0, samples = 0;
   ui.Offset middle = ui.Offset.zero;
+  List<Vector3> lights = const [];
   late gpu.RenderPipeline _pipeline;
   late gpu.UniformSlot _matrix;
   late gpu.BufferView _corners;
@@ -92,6 +94,7 @@ class _Pane extends VmapCustomLayer {
   void draw(VmapCustomFrame frame, gpu.RenderPass pass) {
     draws++;
     samples = frame.sampleCount;
+    lights = [frame.sunLight, frame.skyLight, frame.groundLight];
     if (fails) throw StateError('a layer of the app');
     final upright = frame.matrixAt(at)!
       ..multiply(Matrix4(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1));
@@ -247,6 +250,32 @@ void main() {
       },
     );
   }
+
+  test(
+    'a layer is told the light the buildings stand in',
+    skip: gpuSkip,
+    () async {
+      await _Map.setUp();
+      Future<List<double>> lightOf(StyleSheet sheet) async {
+        final map = _Map(sheet);
+        addTearDown(map.map.dispose);
+        final pane = _Pane(_place(2050, 2100));
+        await map.paint([pane]);
+        return [for (final light in pane.lights) light.x];
+      }
+
+      final [sun, sky, ground] = await lightOf(_sheet(_fields));
+      expect(sky, closeTo(0.218, 0.001), reason: 'half of white, linear');
+      expect([sun + sky, ground], [1, sky]);
+      final [day, _, _] = await lightOf(
+        StyleSheet.compile(VmapStyle.light.document!),
+      );
+      final [night, _, _] = await lightOf(
+        StyleSheet.compile(VmapStyle.dark.document!),
+      );
+      expect(day, greaterThan(night * 10));
+    },
+  );
 
   test(
     'a layer comes before the style layer it names, or over them all',

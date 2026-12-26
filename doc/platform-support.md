@@ -89,6 +89,11 @@ a Mac, in a browser or in the emulator.
   for the submit's completion before they read a picture. The Linux app and
   the web draw the same map on 3.47.1, 3.50.4 and 3.52.0-0.2.pre.
 
+- **OpenGL ES: 256 uniform vectors for a vertex shader.** The standard asks no
+  more of a driver, and one that offers just that refuses a shader that
+  declares more, after which the map falls back to the canvas. The Android
+  emulator in CI is such a driver.
+
 ## What has not been tried
 
 - Forcing `ImpellerBackend=opengles` on a phone that would pick Vulkan

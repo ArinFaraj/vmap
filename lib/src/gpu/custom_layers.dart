@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -45,6 +46,7 @@ class CustomLayers {
     if (ready.isEmpty) return null;
     final (x, y, z) = f.sheet.light.direction(f.view.bearing);
     final light = f.sheet.light;
+    final (sun, sky, ground) = _lightOf(f.sheet);
     final frame = VmapCustomFrame(
       view: f.view,
       origin: f.origin,
@@ -62,12 +64,33 @@ class CustomLayers {
         blue: light.color.b,
       ),
       sunIntensity: light.intensity,
+      sunLight: sun,
+      skyLight: sky,
+      groundLight: ground,
     );
     final draws = CustomDraws._(this, device, frame, ready, f.sheet);
     for (final layer in ready) {
       _guard(layer, device, () => layer.prepare(frame));
     }
     return draws;
+  }
+
+  /// The style's own light, or MapLibre's as it falls on a white building:
+  /// all of the light's colour on a face square on to it, and what its
+  /// intensity leaves on one turned away.
+  static (Vector3, Vector3, Vector3) _lightOf(StyleSheet sheet) {
+    if (sheet.look case final look?) {
+      return (
+        Vector3.array(look.sun),
+        Vector3.array(look.sky),
+        Vector3.array(look.bounce),
+      );
+    }
+    double linear(double part) => math.pow(part, 2.2).toDouble();
+    final light = sheet.light, color = light.color;
+    final full = Vector3(linear(color.r), linear(color.g), linear(color.b));
+    final shade = full * linear(1 - light.intensity);
+    return (full - shade, shade, shade.clone());
   }
 
   void _load(VmapCustomLayer layer, GpuDevice device, void Function() ready) {
