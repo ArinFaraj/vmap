@@ -172,9 +172,12 @@ class VmapController extends ChangeNotifier {
       Future.value(const []);
 
   /// What the map shows inside [bounds]: the features the style draws that
-  /// touch it, topmost first.
-  Future<List<VmapFeature>> featuresIn(VmapBounds bounds) =>
-      _engine?.featuresIn(bounds) ?? Future.value(const []);
+  /// touch it, topmost first, only those of the style layers [layers] names
+  /// when given.
+  Future<List<VmapFeature>> featuresIn(
+    VmapBounds bounds, {
+    List<String>? layers,
+  }) => _engine?.featuresIn(bounds, layers: layers) ?? Future.value(const []);
 
   /// The zoom at which cluster [clusterId] of the clustered GeoJSON source
   /// named [source] comes apart, to zoom in on a tapped cluster. Null when

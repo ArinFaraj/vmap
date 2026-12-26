@@ -98,11 +98,15 @@ class DemTiles {
 
   int get length => _tiles.length;
 
+  /// Goes up as tiles come and go, and heights with them.
+  int version = 0;
+
   /// Keeps [tile] as [id], filling its border and its neighbours' from each
   /// other.
   void add(TileId id, DemTile tile) {
     _tiles[tileKey(id.z, id.x, id.y)] = tile;
     _last = null;
+    version++;
     final n = 1 << id.z;
     for (var dy = -1; dy <= 1; dy++) {
       for (var dx = -1; dx <= 1; dx++) {
@@ -120,6 +124,7 @@ class DemTiles {
   void remove(TileId id) {
     _tiles.remove(tileKey(id.z, id.x, id.y));
     _last = null;
+    version++;
   }
 
   bool has(TileId id) => _tiles.containsKey(tileKey(id.z, id.x, id.y));

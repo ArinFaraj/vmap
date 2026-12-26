@@ -11,6 +11,11 @@ import 'package:vmap/vmap.dart';
 
 import 'gpu_counts.dart';
 
+/// Told of every frame before it is drawn, with the camera of the view's first
+/// and how far along the view's path the frame is, for what is drawn over the
+/// map.
+void Function(VmapEngine engine, VmapCamera from, double at)? beforeFrame;
+
 /// Draws the fixed views offscreen, saves a picture of each, and counts what
 /// a still and a moving frame ask of the GPU. Run by tool/fixed_views.sh,
 /// which gives it a flutter_gpu that counts.
@@ -178,6 +183,7 @@ class _Run {
   }
 
   void _paint() {
+    beforeFrame?.call(_engine, view.at(0), _at);
     final recorder = ui.PictureRecorder();
     _engine.paint(
       ui.Canvas(recorder)..scale(ratio),

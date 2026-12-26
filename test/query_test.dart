@@ -274,6 +274,24 @@ void main() {
     expect(found.map((f) => f.id), contains(7));
   });
 
+  testWidgets('an area finds only what the layers asked for draw', (
+    tester,
+  ) async {
+    final controller = await _drawn(tester);
+    const area = VmapBounds(LatLng(36.1, 43.9), LatLng(36.5, 44.4));
+    Future<List<VmapFeature>> within([List<String>? layers]) async =>
+        (await tester.runAsync(
+          () => controller.featuresIn(area, layers: layers),
+        ))!;
+    final all = await within();
+    final layer = all.first.layers.first;
+    final some = await within([layer]);
+    expect(some, isNotEmpty);
+    expect(some.length, lessThan(all.length));
+    expect(some.every((f) => f.layers.contains(layer)), isTrue);
+    expect(await within(['no such layer']), isEmpty);
+  });
+
   testWidgets('a cluster lists its points at their places', (tester) async {
     final controller = await _drawn(tester);
     final hits = (await tester.runAsync(

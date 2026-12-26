@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/camera/globe.dart';
 import 'package:vmap/src/camera/mercator.dart' as mercator;
 import 'package:vmap/src/camera/view.dart';
+import 'package:vmap/src/labels/label_rules.dart';
 
 MapView _view({
   double lng = 0,
@@ -79,6 +80,35 @@ void main() {
     globe.projectTo(v.centerX + step, v.centerY);
     final dx = globe.outX - 256;
     expect(dx, closeTo(step * v.worldSize, 1e-3 * step * v.worldSize));
+  });
+
+  test('a place turns away from the camera towards the edge of the globe', () {
+    final v = _view();
+    final globe = Globe(v);
+    final facing = [
+      for (final turn in [0.0, 0.1, 0.2, 0.4])
+        globe.facing(v.centerX + turn, v.centerY),
+    ];
+    for (var i = 1; i < facing.length; i++) {
+      expect(facing[i], lessThan(facing[i - 1]));
+    }
+    expect(facing.first, closeTo(1, 1e-9));
+    expect(facing.last, lessThan(0));
+    expect(LabelRules.mapLibre.leastFacing, 0);
+  });
+
+  test('a place on the screen of a near globe is seen squarely', () {
+    final v = _view(zoom: 4.6);
+    final globe = Globe(v);
+    for (final (x, y) in [(-1, -1), (1, -1), (-1, 1), (1, 1), (0, 0)]) {
+      expect(
+        globe.facing(
+          v.centerX + x * v.width / 2 / v.worldSize,
+          v.centerY + y * v.height / 2 / v.worldSize,
+        ),
+        greaterThan(LabelRules.vmap.leastFacing),
+      );
+    }
   });
 
   test('cover takes the visible hemisphere at the view zoom', () {

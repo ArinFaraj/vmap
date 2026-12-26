@@ -4,6 +4,7 @@ import 'package:vmap/vmap.dart';
 import 'samples/camera.dart';
 import 'samples/clusters.dart';
 import 'samples/controls.dart';
+import 'samples/drive.dart';
 import 'samples/follow.dart';
 import 'samples/highlight.dart';
 import 'samples/loading.dart';
@@ -23,6 +24,7 @@ final samples = <String, WidgetBuilder>{
   'Markers': (_) => const MarkersSample(),
   'Points in clusters': (_) => const ClustersSample(),
   'A route': (_) => const RouteSample(),
+  'Drive along a route': (_) => const DriveSample(),
   'What is under a tap': (_) => const TapsSample(),
   'Highlight what was tapped': (_) => const HighlightSample(),
   'Move the camera': (_) => const CameraSample(),

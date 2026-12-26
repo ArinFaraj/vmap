@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/widgets.dart';
+import 'package:vmap/moving.dart';
 import 'package:vmap/vmap.dart';
 
 typedef Shop = ({int id, String name, LatLng place});
@@ -12,6 +13,7 @@ late BuildContext context;
 late VmapController controller;
 late VmapCamera camera;
 late VmapConfig config;
+late VmapRoute route;
 late VmapOffline offline;
 late VmapRegion region;
 late VmapBounds area;

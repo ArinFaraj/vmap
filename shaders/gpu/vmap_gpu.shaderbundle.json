@@ -94,5 +94,21 @@
   "CityFragment": {
     "type": "fragment",
     "file": "shaders/gpu/city.frag"
+  },
+  "RouteVertex": {
+    "type": "vertex",
+    "file": "shaders/gpu/route.vert"
+  },
+  "RouteFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/route.frag"
+  },
+  "ThingVertex": {
+    "type": "vertex",
+    "file": "shaders/gpu/thing.vert"
+  },
+  "ThingFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/thing.frag"
   }
 }

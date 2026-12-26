@@ -255,6 +255,7 @@ class VmapStyleEdit {
 
   /// [document] with every one of [edits] made, in order. An edit naming a
   /// layer the style does not have changes nothing.
+  @internal
   static Map<String, Object?> applyAll(
     List<VmapStyleEdit> edits,
     Map<String, Object?> document,
@@ -357,6 +358,7 @@ class VmapStyleEdit {
   }
 
   /// [value] as a style writes it, with every [Color] in it as text.
+  @internal
   static Object? styleValue(Object? value) => switch (value) {
     final Color c =>
       'rgba(${(c.r * 255).round()},${(c.g * 255).round()},'
@@ -371,6 +373,7 @@ class VmapStyleEdit {
       value is Color || value is List && value.any(_hasColor);
 
   /// Whether [a] and [b] make the same changes.
+  @internal
   static bool same(List<VmapStyleEdit> a, List<VmapStyleEdit> b) {
     if (identical(a, b)) return true;
     if (a.length != b.length) return false;

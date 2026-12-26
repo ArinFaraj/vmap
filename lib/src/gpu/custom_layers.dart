@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:vector_math/vector_math_64.dart' show Vector3;
 
+import '../moving/map_layer.dart';
 import '../render/custom_layer.dart';
 import '../render/map_renderer.dart';
 import '../style/style_model.dart';
@@ -20,6 +21,11 @@ class CustomLayers {
 
   /// Whether a layer is still loading.
   bool get loading => _held.values.contains(_State.loading);
+
+  /// Whether any of [layers] is drawn as the app draws it, with edges only a
+  /// multisampled pass smooths. The map's own smooth theirs.
+  static bool needSamples(List<VmapCustomLayer> layers) =>
+      layers.any((layer) => layer is! MapLayer);
 
   /// Readies the layers of [f], or gives null when none is to be drawn. One
   /// that finishes loading later tells [onReady].
@@ -64,6 +70,7 @@ class CustomLayers {
         blue: light.color.b,
       ),
       sunIntensity: light.intensity,
+      buildings: f.sheet.extrusions.any(f.shows),
       sunLight: sun,
       skyLight: sky,
       groundLight: ground,
@@ -101,6 +108,7 @@ class CustomLayers {
     }
 
     _held[layer] = _State.loading;
+    if (layer is MapLayer) layer.device = device;
     try {
       final loading = layer.load();
       if (loading is! Future<void>) return loaded();
@@ -163,10 +171,10 @@ class CustomDraws {
     this._layers,
     this._device,
     this._frame,
-    List<VmapCustomLayer> ready,
+    this._ready,
     StyleSheet sheet,
   ) {
-    for (final layer in ready) {
+    for (final layer in _ready) {
       (_at[_placeOf(layer.before, sheet)] ??= []).add(layer);
     }
   }
@@ -174,6 +182,7 @@ class CustomDraws {
   final CustomLayers _layers;
   final GpuDevice _device;
   final VmapCustomFrame _frame;
+  final List<VmapCustomLayer> _ready;
 
   /// The layers under each of the style's paint layers, by its index, and
   /// under the labels at [top].
@@ -186,6 +195,12 @@ class CustomDraws {
     final at = sheet.layers.indexWhere((l) => l.id == before);
     return sheet.aboveLabels >= 0 && at >= sheet.aboveLabels ? top : at;
   }
+
+  /// Whether a layer moves on by itself and wants another frame.
+  bool get moving => _ready.any((layer) => layer is MapLayer && layer.moving);
+
+  /// The layers that lie on the ground, for a texture laid over raised ground.
+  Iterable<LaidLayer> get laid => _ready.whereType<LaidLayer>();
 
   /// Whether a layer is drawn at [place].
   bool holds(int place) => _at.containsKey(place);
