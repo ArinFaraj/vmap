@@ -315,18 +315,27 @@ class BuildingIndex {
     return t;
   }
 
-  /// Even-odd test of [x], [y] against building [b]'s walls.
-  static bool _inside(
-    Float32List walls,
-    Float32List info,
-    int b,
-    double x,
-    double y,
-  ) {
+  /// Even-odd test of [x], [y] against building [b]'s walls, passing over
+  /// blocks and runs of them that no line from there to the right crosses.
+  bool _inside(Float32List walls, Float32List info, int b, double x, double y) {
     final i = b * _stride;
     final first = info[i + 4].toInt(), count = info[i + 5].toInt();
+    final runs = _runs ??= _boundsOf(walls, _run);
+    final blocks = _blocks ??= _boundsOf(walls, _block);
+    bool apart(Float32List boxes, int i) =>
+        y < boxes[i + 1] || y > boxes[i + 3] || x > boxes[i + 2];
     var inside = false;
     for (var w = first; w < first + count; w++) {
+      if (w == first || w % _run == 0) {
+        if ((w == first || w % _block == 0) && apart(blocks, w ~/ _block * 4)) {
+          w += _block - 1 - w % _block;
+          continue;
+        }
+        if (apart(runs, w ~/ _run * 4)) {
+          w += _run - 1 - w % _run;
+          continue;
+        }
+      }
       final x0 = walls[w * 4], y0 = walls[w * 4 + 1];
       final x1 = walls[w * 4 + 2], y1 = walls[w * 4 + 3];
       if ((y0 > y) != (y1 > y) && x < (x1 - x0) * (y - y0) / (y1 - y0) + x0) {

@@ -71,5 +71,28 @@ void main() {
       if (expected) hidden++;
     }
     expect(hidden, inInclusiveRange(lines ~/ 10, lines * 9 ~/ 10));
+
+    var under = 0;
+    for (var n = 0; n < lines; n++) {
+      final x = within(0, tileExtent.toDouble());
+      final y = within(0, tileExtent.toDouble());
+      var expected = 0.0;
+      for (var i = 0; i < f.length; i += 12) {
+        var inside = false;
+        final first = f[i + 4].toInt();
+        for (var k = first * 4; k < (first + f[i + 5]) * 4; k += 4) {
+          if ((w[k + 1] > y) != (w[k + 3] > y) &&
+              x <
+                  (w[k + 2] - w[k]) * (y - w[k + 1]) / (w[k + 3] - w[k + 1]) +
+                      w[k]) {
+            inside = !inside;
+          }
+        }
+        if (inside) expected = math.max(expected, f[i]);
+      }
+      expect(index.roofAt(w, f, x, y), expected, reason: 'point $n');
+      if (expected > 0) under++;
+    }
+    expect(under, greaterThan(lines ~/ 10));
   });
 }
