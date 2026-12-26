@@ -954,14 +954,17 @@ class VmapEngine extends ChangeNotifier {
   }) => _queries.featuresAt(point, radius: radius, layers: layers);
 
   /// What the map shows inside [bounds]: the features the style draws that
-  /// touch the box, topmost first. It reads the tiles again off the UI
+  /// touch the box, topmost first, only those of the style layers [layers]
+  /// names when given. It reads the tiles again off the UI
   /// thread, so it answers a moment later.
   ///
   /// A feature with an id comes once. One without, lying over the edge of a
   /// tile, comes once for each tile it is in. A box much larger than the
   /// screen is read from shallower tiles, which carry less.
-  Future<List<VmapFeature>> featuresIn(VmapBounds bounds) =>
-      _queries.featuresIn(bounds.southWest, bounds.northEast);
+  Future<List<VmapFeature>> featuresIn(
+    VmapBounds bounds, {
+    List<String>? layers,
+  }) => _queries.featuresIn(bounds.southWest, bounds.northEast, layers: layers);
 
   /// The zoom at which cluster [clusterId] of the clustered GeoJSON source
   /// named [source] comes apart, for zooming in on a tapped cluster. Null

@@ -16,6 +16,7 @@ import '../text/glyphs/vmap_font.dart';
 import '../camera/bounds.dart';
 import '../camera/limits.dart';
 import '../camera/map_camera.dart';
+import 'credit.dart';
 import 'engine_owner.dart';
 import 'marker.dart';
 import '../options.dart';
@@ -652,7 +653,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
                   onSizes: _sized,
                   rests: _rests,
                 ),
-              if (widget.attribution) _Attribution(engine),
+              if (widget.attribution) VmapCredit(engine),
               if (loading != null)
                 IgnorePointer(
                   child: AnimatedOpacity(
@@ -684,79 +685,4 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
         ? Directionality(textDirection: TextDirection.ltr, child: view)
         : view;
   }
-}
-
-/// The credit the style's sources ask for, small in the bottom right.
-class _Attribution extends StatefulWidget {
-  const _Attribution(this.engine);
-
-  final VmapEngine engine;
-
-  @override
-  State<_Attribution> createState() => _AttributionState();
-}
-
-class _AttributionState extends State<_Attribution> {
-  static final _tags = RegExp('<[^>]*>');
-
-  late final ValueNotifier<String> _text = ValueNotifier(_read());
-
-  String _read() => {
-    for (final a in widget.engine.attributions)
-      a.replaceAll(_tags, '').replaceAll('&copy;', '©').trim(),
-  }.where((a) => a.isNotEmpty).join(' ');
-
-  void _changed() => _text.value = _read();
-
-  @override
-  void initState() {
-    super.initState();
-    widget.engine.addListener(_changed);
-  }
-
-  @override
-  void didUpdateWidget(_Attribution old) {
-    super.didUpdateWidget(old);
-    if (old.engine == widget.engine) return;
-    old.engine.removeListener(_changed);
-    widget.engine.addListener(_changed);
-    _changed();
-  }
-
-  @override
-  void dispose() {
-    widget.engine.removeListener(_changed);
-    _text.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: _text,
-    builder: (context, text, _) {
-      if (text.isEmpty) return const SizedBox.shrink();
-      return SafeArea(
-        child: Align(
-          alignment: Alignment.bottomRight,
-          child: Container(
-            margin: const EdgeInsets.all(4),
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xB3FFFFFF),
-              borderRadius: BorderRadius.circular(3),
-            ),
-            child: Text(
-              text,
-              style: const TextStyle(
-                inherit: false,
-                fontSize: 10,
-                height: 1.2,
-                color: Color(0xFF333333),
-              ),
-            ),
-          ),
-        ),
-      );
-    },
-  );
 }

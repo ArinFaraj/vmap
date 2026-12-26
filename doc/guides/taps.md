@@ -112,7 +112,7 @@ VmapData.areas(
 
 ```dart
 final here = await controller.featuresAt(point);
-final inView = await controller.featuresIn(area);
+final inView = await controller.featuresIn(area, layers: ['poi']);
 ```
 
 Both read the tiles the map has loaded, so they answer an empty list before it

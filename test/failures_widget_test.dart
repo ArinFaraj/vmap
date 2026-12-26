@@ -370,6 +370,45 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('the credit is light on a dark map and dark on a light one', (
+    tester,
+  ) async {
+    Future<double> brightness(String background) async {
+      await tester.pumpWidget(
+        Vmap(
+          key: ValueKey(background),
+          rendering: _canvas,
+          style: VmapStyle.json({
+            'version': 8,
+            'sources': {
+              'mine': {
+                'type': 'geojson',
+                'attribution': 'Someone',
+                'data': {
+                  'type': 'Point',
+                  'coordinates': [0, 0],
+                },
+              },
+            },
+            'layers': [
+              {
+                'id': 'ground',
+                'type': 'background',
+                'paint': {'background-color': background},
+              },
+            ],
+          }),
+        ),
+      );
+      await _run(tester, 500);
+      final text = tester.widget<Text>(find.text('Someone'));
+      return text.style!.color!.computeLuminance();
+    }
+
+    expect(await brightness('#0b1020'), greaterThan(0.5));
+    expect(await brightness('#f0eeea'), lessThan(0.1));
+  });
+
   testWidgets('a map keeps the direction of the app around it', (tester) async {
     await tester.pumpWidget(
       Directionality(
