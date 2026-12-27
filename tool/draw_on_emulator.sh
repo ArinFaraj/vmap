@@ -16,6 +16,7 @@ out="${RUNNER_TEMP:-/tmp}/draws.txt"
 shell() { timeout 30 adb -s "$device" shell "$@"; }
 
 # One that has just started is busy for minutes.
+sleep 20
 for _ in $(seq 1 18); do
   load=$(shell cat /proc/loadavg | cut -d. -f1)
   [ "${load:-9}" -lt 4 ] && break
@@ -41,4 +42,4 @@ draw() {
   return "$code"
 }
 
-draw map_draws_test.dart 300 && draw views_test.dart 600
+draw map_draws_test.dart 300 && draw views_test.dart 720

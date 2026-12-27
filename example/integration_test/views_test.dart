@@ -25,13 +25,20 @@ void main() {
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
-        child: RepaintBoundary(
-          key: picture,
-          child: Vmap(
-            controller: controller,
-            initialCamera: flat,
-            onIdle: () => idle = true,
-            onError: errors.add,
+        // Small enough for an emulator that draws without a GPU.
+        child: Center(
+          child: SizedBox(
+            width: 240,
+            height: 360,
+            child: RepaintBoundary(
+              key: picture,
+              child: Vmap(
+                controller: controller,
+                initialCamera: flat,
+                onIdle: () => idle = true,
+                onError: errors.add,
+              ),
+            ),
           ),
         ),
       ),
@@ -39,7 +46,7 @@ void main() {
 
     Future<void> drawn(String view) async {
       final watch = Stopwatch()..start();
-      while (!idle && watch.elapsed < const Duration(seconds: 100)) {
+      while (!idle && watch.elapsed < const Duration(seconds: 150)) {
         await tester.pump(const Duration(milliseconds: 100));
       }
       final boundary =
@@ -83,7 +90,7 @@ void main() {
     );
     await to('globe', const VmapCamera(center: LatLng(30, 20), zoom: 1.5));
     await to('flat again', flat);
-  }, timeout: const Timeout(Duration(minutes: 9)));
+  }, timeout: const Timeout(Duration(minutes: 11)));
 }
 
 /// How many colors, told apart in steps of 16, cover a two thousandth of the

@@ -12,7 +12,6 @@ import '../style/style_model.dart';
 import '../terrain/terrain.dart' show perMetreAt;
 import '../tiles/built_tile.dart' show tileExtent;
 import '../tiles/tiles.dart';
-import 'gpu_buffers.dart' show BuildingGpu;
 import 'gpu_device.dart';
 import 'gpu_pipelines.dart';
 import 'gpu_shim/gpu.dart' as gpu;
@@ -150,17 +149,10 @@ class CityLight {
     const plain = gpu.PixelFormat.r8g8b8a8UNormInt;
     final commands = gpu.gpuContext.createCommandBuffer();
     buffers.add(commands);
-    final nothing = gpu.BufferView(
-      gpu.gpuContext.createDeviceBufferWithCopy(
-        ByteData(3 * BuildingGpu.stride),
-      ),
-      offsetInBytes: 0,
-      lengthInBytes: 3 * BuildingGpu.stride,
-    );
     switch (_warmed++) {
       case 0:
         _castPass(p, target(_heights).begin(commands))
-          ..bindVertexBuffer(nothing)
+          ..bindVertexBuffer(p.nothing)
           ..bindUniform(p.castInfo, host.emplace(_infoBytes))
           ..draw(3);
       case 1:
@@ -188,7 +180,7 @@ class CityLight {
               ..setDepthWriteEnable(true)
               ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
               ..setStencilConfig(gpu.StencilConfig())
-              ..bindVertexBuffer(nothing)
+              ..bindVertexBuffer(p.nothing)
               ..bindUniform(
                 p.cityFrame,
                 host.emplace(

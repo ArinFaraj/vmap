@@ -358,6 +358,15 @@ class GpuPipelines {
     -1, -1, 1, 1, -1, 1,
   ]);
 
+  /// Corners of nothing, for drawing with a pipeline ahead of its first use.
+  /// Kept, as an OpenGL ES driver was seen to crash on filling a buffer of
+  /// 60 bytes, the size of those that were made anew for each such draw.
+  final gpu.BufferView nothing = gpu.BufferView(
+    _triangles(List.filled(24, 0)),
+    offsetInBytes: 0,
+    lengthInBytes: 96,
+  );
+
   static gpu.DeviceBuffer _triangles(List<double> corners) =>
       gpu.gpuContext.createDeviceBufferWithCopy(
         ByteData.sublistView(Float32List.fromList(corners)),
