@@ -365,7 +365,7 @@ after this one.
   loss. Hills would be dotted with flecks and spikes there.
 - Buildings that come in over a dense city hand the GPU half as much in a pass.
 - The room tiles take on the GPU is given back once they go. It stayed at the
-  most it ever was, 190 MB after a look at New York and 90 to 130 now. Phones
+  most it ever was, 190 MB after a look at New York and 95 to 130 now. Phones
   keep fewer tiles that are out of view.
 - Shadows and ground shading come and go with their buildings. On a fast zoom
   into a city they showed first, as a dark patch.
