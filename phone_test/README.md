@@ -1,7 +1,7 @@
 # Phone test
 
 A guided check of vmap on a real Android phone, for what a software GPU and an
-emulator cannot show. It goes through 24 steps, each with a map and a line on
+emulator cannot show. It goes through 25 steps, each with a map and a line on
 what to look at, and takes an answer: fine, wrong, a word.
 
 Meanwhile it measures the time of each frame on Flutter's two threads, frames
