@@ -52,13 +52,18 @@ class SdfAtlas {
   /// ink.
   final GlyphTable<int> _placed = GlyphTable();
 
-  /// A texture the size of the atlas, which [send] fills.
-  gpu.Texture createTexture() => gpu.gpuContext.createTexture(
-    gpu.StorageMode.hostVisible,
-    side,
-    height,
-    format: _format,
-  );
+  /// A texture the size of the atlas, which [send] fills. Icons are drawn with
+  /// it before the first glyph comes, and Vulkan reads only what was written.
+  gpu.Texture createTexture() {
+    final texture = gpu.gpuContext.createTexture(
+      gpu.StorageMode.hostVisible,
+      side,
+      height,
+      format: _format,
+    );
+    gpu.overwriteTextureRows(texture, ByteData(side), top: 0, rows: 1);
+    return texture;
+  }
 
   /// The corner of [codePoint] of [face] as x plus y times the side,
   /// placing it the first time; -1 when it has no ink or does not fit.
