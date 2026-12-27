@@ -1,0 +1,11 @@
+<body style="margin:0;background:#8cf"><canvas id=g width=200 height=200></canvas><canvas id=d width=200 height=200></canvas><canvas id=b width=200 height=200></canvas><script>
+const out=window.out=[];
+const g=document.getElementById('g').getContext('webgl2');
+const paint=()=>{g.clearColor(1,0,0,1);g.clear(g.COLOR_BUFFER_BIT);requestAnimationFrame(paint)};paint();
+const d=document.getElementById('d').getContext('2d');d.fillStyle='green';d.fillRect(0,0,200,200);
+(async()=>{const w=new Worker(URL.createObjectURL(new Blob([`onmessage=async()=>{const b=await createImageBitmap(new ImageData(new Uint8ClampedArray(160000).fill(255),200,200));postMessage(b,[b])}`])));
+const b=await new Promise(r=>{w.onmessage=e=>r(e.data);w.postMessage(1)});out.push('from a worker: '+b);
+const own=await createImageBitmap(new ImageData(new Uint8ClampedArray(160000).fill(255),200,200));out.push('own: '+own);
+document.getElementById('b').getContext('bitmaprenderer').transferFromImageBitmap(own);
+setTimeout(()=>{const p=new Uint8Array(4);g.clear(g.COLOR_BUFFER_BIT);g.readPixels(1,1,1,1,g.RGBA,g.UNSIGNED_BYTE,p);out.push('lost '+g.isContextLost()+' red reads '+p.join())},3000)})().catch(e=>out.push('ERR '+e));
+</script>
