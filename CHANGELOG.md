@@ -116,6 +116,7 @@ after this one.
   from 4.7 (canvas renderer, a server with 400 ms of delay and 150 kB/s).
 - Fixed: a fast fling up a tilted map could jump back or speed up.
 - Fixed: a drag that the system takes away went on to coast.
+- Fixed: two fingers going up fast turned the map instead of tilting it.
 - Fixed: taps and drags missed the ground across the 180 degree line as the globe
   turns flat.
 - Fixed: a rolled map much wider than tall threw an error in its frames.
@@ -227,6 +228,9 @@ after this one.
   Android, Linux or Windows those for Vulkan and OpenGL ES.
 - Fixed: where Flutter takes a second over a frame, a map whose hills went flat
   could be empty for a frame.
+- Fixed: hills seen from above were washed out white in Firefox.
+- Fixed: hills could stay flat, or never finish loading, in WebKit when the
+  browser lost or emptied a picture on its way.
 - `onIdle` waits for sprites, glyphs and late names, so it is called later than
   before.
 - A map comes back when the browser takes its WebGL context away, as phones do

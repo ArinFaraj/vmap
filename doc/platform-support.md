@@ -23,8 +23,8 @@ WebGL2, and Flutter's test runner.
 | macOS | Impeller, default since 3.47 | yes, `FLTEnableFlutterGPU` in `Info.plist` | GPU | yes, most development |
 | Windows | Impeller, default since 3.47 | yes from 3.47.1: `project.set_enable_flutter_gpu(true)` on the `DartProject` | GPU | in CI, on a machine without a GPU |
 | Linux | Impeller, default since 3.47 | yes from 3.47.1: `fl_dart_project_set_enable_flutter_gpu(project, TRUE)` | GPU | in CI, on a machine without a GPU |
-| Web | Skia (CanvasKit) | not built in; the WebGL2 shim from flutter_scene stands in | GPU, through WebGL2 | Chrome, Safari; Firefox 157 and WebKit 27.2 headless |
-| `flutter test` | the tester | not checked | canvas | yes, every unit and golden test |
+| Web | Skia (CanvasKit) | not built in; the WebGL2 shim from flutter_scene stands in | GPU, through WebGL2 | Chrome, Safari; Firefox 162 and WebKitGTK 2.52 with `tool/browsers.sh` |
+| `flutter test` | the tester | yes, `--enable-impeller --enable-flutter-gpu` on macOS and Linux | canvas; GPU with those two | yes, every unit, golden and GPU test |
 
 On Android vmap is a plugin only for its manifest: the build merges it into
 the app's, which gives the app the switch and the internet permission. A
@@ -100,10 +100,12 @@ a Mac, in a browser or in the emulator.
   (see the roadmap). OpenGL ES 2.0 hardware may lack what the renderer
   leans on: depth and stencil formats, multisampling.
 - Windows and Linux on a real GPU. CI draws a small map there in software.
-- Firefox and Safari on a screen at release versions, an iPhone's Safari,
-  and Edge. Firefox and WebKit were run headless, through Playwright.
-- Whether `flutter test` can run Flutter GPU. Until it can, map screens in
-  widget and golden tests draw through the canvas renderer.
+- Firefox on a real GPU, an iPhone's Safari, a trackpad and fingers in either,
+  and Edge. `tool/browsers.sh` compares Firefox 162 and WebKitGTK 2.52 with
+  Chrome on a software GPU; WebKitGTK is not Safari.
+- Safari 27.2 by a script. On GitHub's hosted Macs it shows no canvas at all,
+  not even a plain one, and loses every picture made in a worker, so only its
+  errors and gestures could be read there.
 
 ## Sources
 
