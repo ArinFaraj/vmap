@@ -95,8 +95,8 @@ class Drape {
   /// Whether a picture the last atlas wanted is still on its way.
   bool sending = false;
 
-  /// The tallest the atlas may get: three pixels for each of the screen's,
-  /// which keeps far roads as sharp as more do.
+  /// The tallest the atlas gets for a built in style's ground: three pixels
+  /// for each of the screen's, which keeps far roads as sharp as more do.
   int _tallest(MapView view, double dpr) {
     final rows = 3 * view.width * view.height * dpr * dpr / _width / _sizes[0];
     return rows.ceil().clamp(2, _maxHeight ~/ _sizes[0]) * _sizes[0];
@@ -420,7 +420,7 @@ class Drape {
       _letGo();
       _plain = plain;
     }
-    _limit = plain ? _maxHeight : _tallest(view, dpr);
+    _limit = sheet.look == null || plain ? _maxHeight : _tallest(view, dpr);
     if (atlasHeight > _limit) _letGo();
     if (_frame % 120 == 1) _dropPages();
     final sizes = _sizesFor(all, view, dpr, toned: sheet.look != null);
