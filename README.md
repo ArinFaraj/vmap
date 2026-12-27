@@ -505,7 +505,9 @@ Vmap(
 `languages` picks the language of names: the first a place has a name in, or
 else its local name. Letters come from the
 style's glyph ranges, as MapLibre draws them, and from fonts for what the
-ranges cannot shape, such as the Kurdish letters ڵ and ێ.
+ranges cannot shape, such as the Kurdish letters ڵ and ێ. Scripts neither has,
+and those whose letters join or change places, such as Devanagari and Khmer,
+are drawn with the device's own fonts.
 `VmapRenderOptions(glyphs: VmapGlyphs.fonts)` draws every label from fonts.
 
 vmap ships Vazirmatn and Noto Sans Syriac Eastern (300 KB together), so
@@ -515,7 +517,8 @@ Text drawn from fonts goes through vmap's own OpenType shaper, written in Dart
 and tested against HarfBuzz glyph for glyph: joining forms, ligatures, kerning,
 mark placement, variable weights, and right-to-left text in the Unicode
 bidirectional order. Fonts need TrueType outlines (`.ttf`). Indic and Southeast
-Asian scripts, which need their letters reordered, are planned.
+Asian scripts, which need their letters reordered, are left to the device's
+fonts.
 
 `labels: VmapLabelOptions(...)` hides every label, keeps road names off
 bends, or lets the labels of different sources overlap. Labels grow with the

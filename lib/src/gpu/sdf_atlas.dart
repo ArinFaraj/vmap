@@ -7,10 +7,28 @@ import '../text/glyphs/glyph_table.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 
 /// The glyphs' distance fields in one atlas: one byte a texel, glyphs
-/// packed on shelves, each with a texel of empty space around it as
+/// packed on shelves, each with a glyph pixel of empty space around it as
 /// MapLibre's glyph atlas pads them.
 class SdfAtlas {
+  /// How many texels it is across, and at most how many down.
   static const side = 2048;
+
+  /// How many texels it has down: a map in one script needs a quarter of it.
+  int height = side ~/ 4;
+
+  /// Whether a glyph did not fit since the last [empty].
+  bool full = false;
+
+  /// Lets go of every glyph, and is twice as tall while it can be. What is
+  /// drawn next is placed again.
+  void empty() {
+    if (height < side) height *= 2;
+    full = _dirty = false;
+    _filled.clear();
+    _texels.fillRange(0, _texels.length, 0);
+    _shelfX = _shelfY = _shelfH = 0;
+    _placed.clear();
+  }
 
   /// The atlas's one channel is alpha on native: Flutter's OpenGL ES
   /// backend shows nothing of a red one on an Adreno 650, and Metal,
@@ -38,7 +56,7 @@ class SdfAtlas {
   gpu.Texture createTexture() => gpu.gpuContext.createTexture(
     gpu.StorageMode.hostVisible,
     side,
-    side,
+    height,
     format: _format,
   );
 
@@ -52,19 +70,24 @@ class SdfAtlas {
       return -1;
     }
     const border = GlyphPbf.border;
-    final w = glyph.width + 2 * border, h = glyph.height + 2 * border;
-    if (_shelfX + w + 2 > side) _nextShelf();
-    if (_shelfY + h + 2 > side) return -1;
-    if (_texels.length < (h + 2) * side) {
-      _texels = Uint8List((h + 2) * side)..setAll(0, _texels);
+    final pad = glyph.scale;
+    final w = (glyph.width + 2 * border) * pad;
+    final h = (glyph.height + 2 * border) * pad;
+    if (_shelfX + w + 2 * pad > side) _nextShelf();
+    if (_shelfY + h + 2 * pad > height) {
+      full = true;
+      return -1;
+    }
+    if (_texels.length < (h + 2 * pad) * side) {
+      _texels = Uint8List((h + 2 * pad) * side)..setAll(0, _texels);
     }
     final x = _shelfX, y = _shelfY;
     for (var row = 0; row < h; row++) {
-      final to = (1 + row) * side + x + 1;
+      final to = (pad + row) * side + x + pad;
       _texels.setRange(to, to + w, glyph.bitmap, row * w);
     }
-    _shelfX += w + 2;
-    _shelfH = math.max(_shelfH, h + 2);
+    _shelfX += w + 2 * pad;
+    _shelfH = math.max(_shelfH, h + 2 * pad);
     _dirty = true;
     final corner = x + y * side;
     _placed.put(face, codePoint, corner);

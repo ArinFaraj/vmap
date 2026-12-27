@@ -10,6 +10,9 @@ import '../text/glyphs/glyph_pbf.dart';
 /// queue their glyphs during a frame and the renderer lays the result on
 /// the canvas at [end].
 abstract class SdfText {
+  /// The widest and tallest glyph it draws, in glyph pixels.
+  static const widestGlyph = 240;
+
   /// Starts a frame [size] logical pixels at [devicePixelRatio] seen
   /// through [view], its glyphs looked up in [glyphs].
   void begin(
@@ -228,8 +231,9 @@ abstract interface class KeptText {
   /// or not yet; one with no ink adds nothing.
   bool add(int face, int codePoint, double x, double y, double angle);
 
-  /// The renderer that holds it, the only one that can draw it.
-  SdfText get by;
+  /// The renderer that holds it, the only one that can draw it; null once it
+  /// let go of the glyphs and they are to be laid out again.
+  SdfText? get by;
 }
 
 /// How a run of glyphs is drawn: colours premultiplied and faded, halo

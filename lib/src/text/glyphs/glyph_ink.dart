@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import '../../tiles/typed_buffer.dart';
 import '../font/font.dart';
 import 'glyph_pbf.dart';
+import 'letter_sheet.dart';
 
 /// The outline as polylines in pixels, y down: flat pairs of points,
 /// each contour closed, consecutive points joined.
@@ -259,6 +260,62 @@ PbfGlyph? fieldOf(
   }
   return PbfGlyph(glyph, field, width, height, left, -top, 0);
 }
+
+/// The distance field of letter [index] of [sheet], as MapLibre draws one of
+/// its own: [letterEm] texels to the em, placed as a glyph range places its
+/// glyphs, with [id] for its number.
+PbfGlyph letterField(int id, LetterSheet sheet, int index) {
+  const scale = letterEm ~/ GlyphPbf.em, border = GlyphPbf.border;
+  final cells = sheet.cells, o = index * LetterSheet.stride;
+  final x0 = cells[o].toInt(), y0 = cells[o + 1].toInt();
+  final cellW = cells[o + 2].toInt(), cellH = cells[o + 3].toInt();
+  final penX = cells[o + 4].toInt(), penY = cells[o + 5].toInt();
+  final advance = cells[o + 6] / scale;
+  int alpha(int x, int y) =>
+      sheet.pixels[((y0 + y) * sheet.width + x0 + x) * 4 + 3];
+  var minX = cellW, minY = cellH, maxX = -1, maxY = -1;
+  for (var y = 0; y < cellH; y++) {
+    for (var x = 0; x < cellW; x++) {
+      if (alpha(x, y) == 0) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return PbfGlyph(id, Uint8List(0), 0, 0, 0, 0, advance);
+  final left = ((minX - penX) / scale).floor();
+  final top = ((minY - penY) / scale).floor();
+  final width = ((maxX + 1 - penX) / scale).ceil() - left;
+  final height = ((maxY + 1 - penY) / scale).ceil() - top;
+  final w = (width + 2 * border) * scale, h = (height + 2 * border) * scale;
+  final coverage = Float32List(w * h);
+  final dx = (border - left) * scale - penX, dy = (border - top) * scale - penY;
+  for (var y = minY; y <= maxY; y++) {
+    for (var x = minX; x <= maxX; x++) {
+      coverage[(y + dy) * w + x + dx] = alpha(x, y) / 255;
+    }
+  }
+  final distance = signedDistances(coverage, w, h);
+  final field = Uint8List(w * h);
+  for (var i = 0; i < field.length; i++) {
+    final value = 255 - 255 * (distance[i] / scale / 8 + 0.25);
+    field[i] = value < 0 ? 0 : (value > 255 ? 255 : value.round());
+  }
+  return PbfGlyph(
+    id,
+    field,
+    width,
+    height,
+    left,
+    -top - _rangeOrigin,
+    advance,
+    scale: scale,
+  );
+}
+
+/// How far above the baseline a glyph range measures its glyphs' tops from.
+const _rangeOrigin = 26;
 
 void _edt(
   Float64List grid,
