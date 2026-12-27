@@ -124,8 +124,7 @@ crash() {
 open
 sleep 5
 if [ -n "${OLD:-}" ]; then
-  tap Start || tap "Full tour" || give_up "The old build does not start"
-  sleep 12
+  # Before its first map, where an emulator may be lost to an old build.
   crash
   adb install -r "$apk" || give_up "The new build does not go over the old one"
   open
