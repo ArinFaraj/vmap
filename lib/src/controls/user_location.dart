@@ -9,6 +9,7 @@ import '../camera/ground.dart';
 import '../camera/map_camera.dart';
 import '../camera/mercator.dart';
 import '../engine.dart';
+import '../terrain/terrain.dart' show earthCircumference;
 import '../widget/vmap_controller.dart';
 import 'control_look.dart';
 
@@ -58,16 +59,18 @@ enum VmapFollow {
 /// controller; it takes no taps.
 ///
 /// ```dart
+/// // In the state, made once.
+/// late final positions = Geolocator.getPositionStream().map(
+///   (p) => VmapPosition(
+///     LatLng(p.latitude, p.longitude),
+///     accuracy: p.accuracy,
+///     heading: p.heading,
+///   ),
+/// );
+///
 /// Stack(children: [
 ///   Vmap(controller: controller),
-///   VmapUserLocation(
-///     controller,
-///     positions: positions.map((p) => VmapPosition(
-///       LatLng(p.latitude, p.longitude),
-///       accuracy: p.accuracy,
-///       heading: p.heading,
-///     )),
-///   ),
+///   VmapUserLocation(controller, positions: positions),
 /// ])
 /// ```
 class VmapUserLocation extends StatefulWidget {
@@ -339,7 +342,6 @@ class _LocationPainter extends CustomPainter {
 
   static const _dot = 7.0, _ring = 10.0, _beam = 38.0;
   static const _corners = 48;
-  static const _earth = 40075016.68557849;
 
   late final Color _color = stale ? look.stale : look.location;
   late final Paint _beamPaint = Paint()
@@ -415,7 +417,7 @@ class _LocationPainter extends CustomPainter {
   void _unsure(Canvas canvas, GroundView ground, _Place place, Paint paint) {
     final r =
         place.accuracy /
-        (_earth * math.cos(latitudeAt(place.y) * math.pi / 180));
+        (earthCircumference * math.cos(latitudeAt(place.y) * math.pi / 180));
     if (r * 512 * math.pow(2, controller.camera.zoom) <= _ring) return;
     final points = <Offset>[];
     for (var i = 0; i < _corners; i++) {
