@@ -183,6 +183,9 @@ after this one.
   join or change places were misspelled in styles with glyph ranges.
 - Labels no longer blink on a moving map: one that came stays for at least a
   second, and one that went waits as long.
+- Labels of layers above each other share a draw call, halos and all, and tiles
+  are clipped with less to send: a tilted city takes about half the uniform
+  binds a frame, and its garbage collections are shorter.
 - The work a new choice of labels makes is spread over the frames after it, so
   a moving map has fewer slow frames.
 - A symbol layer with `"vmap:hidden-by-buildings": true` in its `metadata`
