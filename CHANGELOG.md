@@ -166,8 +166,9 @@ after this one.
   app's own `VmapPalette` colours them too.
 - `VmapRenderOptions(effects:)` sets how much of that light is drawn: all of it
   (`VmapEffects.full`), no shadows (`reduced`), or all of it until the GPU falls
-  behind (`auto`, the default). Shadows take about 40 MB of GPU memory while
-  buildings stand.
+  behind (`auto`, the default). Shadows take 8 MB of GPU memory in a
+  page and 13 in an app while buildings stand, and more for as long as tiles
+  with buildings arrive.
 - `VmapStyle.builtIn(hills: VmapHills())` shades the hills and raises the ground.
   It is off unless set, as it asks a second server for tiles of heights, which
   `VmapHills(tiles:)` can name.
@@ -270,6 +271,11 @@ after this one.
 - Tiles take about half the GPU memory: buildings 20 bytes a vertex instead of
   52, fills and lines 16 instead of 24, indices 16 bits instead of 32 but in
   the densest fills and lines. Ten zoom 14 tiles of Paris go from 134 to 68 MB.
+- A road and its casing are held once in a tile and drawn twice where they are
+  many: after a move the tiles of a tilted New York take 60 MB in Chrome
+  instead of 80, and those of a flat Paris 69 instead of 81.
+- On Linux, macOS and Windows a map that is flat again lets go of what tilted
+  maps are smoothed with, 131 MB at 2560 by 1600 pixels.
 - Geometry further than two tiles from its own is cut off there, as MapLibre
   does.
 - Frames are drawn into two textures in turn instead of three, and what a fade
