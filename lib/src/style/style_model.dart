@@ -39,6 +39,7 @@ class Bucket {
     this.variantKeys = const [],
     this.extrude,
     this.sortKey,
+    this.roundedCorners,
   });
 
   /// Set for a bucket of buildings to stand up.
@@ -47,6 +48,9 @@ class Bucket {
   /// `fill-sort-key` and the like: the features are drawn by it, lowest
   /// first.
   final Expr? sortKey;
+
+  /// `fill-rounded-corner-distance`, in metres; null where corners stay sharp.
+  final Expr? roundedCorners;
 
   /// Index into the style's sources.
   final int source;
@@ -711,9 +715,15 @@ class StyleSheet {
         (l.dash != null || l.dashStops.isNotEmpty || l.dashChoices.isNotEmpty),
   );
 
-  /// Whether lines of [source] are drawn beside their course or in dashes.
-  bool beside(int source) =>
-      buckets.any((b) => b.source == source && (b.offset || b.dashed));
+  /// Whether [source]'s polygons are drawn in a way that shows where a tile
+  /// cut them: with rounded corners, or outlined beside their edges or in
+  /// dashes. Not for buildings, whose walls would stand in the tiles beside.
+  bool showsCuts(int source) => buckets.any(
+    (b) =>
+        b.source == source &&
+        !buildingSources.contains(source) &&
+        (b.roundedCorners != null || b.offset || b.dashed),
+  );
 
   /// The sources with buildings to stand up.
   late final Set<int> buildingSources = {

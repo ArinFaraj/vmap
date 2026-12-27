@@ -320,6 +320,15 @@ class TileBuilder {
       }
     }
 
+    double rounding(Bucket bucket) => switch (bucket.roundedCorners) {
+      null => 0,
+      final metres => tileUnitsForMeters(
+        (asNumber(metres(context)) ?? 0).toDouble(),
+        z,
+        y,
+      ),
+    };
+
     void stroke(Bucket bucket, TileShapes group) {
       for (var r = 0; r < _sink.ringCount; r++) {
         final start = _sink.ringStart(r);
@@ -360,12 +369,15 @@ class TileBuilder {
           );
           continue;
         }
-        final count = end - start;
+        var count = end - start;
         if (count < 3) continue;
         if (_ring.length < (count + 1) * 2) {
           _ring = Float64List((count + 1) * 4);
         }
         _ring.setRange(0, count * 2, _sink.coords, start * 2);
+        if (rounding(bucket) case final distance when distance > 0) {
+          count = _roundInPlace(0, count, distance);
+        }
         _ring[count * 2] = _ring[0];
         _ring[count * 2 + 1] = _ring[1];
         final ring = lineCell > 0
@@ -393,7 +405,13 @@ class TileBuilder {
       final group = groupFor(b, bucket);
       if (bucket.kind == BucketKind.fill) {
         geometry();
-        _addPolygons(group, pending, ringTolerance, line: f.type == mvtLine);
+        _addPolygons(
+          group,
+          pending,
+          ringTolerance,
+          line: f.type == mvtLine,
+          rounding: rounding(bucket),
+        );
         return;
       }
       scaled();
@@ -763,12 +781,13 @@ class TileBuilder {
     double scale,
     double tolerance, {
     bool line = false,
+    double rounding = 0,
   }) {
     final src = _sink.coords;
     if (_sink.coordCount > _ring.length) {
       _ring = Float64List(_sink.coordCount * 2);
     }
-    final out = _ring;
+    var out = _ring;
     final minSq = tolerance * tolerance;
     final minArea = tolerance * tolerance * 4;
     var n = 0;
@@ -798,6 +817,10 @@ class TileBuilder {
         out[n * 2] = x;
         out[n * 2 + 1] = y;
         n++;
+      }
+      if (rounding > 0 && n - ringStart >= 3) {
+        n = ringStart + _roundInPlace(ringStart, n - ringStart, rounding);
+        out = _ring;
       }
       final count = n - ringStart;
       var area = 0.0;
@@ -838,6 +861,24 @@ class TileBuilder {
       }
     }
     flush();
+  }
+
+  /// Rounds the corners of the ring of [count] points from point [start] of
+  /// [_ring], keeping room after it for the rest of the feature, and returns
+  /// how many points it has then.
+  int _roundInPlace(int start, int count, double distance) {
+    var end = (start + count) * 2;
+    if (_ring[start * 2] == _ring[end - 2] &&
+        _ring[start * 2 + 1] == _ring[end - 1]) {
+      end -= 2;
+    }
+    final round = roundRing(_ring.sublist(start * 2, end), distance);
+    final needed = start * 2 + round.length + _sink.coordCount * 2 + 2;
+    if (_ring.length < needed) {
+      _ring = Float64List(needed * 2)..setRange(0, start * 2, _ring);
+    }
+    _ring.setRange(start * 2, start * 2 + round.length, round);
+    return round.length ~/ 2;
   }
 
   List<Float32List> _sinkRings() => [
