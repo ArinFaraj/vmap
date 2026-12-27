@@ -14,7 +14,7 @@ import {existsSync, mkdirSync, writeFileSync} from 'node:fs';
 import puppeteer from 'puppeteer-core';
 
 const [server, out, names, only = ''] = process.argv.slice(2);
-const width = 900, height = 650;
+const width = 900, height = 600;
 mkdirSync(out, {recursive: true});
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const found = (...paths) => paths.find((path) => path && existsSync(path));
@@ -40,6 +40,7 @@ const scenes = [
   {name: 'flat', as: 'gestures', act: gestures},
   {name: 'tilted', as: 'lost', act: losesContext},
   {name: 'tilted', as: 'reopened', act: reopens},
+  {name: 'above', as: 'pictures-lost', lose: 1, act: losesPictures},
 ];
 
 // What Flutter's own renderer in Chrome says now and then: of a page's element
@@ -93,8 +94,8 @@ async function chrome() {
 }
 
 // Fingers and a trackpad's pinch for a browser whose driver has none, and the
-// wheel for WebKitGTK's, which turns it back when it is let go: events made in
-// the page, which try the map's side of it and not the browser's.
+// wheel for WebKitGTK's, which turns it back when it is let go, and Safari's,
+// which turned nothing: events made in the page, which try the map's side of it and not the browser's.
 const madeWheel = (b) => (x, y, deltaY) => b.run(`document.elementFromPoint(${x}, ${y})
   .dispatchEvent(new WheelEvent('wheel', {deltaY: ${deltaY}, clientX: ${x}, clientY: ${y},
     bubbles: true, cancelable: true, composed: true}))`);
@@ -211,7 +212,7 @@ const browsers = {
       },
     }, {touch: madeTouch, pinch: madePinch, wheel: madeWheel}),
   safari: () => webDriver('safaridriver', (port) => ['-p', `${port}`], {browserName: 'safari'},
-    {touch: madeTouch, pinch: madePinch}),
+    {touch: madeTouch, pinch: madePinch, wheel: madeWheel}),
 };
 
 // ---- what is done in a scene
@@ -311,6 +312,11 @@ async function losesContext(b) {
   check(live === 1, `${live} contexts draw the map after its own was lost`);
 }
 
+// The page drops what a worker drew, and the map has to ask for it again.
+async function losesPictures(b) {
+  check(await b.run('seen.pictures') > 0, 'no picture was lost');
+}
+
 // Flies from hills to a city, the globe and back while markers come and go.
 async function plays(b) {
   await rests(b);
@@ -388,12 +394,12 @@ let bad = 0;
 for (const name of names.split(',')) {
   const b = await browsers[name]();
   console.log(b.version ?? name);
-  for (const {title, name: scene, night, act} of chosen) {
+  for (const {title, name: scene, night, lose, act} of chosen) {
     const wrong = [];
     const began = Date.now();
     let did;
     try {
-      await b.open(`${server}/browsers.html?scene=${scene}&night=${night ?? 0}`);
+      await b.open(`${server}/browsers.html?scene=${scene}&night=${night ?? 0}&lose=${lose ?? 0}`);
       await rests(b);
       did = await act?.(b, (what) => wrong.push(what));
       await rests(b);
@@ -403,9 +409,9 @@ for (const name of names.split(',')) {
     try {
       const png = Buffer.from(await b.picture());
       writeFileSync(`${out}/${title}-${name}.png`, png);
-      const other = pictures[title];
-      if (!other) pictures[title] = png;
-      else if (!['gestures'].includes(title)) {
+      const other = pictures[title] ?? (lose && pictures[scene]);
+      pictures[title] ??= png;
+      if (other && title !== 'gestures') {
         const apart = await judge.apart(other, png);
         did = {...did, apart: typeof apart === 'number' ? +(100 * apart).toFixed(2) : apart};
         if (!(apart <= most)) wrong.push(`the picture is ${did.apart}% apart`);

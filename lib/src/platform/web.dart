@@ -328,16 +328,26 @@ ByteData _read(web.ImageBitmap bitmap) {
 /// A raster of premultiplied [rgba] pixels made ready for the page: in a
 /// browser worker, an `ImageBitmap` made there and handed over, so the page
 /// neither copies the pixels nor turns them into an image; elsewhere the
-/// pixels themselves.
-Future<Object> rasterForPage(Uint8List rgba, int width, int height) async {
-  if (!_inWorker) return pack(rgba);
+/// pixels themselves, as they are with [plain].
+Future<Object> rasterForPage(
+  Uint8List rgba,
+  int width,
+  int height, {
+  bool plain = false,
+}) async {
+  if (plain || !_inWorker) return pack(rgba);
   final data = web.ImageData(_straight(rgba).toJS, width, height.toJS);
   final scope = globalContext as web.WorkerGlobalScope;
-  return Moved(await scope.createImageBitmap(data, _premultiplied).toDart);
+  try {
+    return Moved(await scope.createImageBitmap(data, _premultiplied).toDart);
+  } on Object {
+    return pack(rgba);
+  }
 }
 
 /// The image of a raster from [rasterForPage]. A [readable] one keeps a
-/// copy of its bitmap for [imagePixels].
+/// copy of its bitmap for [imagePixels]. Throws when the browser lost the
+/// bitmap; the raster is then to be asked for again as plain pixels.
 Future<ui.Image> imageFromRaster(
   Object raster,
   int width,
@@ -352,7 +362,9 @@ Future<ui.Image> imageFromRaster(
       readable: readable,
     );
   }
-  final bitmap = raster.object as web.ImageBitmap;
+  final object = raster.object;
+  if (object == null) throw StateError('vmap: the browser lost a picture');
+  final bitmap = object as web.ImageBitmap;
   final copy = readable
       ? await web.window.createImageBitmap(bitmap).toDart
       : null;

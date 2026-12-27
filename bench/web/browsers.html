@@ -22,6 +22,17 @@
         ? what.replace('https://fonts.gstatic.com/', '/gstatic/') : what, ...more);
       addEventListener('error', (e) => seen.errors.push(`uncaught: ${text(e.error ?? e.message)} at ${e.filename}:${e.lineno}:${e.colno}`));
       addEventListener('unhandledrejection', (e) => seen.errors.push(`unhandled: ${text(e.reason)}`));
+      // Pictures made in a worker go missing, as Safari's do when its graphics
+      // process fails.
+      if (location.search.includes('lose=1')) {
+        const data = Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'data');
+        seen.pictures = 0;
+        const without = (v) => v instanceof ImageBitmap ? (seen.pictures++, null) : Array.isArray(v) ? v.map(without) : v;
+        Object.defineProperty(MessageEvent.prototype, 'data', {...data, get() {
+          const all = data.get.call(this);
+          return this.target instanceof Worker && Array.isArray(all) ? without(all) : all;
+        }});
+      }
       for (const type of [window.HTMLCanvasElement, window.OffscreenCanvas]) {
         if (!type) continue;
         const get = type.prototype.getContext;

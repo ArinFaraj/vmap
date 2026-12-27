@@ -481,8 +481,12 @@ const String? defaultWorkerScript = null;
 String? workerScript;
 
 /// A raster of premultiplied [rgba] pixels made ready to go to the page.
-Future<Object> rasterForPage(Uint8List rgba, int width, int height) async =>
-    pack(rgba);
+Future<Object> rasterForPage(
+  Uint8List rgba,
+  int width,
+  int height, {
+  bool plain = false,
+}) async => pack(rgba);
 
 /// The image of a raster from [rasterForPage]. [readable] is for a
 /// browser, see [imagePixels].
