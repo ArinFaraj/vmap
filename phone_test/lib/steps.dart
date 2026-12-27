@@ -27,6 +27,7 @@ class CheckStep {
 }
 
 const erbil = LatLng(36.1912, 44.0092);
+const _square = LatLng(48.86555, 2.32115);
 const _paris = LatLng(48.8606, 2.3376);
 const _hills = VmapStyle.builtIn(hills: VmapHills());
 
@@ -232,6 +233,14 @@ final steps = <CheckStep>[
       bearing: 20,
     ),
     scene: Models.new,
+  ),
+  CheckStep(
+    'A crowd of people',
+    'Three hundred people walk over a square in Paris. Their arms and legs '
+        'should move smoothly, without spikes or holes. Turn the map and move '
+        'closer.',
+    camera: const VmapCamera(center: _square, zoom: 19.3, pitch: 65),
+    scene: () => Walkers(_square),
   ),
   const CheckStep(
     'Without a network',

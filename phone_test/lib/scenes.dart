@@ -129,6 +129,8 @@ class Models extends Scene {
   static const _from = LatLng(48.863215, 2.333749);
   static const _to = LatLng(48.861985, 2.337851);
 
+  static const _wheel = 2 * math.pi * 0.33;
+
   final _cars = VmapModelLayer(VmapModel.asset('assets/car.glb'));
 
   @override
@@ -138,19 +140,70 @@ class Models extends Scene {
   void tick(double seconds) {
     final north = _to.latitude - _from.latitude;
     final east = _to.longitude - _from.longitude;
-    final heading =
-        math.atan2(east * math.cos(48.86 * math.pi / 180), north) *
-        180 /
-        math.pi;
+    final narrow = east * math.cos(48.86 * math.pi / 180);
+    final heading = math.atan2(narrow, north) * 180 / math.pi;
+    final metres = math.sqrt(north * north + narrow * narrow) * 111320;
     _cars.places = [
       for (var i = 0; i < 12; i++)
         if ((seconds / 40 + i / 12) % 1 case final t)
           VmapModelPlace(
             LatLng(_from.latitude + north * t, _from.longitude + east * t),
             heading: heading,
+            animation: VmapModelAnimation.at(t * metres / _wheel),
           ),
     ];
   }
+}
+
+/// People who walk across the square round [middle], each out of step.
+class Walkers extends Scene {
+  Walkers(this.middle) {
+    for (var i = 0; i < count; i++) {
+      _start.add((
+        (_random.nextDouble() - 0.5) * _across,
+        (_random.nextDouble() - 0.5) * _across,
+        _random.nextDouble() * 360,
+        _random.nextDouble(),
+      ));
+    }
+  }
+
+  static const count = 300;
+  static const _across = 90.0, _speed = 1.35;
+  static const _tints = [
+    Color(0xFFFFFFFF),
+    Color(0xFFE8B08A),
+    Color(0xFFA8C4E8),
+    Color(0xFFB7D8A8),
+    Color(0xFFE8D48A),
+  ];
+
+  final LatLng middle;
+  final _random = math.Random(11);
+  final List<(double, double, double, double)> _start = [];
+  final _people = VmapModelLayer(VmapModel.asset('assets/walker.glb'));
+
+  @override
+  late final layers = [_people];
+
+  @override
+  void tick(double seconds) => _people.places = [
+    for (final (i, (east, north, heading, phase)) in _start.indexed)
+      if (heading * math.pi / 180 case final a)
+        VmapModelPlace(
+          _offset(
+            middle,
+            _inside(east + math.sin(a) * _speed * seconds),
+            _inside(north + math.cos(a) * _speed * seconds),
+          ),
+          heading: heading,
+          tint: _tints[i % _tints.length],
+          animation: VmapModelAnimation(name: 'Walk', phase: phase),
+        ),
+  ];
+
+  static double _inside(double at) =>
+      (at + _across / 2) % _across - _across / 2;
 }
 
 LatLng _offset(LatLng from, double east, double north) => LatLng(
