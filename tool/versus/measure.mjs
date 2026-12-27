@@ -109,6 +109,14 @@ const countOne = async (map, view) => {
   result.textureBytes = total(held, 'textureBytes');
   result.pageBytes = memory;
   result.contexts = total(held, 'contexts');
+  result.textures = {};
+  for (const one of held) {
+    for (const [name, {count, bytes}] of Object.entries(one.textures)) {
+      const sum = result.textures[name] ??= {count: 0, bytes: 0};
+      sum.count += count;
+      sum.bytes += bytes;
+    }
+  }
   const unknown = held.flatMap((one) => one.unknown);
   if (unknown.length) result.unknown = unknown;
   await context.close();

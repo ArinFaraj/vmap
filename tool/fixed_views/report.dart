@@ -83,6 +83,13 @@ final List<(String, int, double? Function(_Json, String))> _columns = [
     1,
     (r, v) => _at(r, v, ['load', 'textureBytes'], 1e6),
   ),
+  ('GPU buffers, MB', 1, (r, v) => _heldBytes(r, v, _Held.buffers)),
+  ('GPU textures, MB', 1, (r, v) => _heldBytes(r, v, _Held.textures)),
+  (
+    'GPU textures used within a pass, MB',
+    1,
+    (r, v) => _heldBytes(r, v, _Held.inPasses),
+  ),
   ('draws a moving frame', 0, (r, v) => _count(r, v, 'draws')),
   ('uniform binds a moving frame', 0, (r, v) => _count(r, v, 'uniformBinds')),
   (
@@ -116,6 +123,25 @@ final List<(String, int, double? Function(_Json, String))> _columns = [
     },
   ),
 ];
+
+enum _Held { buffers, textures, inPasses }
+
+/// The MB held after the moving frames, or without them after loading.
+double? _heldBytes(_Json results, String view, _Held what) {
+  final one = results[view] as _Json?;
+  final held = (one?['heldMoving'] ?? one?['held']) as _Json?;
+  if (held == null) return null;
+  var sum = 0;
+  for (final MapEntry(:key, :value) in held.entries) {
+    final kind = key == 'buffers'
+        ? _Held.buffers
+        : key.endsWith(' in passes')
+        ? _Held.inPasses
+        : _Held.textures;
+    if (kind == what) sum += value! as int;
+  }
+  return sum / 1e6;
+}
 
 double? _count(_Json results, String view, String what, [double unit = 1]) =>
     _at(results, view, ['moving', 'counts', what], unit);
