@@ -5,7 +5,8 @@ uniform FrameInfo {
   vec4 fog_range;
   vec4 fog_horizon;
   // The style's light: xyz the direction it falls from, w its intensity;
-  // light_color.rgb its colour.
+  // light_color.rgb its colour, w one over how many metres up from the ground
+  // walls are darkened, zero for not at all.
   vec4 light;
   vec4 light_color;
   // What the tile gives its buildings. shift.z is how much of their height
@@ -28,9 +29,8 @@ uniform FrameInfo {
   vec4 shift;
   vec4 globe_light;
   vec4 eye;
-  // Under a style's own light, where the tile lies in the near light map: xy
-  // its corner and z a tile unit in the map's span, from -1 to 1; w metres in
-  // a tile unit.
+  // rgb the light on every face; w 1 where shade is tinted by what the light's
+  // colour lacks, as MapLibre does without an ambient light in the style.
   vec4 place;
 }
 frame_info;
@@ -72,6 +72,9 @@ out vec4 v_rect;
 // On the globe, the vertex on the unit sphere's scale and, in w, 1.
 out vec4 v_sphere;
 out vec3 v_camera;
+// The colour with the ambient light left out, and how far up the darkened
+// foot of the wall, 1 past it.
+out vec4 v_direct;
 
 // The two numbers packed in v, the second in units of [unit]. Some phone GPUs
 // round the division past a whole number: what is left over then says so.
@@ -128,9 +131,12 @@ void main() {
   vec2 px = halves(abs(words.x), 131072.0);
   vec2 py = halves(abs(words.y), 131072.0);
   vec3 position = vec3(vec2(px.x, py.x) / 8.0 - 8192.0, words.z);
-  // As city.vert: a negative one holds the wall's length too.
+  // A negative one holds the building's own opacity too.
+  float opacity = 1.0;
   if (words.z < 0.0) {
-    position.z = halves(-words.z * 8.0, 16384.0).x / 8.0;
+    vec2 high = halves(-words.z * 8.0, 16384.0);
+    position.z = high.x / 8.0;
+    opacity = high.y / 1023.0;
   }
   float gradient = px.y / 127.0;
   vec2 rest = halves(more, 4194304.0);
@@ -151,12 +157,18 @@ void main() {
   vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(cos(angle), sin(angle), 0.0);
   float intensity = frame_info.light.w;
   float directional = facing(normal, s);
-  directional = mix(1.0 - intensity, max(1.0 - value + intensity, 1.0), directional);
-  if (!roof) {
-    directional *= gradient;
+  float peak = max((patterned ? 0.5 : 1.0 - value) + intensity, 1.0);
+  directional *= peak - (1.0 - intensity);
+  if (roof) {
+    gradient = 1.0;
   }
   vec3 tint = frame_info.light_color.rgb;
-  vec3 lit = clamp((color + 0.03) * directional * tint, 0.3 * (1.0 - tint), vec3(1.0));
+  vec3 least = 0.3 * (1.0 - tint) * frame_info.place.w;
+  // The pattern being the colour, MapLibre does not weigh it.
+  vec3 face = patterned ? vec3(1.0) : color + 0.03;
+  vec3 straight = directional * tint * gradient;
+  vec3 lit = clamp(face * (frame_info.place.rgb * gradient + straight), least, vec3(1.0));
+  v_direct = vec4(clamp(face * straight, least, vec3(1.0)), 1.0);
   // Flat ground has no heights to read: scale.x is zero there.
   float ground = -dem_info.scale.z;
   if (dem_info.scale.x != 0.0) {
@@ -168,15 +180,7 @@ void main() {
   v_rect = vec4(0.0);
   v_uv = vec2(0.0);
   if (patterned) {
-    // MapLibre's fill_extrusion_pattern lighting, which does not weigh the
-    // colour, the pattern being the colour.
     int i = int(wrap.y + 0.5);
-    float d = facing(normal, s);
-    d = mix(1.0 - intensity, max(0.5 + intensity, 1.0), d);
-    if (!roof) {
-      d *= gradient;
-    }
-    lit = clamp(d * tint, mix(vec3(0.0), vec3(0.3), 1.0 - tint), vec3(1.0));
     v_rect = pattern_info.rect[i];
     vec2 at = roof ? position.xy : vec2(wrap.x / 8.0, position.z * pattern_info.ratio[i].w);
     v_uv = at * pattern_info.ratio[i].x + pattern_info.ratio[i].yz;
@@ -187,7 +191,15 @@ void main() {
           pattern_info.ratio[i].x;
     }
   }
-  v_color = vec4(lit, frame_info.fade.x);
+  v_color = vec4(lit, frame_info.fade.x * opacity);
+  if (!roof && frame_info.light_color.w > 0.0) {
+    float up = position.z;
+    if (dem_info.scale.x != 0.0) {
+      up += ground + dem_info.scale.z -
+          height_at(dem_info.place.xy + position.xy / 4096.0 * dem_info.place.z);
+    }
+    v_direct.w = up * frame_info.light_color.w;
+  }
   float risen = 1.0 - frame_info.shift.z;
   if (frame_info.eye.w > 0.0) {
     float away = length(vec3(middle - frame_info.eye.xy, frame_info.eye.z));

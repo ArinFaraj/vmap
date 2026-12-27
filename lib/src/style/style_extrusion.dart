@@ -11,6 +11,7 @@ class Extrude {
     this.verticalGradient = true,
     this.roundedCorners,
     this.pattern,
+    this.opacity,
     this.readsState = false,
   });
 
@@ -28,7 +29,11 @@ class Extrude {
   /// covered in.
   final Expr? pattern;
 
-  /// Whether [height], [base] or [color] read `feature-state`, so the
+  /// `fill-extrusion-opacity` where it is each building's own; null where
+  /// the layer has one.
+  final Expr? opacity;
+
+  /// Whether [height], [base], [color] or [opacity] read `feature-state`, so the
   /// buildings are built again when the app changes a feature's state.
   final bool readsState;
 }
@@ -41,6 +46,7 @@ class ExtrusionLight {
     this.color = const Rgba(1, 1, 1, 1),
     this.position = const [1.15, 210, 30],
     this.viewport = true,
+    this.ambient,
   });
 
   /// Reads [json], the style's `light`, with MapLibre's defaults.
@@ -48,7 +54,22 @@ class ExtrusionLight {
     final light = json is Map ? json : const {};
     final context = EvalContext();
     final position = compileExpr(light['position'] ?? [1.15, 210, 30])(context);
+    final ambientColor = light['ambient-color'];
+    final ambientIntensity = light['ambient-intensity'];
+    Rgba? ambient;
+    if (ambientColor != null || ambientIntensity != null) {
+      final color =
+          Rgba.of(
+            compileExpr(ambientColor ?? light['color'] ?? '#ffffff')(context),
+          ) ??
+          const Rgba(1, 1, 1, 1);
+      final by = ambientIntensity == null
+          ? 1 - finiteOr(compileExpr(light['intensity'] ?? 0.5)(context), 0.5)
+          : finiteOr(compileExpr(ambientIntensity)(context), 0.5);
+      ambient = Rgba(color.r * by, color.g * by, color.b * by, 1);
+    }
     return ExtrusionLight(
+      ambient: ambient,
       intensity:
           (asNumber(compileExpr(light['intensity'] ?? 0.5)(context)) ?? 0.5)
               .toDouble(),
@@ -64,6 +85,11 @@ class ExtrusionLight {
 
   final double intensity;
   final Rgba color;
+
+  /// The light on every face whichever way it faces, `ambient-color` times
+  /// `ambient-intensity`. Null where the style names neither: it is then what
+  /// [intensity] leaves of [color].
+  final Rgba? ambient;
 
   /// Distance, azimuth and polar angle in degrees, as MapLibre takes them.
   final List<double> position;
@@ -160,6 +186,10 @@ class ExtrusionLayer {
     required this.minZoom,
     required this.maxZoom,
     required this.opacity,
+    this.nearestOnly = false,
+    this.byFeature = false,
+    this.wallShade,
+    this.wallShadeReach,
     this.translate,
     this.translateOnScreen = false,
   });
@@ -170,6 +200,19 @@ class ExtrusionLayer {
   final double minZoom;
   final double maxZoom;
   final Expr opacity;
+
+  /// Whether the buildings show what is behind them, through a pattern's
+  /// clear parts or an opacity of their own, so each pixel takes the nearest
+  /// wall alone.
+  final bool nearestOnly;
+
+  /// Whether each building has its own opacity.
+  final bool byFeature;
+
+  /// `fill-extrusion-ambient-occlusion-wall-intensity` and `-radius`: how dark
+  /// walls get where they meet the ground, and how many metres up. Null where
+  /// they do not.
+  final Expr? wallShade, wallShadeReach;
 
   /// `fill-extrusion-translate`, in pixels, turned with the map unless
   /// [translateOnScreen].

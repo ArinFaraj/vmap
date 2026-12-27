@@ -327,9 +327,13 @@ void main() {
   if ((circle || heat) && dem_info.scale.x > 0.0) {
     lift = ground_at(pos);
   }
+  // What lies on the map about a centre, and how far from it the vertex is
+  // in tile units at the centre of the view.
+  vec2 centre = pos;
+  vec2 reach = vec2(0.0);
   if (circle && !on_screen) {
-    grow *= fixed_size ? project(pos).w : 1.0;
-    pos += corner * (p.x + p.y) * grow;
+    reach = corner * (p.x + p.y) * (fixed_size ? project(pos).w : 1.0);
+    pos += reach * grow;
   }
   // A heatmap's point, as MapLibre's: color.r its weight times the
   // intensity, p.x its radius in tile units. Its square reaches where its
@@ -337,9 +341,9 @@ void main() {
   float heat_reach = heat
       ? sqrt(max(-2.0 * log(HEAT_ZERO / max(color.r, 1e-9) / GAUSS_COEF), 0.0)) / 3.0
       : 0.0;
-  vec2 heat_centre = pos;
   if (heat) {
-    pos += corner * heat_reach * p.x * grow;
+    reach = corner * heat_reach * p.x;
+    pos += reach * grow;
   }
   // v_uv.z tells the fragment shader what to sample. 1, a patterned fill:
   // p is the pattern's place in the sprite sheet in its pixels, colour.r
@@ -409,13 +413,14 @@ void main() {
     v_circle = vec4(corner * heat_reach, 0.0, 0.0);
     v_uv = vec3(0.0, 0.0, 4.0);
   }
-  vec3 on_sphere = globe ? to_sphere(heat ? heat_centre : pos) : vec3(0.0);
-  if (heat && globe) {
-    // On the sphere the square's corners are turned about its centre by
-    // its radius as an angle, as MapLibre's heatmap does: a tile unit is
-    // globe_tile.z / 4096 of a turn at the equator, globe_centre.x the
-    // scale at the centre's latitude.
-    vec2 angles = corner * heat_reach * p.x * (2.0 * PI * frame_info.globe_tile.z / 4096.0) * frame_info.globe_centre.x;
+  bool turned = heat || (circle && !on_screen);
+  vec3 on_sphere = globe ? to_sphere(turned ? centre : pos) : vec3(0.0);
+  if (turned && globe) {
+    // On the sphere the square's points are turned about its centre by
+    // their distance as an angle, as MapLibre's circles and heatmaps do: a
+    // tile unit is globe_tile.z / 4096 of a turn at the equator,
+    // globe_centre.x the scale at the centre's latitude.
+    vec2 angles = reach * (2.0 * PI * frame_info.globe_tile.z / 4096.0) * frame_info.globe_centre.x;
     on_sphere = rotate_on_sphere(on_sphere, angles);
   }
   gl_Position = at_pole(pos) ? project_pole(pos) : project_to(pos, on_sphere);

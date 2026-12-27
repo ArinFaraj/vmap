@@ -240,6 +240,7 @@ class RoadLabels {
       }
     }
     final last = (count - 1) * 3;
+    pointAlong(st.curve!, st.curveMid, _at);
     st
       ..headX = strips[0]
       ..headY = strips[1]
@@ -249,8 +250,8 @@ class RoadLabels {
         strips[last + 1] - strips[1],
         strips[last] - strips[0],
       )
-      ..worldX = strips[(count ~/ 2) * 3]
-      ..worldY = strips[(count ~/ 2) * 3 + 1];
+      ..worldX = _at[0]
+      ..worldY = _at[1];
     return true;
   }
 

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../camera/view.dart';
 import '../render/frame_planes.dart';
+import '../render/layer_blend.dart';
 import 'frame_layers.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 import 'gpu_shim/shared/page_image.dart';
@@ -164,13 +165,13 @@ class FrameShow {
         ..save()
         ..transform(warp);
     }
-    for (final FrameImage(:image) in images) {
+    for (final FrameImage(:image, :blend, :opacity) in images) {
       if (image == null) continue;
       canvas.drawImageRect(
         image,
         ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
         to,
-        _paint,
+        blend == null ? _paint : blendPaint(blend, opacity),
       );
     }
     if (warp != null) canvas.restore();

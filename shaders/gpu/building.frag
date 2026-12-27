@@ -3,9 +3,10 @@ in vec2 v_uv;
 in vec4 v_rect;
 in vec4 v_sphere;
 in vec3 v_camera;
+in vec4 v_direct;
 out vec4 frag_color;
 
-// The sprite sheet's width and height.
+// The sprite sheet's width and height, and how dark walls get at the ground.
 uniform SheetInfo {
   vec4 sheet_size;
 }
@@ -37,6 +38,9 @@ void main() {
       }
     }
   }
+  // (1 - s)^1.5 is about the share of the ambient light the ground hides.
+  float s = 1.0 - clamp(v_direct.w, 0.0, 1.0);
+  vec3 lit = mix(v_color.rgb, v_direct.rgb, sheet_info.sheet_size.z * s * sqrt(s));
   if (v_rect.z > 0.0) {
     // Sampled between texels wrapped within the pattern, as MapLibre's
     // atlas pads a pattern with a texel of itself, so the repeat leaves
@@ -51,8 +55,8 @@ void main() {
       mix(texture(sprite_sheet, a), texture(sprite_sheet, vec2(b.x, a.y)), f.x),
       mix(texture(sprite_sheet, vec2(a.x, b.y)), texture(sprite_sheet, b), f.x),
       f.y);
-    frag_color = pattern * vec4(v_color.rgb, 1.0) * v_color.a;
+    frag_color = pattern * vec4(lit, 1.0) * v_color.a;
     return;
   }
-  frag_color = vec4(v_color.rgb * v_color.a, v_color.a);
+  frag_color = vec4(lit * v_color.a, v_color.a);
 }
