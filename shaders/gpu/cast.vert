@@ -4,13 +4,14 @@ uniform CastInfo {
   // xy the tile's corner and z the size of a tile unit in the map's span,
   // from -1 to 1; w a metre in the same.
   vec4 place;
-  // xy how far across the ground the shadow of a metre reaches, in metres.
+  // xy how far across the ground the shadow of a metre reaches, in metres; z
+  // 1 for a tile whose buildings still rise.
   vec4 sun;
 }
 cast_info;
 
 in vec4 words;
-out float v_height;
+out vec2 v_height;
 
 float low_half(float v) {
   float high = floor(v / 131072.0);
@@ -28,6 +29,6 @@ void main() {
   float h = clamp(z > 0.0 ? height : words.z, 0.0, 1000.0);
   vec2 p = cast_info.place.xy + at * cast_info.place.z -
       cast_info.sun.xy * h * cast_info.place.w;
-  v_height = h;
+  v_height = vec2(h, cast_info.sun.z);
   gl_Position = vec4(p.x, -p.y, 1.0 - h / 1024.0, 1.0);
 }
