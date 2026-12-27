@@ -295,6 +295,9 @@ after this one.
   less time in Chrome.
 
 - When memory is short, pictures and heights off the screen are let go too.
+- A dense map is drawn in several passes, so that none outgrows the memory a
+  phone's GPU has for one: raised ground took up to 4.2 million vertices in a
+  pass and takes 0.55.
 - The shaders of an app take 45 KB compressed on iOS and macOS, 115 on Android,
   Linux and Windows and 40 in a page, from 58 on each.
 - Fixed: a flat map could go on drawing frames after the globe or raised ground.
@@ -338,6 +341,9 @@ after this one.
 
 **Loading and failures**
 
+- A frame the GPU refuses no longer hands the map to the canvas for good. The
+  frame before it stays, the GPU is asked again, and `onError` hears a `gpu`
+  error with `willRetry`. The canvas takes over after six within a minute.
 - Fixed: Android phones on OpenGL ES whose driver allows a shader no more than
   the 256 uniform vectors every phone has, and the Android emulator, drew the
   map on the canvas, without terrain or the globe. They draw it on the GPU.

@@ -60,6 +60,10 @@ One failed tile is no reason to alarm the user: log it, and show a message only
 from `statusBuilder`. Without a network a source's tiles are told of once, and not
 each.
 
+A `gpu` error with `willRetry` means that the GPU refused a frame, mostly for
+want of memory. The map keeps the frame before it and asks again. Without
+`willRetry` the canvas draws the map from then on.
+
 ## When the map is wrong and not empty
 
 | You see | Look at |
