@@ -1666,6 +1666,7 @@ class LabelEngine {
       iconPad: iconPad,
     );
 
+    final hadText = st.showText, hadIcon = st.showIcon;
     st
       ..placed = false
       ..groundFits = false
@@ -1674,7 +1675,14 @@ class LabelEngine {
     final placed = road != null
         ? _road.place(st, road, layer, sprite, size, styleZoom, fitKey)
         : _points.place(st, layer, size, _style.context..zoom = styleZoom);
-    if (placed) _showPlaced(st, sprite);
+    if (placed) {
+      _showPlaced(st, sprite);
+    } else if (st.opacity > 0) {
+      // It fades out as it was, its icon with its text.
+      st
+        ..showText = hadText
+        ..showIcon = hadIcon;
+    }
     return placed;
   }
 

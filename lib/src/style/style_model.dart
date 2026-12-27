@@ -717,12 +717,12 @@ class StyleSheet {
   };
 
   /// Whether [source]'s buildings stand at style zoom [zoom] on a map tilted
-  /// [pitch] degrees, so that its tiles are wanted with them: always, but
-  /// for the layer a [look] raises.
+  /// [pitch] degrees, or are about to, so that its tiles are wanted with
+  /// them: always, but for the layer a [look] raises.
   bool raises(int source, double zoom, double pitch) {
     final look = this.look;
     return look == null ||
-        look.standing(zoom, pitch) > 0 ||
+        look.wantsBuildings(zoom, pitch) ||
         extrusions.any(
           (e) => e.id != look.buildings && buckets[e.bucket].source == source,
         );

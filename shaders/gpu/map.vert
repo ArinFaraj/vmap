@@ -16,7 +16,8 @@ uniform FrameInfo {
   vec4 pattern_corner;
   // x 1 while fills' outlines are drawn, as lines through their vertices,
   // 2 where multisampling smooths fills and no outline is drawn, and 3 in a
-  // tile of raised ground's texture, which is only a part of what is drawn to.
+  // tile of raised ground's texture, which is only a part of what is drawn to;
+  // w how much of the outlines shows.
   vec4 outline_info;
 }
 frame_info;
@@ -393,7 +394,7 @@ void main() {
       frame_info.outline_info.y);
   }
   if (fill_edge) {
-    v_color = vec4(unpack_rgb(p.z) * p.w, p.w);
+    v_color = vec4(unpack_rgb(p.z) * p.w, p.w) * frame_info.outline_info.w;
   }
   // v_circle.z: one for a circle, plus its blur.
   v_circle = vec4(corner, circle ? 1.0 + along : 0.0, 1.0 / max(frame_info.fade.y, 1e-6));
@@ -419,6 +420,7 @@ void main() {
       v_color = vec4(unpack_rgb(p.z) * p.w, p.w);
       v_uv = vec3(0.0);
     }
+    v_color *= frame_info.outline_info.w;
     v_outline = vec3(1.0, on_device(gl_Position));
   }
   if (on_screen) {
