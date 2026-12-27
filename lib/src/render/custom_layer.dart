@@ -40,7 +40,8 @@ abstract class VmapCustomLayer {
 
   /// Makes the layer's pipelines, buffers and textures. The layer is not
   /// drawn until this is done. Called again after [unload] when a browser
-  /// took its WebGL context back, and all that was made in it.
+  /// took its WebGL context back, and all that was made in it, and a few times
+  /// when the layer threw, as a GPU short of memory refuses it what it asks.
   FutureOr<void> load() {}
 
   /// Draws what [draw] samples, into textures of the layer's own, before the

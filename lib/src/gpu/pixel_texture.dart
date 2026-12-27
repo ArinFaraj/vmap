@@ -31,16 +31,23 @@ class Retry {
   int _times = 0;
 
   /// Whether it was refused and is to be asked for again now.
-  bool get due =>
-      _times > 0 &&
-      _times < _most &&
-      _since.elapsed >= first * (1 << (_times - 1));
+  bool get due => switch (wait) {
+    null => false,
+    final wait => _since.elapsed >= wait,
+  };
+
+  /// How long after it was refused it is asked for again, or null when it is
+  /// not.
+  Duration? get wait =>
+      _times > 0 && _times < _most ? first * (1 << (_times - 1)) : null;
 
   @visibleForTesting
   static Duration first = const Duration(seconds: 1);
 
-  /// Notes that it was refused. Returns whether that is news.
+  /// Notes that it was refused. Returns whether that is news, as it is again
+  /// after a minute without.
   bool refused() {
+    if (_since.elapsed > const Duration(minutes: 1)) _times = 0;
     _since
       ..reset()
       ..start();
