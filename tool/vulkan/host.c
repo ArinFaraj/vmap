@@ -3,6 +3,8 @@
 //
 //     host BUNDLE [WIDTH HEIGHT PIXEL_RATIO]
 //
+// MEMORY=on prints what is held on the GPU by kind every two seconds.
+// DRAW=off leaves out what is drawn, for the pace of a real GPU.
 // SYNC=off leaves synchronization out, VALIDATION=off the layers. SHOT=file
 // writes the last frame there as a PPM. LIMIT is the most seconds to run.
 
@@ -51,6 +53,75 @@ static struct {
   VkImage image;
   char about[96];
 } made[65536];
+
+// What is held on the GPU: images, buffers and the blocks both lie in.
+typedef struct {
+  uint64_t handle, bytes;
+  char about[96];
+} Held;
+static Held held_list[65536];
+static int held_count;
+static pthread_mutex_t held_lock = PTHREAD_MUTEX_INITIALIZER;
+static int count_memory;
+
+static void Hold(uint64_t handle, uint64_t bytes, const char* about) {
+  pthread_mutex_lock(&held_lock);
+  if (held_count < 65536) {
+    Held* held = &held_list[held_count++];
+    held->handle = handle;
+    held->bytes = bytes;
+    snprintf(held->about, sizeof held->about, "%s", about);
+  }
+  pthread_mutex_unlock(&held_lock);
+}
+
+static void LetGo(uint64_t handle, char kind) {
+  pthread_mutex_lock(&held_lock);
+  for (int i = held_count - 1; i >= 0; i--) {
+    if (held_list[i].handle == handle && held_list[i].about[0] == kind) {
+      held_list[i] = held_list[--held_count];
+      break;
+    }
+  }
+  pthread_mutex_unlock(&held_lock);
+}
+
+static int Larger(const void* a, const void* b) {
+  uint64_t x = ((const Held*)a)->bytes, y = ((const Held*)b)->bytes;
+  return x < y ? 1 : x > y ? -1 : 0;
+}
+
+static void TellHeld(void) {
+  static Held sums[1024];
+  int kinds_held = 0;
+  uint64_t total[3] = {0};
+  pthread_mutex_lock(&held_lock);
+  for (int i = 0; i < held_count; i++) {
+    const Held* held = &held_list[i];
+    total[held->about[0] == 'i' ? 0 : held->about[0] == 'b' ? 1 : 2] +=
+        held->bytes;
+    int k = 0;
+    while (k < kinds_held && strcmp(sums[k].about, held->about)) k++;
+    if (k == 1024) continue;
+    if (k == kinds_held) {
+      sums[kinds_held++] = *held;
+      sums[k].handle = 1;
+    } else {
+      sums[k].bytes += held->bytes;
+      sums[k].handle++;
+    }
+  }
+  pthread_mutex_unlock(&held_lock);
+  qsort(sums, kinds_held, sizeof *sums, Larger);
+  printf("MEMORY frame %lu: blocks %.1f MB, images %.1f, buffers %.1f\n",
+         (unsigned long)frames, total[2] / 1048576.0, total[0] / 1048576.0,
+         total[1] / 1048576.0);
+  for (int k = 0; k < kinds_held && sums[k].bytes > 1 << 20; k++) {
+    printf("MEMORY   %7.1f MB  %4lu x %s\n", sums[k].bytes / 1048576.0,
+           (unsigned long)sums[k].handle, sums[k].about);
+  }
+  fflush(stdout);
+}
 
 static size_t Slot(VkImage image) {
   size_t slot = ((uint64_t)image * 0x9e3779b97f4a7c15u) >> 48;
@@ -114,8 +185,60 @@ MakeImage(VkDevice of, const VkImageCreateInfo* info,
              info->extent.width, info->extent.height, info->mipLevels,
              info->samples, info->format, info->usage);
     pthread_mutex_unlock(&kinds_lock);
+    if (count_memory) {
+      VkMemoryRequirements need;
+      vkGetImageMemoryRequirements(of, *image, &need);
+      char about[96];
+      snprintf(about, sizeof about, "image %.88s", made[slot].about);
+      Hold((uint64_t)*image, need.size, about);
+    }
   }
   return result;
+}
+
+static VKAPI_ATTR void VKAPI_CALL
+DropImage(VkDevice of, VkImage image, const VkAllocationCallbacks* calls) {
+  if (count_memory) LetGo((uint64_t)image, 'i');
+  vkDestroyImage(of, image, calls);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL
+MakeBuffer(VkDevice of, const VkBufferCreateInfo* info,
+           const VkAllocationCallbacks* calls, VkBuffer* buffer) {
+  VkResult result = vkCreateBuffer(of, info, calls, buffer);
+  if (count_memory && result == VK_SUCCESS) {
+    char about[96];
+    snprintf(about, sizeof about, "buffer %lu KB usage 0x%x",
+             (unsigned long)info->size >> 10, info->usage);
+    Hold((uint64_t)*buffer, info->size, about);
+  }
+  return result;
+}
+
+static VKAPI_ATTR void VKAPI_CALL
+DropBuffer(VkDevice of, VkBuffer buffer, const VkAllocationCallbacks* calls) {
+  if (count_memory) LetGo((uint64_t)buffer, 'b');
+  vkDestroyBuffer(of, buffer, calls);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL
+TakeMemory(VkDevice of, const VkMemoryAllocateInfo* info,
+           const VkAllocationCallbacks* calls, VkDeviceMemory* block) {
+  VkResult result = vkAllocateMemory(of, info, calls, block);
+  if (count_memory && result == VK_SUCCESS) {
+    char about[96];
+    snprintf(about, sizeof about, "memory %lu KB type %u",
+             (unsigned long)info->allocationSize >> 10, info->memoryTypeIndex);
+    Hold((uint64_t)*block, info->allocationSize, about);
+  }
+  return result;
+}
+
+static VKAPI_ATTR void VKAPI_CALL
+GiveMemory(VkDevice of, VkDeviceMemory block,
+           const VkAllocationCallbacks* calls) {
+  if (count_memory) LetGo((uint64_t)block, 'm');
+  vkFreeMemory(of, block, calls);
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL Submit(VkQueue q, uint32_t count,
@@ -145,13 +268,45 @@ static VKAPI_ATTR VkResult VKAPI_CALL DeviceIdle(VkDevice of) {
   return vkDeviceWaitIdle(of);
 }
 
+static VKAPI_ATTR void VKAPI_CALL SkipDraw(VkCommandBuffer to, uint32_t a,
+                                           uint32_t b, uint32_t c, uint32_t d) {
+}
+
+static VKAPI_ATTR void VKAPI_CALL SkipIndexed(VkCommandBuffer to, uint32_t a,
+                                              uint32_t b, uint32_t c, int32_t d,
+                                              uint32_t e) {}
+
+static PFN_vkVoidFunction Own(const char* name) {
+  if (off("DRAW")) {
+    if (!strcmp(name, "vkCmdDraw")) return (PFN_vkVoidFunction)SkipDraw;
+    if (!strcmp(name, "vkCmdDrawIndexed")) {
+      return (PFN_vkVoidFunction)SkipIndexed;
+    }
+  }
+  static const struct {
+    const char* name;
+    PFN_vkVoidFunction call;
+  } own[] = {
+      {"vkQueueSubmit", (PFN_vkVoidFunction)Submit},
+      {"vkQueueWaitIdle", (PFN_vkVoidFunction)WaitIdle},
+      {"vkDeviceWaitIdle", (PFN_vkVoidFunction)DeviceIdle},
+      {"vkCreateImage", (PFN_vkVoidFunction)MakeImage},
+      {"vkDestroyImage", (PFN_vkVoidFunction)DropImage},
+      {"vkCreateBuffer", (PFN_vkVoidFunction)MakeBuffer},
+      {"vkDestroyBuffer", (PFN_vkVoidFunction)DropBuffer},
+      {"vkAllocateMemory", (PFN_vkVoidFunction)TakeMemory},
+      {"vkFreeMemory", (PFN_vkVoidFunction)GiveMemory},
+  };
+  for (size_t i = 0; i < sizeof own / sizeof *own; i++) {
+    if (!strcmp(name, own[i].name)) return own[i].call;
+  }
+  return NULL;
+}
+
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL DeviceProc(VkDevice of,
                                                           const char* name) {
-  if (!strcmp(name, "vkQueueSubmit")) return (PFN_vkVoidFunction)Submit;
-  if (!strcmp(name, "vkQueueWaitIdle")) return (PFN_vkVoidFunction)WaitIdle;
-  if (!strcmp(name, "vkCreateImage")) return (PFN_vkVoidFunction)MakeImage;
-  if (!strcmp(name, "vkDeviceWaitIdle")) return (PFN_vkVoidFunction)DeviceIdle;
-  return vkGetDeviceProcAddr(of, name);
+  PFN_vkVoidFunction own = Own(name);
+  return own ? own : vkGetDeviceProcAddr(of, name);
 }
 
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL InstanceProc(VkInstance of,
@@ -159,11 +314,8 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL InstanceProc(VkInstance of,
   if (!strcmp(name, "vkGetDeviceProcAddr")) {
     return (PFN_vkVoidFunction)DeviceProc;
   }
-  if (!strcmp(name, "vkQueueSubmit") || !strcmp(name, "vkQueueWaitIdle") ||
-      !strcmp(name, "vkCreateImage") || !strcmp(name, "vkDeviceWaitIdle")) {
-    return DeviceProc(device, name);
-  }
-  return vkGetInstanceProcAddr(of, name);
+  PFN_vkVoidFunction own = Own(name);
+  return own ? own : vkGetInstanceProcAddr(of, name);
 }
 
 // Flutter asks for vkGetInstanceProcAddr alone, and that one for the rest.
@@ -413,6 +565,8 @@ int main(int argc, char** argv) {
     height = (uint32_t)atoi(argv[3]);
     ratio = atof(argv[4]);
   }
+  const char* memory_wanted = getenv("MEMORY");
+  count_memory = memory_wanted && !strcmp(memory_wanted, "on");
   Open();
 
   char assets[1024], icu[1024];
@@ -456,7 +610,12 @@ int main(int argc, char** argv) {
 
   const char* limit = getenv("LIMIT");
   time_t end = time(NULL) + (limit ? atoi(limit) : 600);
+  time_t told_at = 0;
   while (time(NULL) < end) {
+    if (count_memory && time(NULL) - told_at >= 2) {
+      TellHeld();
+      told_at = time(NULL);
+    }
     __FlutterEngineFlushPendingTasksNow();
     usleep(1000);
   }

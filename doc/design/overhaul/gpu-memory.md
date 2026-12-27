@@ -119,6 +119,54 @@ first, as it is now. No test holds it: those that draw run natively.
   page, frames go through it, and it sometimes keeps the last one. Showing
   nothing until then would avoid it, and the map would come later.
 
+## On a phone's screen
+
+1080x2400 on Vulkan, eleven scenes one after another, 30 seconds each, counted
+by the host of `tool/vulkan.sh` (`MEMORY=on`; `DRAW=off` leaves the drawing out,
+for a pace nearer a real GPU's, 25 frames a second here). MB, before and now:
+
+| At the end of | Tile buffers | All that is asked for |
+| --- | --- | --- |
+| New York, tilted | 200 to 180 | 460 to 431 |
+| A dive to Erbil | 194 to 123 | 420 to 365 |
+| Hills | 198 to 131 | 454 to 414 |
+| Names in Paris | 202 to 126 | 450 to 387 |
+| Moving things in Paris | 213 to 129 | 449 to 392 |
+| Models in a street | 213 to 125 | 433 to 372 |
+| The globe, last | 194 to 94 | 416 to 321 |
+
+The last column has 170 MB of samples and depth that live within a pass, 80 of
+them Flutter's. What fades at that moment moves it by up to 60 MB.
+
+- **Blocks of tile buffers were never given back.** They stayed at the most ever
+  needed, with 48 to 107 MB of 190 in use. A block that is empty for two seconds
+  goes now, new tiles go into the fullest block so that others empty, and tiles
+  out of view that keep a mostly empty block go too.
+- **Phones keep less out of view.** Past 96 MB the tiles seen longest ago go
+  until 80 are left, and any after 3,600 frames out of view. It was 192 and 128.
+  They are built again from the disk cache.
+- **Panning away and back does not show it.** Over New York, tilted, out and
+  back after three seconds: no hole and no coarser tile on the way back, with
+  the old limits and with tighter ones. After six places in turn, twice, on the
+  way back: no hole, and one coarser tile for 5 frames of about 50 in one of two
+  runs or more, with the old limits too. With 80 and 56 MB one more tile was
+  coarser, so the limits are higher than that.
+- **A vertex of the flat map hands on 25 numbers, not 33.** Phone GPUs keep them
+  for a whole pass. Kinds that never meet share a place. The estimate behind the
+  limit of a pass follows: 116 bytes, not 148.
+
+What a phone adds, judged from two runs on an Arm GPU with Vulkan:
+
+- An app just started, with its first map, reported 107 MB for graphics. The
+  screen's own images and Flutter's samples would alone be over 107 if samples
+  took memory, so those within a pass seem to take none.
+- The rest over what is counted here is then what the driver keeps, most likely
+  the vertices of its largest passes. That it keeps this at the most it ever
+  needed is judged, no source was found.
+- The same tour reported 397 MB after the first scene, up to 632, and 551 at the
+  end. By the counts here 30 to 100 of that should go, and
+  what fewer numbers in a vertex save in the driver.
+
 ## Needs a device
 
 - Whether phones really allocate nothing for samples and depth that live within
