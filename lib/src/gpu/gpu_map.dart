@@ -107,6 +107,11 @@ class GpuMap extends MapRenderer {
   @visibleForTesting
   int get images => _frames.shown.images;
 
+  /// About the most bytes a pass of the last frame's images, and of what they
+  /// read, handed from vertices to pixels.
+  @visibleForTesting
+  double debugMostBytes = 0;
+
   /// Has the GPU refuse the next [count] submits.
   @visibleForTesting
   set debugRefusals(int count) => _frames.debugRefusals = count;
@@ -598,11 +603,7 @@ class GpuMap extends MapRenderer {
       }
       for (final building in sheet.extrusions) {
         if (!layers.showsBuildings(building)) continue;
-        final opacity = _opacityOf(building, context);
-        layers.within(
-          opacity,
-          (into) => into.drawBuildings(building, opacity: opacity),
-        );
+        layers.buildings(building, _opacityOf(building, context));
       }
       custom?.drawAll(layers);
     });
@@ -626,6 +627,7 @@ class GpuMap extends MapRenderer {
       ),
     );
     _drawnFrame = _frame;
+    debugMostBytes = layers.mostBytes;
     if (fadesFrom == null && !kIsWeb) {
       _fades = !_slow.found && layers.bytes <= device.passBytes;
     }
@@ -729,12 +731,12 @@ class GpuMap extends MapRenderer {
       if (!vector) continue;
       if (building != null) {
         if (!layers.showsBuildings(building)) continue;
-        final opacity = _opacityOf(building, context);
         layers
-          ..roomFor(building, opacity)
-          ..within(
-            opacity,
-            (into) => into.drawBuildings(building, opacity: opacity),
+          ..buildings(
+            building,
+            _opacityOf(building, context),
+            shown: f.looksAfter(building) ? f.shown : 1,
+            alone: !kIsWeb && custom == null && sheet.extrusions.length == 1,
           )
           ..cuts = false;
       } else if (heat != null) {
