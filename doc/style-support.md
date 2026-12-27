@@ -1,7 +1,7 @@
 # What vmap reads from a MapLibre style
 
 The measure is MapLibre's own render tests: CI draws them on the GPU and
-1,439 of the 1,778 that apply to vmap pass, against MapLibre GL JS 6.23.1. The
+1,536 of the 1,778 that apply to vmap pass, against MapLibre GL JS 6.23.1. The
 tests left out, each with its reason, are in
 `tool/render_suite_out_of_scope.tsv`. The ones that apply but do not have to
 pass yet are in `tool/render_suite_exceptions.tsv`, and count as failed here.
@@ -15,18 +15,19 @@ does not read. CI fails when the spec has a name that is in neither.
 | Layers | `background` with `background-pattern`, `fill`, `line`, `circle`, `symbol`, `raster`, `hillshade`, `color-relief`, `heatmap`, `fill-extrusion` (standing on a tilted `Vmap`, flat under flutter_map) |
 | Sources | any number of `vector`, `geojson`, `raster`, `raster-dem` and `image` sources. Tiles by TileJSON `url` or `tiles` templates (several addresses are spread over and fall back to one another), with the source's `minzoom`, `maxzoom`, `bounds` and `scheme`, GeoJSON inline or by address, with `cluster`, `clusterRadius`, `clusterMaxZoom`, `clusterMinPoints` and `clusterProperties`. `pmtiles://` archives over HTTP or on disk. Vector tiles as Mapbox Vector Tiles, or in the MapLibre Tile format for a source with `"encoding": "mlt"`. `promoteId`, and `generateId` for GeoJSON |
 | Order | layers are drawn in the style's order, across sources and with raster layers where the style puts them |
-| Fills | colour, opacity, `fill-outline-color`, `fill-pattern`, `fill-translate` with `fill-translate-anchor` |
-| Raster | opacity, `raster-hue-rotate`, `raster-saturation`, `raster-contrast`, `raster-brightness-min` and `-max`, `raster-resampling`. An `image` source is one picture stretched between its four `coordinates` |
+| Fills | colour, opacity, `fill-outline-color`, `fill-pattern`, `fill-rounded-corner-distance`, `fill-translate` with `fill-translate-anchor` |
+| Raster | opacity, `raster-hue-rotate`, `raster-saturation`, `raster-contrast`, `raster-brightness-min` and `-max`, `raster-resampling`. An `image` source is one picture stretched between its four `coordinates`, at any angle, also over raised ground and the globe |
 | Lines | colour, opacity, width, gap width, `line-offset`, round caps, `line-join` round, bevel and miter, `line-dasharray` with butt, round and square dash caps, `line-blur`, `line-pattern`, `line-gradient` on a GeoJSON source, `line-translate` with `line-translate-anchor` |
+| Blend modes | `fill-layer-blend`, `line-layer-blend`, `raster-layer-blend`, on a map without raised ground and drawn on Flutter GPU |
 | Color relief | `color-relief-color` over `['elevation']`, `color-relief-opacity`, `resampling`, and a source's `custom` encoding |
-| Buildings | `fill-extrusion` height, base, colour, opacity and `fill-extrusion-vertical-gradient`, lit by the style's root `light` (anchor, position, colour, intensity) as MapLibre lights them |
+| Buildings | `fill-extrusion` height, base, colour, opacity and `fill-extrusion-vertical-gradient`, lit by the style's root `light` (anchor, position, colour, intensity, `ambient-color`, `ambient-intensity`) as MapLibre lights them, and darker at their feet by `fill-extrusion-ambient-occlusion-*` |
 | Hillshade | Mapbox and Terrarium heights, exaggeration, shadow and highlight colours, `hillshade-accent-color` when the style names one, light direction, and `hillshade-illumination-anchor` as a plain value |
 | Heatmap | radius, weight, intensity, opacity and `heatmap-color` |
 | Circles | radius, colour, opacity, the stroke's width, colour and opacity, `circle-translate` with `circle-translate-anchor` |
 | Text | field, size, font weight and slant, colour, halo and `text-halo-blur`, letter spacing, line height, justify, max width, transform, anchor, offset, `text-rotate`, `text-variable-anchor` with `text-radial-offset`, `text-optional`, `text-allow-overlap`, `text-ignore-placement`, `text-padding`, `text-max-angle`, `text-translate` and `text-translate-anchor` for a point's text |
 | Icons | `icon-image` from the style's sprite sheet (the `@2x` sheet when there is one), size, rotation, opacity, `icon-color`, `icon-halo-color` and `icon-halo-width` for SDF icons, `icon-translate` with `icon-translate-anchor`, `icon-anchor`, `icon-offset`, `icon-optional`, `icon-allow-overlap`, `icon-ignore-placement`, `icon-padding`, `icon-text-fit` |
 | Placement | `symbol-placement` point and line, `symbol-spacing`, text along a road and bent along its curves, labels for polygons, shields and arrows repeated along a line, `minzoom`, `maxzoom`, `visibility` |
-| Expressions | `interpolate` (linear, exponential and cubic-bezier), `step`, `match`, `case`, `coalesce`, `let`, `var`, `get`, `has`, `id`, `feature-state`, `zoom`, `geometry-type`, `typeof`, `within`, `distance`, comparisons with or without a `collator`, `all`, `any`, `!`, `concat`, `slice`, `index-of`, `split`, `join`, `to-string`, `number-format`, `to-rgba`, `rgb`, `hsl`, maths and trigonometry, and the legacy `stops` functions and filters |
+| Expressions | `interpolate` (linear, exponential and cubic-bezier), `interpolate-hcl`, `-lab`, `-oklab` and `-oklch`, `step`, `match`, `case`, `coalesce`, `let`, `var`, `get`, `has`, `id`, `feature-state`, `zoom`, `pitch`, `bearing` and `distance-from-camera` in the filter of a symbol layer, `geometry-type`, `typeof`, `within`, `distance`, comparisons with or without a `collator`, `all`, `any`, `!`, `concat`, `slice`, `index-of`, `split`, `join`, `to-string`, `number-format`, `to-rgba`, `rgb`, `hsl`, maths and trigonometry, and the legacy `stops` functions and filters |
 
 Colours, opacities, widths and radii may read a feature's properties, for
 example a road coloured by its class. So may a label's size, colour, opacity
@@ -36,14 +37,14 @@ and halo and an icon's size, colour and opacity, and all of them may read
 ## What it does not read
 
 - HTML `canvas` and `video` sources, and custom layers drawn by JavaScript.
-- Blend modes: `fill-layer-blend`, `line-layer-blend`, `raster-layer-blend`.
-- `fill-rounded-corner-distance`, `heatmap-geometry-mode` and
-  `icon-keep-upright`.
-- Ambient light and shadows: `ambient-color`, `ambient-intensity` and
-  `shadow-intensity` of the `light`, and
-  `fill-extrusion-ambient-occlusion-*`. Roofs: `fill-extrusion-roof-*`.
-- `interpolate-oklab` and `interpolate-oklch`, and `pitch`, `bearing` and
-  `distance-from-camera` in the filter of a symbol layer.
+- Blend modes over raised ground and on the canvas renderer: the layer is laid
+  over what is below it.
+- `heatmap-geometry-mode` and `icon-keep-upright`.
+- `shadow-intensity` of the `light`, the darker ground beside walls
+  (`fill-extrusion-ambient-occlusion-ground-*`), and roofs
+  (`fill-extrusion-roof-*`).
+- `line-dasharray` read from a feature's property. The arrays must be written
+  in the style.
 - A source's `sparse`, `volatile`, `heightMode` and `tolerance`.
 - The style's own camera, which is the app's to set.
 - The `identity` projection, a camera pitch beyond 90 degrees, and the
@@ -51,8 +52,6 @@ and halo and an icon's size, colour and opacity, and all of them may read
 - Dashes on a `line-gradient` line as MapLibre measures them. MapLibre sizes
   them by their share of the whole line; vmap keeps the lengths the style
   gives.
-- A `line-pattern` stretched along the line between whole zooms. vmap keeps
-  the image's shape.
 - A heatmap seen through opaque layers drawn above it, which MapLibre shows.
 - Sizes and colours of the sections of a formatted Arabic or Kurdish name,
   where vmap shapes it with its own fonts.
