@@ -9,6 +9,7 @@ import '../render/custom_layer.dart';
 import '../render/map_renderer.dart';
 import '../render/pattern_growth.dart';
 import '../style/expr.dart';
+import '../style/look.dart';
 import '../style/style_model.dart';
 import '../tiles/built_tile.dart';
 import '../tiles/gpu_geometry.dart';
@@ -144,7 +145,7 @@ class MapPass {
   }
 
   /// About what drawing [layer]'s buildings would add to [bytes].
-  double bytesOfBuildings(ExtrusionLayer layer) {
+  double bytesOfBuildings(ExtrusionLayer layer, double opacity) {
     var vertices = 0;
     for (final sources in [_ideal, _fallback, ?_far]) {
       for (final d in sources.expand((tiles) => tiles)) {
@@ -154,7 +155,8 @@ class MapPass {
         }
       }
     }
-    return vertices * GpuDevice.buildingVertexBytes.toDouble();
+    final times = _drawsTwice(layer, opacity) ? 2 : 1;
+    return times * vertices * GpuDevice.buildingVertexBytes.toDouble();
   }
 
   /// Draws add up, as a heatmap's density does.
@@ -557,11 +559,12 @@ class MapPass {
         rampRows: _device.ramps.rowCount,
         edges: outline
             ? FillEdges.lines
-            : sampled
+            : _outlines == 0
             ? FillEdges.none
             : standing == false
             ? FillEdges.quadsInPart
             : FillEdges.quads,
+        outlines: _outlines,
       ),
     );
   }
@@ -714,7 +717,10 @@ class MapPass {
   /// Whether fills of many edges have their outlines drawn as lines. Those are
   /// faded by where they land on the screen, which a tile of raised ground's
   /// texture is not.
-  bool get _outlinesAsLines => !sampled && standing != false;
+  bool get _outlinesAsLines => _outlines > 0 && standing != false;
+
+  /// How much fills' outlines show.
+  late final double _outlines = sampled ? _frame.outlines : 1;
 
   /// Whether the pass is set to draw the tile's outlines.
   bool _outlining = false;
@@ -852,7 +858,7 @@ class MapPass {
   /// do not show through those in front.
   void drawBuildings(ExtrusionLayer layer, {double opacity = 1}) {
     if (opacity <= 0) return;
-    if (opacity >= 1 && (!layer.nearestOnly || _cityOf(layer) != null)) {
+    if (!_drawsTwice(layer, opacity)) {
       _drawBuildings(layer, _Walls.whole, 1);
     } else {
       _drawBuildings(layer, _Walls.depth, 1);
@@ -860,6 +866,26 @@ class MapPass {
       _clearStencil();
     }
     renderPass.setCullMode(gpu.CullMode.none);
+  }
+
+  bool _drawsTwice(ExtrusionLayer layer, double opacity) =>
+      opacity < 1 ||
+      _comesIn(layer) ||
+      (layer.nearestOnly && _cityOf(layer) == null);
+
+  /// How much of themselves the buildings of [layer] in [d] show.
+  double _seen(ExtrusionLayer layer, TileDraw d) => _frame.looksAfter(layer)
+      ? MapLook.seen((1 - d.sunk) * _frame.standing)
+      : 1;
+
+  /// Whether some of [layer]'s buildings show only in part.
+  bool _comesIn(ExtrusionLayer layer) {
+    if (!_frame.looksAfter(layer)) return false;
+    bool part(List<TileDraw> tiles) =>
+        tiles.any((d) => _stands(layer, d) && _seen(layer, d) < 1);
+    return _ideal.any(part) ||
+        _fallback.any(part) ||
+        (_far?.any(part) ?? false);
   }
 
   /// Whether a tile in view shows [layer]'s buildings.
@@ -1097,7 +1123,14 @@ class MapPass {
       }
       final unit = d.size / tileExtent;
       final blocks = _device.blocks
-        ..times(_clip, unit, perMetre, d.left + mx, d.top + my, opacity)
+        ..times(
+          _clip,
+          unit,
+          perMetre,
+          d.left + mx,
+          d.top + my,
+          opacity * _seen(layer, d),
+        )
         ..buildingTile(
           view.globe,
           d.tile.id,

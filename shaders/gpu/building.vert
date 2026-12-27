@@ -1,3 +1,5 @@
+#include "sphere.glsl"
+
 uniform FrameInfo {
   mat4 mvp;
   vec4 fade;
@@ -91,26 +93,12 @@ vec3 unpack_rgb(float v) {
   return vec3(halves(blue.x, 256.0), blue.y) / 255.0;
 }
 
-float height_at(vec2 p) {
-  float size = dem_info.place.w;
-  vec2 f = clamp(p - 0.5, vec2(0.0), vec2(size - 1.001));
-  vec2 i = floor(f);
-  vec2 t = f - i;
-  float a = texture(heights, (i + vec2(0.5, 0.5)) / size).r;
-  float b = texture(heights, (i + vec2(1.5, 0.5)) / size).r;
-  float c = texture(heights, (i + vec2(0.5, 1.5)) / size).r;
-  float d = texture(heights, (i + vec2(1.5, 1.5)) / size).r;
-  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y) * dem_info.scale.x;
-}
+#include "heights.glsl"
 
 // The tile point p on the unit sphere, MapLibre's projectToSphere.
 vec3 to_sphere(vec2 p) {
   vec2 m = frame_info.tile.xy + p / 4096.0 * frame_info.tile.z;
-  float lng = m.x * PI * 2.0 + PI;
-  float t = exp(PI - m.y * PI * 2.0);
-  float d = t * t + 1.0;
-  float c = 2.0 * t / d;
-  return vec3(sin(lng) * c, (t * t - 1.0) / d, cos(lng) * c);
+  return sphere_at(m);
 }
 
 // How square on to the light a surface facing [normal] is; on the globe its

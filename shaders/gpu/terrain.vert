@@ -41,17 +41,7 @@ out vec4 v_fog;
 // fog_range.w: how opaque the picture laid on the ground is.
 out float v_opacity;
 
-float height_at(vec2 p) {
-  float size = dem_info.place.w;
-  vec2 f = clamp(p - 0.5, vec2(0.0), vec2(size - 1.001));
-  vec2 i = floor(f);
-  vec2 t = f - i;
-  float a = texture(heights, (i + vec2(0.5, 0.5)) / size).r;
-  float b = texture(heights, (i + vec2(1.5, 0.5)) / size).r;
-  float c = texture(heights, (i + vec2(0.5, 1.5)) / size).r;
-  float d = texture(heights, (i + vec2(1.5, 1.5)) / size).r;
-  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y) * dem_info.scale.x;
-}
+#include "heights.glsl"
 
 void main() {
   bool skirt = position.x > 1.5;

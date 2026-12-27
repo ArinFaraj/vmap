@@ -48,6 +48,11 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
   @override
   bool get keepsFiner => true;
 
+  /// The tiles [TerrainTiles] raises the ground by first, so they cost no
+  /// download of their own.
+  @override
+  int get standsInFrom => TerrainTiles.coarser;
+
   @override
   void setUpPaint(EvalContext context) => layerPaint
     ..filterQuality = layer.nearestAt(context)
@@ -1012,9 +1017,34 @@ final class TerrainTiles extends TileDrawing<TerrainLayer> {
     required super.rest,
   });
 
-  final DemTiles heights = DemTiles();
+  late final DemTiles heights = DemTiles()..awaits = _awaits;
+
+  bool _awaits(int z, int x, int y) {
+    final up = math.max(0, z - deepestZoom);
+    z -= up;
+    x >>= up;
+    y >>= up;
+    for (; z >= 0; z--, x >>= 1, y >>= 1) {
+      final key = tileKey(z, x, y);
+      final tile = heldTiles[key];
+      if (tile == null) continue;
+      if (tile.empty || _empty.contains(key)) continue;
+      if (tile.missing || tile.failures > 0) {
+        // The next [want] asks for the one over it.
+        if (z > 0 && !heldTiles.containsKey(tileKey(z - 1, x >> 1, y >> 1))) {
+          return true;
+        }
+        continue;
+      }
+      if (tileStore?.cover.has(z, x, y) ?? false) return true;
+    }
+    return false;
+  }
 
   final _asked = RecentPeak();
+
+  /// How many zooms over the tiles in view those are that come first.
+  static const coarser = 4;
 
   /// Tiles that came back holding no heights, kept so they are not asked
   /// for again; their parents' heights stand in.
@@ -1054,13 +1084,14 @@ final class TerrainTiles extends TileDrawing<TerrainLayer> {
     waiting = 0;
     if (urlTemplate == null) return;
     frameNumber++;
-    // Each tile's ancestor four zooms up comes too: a handful of small
-    // tiles whose heights stand in wherever a deep one is missing.
+    // Each tile's ancestor [coarser] zooms up comes too, before the others: a
+    // handful of small tiles whose heights stand in wherever a deep one is
+    // missing.
     final asked = <TileId>{
-      for (final id in ids) ...[
-        id,
-        if (id.z > 4) TileId(id.z - 4, id.x >> 4, id.y >> 4),
-      ],
+      for (final id in ids)
+        if (id.z > coarser)
+          TileId(id.z - coarser, id.x >> coarser, id.y >> coarser),
+      ...ids,
     };
     // A tile that could not be had asks for the one over it.
     final queue = asked.toList();

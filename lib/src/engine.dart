@@ -255,6 +255,31 @@ class VmapEngine extends ChangeNotifier {
     },
   );
 
+  bool _leftOutTold = false;
+
+  /// Tells the app once that its own layers are not drawn, where the canvas
+  /// draws the map: without a word they would only be missing.
+  void _tellLeftOut() {
+    if (_painter.drawsWithCanvas && (_renderer?.loading ?? false)) return;
+    final leftOut = _painter.drawsWithCanvas && customLayers.isNotEmpty;
+    if (leftOut == _leftOutTold) return;
+    _leftOutTold = leftOut;
+    if (!leftOut) return;
+    final report = VmapError(
+      VmapErrorKind.gpu,
+      'The canvas draws the map, so nothing in customLayers shows: models, '
+      'routes, fleets and other layers of the app need Flutter GPU.',
+    );
+    scheduleMicrotask(() {
+      if (_disposed) return;
+      assert(() {
+        debugPrint('vmap: $report');
+        return true;
+      }());
+      onError?.call(report);
+    });
+  }
+
   late final StyleResources _resources = StyleResources(
     _labels,
     _network,
@@ -335,8 +360,15 @@ class VmapEngine extends ChangeNotifier {
   bool _disposed = false;
   final Stopwatch _clock = Stopwatch()..start();
 
-  /// Whether the style draws the map as a globe at some zoom.
-  bool get drawsGlobe => _sheet?.projection.isGlobe ?? false;
+  /// Whether the map is drawn as a globe at some zoom: the style asks for
+  /// one, and the GPU draws it, as the canvas only knows the flat map.
+  bool get drawsGlobe {
+    final sheet = _sheet, gpu = _renderer;
+    return sheet != null &&
+        sheet.projection.isGlobe &&
+        gpu != null &&
+        (gpu.loading || gpu.supports(sheet));
+  }
 
   /// Whether the last frame painted anything that moves with the map on
   /// Flutter's canvas.
@@ -795,6 +827,8 @@ class VmapEngine extends ChangeNotifier {
   }
 
   /// The app's own layers, drawn by the GPU renderer in the map's own pass.
+  /// Where the canvas draws the map they are missing, and [onError] is told
+  /// so with a [VmapErrorKind.gpu] error.
   List<VmapCustomLayer> get customLayers => _painter.customLayers;
   set customLayers(List<VmapCustomLayer> value) =>
       _painter.customLayers = value;
@@ -1094,6 +1128,7 @@ class VmapEngine extends ChangeNotifier {
       labelsVisible: _labelOptions.visible,
       planes: planes,
     );
+    _tellLeftOut();
   }
 
   final CameraForecast _forecast = CameraForecast();
@@ -1229,8 +1264,10 @@ extension VmapEngineGround on VmapEngine {
 
   /// How much of a globe the map is at [zoom].
   double globenessAt(double zoom) => switch (_sheet) {
-    final sheet? => sheet.projection.globeAt(zoom + sheet.zoomOffset),
-    null => 0,
+    final sheet? when drawsGlobe => sheet.projection.globeAt(
+      zoom + sheet.zoomOffset,
+    ),
+    _ => 0,
   };
 
   /// Keeps the height the map's middle stands at while [value], or lets it

@@ -10,6 +10,7 @@ import 'package:vmap/src/camera/mercator.dart';
 import 'package:vmap/src/labels/label_state.dart';
 import 'package:vmap/src/labels/labels.dart';
 import 'package:vmap/src/labels/text_style.dart';
+import 'package:vmap/src/style/sprites.dart';
 import 'package:vmap/src/style/style_model.dart';
 import 'package:vmap/src/text/glyphs/glyph_layout.dart';
 import 'package:vmap/src/tiles/built_tile.dart';
@@ -77,6 +78,18 @@ final _sheet = StyleSheet.compile({
         'text-justify': 'auto',
       },
     },
+    {
+      'id': 'marked',
+      'type': 'symbol',
+      'source': 'places',
+      'source-layer': 'place',
+      'layout': {
+        'text-field': ['get', 'name'],
+        'text-size': 14,
+        'text-anchor': 'top',
+        'icon-image': 'dot',
+      },
+    },
   ],
 });
 
@@ -87,6 +100,7 @@ LabelCandidate _place(
   int rank = 5,
   String? text,
   int layer = 0,
+  String icon = '',
 }) => TileLabel(
   key,
   BuiltLabel(
@@ -96,6 +110,7 @@ LabelCandidate _place(
     x / _world / _span * tileExtent,
     y / _world / _span * tileExtent,
     null,
+    icon: icon,
   ),
   0,
   0,
@@ -477,6 +492,43 @@ void main() {
     await frames(100, [stays], _zoom + 0.5, 2);
     expect(engine.work.resized, greaterThan(before));
     expect(engine.shownKeys, hasLength(1));
+  });
+
+  test('an icon fades out with its name', () async {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawColor(const ui.Color(0xFF00FF00), ui.BlendMode.src);
+    final image = await recorder.endRecording().toImage(12, 12);
+    final engine = _engine()
+      ..sheet = SpriteSheet(image, {
+        'dot': SpriteImage(const ui.Rect.fromLTWH(0, 0, 12, 12), 12, 12, 1),
+      });
+    final marked = _place(
+      'marked',
+      200,
+      200,
+      rank: 100000,
+      layer: 4,
+      icon: 'dot',
+    );
+    final better = _place('better', 200, 206, rank: 1, layer: 4);
+    var bearing = 0.0;
+    for (var i = 0; i < 100; i++) {
+      _paint(engine, [marked], bearing: bearing += 0.01);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(marked.state!.opacity, 1);
+    expect(marked.state!.showIcon, isTrue);
+    var fading = 0;
+    for (var i = 0; i < 200 && marked.state!.opacity > 0; i++) {
+      _paint(engine, [marked, better], bearing: bearing += 0.01, key: 2);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      final st = marked.state!;
+      if (st.opacity > 0 && st.opacity < 1) {
+        fading++;
+        expect(st.showIcon && st.showText, isTrue);
+      }
+    }
+    expect(fading, greaterThan(3));
   });
 
   test('labels come while the map zooms out fast', () async {
