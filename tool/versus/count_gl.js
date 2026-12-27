@@ -6,9 +6,13 @@
   const counts = {draws: 0, indices: 0, uniforms: 0, bytes: 0};
   const held = {buffers: new Map(), textures: new Map()};
   const unknown = new Set(), contexts = new Set(), ids = new WeakMap();
+  const names = new Map();
   let lastId = 0;
-  const freed = new FinalizationRegistry(([kind, id]) => held[kind].delete(id));
-  const hold = (kind, object, bytes, level = '') => {
+  const freed = new FinalizationRegistry(([kind, id]) => {
+    held[kind].delete(id);
+    names.delete(id);
+  });
+  const hold = (kind, object, bytes, level = '', name = '') => {
     if (!object) return;
     if (!ids.has(object)) {
       ids.set(object, ++lastId);
@@ -17,6 +21,7 @@
     const id = ids.get(object);
     if (!held[kind].has(id)) held[kind].set(id, new Map());
     held[kind].get(id).set(level, bytes);
+    if (name) names.set(id, name);
   };
   const before = (name, run) => {
     const real = gl[name];
@@ -37,6 +42,14 @@
     [gl.DEPTH_STENCIL]: 4, [gl.STENCIL_INDEX8]: 1,
     [gl.RGBA16F]: 8, [gl.DEPTH32F_STENCIL8]: 8, [gl.RGBA32F]: 16,
   };
+  const nameOf = {};
+  for (const name of ['R8', 'RED', 'RG8', 'RGB8', 'RGBA', 'RGBA8', 'RGBA16F',
+    'R32F', 'RGBA32F', 'DEPTH_COMPONENT16', 'DEPTH_COMPONENT24',
+    'DEPTH24_STENCIL8', 'DEPTH_STENCIL', 'DEPTH32F_STENCIL8', 'STENCIL_INDEX8']) {
+    nameOf[gl[name]] = name;
+  }
+  const label = (format, width, height, depth = 1) =>
+    `${width}x${height}${depth > 1 ? `x${depth}` : ''} ${nameOf[format] ?? format}`;
   const size = (format, width, height) => {
     if (!(format in texel)) unknown.add(format);
     return (texel[format] ?? 4) * width * height;
@@ -51,7 +64,8 @@
     bindings[target] ?? gl.TEXTURE_BINDING_CUBE_MAP);
   const image = (context, target, level, format, width, height, depth = 1) =>
     hold('textures', texture(context, target),
-      size(format, width, height) * depth, `${target}/${level}`);
+      size(format, width, height) * depth, `${target}/${level}`,
+      level === 0 ? label(format, width, height, depth) : '');
 
   for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced',
     'drawElementsInstanced', 'drawRangeElements']) {
@@ -131,7 +145,8 @@
   });
   const renderbuffer = (context, format, width, height, samples) =>
     hold('textures', context.getParameter(gl.RENDERBUFFER_BINDING),
-      size(format, width, height) * Math.max(1, samples));
+      size(format, width, height) * Math.max(1, samples), '',
+      label(format, width, height, samples));
   before('renderbufferStorage', function ([, format, width, height]) {
     renderbuffer(this, format, width, height, 1);
   });
@@ -161,19 +176,34 @@
     }
     return total;
   };
+  // The bytes and number of textures alike in size and format.
+  const kinds = () => {
+    const all = {};
+    for (const [id, levels] of held.textures) {
+      const one = all[names.get(id) ?? 'other'] ??= {count: 0, bytes: 0};
+      one.count++;
+      for (const bytes of levels.values()) one.bytes += bytes;
+    }
+    return all;
+  };
   self.glCounts = {
     reset: () => Object.keys(counts).forEach((key) => counts[key] = 0),
     read: () => {
       let canvases = 0;
+      const textures = kinds();
       for (const context of contexts) {
         const {depth, stencil, antialias} = context.getContextAttributes() ?? {};
-        canvases += context.drawingBufferWidth * context.drawingBufferHeight *
-          (4 + (depth || stencil ? 4 : 0)) *
+        const {drawingBufferWidth: width, drawingBufferHeight: height} = context;
+        const bytes = width * height * (4 + (depth || stencil ? 4 : 0)) *
           (antialias ? context.getParameter(gl.SAMPLES) : 1);
+        canvases += bytes;
+        const one = textures[`${width}x${height} canvas`] ??= {count: 0, bytes: 0};
+        one.count++;
+        one.bytes += bytes;
       }
       return {
         ...counts, bufferBytes: sum('buffers'),
-        textureBytes: sum('textures') + canvases, contexts: contexts.size,
+        textureBytes: sum('textures') + canvases, contexts: contexts.size, textures,
         unknown: [...unknown],
       };
     },
