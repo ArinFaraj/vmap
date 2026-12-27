@@ -23,6 +23,7 @@ import 'gpu_frames.dart';
 import 'gpu_map_pass.dart';
 import 'gpu_pipelines.dart';
 import 'sdf_text_gpu.dart';
+import 'shader_bundle.dart';
 import 'slow_gpu.dart';
 import 'terrain_drape.dart';
 
@@ -34,7 +35,7 @@ typedef _Ready = ({
   CityLight city,
 });
 
-const _bundle = 'packages/vmap/build/shaderbundles/vmap_gpu.shaderbundle';
+final _bundle = 'packages/vmap/build/shaderbundles/$platformBundle';
 
 /// Draws vmap's fill and line layers and its buildings on the GPU: every
 /// tile in one call (or a few, past 76 style slots), lines widened in the
@@ -368,7 +369,16 @@ class GpuMap extends MapRenderer {
     // draws with, the second warms up the rest into the spare frame, which
     // no frame has drawn into yet, and the third makes the text's where
     // labels are shown, its labels on the canvas until then.
+    gpu.gpuHost.page?.begins(
+      _frames.shown,
+      whole: f.oneImage && !(f.planes?.waits ?? true),
+    );
     if (_frame >= 2 && !_warm) _warmUp(device);
+    if ((kIsWeb || _frame >= 2) &&
+        sheet.sky != null &&
+        sheet.projection.globeAt(0) > 0) {
+      p.makeAir();
+    }
     if (_frame >= 3 && f.labelsVisible) sdf.build();
     final again = _frames.showAgain(view, _frame, planes: f.planes != null);
     if (_effects == VmapEffects.auto && city.mapped) _slow.count(late: again);
@@ -451,6 +461,9 @@ class GpuMap extends MapRenderer {
     // The raised ground holds every vector layer, laid after the
     // backgrounds and rasters under the labels.
     if (raised) layers.splits.add((sheet.labelsRun - 1, 0));
+    gpu.BufferView? uniforms(Float32List? values) =>
+        values == null ? null : host.emplace(ByteData.sublistView(values));
+    final sky = uniforms(f.air?.sky), air = uniforms(f.air?.air);
     traced('vmap.gpu.draw', () {
       if (!raised) return _layOut(layers, f, heats, _Layout.flat, custom);
       // The flat layers are in the drape; the ground and buildings stand
@@ -459,6 +472,7 @@ class GpuMap extends MapRenderer {
       // the sphere.
       layers.each((into) {
         final pass = into.renderPass;
+        if (sky != null) into.fill(p.globeSky, p.globeSkyInfo, sky);
         if (globe != null) {
           drape.drawGlobe(pass, globe, view, origin, clip);
         } else {
@@ -501,6 +515,7 @@ class GpuMap extends MapRenderer {
         buffers,
         _heap,
         textRun: sheet.labelsRun,
+        over: air == null ? null : (pass) => pass.fill(p.air, p.airInfo, air),
         snapshot: f.planes == null,
       ),
     );

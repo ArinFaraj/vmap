@@ -59,6 +59,10 @@ final class _WebGlPage implements PageHost<Texture> {
   );
 
   @override
+  void begins(Object shower, {required bool whole}) =>
+      webGlContext._presenter.begin(webGlContext, shower, whole: whole);
+
+  @override
   void left(Object shower) => webGlContext._presenter.forget(shower);
 
   @override

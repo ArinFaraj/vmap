@@ -215,6 +215,9 @@ abstract class SdfText {
 
   /// Whether a glyph or the icons are still on their way to the GPU.
   bool get loading;
+
+  /// Whether the last frame's text went into an image of its own.
+  bool get apart;
 }
 
 /// Glyphs laid out once, held by the renderer that draws them.
