@@ -5,7 +5,8 @@
 #
 #     phone_test/try_on_emulator.sh app.apk [pictures-folder]
 #
-# FROM=21 starts at step 21, for when only the last steps are to be tried.
+# FROM=21 starts at step 21 and TO=9 ends after step 9, for when only some steps
+# are to be tried.
 #
 # Needs an emulator that lets adb be root, such as one of a google_apis image.
 set -uo pipefail
@@ -14,6 +15,9 @@ apk="$1" out="${2:-/tmp/vmap_phone_test/pictures}"
 app=dev.vmap.phone_test
 file=/data/data/$app/files/run.json
 mkdir -p "$out"
+
+# Without a limit a call waits for ever once the emulator is gone.
+adb() { timeout 90 adb "$@"; }
 
 adb root >/dev/null && adb wait-for-device
 adb shell settings put global hide_error_dialogs 1
@@ -40,6 +44,10 @@ value() {
 
 give_up() {
   echo "$1"
+  if ! timeout 20 adb shell true; then
+    echo "The emulator does not answer any more"
+    exit 2
+  fi
   adb wait-for-device
   picture given-up
   adb shell 'uptime; free -m; pidof dev.vmap.phone_test; logcat -d -b crash | tail -30'
@@ -112,7 +120,7 @@ else
 fi
 sleep 12
 count=25
-for step in $(seq "$from" $count); do
+for step in $(seq "$from" "${TO:-$count}"); do
   now=$(value '["step"]')
   [ "$now" = $((step - 1)) ] || give_up "Step $step expected, the app is at $now"
   case $step in
@@ -149,6 +157,13 @@ for step in $(seq "$from" $count); do
   tap Fine || give_up "No answer to step $step"
   sleep 4
 done
+if [ "${TO:-$count}" -lt $count ]; then
+  adb shell cat $file
+  echo
+  [ -n "$(adb shell pidof $app)" ] || give_up "The app is gone"
+  echo "Came through step $TO"
+  exit 0
+fi
 sleep 15
 picture result
 adb shell cat $file
