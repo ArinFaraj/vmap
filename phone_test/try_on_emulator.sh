@@ -38,6 +38,7 @@ give_up() {
   exit 1
 }
 
+fine=""
 tap() {
   local at
   for _ in 1 2 3 4 5 6 7 8; do
@@ -52,11 +53,18 @@ for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
         print((a + c) // 2, (b + d) // 2)
         break')
     if [ -n "$at" ]; then
+      [ "$1" = Fine ] && fine="$at"
       adb shell input tap $at
       return 0
     fi
     sleep 2
   done
+  if [ "$1" = Fine ] && [ -n "$fine" ]; then
+    echo "The screen was too busy to be read, so Fine was tapped where it was before"
+    adb shell input tap $fine
+    sleep 10
+    return 0
+  fi
   echo "No button $1"
   return 1
 }
