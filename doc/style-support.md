@@ -83,10 +83,10 @@ and removing layers and sources is done with the map's `data`.
    vertex shader.
 3. Labels are collected across tiles and placed on the screen as a whole,
    as MapLibre places them, so they never collide or get cut at a tile edge.
-   Letters are distance fields from the style's glyph ranges, or shaped from
-   the app's fonts by vmap's own OpenType shaper for what the ranges cannot
-   join. Names laid on the ground are laid out once and projected by the
-   GPU.
+   Letters are distance fields from the style's glyph ranges, or shaped
+   from the app's fonts by vmap's own OpenType shaper for what the ranges
+   cannot join, or drawn once with the device's fonts for other scripts.
+   Names laid on the ground are laid out once and projected by the GPU.
 4. A GeoJSON source is cut into tiles on a worker as they are needed and
    then takes the same path as a vector tile. A lookup at a point asks the
    worker to read the tile again and test its features against the point.

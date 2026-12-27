@@ -156,6 +156,10 @@ after this one.
 - Over flat ground labels stay on the GPU between frames, and a moving frame
   sends only what changed. Over a tilted Paris on a Mac, painting a frame takes
   0.58 ms instead of 1.49, and labels are 19% of it instead of 67%.
+- Names in scripts the map has no letters for, Chinese or Hindi for one, are
+  drawn from the letter atlas like the rest. They had a canvas of their own.
+- Fixed: Hindi, Bengali, Tamil, Khmer, Burmese and other names whose letters
+  join or change places were misspelled in styles with glyph ranges.
 - Labels no longer blink on a moving map: one that came stays for at least a
   second, and one that went waits as long.
 - The work a new choice of labels makes is spread over the frames after it, so
@@ -205,6 +209,8 @@ after this one.
   map without markers or other widgets that follow it draws between Flutter's
   frames, in flights, flings and wheel zooms too, and the page shows its canvas
   with no copy.
+- A moving globe takes a quarter of the processor time, 2.0 ms a frame instead of
+  8.2 (MapLibre GL JS 2.3; Linux, software GPU).
 - A page with a map takes about 20 MB less memory in Chrome at 2560 by 1600
   pixels: 110 MB in a flat Zurich instead of 132 (MapLibre GL JS 65). Flutter
   without a map takes 56.
@@ -240,7 +246,9 @@ after this one.
 - A tilted city takes fewer draw calls: 124 a frame instead of 317 over New
   York. A layer's paint is worked out again only when something it depends on
   changes.
-- Tiles cut from a deeper zoom's ancestor are cut 2.6 times as fast.
+- Tiles cut from a deeper zoom's ancestor are cut 2.6 times as fast, and that
+  ancestor is read once for all of them: New York's tiles are built in a fifth
+  less time in Chrome.
 
 - When memory is short, pictures and heights off the screen are let go too.
 - Fixed: a flat map could go on drawing frames after the globe or raised ground.
