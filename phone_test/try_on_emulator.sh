@@ -68,7 +68,7 @@ sleep 5
 picture start
 tap Start || give_up "No start"
 sleep 12
-count=22
+count=23
 for step in $(seq 1 $count); do
   now=$(value '["step"]')
   [ "$now" = $((step - 1)) ] || give_up "Step $step expected, the app is at $now"
@@ -82,13 +82,13 @@ for step in $(seq 1 $count); do
       tap "Go on" || exit 1
       sleep 6
       ;;
-    20)
+    21)
       tap "Keep the map" || exit 1
       sleep 25
       adb shell cmd connectivity airplane-mode enable
       sleep 10
       ;;
-    21)
+    22)
       adb shell cmd connectivity airplane-mode disable
       sleep 8
       adb shell input keyevent HOME
@@ -96,15 +96,19 @@ for step in $(seq 1 $count); do
       open
       sleep 3
       ;;
-    22) sleep 65 ;;
+    23) sleep 65 ;;
   esac
   sleep 5
   picture "$(printf %02d "$step")"
   tap Fine || give_up "No answer to step $step"
   sleep 4
 done
+sleep 15
 picture result
 adb shell cat $file
 echo
 adb logcat -d | grep -iE "rendering backend|F DEBUG|FATAL|flutter *:" | head -40
-[ "$(value '["finished"]')" = True ] && [ -n "$(adb shell pidof $app)" ]
+finished=$(value '["finished"]') running=$(adb shell pidof $app)
+echo "Finished: $finished, still running: ${running:-no}"
+[ "$finished" = True ] && [ -n "$running" ] || give_up "The end is not as it should be"
+open

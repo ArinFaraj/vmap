@@ -39,9 +39,9 @@ jobs:
           cores: 4
           disable-animations: false
           script: |
+            mkdir -p $RUNNER_TEMP/pictures
+            adb install $RUNNER_TEMP/arm64/*.apk; adb shell am start -W -n dev.vmap.phone_test/.MainActivity; sleep 30; adb exec-out screencap -p > $RUNNER_TEMP/pictures/arm64.png; adb shell pidof dev.vmap.phone_test || true
             phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
-            adb uninstall dev.vmap.phone_test
-            adb install $RUNNER_TEMP/arm64/*.apk && adb shell am start -W -n dev.vmap.phone_test/.MainActivity && sleep 20 && adb exec-out screencap -p > $RUNNER_TEMP/pictures/arm64.png
       - name: The pictures, small, in the log
         if: always()
         run: |
