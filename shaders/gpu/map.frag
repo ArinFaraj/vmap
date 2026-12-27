@@ -2,10 +2,8 @@ in vec4 v_color;
 // The colour of a circle's ring or a distance field pattern, which have no
 // dashes.
 in vec3 v_dash;
-in vec4 v_dash_before;
 in vec4 v_pattern;
 in vec3 v_uv;
-in vec4 v_circle;
 in vec3 v_edge;
 in vec2 v_line;
 in vec3 v_clip;
@@ -38,21 +36,22 @@ void main() {
   if (v_clip.z > 0.5 && (v_clip.x < 0.0 || v_clip.y < 0.0 || v_clip.x > 4096.0 || v_clip.y > 4096.0)) {
     discard;
   }
-  if (v_uv.z > 3.5) {
+  bool circle = v_uv.z > 4.5;
+  if (v_uv.z > 3.5 && !circle) {
     // A heatmap's kernel, as MapLibre's: added up into the density.
-    float d = -0.5 * 3.0 * 3.0 * dot(v_circle.xy, v_circle.xy);
+    float d = -0.5 * 3.0 * 3.0 * dot(v_edge.xy, v_edge.xy);
     frag_color = vec4(v_color.r * 0.3989422804014327 * exp(d), 1.0, 1.0, 1.0);
     return;
   }
   vec4 color = v_color;
-  if (v_circle.z > 0.5) {
+  if (circle) {
     float radius = v_pattern.x;
     float ring = v_pattern.y;
     float outer = radius + ring;
-    float d = length(v_circle.xy) * outer;
+    float d = length(v_edge.xy) * outer;
     // As MapLibre: the edge fades over the device pixel inside it, or over
-    // circle-blur's share of the radius, v_circle.z less one, when wider.
-    float pixel = max(v_circle.w, (v_circle.z - 1.0) * outer);
+    // circle-blur's share of the radius when wider.
+    float pixel = max(v_line.y, v_line.x * outer);
     float shape = smoothstep(0.0, pixel, outer - d);
     if (shape <= 0.0) {
       discard;
@@ -130,8 +129,8 @@ void main() {
       float sd = dash_distance(vec3(v_dash.x, v_dash.y - cap * 2.0, v_dash.z));
       // As MapLibre, the zoom level before's dashes morph into these: the
       // distances mix, not the coverage.
-      if (v_dash_before.w < 1.0) {
-        sd = mix(dash_distance(v_dash_before.xyz), sd, v_dash_before.w);
+      if (v_pattern.w < 1.0) {
+        sd = mix(dash_distance(v_pattern.xyz), sd, v_pattern.w);
       }
       // A round cap makes each dash a capsule half the line's width around
       // it, exact at any width; a square cap lengthens it by as much.
