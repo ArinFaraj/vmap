@@ -316,8 +316,11 @@ class Globe {
     final sinLng = Float64List(samples + 1), cosLng = Float64List(samples + 1);
     final sinLat = Float64List(samples + 1), cosLat = Float64List(samples + 1);
     final m = matrix;
-    // Hills lift a tile into view over the globe's edge or the screen's.
-    final lifts = view.isRaised && highest > 1 ? [1.0, highest] : const [1.0];
+    // Ground above or below the middle's comes into view past the globe's
+    // edge or the screen's.
+    final lifts = view.isRaised && highest > lowest
+        ? [lowest, highest]
+        : const [1.0];
     void visit(int z, int x, int y) {
       final n = 1 << z;
       var visible = false;
