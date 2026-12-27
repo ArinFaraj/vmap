@@ -51,7 +51,8 @@ sdf_labels;
 in vec2 corner;
 
 // One glyph, the same for its six corners, as four packed numbers: its corner
-// in the atlas; its size there and its label's entry; and its corner's place
+// in the atlas, 2048 more across for one with two texels to a glyph pixel;
+// its size in glyph pixels and its label's entry; and its corner's place
 // from the label's middle in 32nds of a glyph pixel, across and down, each
 // with half of the direction it runs in.
 in vec4 words;
@@ -100,6 +101,8 @@ vec2 moved(vec2 uv, float w, vec2 d) {
 
 void main() {
   vec2 texel = halves(words.x, 4096.0);
+  float fine = step(2047.5, texel.x);
+  texel.x -= fine * 2048.0;
   vec2 sized = halves(words.y, 65536.0);
   vec2 size = halves(sized.x, 256.0);
   vec2 across_word = halves(words.z, 131072.0);
@@ -172,7 +175,7 @@ void main() {
       params.z = length(basis.xy) * (params.z < 0.0 ? -params.z : 1.0);
     }
   }
-  texel += local;
+  texel += local * (1.0 + fine);
   // A glyph samples the atlas by its share; an icon keeps its texel.
   v_uv = icon ? texel : texel / sdf_frame.atlas.xy;
   v_ink = ink * place.z;
