@@ -110,6 +110,12 @@ machine fails pass on their own. 120 loads in a row all finished.
 `tool/steady.sh` finds all four moves steady in Chrome, and `tool/browsers.sh`
 passes every scene in Chrome, Firefox 162 and WebKitGTK 2.52.
 
+Joined with the render test and GPU memory work: 84 GPU tests pass, the suite
+gives 1,536 as that work does (1,535 in one run, `#2762` again), five views look
+the same as without this work, and the first full picture goes from 1,739 to 1,547 ms
+in New York, 1,659 to 1,387 in Erbil, 1,159 to 1,023 on the globe and 2,319 to
+1,419 in a flat shaded Zermatt. The browser checks ran before the join only.
+
 ## Not checked
 
 - A real GPU, a phone and Safari. With more processors than work, the compiling
