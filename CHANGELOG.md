@@ -74,6 +74,8 @@ after this one.
   nothing of a source that is. It heard of each tile.
 - The disk cache drops what was used longest ago past `VmapCache.maxBytes`,
   256 MB unless set.
+- Fixed: the disk cache could stay far over its limit when many tiles came in at
+  once, until the next one was written.
 - All sources of a map share `VmapConfig.workers` isolates. New GeoJSON data
   shows 15 to 35 percent sooner, and a page takes 10 to 15 percent less memory
   in Chrome.

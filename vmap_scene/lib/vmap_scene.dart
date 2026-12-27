@@ -2,5 +2,5 @@
 /// it to the map's `customLayers`.
 library;
 
-export 'src/layer.dart' show VmapModelLayer, VmapModelPlace;
+export 'src/layer.dart' show VmapModelAnimation, VmapModelLayer, VmapModelPlace;
 export 'src/model.dart' show VmapModel, VmapModelException;

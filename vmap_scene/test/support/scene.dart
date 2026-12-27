@@ -133,7 +133,7 @@ class Scene {
     );
     late ui.Image image;
     var still = 0;
-    for (var i = 0; i < 400 && still < 3; i++) {
+    for (var i = 0; i < 4000 && still < 3; i++) {
       while (_heap.completed < _heap.submitted) {
         await Future<void>.delayed(const Duration(milliseconds: 1));
       }

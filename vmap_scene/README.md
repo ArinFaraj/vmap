@@ -83,6 +83,40 @@ A place also takes `height` over the ground, `pitch`, `roll`, `scale` and a
 One layer draws all the places of its model at once: a draw for each material
 and one for the shadows, for one car or a thousand. Use a layer for each model.
 
+## Play its animations
+
+A place plays an animation of its file by name, or the first with none given:
+
+```dart
+final walkers = VmapModelLayer(
+  VmapModel.asset('assets/walker.glb'),
+  places: [
+    for (var i = 0; i < 20; i++)
+      VmapModelPlace(
+        LatLng(place.latitude + i * 1e-5, place.longitude),
+        animation: VmapModelAnimation(name: 'Walk', phase: i * 0.37 % 1),
+      ),
+  ],
+);
+```
+
+- It runs over and over, `speed` times as fast as it was made. `phase` keeps a
+  crowd out of step.
+- The map draws frames while one that plays is in view, and rests otherwise.
+- `VmapModelAnimation.at(0.5, name: 'Door')` holds it half way through and asks
+  for no frames. Use it for what follows the app: a door, or wheels that turn
+  with the way driven, as the example does with
+  `VmapModelAnimation.at(metres / metresInATurn)`.
+- `layer.animations` lists the names once the model is loaded. A name the file
+  lacks is reported to `onError` with those it has, and the layer is left out.
+- All of a file's animations are read. Name those you use in
+  `VmapModel.asset(..., animations: {'Walk'})` to save memory, or give `{}` for
+  a model that never moves.
+- Up to 32 of the models nearest the camera throw the shadow of their own pose,
+  the others that of the pose the file stands in.
+
+One animation plays at a time on a place, without a blend from one to the next.
+
 ## A model from the network
 
 ```dart
@@ -100,19 +134,36 @@ file gives them. `VmapModel.asset` finds them among the assets by itself.
 - `.glb` and `.gltf`, with files beside it or written into it.
 - Triangles, strips and fans; normals, vertex colours, two sets of texture
   coordinates; sparse, normalized and packed numbers (`KHR_mesh_quantization`).
-- Colour, metalness, roughness and glow, with their textures; shading in the
-  corners where it shares the roughness texture; cut out and see-through
+- Animations of nodes and skins, with every interpolation. Morph targets as the
+  file has them mixed.
+- Colour, metalness, roughness and glow, with their textures; normal maps, with
+  or without tangents; shading in the corners; cut out and see-through
   materials; both sides drawn.
+- Glass (`KHR_materials_transmission`), tinted by its colour and volume. What
+  is behind it is not bent or blurred.
 - `KHR_materials_unlit`, `KHR_materials_emissive_strength`,
-  `KHR_texture_transform` (one placing for a material) and `EXT_texture_webp`.
+  `KHR_texture_transform`, `EXT_texture_webp`, `EXT_mesh_gpu_instancing`,
+  `KHR_node_visibility`, and the colour of the older
+  `KHR_materials_pbrSpecularGlossiness`.
 
 Textures wider than 1024 pixels are made smaller as they are read. Set
 `maxTextureSize` for another limit.
 
 ## What is not
 
-- Animations and morph targets. A skinned model stands in the pose of the file.
-- Normal maps.
+In debug mode the map prints what it leaves out of a file, and
+`layer.leftOut` lists it:
+
+- Animated morph targets, and animated materials (`KHR_animation_pointer`).
+- Lights, points and lines.
+- Clear coat, sheen, iridescence, anisotropy, specular colour and scattering.
+- A second placing of textures in a material: a texture on other coordinates
+  than the material's first is left out, but for a normal map on the same set.
+- Textures of transmission: such a material is drawn solid.
+- More than four joints a corner.
+
+And without a note:
+
 - Draco, meshopt and KTX2. A file that requires one is refused with its name:
   save it without.
 - Taps on a model.
@@ -121,8 +172,8 @@ Textures wider than 1024 pixels are made smaller as they are read. Set
 
 ## The example
 
-`example/` drives twelve cars down a street in Paris. It has no platform
-folders:
+`example/` drives twelve cars down a street in Paris, their wheels turning. It
+has no platform folders:
 
 ```bash
 cd example
