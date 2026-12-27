@@ -983,7 +983,12 @@ class SdfTextGpu implements SdfText {
   }
 
   /// Lets go of what it draws text into.
-  void dispose() => _dropTargets();
+  void dispose() {
+    _dropTargets();
+    // An app may keep its engine after the map is gone, and these with it.
+    _into = null;
+    _atlasTexture = _laidSheet = null;
+  }
 
   final List<_Segment> _segments = [];
 
