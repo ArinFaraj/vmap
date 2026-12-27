@@ -22,7 +22,12 @@ void main() {
       ..started = true
       ..step = 2
       ..facts.add('A phone')
-      ..answers[0] = Answer('One', verdict: 'fine', measured: '3 frames')
+      ..answers[0] = Answer(
+        'One',
+        verdict: 'fine',
+        measured: '3 frames',
+        refused: 2,
+      )
       ..answers[1] = Answer(
         'Two',
         verdict: 'WRONG',
@@ -43,10 +48,12 @@ void main() {
       'A phone\n'
       'THE GPU RENDERER GAVE UP in 1 steps, marked CANVAS: what was seen there '
       'says nothing of the GPU renderer.\n'
+      'The GPU refused 2 frames in 1 steps and was asked again.\n'
       'Frames: median/p99/slowest in ms. Late: longer than the screen waits. '
       'Empty patches and GPU behind: in how many frames.\n'
       '\n'
       '1 One: fine\n'
+      '   2 frames refused by the GPU\n'
       '   3 frames\n'
       '2 Two: WRONG [CANVAS, not the GPU: from 1.0 s in to the end] - it '
       'blinks\n'
