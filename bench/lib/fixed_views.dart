@@ -61,6 +61,7 @@ class _View {
   _View(Map<String, Object?> json)
     : name = json['name']! as String,
       builtIn = json['builtIn'] as String?,
+      language = json['language'] as String?,
       changes = (json['style'] as List? ?? const []).join(','),
       zoom = (json['zoom']! as num).toDouble(),
       pitch = (json['pitch']! as num).toDouble(),
@@ -73,6 +74,9 @@ class _View {
 
   /// The built in style, `light` or `dark`, instead of one by address.
   final String? builtIn;
+
+  /// The language of the app, `ku` or `zh-Hant`; names are local without.
+  final String? language;
   final double zoom, pitch, bearing, lat, lng;
 
   /// False for a view that is only there for its picture.
@@ -108,24 +112,35 @@ class _Run {
 
   static const _heapFrames = 15;
 
-  late final VmapEngine _engine = VmapEngine(
-    style: switch (view.builtIn) {
-      null => VmapStyle.url('$server/style/liberty/${view.changes}'),
-      final name => VmapStyle.builtIn(
-        palette: name == 'dark' ? VmapPalette.dark : VmapPalette.light,
-        tileJsonUrl: '$server/planet',
-        hills: view.changes.contains('hills')
-            ? VmapHills(
-                tiles: '$server/dem/{z}/{x}/{y}.png',
-                raised: !view.changes.contains('shaded'),
-              )
-            : null,
-      ),
-    },
-    config: const VmapConfig(
-      rendering: VmapRenderOptions(effects: VmapEffects.full),
-    ),
-  )..onError = (error) => _errors.add('$error');
+  late final VmapEngine _engine =
+      VmapEngine(
+          style: switch (view.builtIn) {
+            null => VmapStyle.url('$server/style/liberty/${view.changes}'),
+            final name => VmapStyle.builtIn(
+              palette: name == 'dark' ? VmapPalette.dark : VmapPalette.light,
+              tileJsonUrl: '$server/planet',
+              hills: view.changes.contains('hills')
+                  ? VmapHills(
+                      tiles: '$server/dem/{z}/{x}/{y}.png',
+                      raised: !view.changes.contains('shaded'),
+                    )
+                  : null,
+            ),
+          },
+          config: const VmapConfig(
+            rendering: VmapRenderOptions(effects: VmapEffects.full),
+          ),
+        )
+        ..locale = switch (view.language?.split('-')) {
+          null => null,
+          [final language, final script] => ui.Locale.fromSubtags(
+            languageCode: language,
+            scriptCode: script,
+          ),
+          [final language, ...] => ui.Locale(language),
+          _ => null,
+        }
+        ..onError = (error) => _errors.add('$error');
   final List<String> _errors = [];
   ui.Image? _last;
   double _at = 0;
