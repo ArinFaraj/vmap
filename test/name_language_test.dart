@@ -110,12 +110,12 @@ void main() {
     expect(of('sr', script: 'Latn'), ['sr-Latn', 'sr']);
     expect(of('pa', country: 'PK'), ['pnb']);
     expect(of('pa', country: 'IN'), ['pa']);
-    expect(of('ckb'), ['ckb']);
+    expect(of('ckb'), ['ckb', 'ku-Arab']);
     expect(of('kmr'), ['kmr', 'ku']);
     expect(of('ku'), ['kmr', 'ku']);
     expect(of('ku', country: 'TR'), ['kmr', 'ku']);
-    expect(of('ku', country: 'IQ'), ['ckb']);
-    expect(of('ku', script: 'Arab'), ['ckb']);
+    expect(of('ku', country: 'IQ'), ['ckb', 'ku-Arab']);
+    expect(of('ku', script: 'Arab'), ['ckb', 'ku-Arab']);
   });
 
   test('a sea with many local names has one of them', () {
@@ -131,6 +131,16 @@ void main() {
     const asked = VmapStyle.builtIn(languages: ['de']);
     expect(_text(asked, 'sea', sea), 'Nordsee');
     expect(_text(asked, 'sea', north), 'North Sea');
+  });
+
+  test('Sorani is the Kurdish written in the Arabic script', () {
+    final style = VmapStyle.light.inApp(nameLanguages(const Locale('ckb')));
+    String write(Map<String, Object?> names) =>
+        _text(style, 'city', {'name': 'مدرسة', ...names});
+    expect(write({'name:ku': 'قوتابخانە'}), 'قوتابخانە');
+    expect(write({'name:ku': 'Dibistan'}), 'مدرسة');
+    expect(write({'name:ckb': 'فێرگە', 'name:ku': 'قوتابخانە'}), 'فێرگە');
+    expect(write({}), 'مدرسة');
   });
 
   test('only the built in style without languages follows the app', () {

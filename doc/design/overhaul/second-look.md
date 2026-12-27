@@ -53,9 +53,7 @@ suite passes 1,439 of 1,778, the same number as before.
 
 ## Worth doing, not done
 
-1. Names in the language of the app. The built in look writes the local name,
-   so a reader of one script cannot read most of the globe; `languages` changes
-   it. A default taken from the app's locale would change every map at once.
+1. Done since, see [names.md](names.md): names in the language of the app.
 2. Done since, see [signs.md](signs.md): edges of fills, road signs and icons
    for places.
 3. `VmapStyle.copyWith` cannot take hills or languages away, only replace them.

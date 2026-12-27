@@ -143,6 +143,10 @@ after this one.
 
 **The built in styles**
 
+- **Names are in the language of the app**, by the locale around the map, where
+  the tiles have one, and local elsewhere. They were all local, and are again
+  with `languages: []`. An app without `supportedLocales` counts as English, as
+  it does to Flutter. Other styles write what they ask for, as before.
 - Names have an order: a city's name grows with its rank, countries are spaced
   and grey, stations, parks and sights come before shops, and names take a
   colour by kind. Seas, rivers and airports are named, and road tunnels are

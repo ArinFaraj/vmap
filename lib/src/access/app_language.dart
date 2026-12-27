@@ -16,6 +16,8 @@ bool isSorani(Locale locale, {bool rightToLeft = false}) =>
     locale.scriptCode == 'Arab' ||
     const {'IQ', 'IR'}.contains(locale.countryCode);
 
+const _sorani = ['ckb', 'ku-Arab'], _kurmanji = ['kmr', 'ku'];
+
 /// The languages of the names on a map for a reader of [locale], as
 /// OpenStreetMap tags them. A variant in another script comes before the
 /// plain language, or in its place where its readers cannot read that.
@@ -24,10 +26,11 @@ List<String> nameLanguages(Locale? locale) {
   final Locale(:languageCode, :scriptCode, :countryCode) = locale;
   switch (languageCode) {
     case 'ku':
-      return isSorani(locale) ? const ['ckb'] : const ['kmr', 'ku'];
+      return isSorani(locale) ? _sorani : _kurmanji;
     case 'kmr':
-      // `name:ku` is Kurmanji.
-      return const ['kmr', 'ku'];
+      return _kurmanji;
+    case 'ckb':
+      return _sorani;
     case 'zh' || 'yue':
       final traditional = scriptCode == null
           ? languageCode == 'yue' ||
