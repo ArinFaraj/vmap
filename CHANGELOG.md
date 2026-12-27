@@ -331,7 +331,8 @@ after this one.
   `color(display-p3)`, and `pitch`, `bearing` and `distance-from-camera` in the
   filter of a symbol layer.
 - The sky's fog lies over flat ground and the globe, as it did over terrain.
-- Fill layers fill lines too, as MapLibre does.
+- A fill layer fills lines too, closed as rings, as MapLibre does. Give one over
+  mixed data the filter `['==', ['geometry-type'], 'Polygon']`.
 - Buildings come in over their plans as the map tilts, and icons fade out with
   their names.
 - Buildings of a see-through layer show only their nearest walls when they have
@@ -340,8 +341,6 @@ after this one.
   no longer jumps in length at a whole zoom.
 - Icons fitted to a text follow the text's size, and icons with an offset keep
   their size on a tilted map.
-- A fill layer fills lines too, closed as rings, as MapLibre does. Give one over
-  mixed data the filter `['==', ['geometry-type'], 'Polygon']`.
 - On the globe, heatmaps and circles that lie on the map bend with it. An
   `image` source at an angle lies on the globe and on raised ground.
 
