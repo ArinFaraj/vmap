@@ -54,6 +54,15 @@ class GpuDevice {
   /// Told of what could not be made on the device.
   final void Function(Object error) fail;
 
+  /// The most a pass should hand from vertices to pixels, in bytes. Phone
+  /// GPUs keep all of it until the pass is drawn: Arm's keep at most 180 MB
+  /// and may lose the device past that.
+  int passBytes = 96 << 20;
+
+  /// What a vertex of map.vert and one of city.vert or building.vert hand
+  /// on, in bytes, their place with it.
+  static const flatVertexBytes = 148, buildingVertexBytes = 80;
+
   final UniformArena host = UniformArena();
   final FrameBlocks blocks = FrameBlocks();
   final GroundHeights heights = GroundHeights();

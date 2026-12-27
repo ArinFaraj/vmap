@@ -148,6 +148,7 @@ class VmapEngine extends ChangeNotifier {
     }
     _renderer
       ?..onFailure = _gpuFailed
+      ..onSetback = ((error) => _gpuFailed(error, willRetry: true))
       ..onNeedsFrame = () {
         if (!_disposed) notifyListeners();
       };
@@ -238,19 +239,21 @@ class VmapEngine extends ChangeNotifier {
 
   /// A device can give out in the middle of a frame, where a listener may
   /// neither build nor paint, so the report waits for the frame to end.
-  void _gpuFailed(Object error) => scheduleMicrotask(() {
-    if (_disposed) return;
-    final report = VmapError(VmapErrorKind.gpu, error);
-    if (!_gpuReported) {
-      _gpuReported = true;
-      assert(() {
-        debugPrint('vmap: $report');
-        return true;
-      }());
-    }
-    onError?.call(report);
-    notifyListeners();
-  });
+  void _gpuFailed(Object error, {bool willRetry = false}) => scheduleMicrotask(
+    () {
+      if (_disposed) return;
+      final report = VmapError(VmapErrorKind.gpu, error, willRetry: willRetry);
+      if (!_gpuReported) {
+        _gpuReported = true;
+        assert(() {
+          debugPrint('vmap: $report');
+          return true;
+        }());
+      }
+      onError?.call(report);
+      notifyListeners();
+    },
+  );
 
   late final StyleResources _resources = StyleResources(
     _labels,

@@ -16,6 +16,9 @@ import 'gpu_shim/shared/page_image.dart';
 class FrameShow {
   _KeptFrame? _frame;
 
+  /// The frame before [_frame], in textures no frame has drawn into since.
+  _KeptFrame? _before;
+
   /// The copies of the frames before this one, let go when this one's
   /// first is taken or handed to the page: the canvas may still be showing
   /// them until then.
@@ -43,7 +46,17 @@ class FrameShow {
     required bool copies,
   }) {
     _retire();
+    _before = _frame;
     _frame = _KeptFrame(images, splits, view, text, copies: copies);
+  }
+
+  /// How many images the frame has.
+  int get images => _frame?.images.length ?? 0;
+
+  /// Forgets the frame, which the GPU refused, for the one before it.
+  void undo() {
+    _frame = _before;
+    _before = null;
   }
 
   /// Shows the kept frame again, for [view].
@@ -66,7 +79,7 @@ class FrameShow {
   void drop() {
     sendText();
     _retire();
-    _frame = null;
+    _frame = _before = null;
   }
 
   void _retire() => _stale.addAll(_frame?.snapshots ?? const []);

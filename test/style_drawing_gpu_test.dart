@@ -31,11 +31,14 @@ Future<Uint8List> _picture(
     [0, 0, 4096, 0, 4096, 4096, 0, 4096],
   ],
   double pitch = 0,
+  int? passBytes,
+  void Function(GpuMap map)? drawn,
 }) async {
   final (library, _) = await gpuDevice();
   final heap = GpuHeap();
   final map = GpuMap.withShaders(library, heap);
   addTearDown(map.dispose);
+  if (passBytes != null) map.debugPassBytes = passBytes;
   final sheet = StyleSheet.compile({
     'version': 8,
     ...root,
@@ -100,6 +103,7 @@ Future<Uint8List> _picture(
     await paintAfterGpu(map, heap, canvas, frame);
     map.presentUntil(canvas, sheet.runs.length);
   }
+  drawn?.call(map);
   await gpuFinished();
   final image = await recorder.endRecording().toImage(_side, _side);
   final pixels = (await image.toByteData(
@@ -119,6 +123,76 @@ Matcher _near(List<int> color) => pairwiseCompare<int, int>(
 );
 
 void main() {
+  test(
+    'a map of too much for one pass is the same drawn in several',
+    skip: gpuSkip,
+    () async {
+      const layers = [
+        {
+          'type': 'fill',
+          'paint': {'fill-color': '#3080c0'},
+        },
+        {
+          'type': 'line',
+          'paint': {'line-color': '#ffd020', 'line-width': 9},
+        },
+        {
+          'type': 'fill-extrusion',
+          'paint': {
+            'fill-extrusion-color': '#c04020',
+            'fill-extrusion-height': 300,
+          },
+        },
+      ];
+      const areas = [
+        [300, 300, 3700, 500, 3300, 3600, 700, 3000],
+      ];
+      final whole = await _picture(
+        layers,
+        areas: areas,
+        pitch: 45,
+        drawn: (map) => expect(map.images, 1),
+      );
+      final parts = await _picture(
+        layers,
+        areas: areas,
+        pitch: 45,
+        passBytes: 1,
+        drawn: (map) => expect(map.images, 3),
+      );
+      expect(whole.toSet().length, greaterThan(3));
+      for (var i = 0; i < whole.length; i++) {
+        expect(parts[i], closeTo(whole[i], 2), reason: 'byte $i');
+      }
+    },
+  );
+
+  test(
+    'a large layer that does not show takes no vertices',
+    skip: gpuSkip,
+    () async {
+      final many = [
+        for (var i = 0; i < 2000; i++) [i, 0, i + 900, 0, i + 900, 900, i, 900],
+      ];
+      Future<int> images(double hiddenFrom) async {
+        late int images;
+        await _picture(
+          [
+            {'type': 'fill', 'minzoom': hiddenFrom, 'paint': _white},
+            {'type': 'fill', 'paint': _white},
+          ],
+          areas: many,
+          passBytes: 1500000,
+          drawn: (map) => images = map.images,
+        );
+        return images;
+      }
+
+      expect(await images(0), 2);
+      expect(await images(14.5), 1);
+    },
+  );
+
   group('the sky\'s fog', skip: gpuSkip, () {
     const sky = {
       'sky': {
