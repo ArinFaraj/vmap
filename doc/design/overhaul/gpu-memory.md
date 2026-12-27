@@ -89,6 +89,17 @@ taking turns, three runs each of 480 frames, the middle one:
   had buffers of their own size now share blocks, which is the likely cause,
   not traced.
 
+## A fault found on the way
+
+In a browser the ground of two tiles showed another tile's picture for one
+frame, once in 28 plays of a dive into New York. A pass is recorded and issued
+when the next begins, and letting go of targets in between deleted every
+framebuffer, the one it was to draw into among them. The light map is let go in
+mid frame 60 frames after the last building, which came right after the ground
+was drawn. The code is older than this work. Made to happen in every frame, it
+changed 30% of the picture, and none that can be seen with the pass issued
+first, as it is now. No test holds it: those that draw run natively.
+
 ## What is left
 
 - **Two canvases on the web, 66 MB of the 69.** One is the map's, as large as
