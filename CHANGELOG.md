@@ -356,6 +356,8 @@ after this one.
 - Fixed: on Vulkan each height tile, picture tile and sprite sheet made Flutter
   wait for the whole GPU while the map drew, which could crash the app.
 - Buildings that come in over a dense city hand the GPU half as much in a pass.
+- Shadows and ground shading come and go with their buildings. On a fast zoom
+  into a city they showed first, as a dark patch.
 - Icons, dashes, names, models, routes and fleets come back after a phone's GPU
   refused them memory once.
 - Fixed: a globe far out could throw at every frame. Where the canvas draws the
