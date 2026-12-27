@@ -14,8 +14,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tour: [short, full]
-        try: [1, 2]
+        include:
+          - {tour: short, try: 1}
+          - {tour: short, try: 2}
+          - {tour: short, try: 3}
+          - {tour: short, try: 4}
+          - {tour: full, try: 1}
     steps:
       - uses: actions/checkout@v7
         with:
