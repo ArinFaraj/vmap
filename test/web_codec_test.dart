@@ -5,6 +5,7 @@ import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/src/platform/web.dart' show imageFromRaster;
 import 'package:vmap/src/platform/web_codec.dart';
 
 void main() {
@@ -49,5 +50,13 @@ void main() {
     expect(back[9], [70000, 1]);
     // Only data that owns its whole buffer may be handed over.
     expect(moved, hasLength(2));
+  });
+
+  test('a picture the browser lost on the way comes as nothing', () {
+    final back = decodeMessage(encodeMessage([7, const Moved(null), 'on']))!;
+    expect((back as List)[0], 7);
+    expect((back[1] as Moved).object, isNull);
+    expect(back[2], 'on');
+    expect(imageFromRaster(back[1] as Object, 1, 1), throwsStateError);
   });
 }

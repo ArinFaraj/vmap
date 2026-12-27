@@ -84,8 +84,7 @@ class GlyphPage {
   Future<void> _send(List<int> ids, {required bool merge}) async {
     _inFlight++;
     try {
-      final r = await _worker.draw(key, ids);
-      final image = await _image(r);
+      final (r, image) = await _drawn(ids);
       if (_disposed) {
         image?.dispose();
         return;
@@ -121,6 +120,19 @@ class GlyphPage {
         cells[i + 6],
         cells[i + 7],
       );
+    }
+  }
+
+  Future<(DrawnGlyphs, ui.Image?)> _drawn(List<int> ids) async {
+    final plain = _worker.plain;
+    try {
+      final r = await _worker.draw(key, ids);
+      return (r, await _image(r));
+    } on Object {
+      if (plain) rethrow;
+      _worker.plain = true;
+      final r = await _worker.draw(key, ids);
+      return (r, await _image(r));
     }
   }
 

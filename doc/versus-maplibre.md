@@ -10,38 +10,41 @@ and the better one is bold. Less is better in every row but the suite.
 
 |  | zurich-flat | paris-flat | paris-tilted | new-york | erbil | zermatt | globe |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| First full picture, ms | 1,104 / **805** | 1,595 / **1,229** | 1,265 / **1,232** | 1,836 / **1,308** | 1,581 / **915** | 1,174 / **854** | 1,083 / **570** |
-| The same, with vmap_start.js in vmap's page, ms | 914 / **805** | 1,333 / **1,229** | **1,126** / 1,232 | 1,612 / **1,308** | 1,486 / **915** | 1,221 / **854** | 1,016 / **570** |
-| Moving frame, the map's own code, ms | **1.0** / 3.3 | **1.1** / 3.0 | **1.1** / 4.2 | **1.6** / 4.8 | **1.0** / 3.1 | **1.2** / 2.2 | **0.9** / 1.2 |
-| Moving frame, all work on the page's thread, ms | **1.7** / 3.8 | **1.8** / 3.6 | **1.8** / 4.7 | **2.3** / 5.2 | **1.7** / 3.7 | **2.0** / 2.8 | 3.8 / **1.9** |
-| Moving frame, processor time of all the page's threads, ms | **2.8** / 5.7 | **3.2** / 5.2 | **2.8** / 6.4 | **3.8** / 7.0 | **3.0** / 5.4 | **3.5** / 4.6 | 9.8 / **3.3** |
-| Draw calls a moving frame | **94** / 471 | **104** / 508 | **131** / 620 | **259** / 1,067 | **79** / 423 | **44** / 64 | **24** / 49 |
-| Uniform calls a moving frame | **125** / 787 | **97** / 708 | **171** / 955 | **335** / 1,810 | **112** / 713 | **74** / 171 | **37** / 95 |
-| Thousand indices a moving frame | 512 / **413** | **6,605** / 6,648 | 1,117 / **1,013** | 6,510 / **2,001** | 1,908 / **1,703** | **1,714** / 3,168 | **752** / 838 |
-| KB sent to the GPU a moving frame | **30** / 143 | **25** / 109 | **42** / 288 | 235 / **175** | **29** / 281 | 24 / **16** | 6 / **2** |
-| GPU buffers, MB | 4 / 4 | 80 / **59** | **10** / 12 | 74 / **16** | **16** / 17 | 22 / **8** | 5 / **2** |
-| GPU textures and frame buffers, MB | 72 / **35** | 72 / **34** | 72 / **37** | 105 / **37** | 72 / **37** | 159 / **132** | 77 / **33** |
-| Memory of the page and its workers, MB | 111 / **65** | 141 / **90** | 119 / **81** | 133 / **85** | 123 / **78** | 119 / **70** | 129 / **55** |
-| Frames drawn in two seconds at rest | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 30 / **0** |
+| First full picture, ms | 1,179 / **898** | 1,794 / **1,489** | 1,420 / **1,382** | 2,131 / **1,558** | 1,879 / **1,068** | 1,218 / **997** | 1,280 / **626** |
+| The same, with vmap_start.js in vmap's page, ms | 1,031 / **898** | 1,633 / **1,489** | **1,181** / 1,382 | 1,726 / **1,558** | 1,735 / **1,068** | 1,251 / **997** | 1,144 / **626** |
+| Moving frame, the map's own code, ms | **1.1** / 4.1 | **1.2** / 3.4 | **1.2** / 5.0 | **2.1** / 6.3 | **1.1** / 3.8 | **1.3** / 2.2 | **0.7** / 1.1 |
+| Moving frame, all work on the page's thread, ms | **1.9** / 4.5 | **1.8** / 3.9 | **1.8** / 5.5 | **2.7** / 6.8 | **1.6** / 4.2 | **1.9** / 2.7 | **1.2** / 1.6 |
+| Moving frame, processor time of all the page's threads, ms | **2.7** / 6.7 | **3.2** / 5.7 | **3.3** / 7.2 | **4.7** / 9.0 | **3.0** / 5.7 | **3.3** / 4.8 | **2.3** / 2.8 |
+| Draw calls a moving frame | **94** / 471 | **112** / 508 | **131** / 621 | **259** / 1,067 | **79** / 423 | **44** / 64 | **22** / 49 |
+| Uniform calls a moving frame | **125** / 787 | **105** / 708 | **171** / 957 | **334** / 1,810 | **112** / 712 | **74** / 171 | **38** / 95 |
+| Thousand indices a moving frame | 512 / **413** | 7,146 / **6,648** | 1,117 / **1,014** | 6,510 / **2,001** | 1,908 / **1,703** | **1,714** / 3,168 | **778** / 838 |
+| KB sent to the GPU a moving frame | **28** / 143 | **25** / 106 | **42** / 289 | 327 / **172** | **27** / 281 | 24 / **16** | 5 / **2** |
+| GPU buffers, MB | 4 / 4 | 75 / **59** | **10** / 12 | 74 / **16** | **16** / 17 | 22 / **7** | 5 / **2** |
+| GPU textures and frame buffers, MB | 69 / **35** | 69 / **34** | 69 / **37** | 102 / **37** | 69 / **37** | 156 / **132** | 69 / **33** |
+| Memory of the page and its workers, MB | 112 / **67** | 130 / **91** | 119 / **80** | 124 / **86** | 124 / **80** | 119 / **70** | 116 / **55** |
+| Frames drawn in two seconds at rest | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
 
 ### Where vmap loses in at least one view
 
-- First full picture, ms: worse in 7 and better in 0 of 7 views, 1.03 to 1.90 times MapLibre's.
-- The same, with vmap_start.js in vmap's page, ms: worse in 6 and better in 1 of 7 views, 0.91 to 1.78 times MapLibre's.
-- Moving frame, all work on the page's thread, ms: worse in 1 and better in 6 of 7 views, 0.38 to 2.00 times MapLibre's.
-- Moving frame, processor time of all the page's threads, ms: worse in 1 and better in 6 of 7 views, 0.44 to 2.97 times MapLibre's.
-- Thousand indices a moving frame: worse in 4 and better in 3 of 7 views, 0.54 to 3.25 times MapLibre's.
-- KB sent to the GPU a moving frame: worse in 3 and better in 4 of 7 views, 0.10 to 3.00 times MapLibre's.
+- First full picture, ms: worse in 7 and better in 0 of 7 views, 1.03 to 2.04 times MapLibre's.
+- The same, with vmap_start.js in vmap's page, ms: worse in 6 and better in 1 of 7 views, 0.85 to 1.83 times MapLibre's.
+- Thousand indices a moving frame: worse in 5 and better in 2 of 7 views, 0.54 to 3.25 times MapLibre's.
+- KB sent to the GPU a moving frame: worse in 3 and better in 4 of 7 views, 0.10 to 2.50 times MapLibre's.
 - GPU buffers, MB: worse in 4 and better in 2 of 7 views, 0.83 to 4.63 times MapLibre's.
-- GPU textures and frame buffers, MB: worse in 7 and better in 0 of 7 views, 1.20 to 2.84 times MapLibre's.
-- Memory of the page and its workers, MB: worse in 7 and better in 0 of 7 views, 1.47 to 2.35 times MapLibre's.
-- Frames drawn in two seconds at rest: worse in 1 and better in 0 of 7 views, no ratio.
+- GPU textures and frame buffers, MB: worse in 7 and better in 0 of 7 views, 1.18 to 2.76 times MapLibre's.
+- Memory of the page and its workers, MB: worse in 7 and better in 0 of 7 views, 1.43 to 2.11 times MapLibre's.
 
 ### Where vmap wins in every view that differs
 
-- Moving frame, the map's own code, ms: worse in 0 and better in 7 of 7 views, 0.26 to 0.75 times MapLibre's.
+- Moving frame, the map's own code, ms: worse in 0 and better in 7 of 7 views, 0.24 to 0.64 times MapLibre's.
+- Moving frame, all work on the page's thread, ms: worse in 0 and better in 7 of 7 views, 0.33 to 0.75 times MapLibre's.
+- Moving frame, processor time of all the page's threads, ms: worse in 0 and better in 7 of 7 views, 0.40 to 0.82 times MapLibre's.
 - Draw calls a moving frame: worse in 0 and better in 7 of 7 views, 0.19 to 0.69 times MapLibre's.
-- Uniform calls a moving frame: worse in 0 and better in 7 of 7 views, 0.14 to 0.43 times MapLibre's.
+- Uniform calls a moving frame: worse in 0 and better in 7 of 7 views, 0.15 to 0.43 times MapLibre's.
+
+### Where the two are even
+
+- Frames drawn in two seconds at rest: worse in 0 and better in 0 of 7 views, no ratio.
 
 ### MapLibre's render tests
 
