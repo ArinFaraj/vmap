@@ -337,6 +337,9 @@ with its progress, and `VmapFleet` thousands of vehicles that glide between
 their positions. See
 [Routes and moving things](doc/guides/moving.md).
 
+[vmap_scene](vmap_scene), in this repository and not on pub.dev yet, puts glTF
+models on the map.
+
 ## Rendering options
 
 ```dart
@@ -713,8 +716,8 @@ sources.
 vmap is in its 0.x versions, so the API can still change between minor
 versions. The [changelog](CHANGELOG.md) says what changed in each.
 
-Next, in order: every platform run on real devices, 3D models placed on
-the map, and the MapLibre render tests that still fail.
+Next, in order: every platform run on real devices, and the MapLibre render
+tests that still fail.
 The [roadmap](ROADMAP.md) has each step and the decisions behind them.
 
 ## Working on vmap
@@ -729,7 +732,8 @@ issues to the private report [SECURITY.md](SECURITY.md) describes.
 [MIT](LICENSE). vmap bundles Vazirmatn and Noto Sans Syriac Eastern under
 the SIL Open Font License, its Unicode tables come from the Unicode
 Character Database (Unicode License V3), and its WebGL2 backend comes from
-[flutter_scene](https://pub.dev/packages/flutter_scene) (MIT). Their
+[flutter_scene](https://pub.dev/packages/flutter_scene) (MIT). Text shaping,
+the globe and some shaders follow MapLibre GL JS (BSD-3-Clause). Their
 notices are in [NOTICES](NOTICES), which Flutter adds to the license page
 of every app that uses vmap. Map data in the pictures is from
 OpenStreetMap, through OpenFreeMap's tiles.
