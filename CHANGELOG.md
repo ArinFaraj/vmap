@@ -210,9 +210,15 @@ after this one.
   without a map takes 56.
 - The sky and the air around the globe are drawn on the GPU with the map, not on
   a canvas of their own.
-- The sprites, the shaders and the fonts are asked for before Flutter starts by
+- The sprites and the shaders are asked for before Flutter starts by
   `vmap_start.js`, and a style's sprite picture beside its index. With an answer
   taking 40 ms, a flat Zurich shows 110 ms sooner with the script.
+- A page downloads about 280 KB less, compressed, before the first picture. It
+  gets its own shaders alone, 212 KB instead of 1,054 (40 KB compressed instead
+  of 152), and vmap's own fonts (172 KB compressed) only once a name needs them,
+  such as one in Kurdish. A flat Zurich shows after 3.9 seconds instead of 4.1 at
+  20 Mbit/s. An app for iOS or macOS carries the Metal shaders alone, one for
+  Android, Linux or Windows those for Vulkan and OpenGL ES.
 - Fixed: where Flutter takes a second over a frame, a map whose hills went flat
   could be empty for a frame.
 - `onIdle` waits for sprites, glyphs and late names, so it is called later than
