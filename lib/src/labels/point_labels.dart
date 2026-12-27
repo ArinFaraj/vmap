@@ -418,7 +418,7 @@ class PointLabels {
     // distance from a tilted camera as text does. Text already has where an
     // icon is fitted to it, so only what is added to the text does here.
     final size = asNumber(symbol.iconSize(context)) ?? 1;
-    final by = size * st.perspective;
+    final by = symbol.iconKeepsSize && !icon.sdf ? size : size * st.perspective;
     final (offsetX, offsetY) = symbol.iconOffset(context);
     st.iconScale = by;
     if (!symbol.textFit) {

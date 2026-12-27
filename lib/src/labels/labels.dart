@@ -1220,8 +1220,12 @@ class LabelEngine {
     final size = _style.size(st.candidate, styleZoom) * perspective;
     if (size == st.placedSize || size <= 0) return;
     final k = size / st.placedSize;
-    final fitted = _style.symbolOf(st.candidate)?.textFit ?? false;
-    final i = fitted ? k : perspective / st.perspective;
+    final symbol = _style.symbolOf(st.candidate);
+    final i = symbol?.textFit ?? false
+        ? k
+        : (symbol?.iconKeepsSize ?? false) && !(st.icon?.sdf ?? false)
+        ? 1.0
+        : perspective / st.perspective;
     st
       ..scale *= k
       ..dx = st.moveX + (st.dx - st.moveX) * k
