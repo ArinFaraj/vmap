@@ -137,6 +137,7 @@ class _Map {
       final canvas = ui.Canvas(recorder);
       waiting = await paintAfterGpu(map, heap, canvas, frame);
       map.presentUntil(canvas, sheet.runs.length);
+      await gpuFinished();
       image = await recorder.endRecording().toImage(_side, _side);
       await Future<void>.delayed(const Duration(milliseconds: 5));
     }
