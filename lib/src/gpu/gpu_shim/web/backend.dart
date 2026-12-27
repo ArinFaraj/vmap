@@ -336,6 +336,9 @@ void overwriteTextureRows(
   required int rows,
 }) => _backend.overwriteTextureRows(texture, texels, top: top, rows: rows);
 
+/// Readies [texture] for passes that keep what it holds: WebGL's do as it is.
+void readyToKeep(Texture texture) {}
+
 /// Frees a buffer from [createGeometryBuffers] the GPU has finished with.
 void releaseGeometryBuffer(DeviceBuffer buffer) =>
     _backend.releaseGeometryBuffer(buffer);

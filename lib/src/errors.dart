@@ -18,7 +18,9 @@ enum VmapErrorKind {
   fonts,
 
   /// Flutter GPU: it is switched off, or a shader, pipeline or texture
-  /// could not be made. The map is drawn with the canvas instead.
+  /// could not be made. The map is drawn with the canvas instead, unless
+  /// [VmapError.willRetry] is set: the device then refused one frame, which
+  /// is drawn again.
   gpu,
 }
 

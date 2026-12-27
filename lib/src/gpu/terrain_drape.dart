@@ -278,6 +278,9 @@ class Drape {
     _letGo();
   }
 
+  /// Lets go of the atlas and all in it, to be drawn again.
+  void forget() => _letGo();
+
   void _letGo() {
     _atlas = _layerAtlas = null;
     _height = 0;
