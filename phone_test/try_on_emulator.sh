@@ -103,7 +103,7 @@ else
   tap Start || give_up "No start"
 fi
 sleep 12
-count=24
+count=25
 for step in $(seq "$from" $count); do
   now=$(value '["step"]')
   [ "$now" = $((step - 1)) ] || give_up "Step $step expected, the app is at $now"
@@ -117,13 +117,13 @@ for step in $(seq "$from" $count); do
       tap "Go on" || exit 1
       sleep 6
       ;;
-    22)
+    23)
       tap "Keep the map" || exit 1
       sleep 25
       adb shell cmd connectivity airplane-mode enable
       sleep 10
       ;;
-    23)
+    24)
       adb shell cmd connectivity airplane-mode disable
       sleep 8
       leave || give_up "The app did not leave the screen"
@@ -133,8 +133,8 @@ for step in $(seq "$from" $count); do
       open
       sleep 3
       ;;
-    6 | 16 | 18 | 20 | 21) sleep 25 ;;
-    24) sleep 65 ;;
+    6 | 9 | 17 | 19 | 21 | 22) sleep 25 ;;
+    25) sleep 65 ;;
   esac
   sleep 5
   picture "$(printf %02d "$step")"

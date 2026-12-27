@@ -40,6 +40,7 @@ const _newYork = VmapCamera(
 );
 const _globe = VmapCamera(center: LatLng(28, 38), zoom: 1.7);
 const _citadel = VmapCamera(center: erbil, zoom: 16.4, pitch: 62, bearing: -20);
+const _louvre = VmapCamera(center: _paris, zoom: 15.8, pitch: 60, bearing: 30);
 const _matterhorn = VmapCamera(
   center: LatLng(45.9763, 7.6586),
   zoom: 12.6,
@@ -136,6 +137,21 @@ final steps = <CheckStep>[
     camera: _newYork,
     style: VmapStyle.dark,
     play: _circle,
+  ),
+  CheckStep(
+    'Flat and tilted again',
+    'Paris lies down flat, waits, and rises again by itself. Shadows should be '
+        'soft and come back with their buildings, roads should keep a thin even '
+        'edge on both sides, and nothing should flash or go missing.',
+    camera: _louvre,
+    play: (d) async {
+      await d.rest(3);
+      await d.ease(_louvre.copyWith(pitch: 0), 4);
+      await d.rest(5);
+      await d.ease(_louvre, 4);
+      await d.turn(60, 6);
+      await d.ease(_louvre, 3);
+    },
   ),
   const CheckStep(
     'Globe',
