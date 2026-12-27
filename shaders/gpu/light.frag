@@ -24,14 +24,7 @@ uniform LookInfo {
 }
 look_info;
 
-uniform sampler2D cast_map;
 uniform sampler2D soft_map;
-
-float map_height(vec2 texel) {
-  vec2 size = look_info.far_map.w * vec2(1.0, 0.5);
-  vec2 v = floor(texture(cast_map, (texel + 0.5) / size).rg * 255.0 + 0.5);
-  return (v.r - step(127.5, v.r) * 128.0) * 8.0 + v.g / 32.0;
-}
 
 // How near place p is to the edge of a light map, 1 inside.
 float inside(vec2 p) {
@@ -52,33 +45,6 @@ vec4 soft_at(vec2 p, float low) {
   vec4 a = near > 0.0 ? texture(soft_map, quarter(p, 0.0, low)) : none;
   if (near >= 1.0) return a;
   vec4 b = mix(none, texture(soft_map, quarter(q, 1.0, low)), inside(q));
-  return mix(b, a, near);
-}
-
-float shadow_in(vec2 p, float far, float z) {
-  float width = look_info.far_map.w;
-  vec2 at = quarter(p, far, 0.0) * width - 0.5;
-  vec2 i = floor(at), f = at - i;
-  float sum = 0.0;
-  for (int y = -1; y <= 2; y++) {
-    float wy = y == -1 ? 1.0 - f.y : y == 2 ? f.y : 1.0;
-    for (int x = -1; x <= 2; x++) {
-      float wx = x == -1 ? 1.0 - f.x : x == 2 ? f.x : 1.0;
-      sum += wx * wy * step(z, map_height(i + vec2(float(x), float(y))));
-    }
-  }
-  return sum / 9.0;
-}
-
-// How much of the sun a point at [p] and [z] metres up is kept from.
-float shadow_at(vec2 p, float z, float slack) {
-  vec2 s = p - look_info.sun.xy / look_info.sun.z * z * look_info.sun_color.w;
-  float near = inside(s);
-  float a = near > 0.0 ? shadow_in(s, 0.0, z + slack) : 0.0;
-  if (near >= 1.0) return a;
-  vec2 q = s * look_info.far_map.x + look_info.far_map.yz;
-  float reach = inside(q);
-  float b = reach > 0.0 ? shadow_in(q, 1.0, z + slack * 2.5) * reach : 0.0;
   return mix(b, a, near);
 }
 
