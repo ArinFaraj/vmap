@@ -147,6 +147,7 @@ class SymbolLayer {
     this.iconAnchor = 'center',
     this.iconAnchorBy,
     this.iconOffsetX = 0,
+    this.iconKeepsSize = false,
     this.iconOffsetBy,
     this.iconOffsetY = 0,
     this.textTranslate,
@@ -378,6 +379,11 @@ class SymbolLayer {
   /// How far the icon is moved, in pixels at an icon size of 1.
   final double iconOffsetX;
   final double iconOffsetY;
+
+  /// Whether a picture that takes no colour is drawn at the same size however
+  /// far it lies on a tilted map: MapLibre leaves its perspective out where
+  /// the layer names an `icon-offset`, so what is offset keeps to its lane.
+  final bool iconKeepsSize;
 
   /// `icon-offset` read per feature or zoom, when it is not one pair.
   final Expr? iconOffsetBy;

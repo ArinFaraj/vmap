@@ -254,6 +254,9 @@ class VectorLayers {
           ? compileExpr(iconAnchor)
           : null,
       iconOffsetX: iconOffset.$1,
+      iconKeepsSize:
+          layout['icon-offset'] != null &&
+          (layout['icon-text-fit'] ?? 'none') == 'none',
       iconOffsetBy: isPair(layout['icon-offset'])
           ? null
           : compileExpr(layout['icon-offset']),
