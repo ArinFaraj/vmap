@@ -117,7 +117,6 @@ void main() {
           multisample: true,
         ),
       );
-      addTearDown(engine.dispose);
       final shot = GlobalKey();
       await tester.pumpWidget(
         RepaintBoundary(
@@ -171,6 +170,8 @@ void main() {
       expect(looks.first.$2, greaterThan(0.01));
       expect(step, lessThan(whole / 5));
       expect(outline, lessThan(looks.first.$2 / 3));
+      await tester.pumpWidget(const SizedBox());
+      engine.dispose();
     },
   );
 }
