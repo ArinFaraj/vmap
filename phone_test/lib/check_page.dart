@@ -83,7 +83,7 @@ class _CheckPageState extends State<CheckPage>
   double? _away;
   int? _backShown;
 
-  Timer? _clock;
+  Timer? _clock, _rest;
   int _longLeft = _longRun.inSeconds;
   bool _longDone = false;
   final List<String> _heat = [];
@@ -107,6 +107,7 @@ class _CheckPageState extends State<CheckPage>
     _director?.stop();
     _poll?.cancel();
     _clock?.cancel();
+    _rest?.cancel();
     _download?.cancel();
     _ticker.dispose();
     _controller.dispose();
@@ -159,9 +160,32 @@ class _CheckPageState extends State<CheckPage>
   }
 
   void _idle() {
+    _readMemoryAtRest();
     if (_whole != null || _at > 0) return;
     _whole = Timeline.now;
     _fact('All of the first view after ${_ms(_whole! - _opened)} ms');
+  }
+
+  /// Reads the memory once for a flat and once for a tilted map, when it has
+  /// been at rest for three seconds.
+  void _readMemoryAtRest() {
+    final camera = _controller.camera;
+    if (camera.pitch > 1 && camera.pitch < 20) return;
+    final what =
+        'Memory with the first ${camera.pitch > 1 ? 'tilted' : 'flat'} '
+        'map at rest';
+    bool read() => _record.facts.any((fact) => fact.startsWith(what));
+    if (read()) return;
+    _rest?.cancel();
+    _rest = Timer(const Duration(seconds: 3), () async {
+      if (!mounted || _controller.camera != camera) return;
+      final title = _step.title;
+      final memory = await Phone.memory();
+      if (read()) return;
+      _record
+        ..facts.add('$what for 3 s ($title): $memory')
+        ..save();
+    });
   }
 
   void _fact(String what) {

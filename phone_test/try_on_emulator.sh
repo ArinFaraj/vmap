@@ -199,7 +199,7 @@ if [ "${TO:-$count}" -lt $count ]; then
   fi
   exit 0
 fi
-sleep 15
+sleep 25
 picture result
 adb shell cat $file
 echo
@@ -212,6 +212,11 @@ import json, re, sys
 print("\n".join(f for f in json.load(sys.stdin)["faults"]
                 if re.search(r"VmapError\((?!tiles)|(Flutter|Dart|Offline):", f)))')
 [ -z "$faults" ] || give_up "Faults: $faults"
+adb shell cat $file | python3 -c '
+import json, sys
+told = [f for f in json.load(sys.stdin)["facts"] if f.startswith(("Memory", "Heights"))]
+print("\n".join(told))
+sys.exit(not any("before" in f for f in told) or not any("gone" in f for f in told))' || give_up "The memory is not told"
 if [ -n "${OLD:-}" ]; then
   adb shell cat $file | python3 -c '
 import json, sys
