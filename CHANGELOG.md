@@ -147,9 +147,8 @@ after this one.
   the tiles have one, and local elsewhere. They were all local, and are again
   with `languages: []`. An app without `supportedLocales` counts as English, as
   it does to Flutter. Other styles write what they ask for, as before.
-- A map stays on screen while the language of its names changes, by `languages`
-  too: each tile shows until it is written anew. It went blank for a moment.
-- Screen readers no longer hear of places whose names have left the map.
+- A map in the built in style stays on screen while the language of its names
+  changes: each tile shows until it is written anew. It went blank for a moment.
 - Names have an order: a city's name grows with its rank, countries are spaced
   and grey, stations, parks and sights come before shops, and names take a
   colour by kind. Seas, rivers and airports are named, and road tunnels are
