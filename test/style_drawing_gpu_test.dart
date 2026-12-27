@@ -152,4 +152,88 @@ void main() {
       }
     });
   });
+
+  group('buildings', skip: gpuSkip, () {
+    Map<String, Object?> building(Map<String, Object?> paint) => {
+      'type': 'fill-extrusion',
+      'paint': {
+        'fill-extrusion-color': '#ffffff',
+        'fill-extrusion-height': 10,
+        ...paint,
+      },
+    };
+    const half = [
+      [0, 0, 2048, 0, 2048, 4096, 0, 4096],
+      [2048, 0, 4096, 0, 4096, 4096, 2048, 4096],
+    ];
+
+    test('are lit by the ambient light alone where none falls', () async {
+      final picture = await _picture(
+        [building(const {})],
+        root: {
+          'light': {
+            'intensity': 0,
+            'color': '#000000',
+            'ambient-color': '#ff8000',
+            'ambient-intensity': 0.5,
+          },
+        },
+        pitch: 20,
+      );
+      expect(_at(picture, 64, 64), _near([131, 66, 0, 255]));
+    });
+
+    test('may each have an opacity, and none is drawn at 0', () async {
+      final picture = await _picture(
+        [
+          building({
+            'fill-extrusion-opacity': [
+              'match',
+              ['get', 'index'],
+              '0',
+              0.5,
+              0,
+            ],
+          }),
+        ],
+        areas: half,
+        pitch: 20,
+      );
+      expect(_at(picture, 32, 64)[3], closeTo(128, 3));
+      expect(_at(picture, 96, 64)[3], 0);
+    });
+
+    test('darken where their walls meet the ground', () async {
+      final layer = {
+        'fill-extrusion-height': 200,
+        'fill-extrusion-vertical-gradient': false,
+      };
+      const block = [
+        [1024, 1024, 3072, 1024, 3072, 2048, 1024, 2048],
+      ];
+      final plain = await _picture([building(layer)], areas: block, pitch: 60);
+      final dark = await _picture(
+        [
+          building({
+            ...layer,
+            'fill-extrusion-ambient-occlusion-wall-intensity': 1,
+            'fill-extrusion-ambient-occlusion-wall-radius': 100,
+          }),
+        ],
+        areas: block,
+        pitch: 60,
+      );
+      var foot = _side - 1;
+      while (_at(plain, 64, foot)[3] < 255) {
+        foot--;
+      }
+      foot -= 2;
+      expect(_at(dark, 64, foot)[0], lessThan(_at(plain, 64, foot)[0] - 20));
+      var top = 0;
+      while (_at(plain, 64, top)[3] < 255) {
+        top++;
+      }
+      expect(_at(dark, 64, top + 2), _at(plain, 64, top + 2));
+    });
+  });
 }

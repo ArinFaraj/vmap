@@ -14,8 +14,6 @@ $root.pitch	unused	the app sets the camera
 $root.roll	unused	the app sets the camera
 $root.name	unused	only names the style
 font-faces	missing	text is shaped from the app's fonts or the style's glyph ranges
-ambient-color	missing	light on faces turned away from the light
-ambient-intensity	missing	light on faces turned away from the light
 shadow-intensity	missing	building shadows, drawn by no MapLibre SDK yet
 sparse	missing	a missing tile is drawn from its nearest ancestor
 volatile	missing	keeping a source out of the tile cache
@@ -32,8 +30,6 @@ fill-layer-blend	missing	blend modes
 line-layer-blend	missing	blend modes
 raster-layer-blend	missing	blend modes
 fill-rounded-corner-distance	missing	rounded corners on fills
-fill-extrusion-ambient-occlusion-wall-intensity	missing	darkening where walls meet the ground
-fill-extrusion-ambient-occlusion-wall-radius	missing	darkening where walls meet the ground
 fill-extrusion-ambient-occlusion-ground-intensity	missing	darkening of the ground beside walls
 fill-extrusion-ambient-occlusion-ground-radius	missing	darkening of the ground beside walls
 fill-extrusion-roof-shape	missing	roofs other than flat, drawn by no MapLibre SDK yet

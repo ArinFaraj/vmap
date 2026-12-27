@@ -519,6 +519,9 @@ class VectorLayers {
       ),
     );
     if (prefix == 'fill-extrusion') {
+      final ownOpacity = readsAny(opacity);
+      final wallShade =
+          paint['fill-extrusion-ambient-occlusion-wall-intensity'];
       final key = jsonText([
         'extrusion',
         vector.source,
@@ -530,6 +533,7 @@ class VectorLayers {
         paint['fill-extrusion-vertical-gradient'],
         layer.layout['fill-extrusion-rounded-corner-distance'],
         image,
+        ownOpacity ? opacity : null,
       ]);
       final index = _shared(
         key,
@@ -549,10 +553,12 @@ class VectorLayers {
               layer.layout['fill-extrusion-rounded-corner-distance'] ?? 0,
             ),
             pattern: image == null ? null : compileImage(image),
+            opacity: ownOpacity ? compileExpr(opacity) : null,
             readsState: readsState([
               paint['fill-extrusion-height'],
               paint['fill-extrusion-base'],
               if (image == null) color,
+              if (ownOpacity) opacity,
             ]),
           ),
         ),
@@ -564,7 +570,16 @@ class VectorLayers {
           fill: layers.length - 1,
           minZoom: layer.minZoom,
           maxZoom: layer.maxZoom,
-          opacity: compileExpr(opacity),
+          opacity: ownOpacity ? constantExpr(1) : compileExpr(opacity),
+          byFeature: ownOpacity,
+          nearestOnly: ownOpacity || image != null,
+          wallShade: wallShade == null ? null : compileExpr(wallShade),
+          wallShadeReach: wallShade == null
+              ? null
+              : exprOr(
+                  paint['fill-extrusion-ambient-occlusion-wall-radius'],
+                  3,
+                ),
           translate: layer.translate,
           translateOnScreen: layer.translateOnScreen,
         ),

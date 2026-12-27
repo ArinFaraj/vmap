@@ -754,7 +754,8 @@ class MapPass {
   /// colour where it is the nearest, each pixel once, so the walls behind
   /// do not show through those in front.
   void drawBuildings(ExtrusionLayer layer, {double opacity = 1}) {
-    if (opacity >= 1) {
+    if (opacity <= 0) return;
+    if (opacity >= 1 && (!layer.nearestOnly || _cityOf(layer) != null)) {
       _drawBuildings(layer, _Walls.whole, 1);
     } else {
       _drawBuildings(layer, _Walls.depth, 1);
@@ -866,6 +867,7 @@ class MapPass {
           renderPass,
           _device.pipelines,
           _device.host,
+          wallShade: _wallShade(layer),
         );
       }
       _drawBuildingsOf(layer, ideal, opacity);
@@ -955,6 +957,9 @@ class MapPass {
     _marked = -1;
   }
 
+  double _wallShade(ExtrusionLayer layer) =>
+      finiteOr(layer.wallShade?.call(_context), 0).clamp(0, 1).toDouble();
+
   void _drawBuildingsOf(
     ExtrusionLayer layer,
     List<TileDraw> tiles,
@@ -969,6 +974,9 @@ class MapPass {
     final eye = view.eye, origin = _frame.origin;
     final reach = _frame.farBuildings?.reach;
     final terrain = _frame.terrain;
+    final shaded = _wallShade(layer) > 0
+        ? finiteOr(layer.wallShadeReach?.call(_context), 3)
+        : 0.0;
     var grounded = false, unpatterned = false;
     for (final d in tiles) {
       final data = _device.drawn(d);
@@ -1000,6 +1008,7 @@ class MapPass {
           eyeHeight: eye.height / unit,
           reach: reach == null ? 0 : reach.distance / unit,
           sunk: 1 - (1 - d.sunk) * standing,
+          wallShadeReach: shaded,
         );
       city?.place(d, blocks.building, FrameBlocks.place);
       renderPass.bindUniform(
