@@ -8,11 +8,7 @@
 (() => {
   const beside = (path) => new URL(path, document.currentScript.src).href;
   const worker = beside('vmap_worker.js');
-  const needed = [
-    '../build/shaderbundles/vmap_gpu.shaderbundle',
-    'fonts/Vazirmatn-Variable.ttf',
-    'fonts/NotoSansSyriacEastern-Variable.ttf',
-  ].map(beside);
+  const shaders = beside('../build/shaderbundles/vmap_web.shaderbundle');
   window.vmapStart = ({
     style, lat, lng, zoom, bearing = 0, pitch = 0, workers = 2,
     width = innerWidth, height = innerHeight,
@@ -36,11 +32,9 @@
       all.push(started);
       told.push(started);
     }
-    for (const href of needed) {
-      const link = document.createElement('link');
-      Object.assign(link, {rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href});
-      document.head.append(link);
-    }
+    const link = document.createElement('link');
+    Object.assign(link, {rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: shaders});
+    document.head.append(link);
     // Safari passes a worker's downloads through the page's thread, which
     // Flutter's start keeps busy, so the page asks before that and tells.
     const early = window.vmapFetched = {};
