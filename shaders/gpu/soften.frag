@@ -4,26 +4,36 @@ in vec2 v_uv;
 // some buildings still rise. y the texels of
 // a metre in the light map, z the light map's width in texels, w how wide a
 // shadow's edge grows with a metre of height.
-// part: the quarter of the light map read, its corner and size.
+// part: the half of the light map read, its corner and size.
 uniform SoftenInfo {
   vec4 info;
   vec4 part;
 }
 soften_info;
 
+// The heights as the sun sees them, or from straight above for how open the
+// sky is, and always from straight above.
 uniform sampler2D cast_map;
+uniform sampler2D top_map;
 out vec4 frag_color;
 
+vec2 place_at(vec2 uv) {
+  return soften_info.part.xy + clamp(uv, vec2(0.001), vec2(0.999)) * soften_info.part.zw;
+}
+
 // The height there, and 1 where it is of a building still rising.
-vec2 cast_at(vec2 uv, vec2 lo) {
-  vec2 size = soften_info.part.zw;
-  vec2 c = clamp(uv, vec2(0.001), vec2(0.999));
-  vec3 v = floor(texture(cast_map, lo + c * size).rgb * 255.0 + 0.5);
-  return vec2(v.r * 4.0 + mod(v.g, 256.0) / 64.0, step(127.0, v.b));
+vec2 height_of(vec2 code) {
+  vec2 v = floor(code * 255.0 + 0.5);
+  float rising = step(127.5, v.r);
+  return vec2((v.r - rising * 128.0) * 8.0 + v.g / 32.0, rising);
+}
+
+vec2 cast_at(vec2 uv) {
+  return height_of(texture(cast_map, place_at(uv)).rg);
 }
 
 float height_at(vec2 uv) {
-  return cast_at(uv, soften_info.part.xy).x;
+  return cast_at(uv).x;
 }
 
 float open_to(float dh, float d) {
@@ -40,7 +50,7 @@ float rising_share(float metre) {
     vec2 most = vec2(0.0);
     float d = 1.5;
     for (int j = 0; j < 6; j++) {
-      vec2 at = cast_at(v_uv + way * d, soften_info.part.xy + vec2(0.0, 0.5));
+      vec2 at = height_of(texture(top_map, place_at(v_uv + way * d)).rg);
       float by = open_to(at.x, d);
       if (by > most.x) most = vec2(by, by * at.y);
       d *= 1.95;
@@ -70,7 +80,7 @@ void main() {
     for (int i = 0; i < 28; i++) {
       float k = float(i) + 0.5;
       float a = k * 2.39996323;
-      vec2 at = cast_at(v_uv + vec2(cos(a), sin(a)) * sqrt(k / 28.0) * r, soften_info.part.xy);
+      vec2 at = cast_at(v_uv + vec2(cos(a), sin(a)) * sqrt(k / 28.0) * r);
       shade += step(0.4, at.x) * vec2(1.0, 1.0 - at.y);
     }
     // The shadow of all buildings, and of those that stand.

@@ -343,7 +343,7 @@ void main() {
         final buffers = <gpu.CommandBuffer>[];
         drape.drawAtlas(buffers, frame);
         expect(buffers, isNotEmpty);
-        return drape.hasLayerAtlas;
+        return drape.hasLayerPage;
       }
 
       expect(await second(null), isFalse);
