@@ -14,8 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        vmap: [94dacbf, 2f61443, 009ed50, fcf38bd, 65e5c6f, f85850b]
-        try: [1, 2]
+        vmap: [c02ea47, f85850b]
+        try: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,6 +36,9 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          mkdir -p /mnt/cores 2>/dev/null || sudo install -d -m 777 /mnt/cores
+          sudo sysctl -w kernel.core_pattern=/mnt/cores/core.%e.%p kernel.core_uses_pid=0
+          for p in $(pgrep -f 'Runner|actions'); do sudo prlimit --pid $p --core=unlimited:unlimited || true; done
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -47,10 +50,26 @@ jobs:
           disable-animations: false
           script: |
             mkdir -p $RUNNER_TEMP/pictures
+            (while sleep 5; do echo "$(date +%T) $(ps -C qemu-system-x86_64-headless,qemu-system-x86_64 -o pid=,stat=,rss=,nlwp= | tr '\n' ' ')"; done > $RUNNER_TEMP/emulator.txt 2>&1 &)
             TO=2 phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
-      - name: What the machine says of the emulator
+      - name: What is left of the emulator
         if: always()
-        run: free -m; pgrep -a qemu | cut -c1-120; sudo dmesg | grep -iE "oom|killed|segfault|qemu|traps" | tail -20
+        run: |
+          tail -12 $RUNNER_TEMP/emulator.txt
+          free -m; df -h /mnt | tail -1
+          sudo dmesg | grep -iE "oom|out of memory|segfault|trap|kvm" | tail -20
+          find /tmp/android-runner ~/.android -name '*.dmp' -o -name '*crash*' | head -20
+          pip install --quiet minidump 2>&1 | tail -1
+          for d in $(find /tmp/android-runner -name '*.dmp'); do
+            echo "DUMP $d"; python3 -m minidump --exception --modules --threads $d 2>&1 | cut -c1-200 | head -150
+          done
+          ls -la /mnt/cores
+          for c in /mnt/cores/core.*; do
+            [ -s "$c" ] || continue
+            command -v gdb >/dev/null || sudo apt-get install -y gdb >/dev/null 2>&1
+            exe=$(find $ANDROID_HOME/emulator -name 'qemu-system-x86_64-headless' | head -1)
+            echo "CORE $c"; timeout 300 gdb -batch -ex bt -ex 'info registers rip' -ex 'thread apply all bt 6' "$exe" "$c" 2>&1 | grep -vE "^\[New LWP|warning" | cut -c1-220 | head -200
+          done
       - name: The pictures, small, in the log
         if: always()
         run: |
