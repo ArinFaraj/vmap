@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import '../render/map_renderer.dart';
 import '../style/expr.dart';
@@ -16,12 +19,13 @@ import 'pass_target.dart';
 
 /// The light of a style with a [MapLook] on its buildings and flat ground.
 ///
-/// The buildings around the view are drawn into a light map of four
-/// quarters: how high they stand as the sun sees them, near and far, and as
-/// seen from straight above, near and far. A second one a quarter of its
-/// size is made from it: how open the sky is, and the ground's soft
-/// shadows. Both are held to the ground and made again only when the view
-/// leaves them or a tile comes or goes, so a moving frame just reads them.
+/// The buildings around the view are drawn into two maps of two squares, near
+/// and far: how high they stand as the sun sees them, and as seen from
+/// straight above. A soft map is made from both: how open the sky is, and the
+/// ground's soft shadows. They are held to the ground and made again only when
+/// the view leaves them or a tile comes or goes, so a moving frame just reads
+/// the first and the soft one. The other is let go once none was made for
+/// [_lingers].
 class CityLight {
   static const width = int.fromEnvironment(
     'VMAP_LIGHT_MAP',
@@ -32,7 +36,16 @@ class CityLight {
   /// The far map's span over the near one's.
   static const _farther = 4.0;
 
-  PassTarget? _cast, _soft;
+  /// Heights take two bytes. Native ones stay in four: Flutter's OpenGL ES
+  /// backend draws no format of one or two on some phones.
+  static const _heights = kIsWeb
+      ? gpu.PixelFormat.r8g8UNormInt
+      : gpu.PixelFormat.r8g8b8a8UNormInt;
+
+  PassTarget? _cast, _top, _soft;
+  gpu.Texture? _depth;
+  Timer? _made;
+  static const _lingers = Duration(seconds: 2);
   double _nearX = 0, _nearY = 0, _farX = 0, _farY = 0, _half = 0;
   Object? _place0;
   Set<LoadedTile> _held = const {};
@@ -144,7 +157,7 @@ class CityLight {
     );
     switch (_warmed++) {
       case 0:
-        _castPass(p, target(plain).begin(commands))
+        _castPass(p, target(_heights).begin(commands))
           ..bindVertexBuffer(nothing)
           ..bindUniform(p.castInfo, host.emplace(_infoBytes))
           ..draw(3);
@@ -152,7 +165,8 @@ class CityLight {
         _softPass(
             p,
             PassTarget(target(plain).texture).begin(commands),
-            target(plain).texture,
+            target(_heights).texture,
+            target(_heights).texture,
           )
           ..bindUniform(p.softenInfo, host.emplace(_infoBytes))
           ..draw(3);
@@ -282,13 +296,32 @@ class CityLight {
 
   void _letGo() {
     if (_cast == null) return;
+    _letGoMaking();
+    final drop = [_cast!.texture, _soft!.texture, ?_depth];
     _cast = _soft = null;
+    _depth = null;
+    gpu.forgetFramebuffers(drop: drop);
     _place0 = null;
     _held = _rising = const {};
   }
 
+  /// Lets go of what only making the maps takes. On native the depth stays
+  /// as long as [_cast], whose framebuffer Impeller keeps with it on Vulkan.
+  void _letGoMaking() {
+    _made?.cancel();
+    _made = null;
+    final drop = [?_top?.texture, if (kIsWeb) ?_depth];
+    _top = null;
+    if (kIsWeb) _depth = null;
+    if (drop.isNotEmpty) gpu.forgetFramebuffers(drop: drop);
+  }
+
   /// Whether the light map's textures are there.
   bool get hasMaps => _cast != null;
+
+  /// Whether what the light map is made with is there.
+  @visibleForTesting
+  bool get hasMaking => _top != null;
 
   /// Whether [d]'s buildings or their shadows reach into the far map.
   bool _reaches(TileDraw d) {
@@ -299,25 +332,24 @@ class CityLight {
     return left < 1.1 && top < 1.1 && left + size > -1.1 && top + size > -1.1;
   }
 
-  void _targets(GpuDevice device) {
-    if (_cast != null) return;
-    gpu.Texture texture(int width) => gpu.gpuContext.createTexture(
-      gpu.StorageMode.devicePrivate,
+  PassTarget _heightMap(GpuDevice device) => PassTarget.asking(
+    _texture(width, width ~/ 2, _heights),
+    depth: () => _depth ??= device.scratch(
       width,
-      width,
-      format: gpu.PixelFormat.r8g8b8a8UNormInt,
-    );
-    _cast = PassTarget(
-      texture(width),
-      depth: device.scratch(
+      width ~/ 2,
+      gpu.gpuContext.defaultDepthStencilFormat,
+      1,
+    ),
+    multisampled: () => null,
+  );
+
+  static gpu.Texture _texture(int width, int height, gpu.PixelFormat format) =>
+      gpu.gpuContext.createTexture(
+        gpu.StorageMode.devicePrivate,
         width,
-        width,
-        gpu.gpuContext.defaultDepthStencilFormat,
-        1,
-      ),
-    );
-    _soft = PassTarget(texture(_softWidth));
-  }
+        height,
+        format: format,
+      );
 
   void _make(
     GpuDevice device,
@@ -326,21 +358,41 @@ class CityLight {
     Set<TileDraw> tiles,
     (double, double, double) sun,
   ) {
-    _targets(device);
+    _cast ??= _heightMap(device);
+    _top ??= _heightMap(device);
+    _soft ??= PassTarget(
+      _texture(_softWidth, _softWidth, gpu.PixelFormat.r8g8b8a8UNormInt),
+    );
+    _made?.cancel();
+    _made = Timer(_lingers, _letGoMaking);
+    _drawHeights(device, buffers, layers, tiles, _cast!, sun);
+    _drawHeights(device, buffers, layers, tiles, _top!, null);
+    _soften(device, buffers, sun);
+  }
+
+  /// Draws how high the buildings of [tiles] stand into [into], near and far,
+  /// as [sun] sees them or without it from straight above.
+  void _drawHeights(
+    GpuDevice device,
+    List<gpu.CommandBuffer> buffers,
+    List<ExtrusionLayer> layers,
+    Set<TileDraw> tiles,
+    PassTarget into,
+    (double, double, double)? sun,
+  ) {
     final GpuDevice(pipelines: p, :host) = device;
     final commands = gpu.gpuContext.createCommandBuffer();
     buffers.add(commands);
-    final pass = _castPass(p, _cast!.begin(commands));
+    final pass = _castPass(p, into.begin(commands));
     final buckets = {for (final l in layers) l.bucket};
-    const quarter = width ~/ 2;
-    for (var q = 0; q < 4; q++) {
-      final far = q.isOdd, low = q >= 2;
+    const side = width ~/ 2;
+    for (final far in const [false, true]) {
       final span = far ? _half * _farther : _half;
       final cx = far ? _farX : _nearX, cy = far ? _farY : _nearY;
-      final x = far ? quarter : 0, y = low ? quarter : 0;
+      final x = far ? side : 0;
       pass
-        ..setViewport(gpu.Viewport(x: x, y: y, width: quarter, height: quarter))
-        ..setScissor(gpu.Scissor(x: x, y: y, width: quarter, height: quarter));
+        ..setViewport(gpu.Viewport(x: x, y: 0, width: side, height: side))
+        ..setScissor(gpu.Scissor(x: x, y: 0, width: side, height: side));
       for (final d in tiles) {
         final unit = d.size / tileExtent / _world / span;
         final left = ((d.left + _originX) / _world - cx) / span;
@@ -357,8 +409,8 @@ class CityLight {
           ..[1] = top
           ..[2] = unit
           ..[3] = _perMetre / _world / span
-          ..[4] = low ? 0 : sun.$1 / sun.$3
-          ..[5] = low ? 0 : sun.$2 / sun.$3
+          ..[4] = sun == null ? 0 : sun.$1 / sun.$3
+          ..[5] = sun == null ? 0 : sun.$2 / sun.$3
           ..[6] = d.sunk > 0 ? 1 : 0
           ..[7] = 0;
         pass.bindUniform(p.castInfo, host.emplace(_infoBytes));
@@ -370,7 +422,6 @@ class CityLight {
         }
       }
     }
-    _soften(device, buffers, sun);
   }
 
   static gpu.RenderPass _castPass(GpuPipelines p, gpu.RenderPass pass) => pass
@@ -385,6 +436,7 @@ class CityLight {
     GpuPipelines p,
     gpu.RenderPass pass,
     gpu.Texture cast,
+    gpu.Texture top,
   ) => pass
     ..bindPipeline(p.soften)
     ..setCullMode(gpu.CullMode.none)
@@ -392,7 +444,8 @@ class CityLight {
     ..bindVertexBuffer(
       gpu.BufferView(p.screen, offsetInBytes: 0, lengthInBytes: 48),
     )
-    ..bindTexture(p.softenCast, cast, sampler: _nearest);
+    ..bindTexture(p.softenCast, cast, sampler: _nearest)
+    ..bindTexture(p.softenTop, top, sampler: _nearest);
 
   void _soften(
     GpuDevice device,
@@ -402,7 +455,8 @@ class CityLight {
     final GpuDevice(pipelines: p, :host) = device;
     final commands = gpu.gpuContext.createCommandBuffer();
     buffers.add(commands);
-    final pass = _softPass(p, _soft!.begin(commands), _cast!.texture);
+    final cast = _cast!.texture, top = _top!.texture;
+    final pass = _softPass(p, _soft!.begin(commands), cast, top);
     const quarter = _softWidth ~/ 2;
     for (var q = 0; q < 4; q++) {
       final far = q.isOdd, low = q >= 2;
@@ -418,10 +472,11 @@ class CityLight {
         ..[2] = width.toDouble()
         ..[3] = 0.045 / sun.$3
         ..[4] = far ? 0.5 : 0
-        ..[5] = low ? 0 : 0.5
+        ..[5] = 0
         ..[6] = 0.5
-        ..[7] = 0.5;
+        ..[7] = 1;
       pass
+        ..bindTexture(p.softenCast, low ? cast : top, sampler: _nearest)
         ..setViewport(gpu.Viewport(x: x, y: y, width: quarter, height: quarter))
         ..setScissor(gpu.Scissor(x: x, y: y, width: quarter, height: quarter))
         ..bindUniform(p.softenInfo, host.emplace(_infoBytes))

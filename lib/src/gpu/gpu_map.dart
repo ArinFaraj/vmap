@@ -806,6 +806,7 @@ class GpuMap extends MapRenderer {
     }
     _heap.clear();
     _made?.sdf.dispose();
+    _made?.city.rest();
     _custom.clear();
     _made = null;
     _in = null;
