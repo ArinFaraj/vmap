@@ -172,8 +172,8 @@ And without a note:
 
 ## The example
 
-`example/` drives twelve cars down a street in Paris, their wheels turning. It has no platform
-folders:
+`example/` drives twelve cars down a street in Paris, their wheels turning. It
+has no platform folders:
 
 ```bash
 cd example
