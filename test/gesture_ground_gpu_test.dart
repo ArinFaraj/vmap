@@ -63,6 +63,7 @@ void main() {
         Offset from,
         Offset step, {
         bool hills = false,
+        String? projection,
         bool pinch = false,
       }) async {
         final controller = VmapController(camera);
@@ -71,7 +72,8 @@ void main() {
             {
               'version': 8,
               'sources': const <String, Object?>{},
-              if (!hills) 'projection': const {'type': 'globe'},
+              if (projection ?? (hills ? null : 'globe') case final type?)
+                'projection': {'type': type},
               'layers': const [
                 {'id': 'land', 'type': 'background'},
               ],
@@ -151,6 +153,28 @@ void main() {
         hills: true,
         pinch: true,
       );
+      // Raised ground on the globe, and half way from it to the flat map.
+      for (final (type, zoom) in [
+        ('vertical-perspective', 9.4),
+        ('vertical-perspective', 11.4),
+        ('globe', 11.6),
+      ]) {
+        final camera = tilted.copyWith(zoom: zoom);
+        Future<void> hilly(Offset from, Offset step, {bool pinch = false}) =>
+            play(
+              camera,
+              from,
+              step,
+              hills: true,
+              projection: type,
+              pinch: pinch,
+            );
+        await hilly(const Offset(400, 400), down);
+        await hilly(const Offset(300, 250), right);
+        if (type != 'globe') {
+          await hilly(const Offset(250, 300), Offset.zero, pinch: true);
+        }
+      }
 
       const far = VmapCamera(center: LatLng(20, 10), zoom: 2);
       final north = await play(far, const Offset(400, 300), down);
