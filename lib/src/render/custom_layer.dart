@@ -83,6 +83,7 @@ class VmapCustomFrame {
     required this.groundLight,
     this._terrain,
     this.buildings = true,
+    this._hiding = 1,
   });
 
   final MapView _view;
@@ -104,6 +105,13 @@ class VmapCustomFrame {
   /// Whether the style shows buildings that stand.
   @internal
   final bool buildings;
+
+  /// How opaque a thing is behind them that is [opaque] behind buildings of
+  /// their full height.
+  @internal
+  double behindBuildings(double opaque) =>
+      1 - (1 - opaque.clamp(0.0, 1.0)) * _hiding;
+  final double _hiding;
 
   /// The map's size in logical pixels, and how many of the screen's pixels
   /// each is wide.
