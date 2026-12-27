@@ -1,0 +1,610 @@
+import 'dart:async';
+import 'dart:developer' show Timeline;
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' show FramePhase, FrameTiming;
+
+import 'package:flutter/scheduler.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:vmap/vmap.dart';
+
+import 'director.dart';
+import 'measure.dart';
+import 'phone.dart';
+import 'record.dart';
+import 'scenes.dart';
+import 'steps.dart';
+
+const _longRun = Duration(
+  minutes: int.fromEnvironment('LONG', defaultValue: 5),
+);
+
+/// The steps, one after the other, over one map.
+class CheckPage extends StatefulWidget {
+  const CheckPage({
+    required this.phone,
+    required this.record,
+    required this.onDone,
+    super.key,
+  });
+
+  final Phone phone;
+  final Record record;
+  final VoidCallback onDone;
+
+  @override
+  State<CheckPage> createState() => _CheckPageState();
+}
+
+enum _Offline { ready, loading, waiting, showing }
+
+class _CheckPageState extends State<CheckPage>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  late final Record _record = widget.record;
+  late int _at = math.min(_record.step, steps.length - 1);
+  CheckStep get _step => steps[_at];
+
+  late final _controller = VmapController(_step.camera);
+  late final _config = VmapConfig(
+    cache: VmapCache('${widget.phone.folder}/seen'),
+  );
+  late final _offlineConfig = VmapConfig(
+    cache: VmapCache('${widget.phone.folder}/kept'),
+  );
+
+  Director? _director;
+  Scene? _scene;
+  late final Ticker _ticker = createTicker(_tick);
+
+  final List<FrameTiming> _frames = [];
+  double _interval = 1000000 / 60;
+  int _began = 0, _reused = 0;
+  int? _firstDrawn, _firstShown, _whole;
+  late final int _opened = Timeline.now;
+
+  int _taps = 0;
+  bool _closing = false;
+
+  _Offline _offline = _Offline.ready;
+  StreamSubscription<VmapRegionProgress>? _download;
+  double _share = 0;
+  String? _problem;
+  bool _online = true;
+  Timer? _poll;
+
+  int? _left, _back;
+  double? _away;
+  int? _backShown;
+
+  Timer? _clock;
+  int _longLeft = _longRun.inSeconds;
+  bool _longDone = false;
+  final List<String> _heat = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _opened;
+    WidgetsBinding.instance
+      ..addObserver(this)
+      ..addTimingsCallback(_timed)
+      ..addPersistentFrameCallback(_drawn);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _begin());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance
+      ..removeObserver(this)
+      ..removeTimingsCallback(_timed);
+    _director?.stop();
+    _poll?.cancel();
+    _clock?.cancel();
+    _download?.cancel();
+    _ticker.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _timed(List<FrameTiming> timings) {
+    _frames.addAll(timings);
+    if (_firstShown == null) {
+      if (_firstDrawn case final drawn?) {
+        _firstShown = _shownAfter(timings, drawn);
+        if (_firstShown case final shown?) {
+          _fact('First map picture ${_ms(shown - _opened)} ms after its start');
+        }
+      }
+    }
+    if (_back case final back? when _backShown == null) {
+      _backShown = _shownAfter(timings, back);
+      if (_backShown != null && mounted) setState(() {});
+    }
+  }
+
+  static int? _shownAfter(List<FrameTiming> timings, int micros) => timings
+      .map((t) => t.timestampInMicroseconds(FramePhase.rasterFinish))
+      .where((shown) => shown >= micros)
+      .firstOrNull;
+
+  static int _ms(int micros) => (micros / 1000).round();
+
+  void _drawn(Duration _) {
+    if (!mounted || _firstDrawn != null) return;
+    final stats = _controller.engine?.stats;
+    if (stats != null && stats.tilesDrawn > 0) _firstDrawn = Timeline.now;
+  }
+
+  void _idle() {
+    if (_whole != null || _at > 0) return;
+    _whole = Timeline.now;
+    _fact('All of the first view after ${_ms(_whole! - _opened)} ms');
+  }
+
+  void _fact(String what) {
+    if (_record.step > 0) return;
+    _record
+      ..facts.add(what)
+      ..save();
+  }
+
+  void _begin() {
+    if (!mounted) return;
+    _interval = 1000000 / math.max(View.of(context).display.refreshRate, 30);
+    _director?.stop();
+    _director = null;
+    _controller.stop();
+    _controller.camera = _step.camera;
+    _record
+      ..step = _at
+      ..save();
+    _taps = 0;
+    _left = _back = _backShown = null;
+    _away = null;
+    _offline = _Offline.ready;
+    _problem = null;
+    _scene = _step.scene?.call();
+    _ticker.stop();
+    if (_scene case final scene?) {
+      scene.tick(0);
+      unawaited(_ticker.start());
+      if (scene.followed case final followed?) {
+        unawaited(_controller.follow(followed));
+      }
+    }
+    if (_step.kind == StepKind.offline) unawaited(_look());
+    if (_step.kind == StepKind.long) _startLong();
+    _measureFrom();
+    setState(() {});
+    _play();
+  }
+
+  void _measureFrom() {
+    _frames.clear();
+    _began = Timeline.now;
+    _controller.engine?.stats.resetTimers();
+    _reused = _controller.engine?.stats.gpuFramesReused ?? 0;
+  }
+
+  void _play() {
+    final script = _step.play;
+    if (script == null) return;
+    final director = _director = Director(_controller);
+    unawaited(
+      director.play(script).then((_) {
+        if (mounted && identical(director, _director)) setState(() {});
+      }),
+    );
+    setState(() {});
+  }
+
+  void _tick(Duration time) => _scene?.tick(time.inMicroseconds / 1e6);
+
+  String _measuredTo(int end) {
+    final frames = Frames();
+    for (final t in _frames) {
+      final start = t.timestampInMicroseconds(FramePhase.buildStart);
+      if (start < _began || start > end) continue;
+      frames.add(
+        t.buildDuration.inMicroseconds,
+        t.rasterDuration.inMicroseconds,
+        _interval,
+      );
+    }
+    return '$frames';
+  }
+
+  Future<void> _answer(String verdict, {String note = '', int? at}) async {
+    if (_closing) return;
+    setState(() => _closing = true);
+    final end = at ?? Timeline.now;
+    final engine = _controller.engine;
+    final stats = engine?.stats;
+    final reused = (stats?.gpuFramesReused ?? 0) - _reused;
+    final holes = stats?.timings.framesWithHoles ?? 0;
+    final canvas = engine?.drawingWith == VmapRenderer.canvas;
+    _director?.stop();
+    _controller.stop();
+    _ticker.stop();
+    _clock?.cancel();
+    // Flutter tells of frames up to a second after they were shown.
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    final long = _step.kind == StepKind.long;
+    if (long) await _noteHeat(end);
+    final memory = await Phone.memory();
+    if (!mounted) return;
+    _record.answers[_at] = Answer(
+      _step.title,
+      verdict: verdict,
+      note: note,
+      measured: [
+        if (!long) _measuredTo(end),
+        memory,
+        if (canvas) 'DRAWN WITH THE CANVAS',
+        if (reused > 0) 'GPU behind in $reused',
+        if (holes > 0) 'empty patches in $holes',
+        if (_step.kind == StepKind.pins) '$_taps pin taps',
+        if (_step.kind == StepKind.background && _away != null)
+          'away ${_away!.toStringAsFixed(0)} s, picture '
+              '${_backShown == null ? 'not seen' : 'after ${_ms(_backShown! - _back!)} ms'}',
+        ..._heat,
+      ].join('; '),
+    );
+    _heat.clear();
+    _record
+      ..step = _at + 1
+      ..save();
+    _closing = false;
+    _go(_at + 1);
+  }
+
+  void _go(int to) {
+    _download?.cancel();
+    _download = null;
+    if (to >= steps.length) {
+      widget.onDone();
+      return;
+    }
+    setState(() => _at = to);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _begin());
+  }
+
+  Future<void> _answerWithNote(String verdict) async {
+    final at = Timeline.now;
+    final note = await showDialog<String>(
+      context: context,
+      builder: (context) => const _NoteDialog(),
+    );
+    if (note != null && mounted) await _answer(verdict, note: note, at: at);
+  }
+
+  Future<void> _look() async {
+    try {
+      final kept = await VmapOffline(_offlineConfig).regions();
+      if (!mounted || _offline != _Offline.ready) return;
+      if (kept.any((r) => r.name == sulaymaniyah.name && r.complete)) {
+        _waitForNoNetwork();
+      }
+    } on Object catch (e) {
+      if (mounted) setState(() => _problem = '$e');
+    }
+  }
+
+  void _keep() => setState(() {
+    _problem = null;
+    _offline = _Offline.loading;
+    _download = VmapOffline(_offlineConfig)
+        .download(sulaymaniyah)
+        .listen(
+          (p) => setState(() {
+            _share = p.fraction;
+            if (p.region case final kept?) {
+              if (kept.complete) {
+                _waitForNoNetwork();
+              } else {
+                _problem = '${p.failed} files are missing. Try again.';
+                _offline = _Offline.ready;
+              }
+            }
+          }),
+          onError: (Object e) {
+            _record.fault('Offline: $e');
+            setState(() {
+              _problem = '$e';
+              _offline = _Offline.ready;
+            });
+          },
+        );
+  });
+
+  void _waitForNoNetwork() {
+    setState(() => _offline = _Offline.waiting);
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) => _tryNetwork());
+  }
+
+  Future<void> _tryNetwork() async {
+    bool online;
+    try {
+      final socket = await Socket.connect(
+        'tiles.openfreemap.org',
+        443,
+        timeout: const Duration(milliseconds: 1500),
+      );
+      socket.destroy();
+      online = true;
+    } on Object {
+      online = false;
+    }
+    if (!mounted) return;
+    final showing =
+        _step.kind == StepKind.offline &&
+        _offline == _Offline.waiting &&
+        !online;
+    if (online && _step.kind != StepKind.offline) _poll?.cancel();
+    setState(() {
+      _online = online;
+      if (showing) _offline = _Offline.showing;
+    });
+    if (showing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _measureFrom());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _left = Timeline.now;
+    if (state == AppLifecycleState.resumed) {
+      if (_left case final left?) {
+        _back = Timeline.now;
+        _backShown = null;
+        _away = (_back! - left) / 1e6;
+        _left = null;
+        if (mounted) setState(() {});
+      }
+    }
+  }
+
+  void _startLong() {
+    _longLeft = _longRun.inSeconds;
+    _longDone = false;
+    _heat.clear();
+    _clock?.cancel();
+    unawaited(_noteHeat(null));
+    _clock = Timer.periodic(const Duration(seconds: 1), (timer) {
+      _longLeft--;
+      if (_longLeft % 60 == 0 || _longLeft == 0) {
+        final now = Timeline.now;
+        unawaited(_noteHeat(now));
+        _frames.clear();
+        _began = now;
+      }
+      if (_longLeft == 0) {
+        timer.cancel();
+        _longDone = true;
+        _director?.stop();
+        _controller.stop();
+      }
+      if (mounted) setState(() {});
+    });
+  }
+
+  Future<void> _noteHeat(int? minuteEnd) async {
+    final frames = minuteEnd == null ? null : _measuredTo(minuteEnd);
+    final heat = await Phone.heat();
+    final memory = await Phone.memory();
+    if (_longDone && minuteEnd != null && frames == 'no frames') return;
+    _heat.add(
+      '\n   ${frames == null ? 'start' : 'next minute $frames'}; '
+      '$heat, $memory',
+    );
+  }
+
+  void _error(VmapError error) {
+    final expected =
+        _step.kind == StepKind.offline && _offline == _Offline.showing ||
+        !_online;
+    if (!expected) _record.fault('Step ${_at + 1}: $error');
+  }
+
+  bool get _answerable => switch (_step.kind) {
+    StepKind.offline => _offline == _Offline.showing,
+    StepKind.background => _away != null,
+    StepKind.long => _longDone,
+    _ => true,
+  };
+
+  String get _text => switch (_step.kind) {
+    StepKind.offline => switch (_offline) {
+      _Offline.ready =>
+        'First keep the map of Sulaymaniyah on the phone. It takes a few '
+            'megabytes.',
+      _Offline.loading => 'Keeping it: ${(_share * 100).round()}%',
+      _Offline.waiting =>
+        'Now switch on flight mode, and Wi-Fi off if it stays on. '
+            'This step goes on by itself.',
+      _Offline.showing =>
+        'There is no network, and this is drawn from the phone. Move and '
+            'zoom in: streets and names should be there all over the town.',
+    },
+    StepKind.pins => '${_step.text}\n\nPin taps: $_taps',
+    StepKind.background when _away != null =>
+      'You were away for ${_away!.round()} seconds. Is the map whole?',
+    StepKind.long when _longDone =>
+      'Done. How does the back of the phone feel?',
+    StepKind.long =>
+      '${_step.text}\n\n${_longLeft ~/ 60}:'
+          '${(_longLeft % 60).toString().padLeft(2, '0')} left',
+    _ => _step.text,
+  };
+
+  static final _pins = [
+    for (var i = 0; i < 25; i++)
+      LatLng(
+        erbil.latitude + (i ~/ 5 - 2) * 0.006,
+        erbil.longitude + (i % 5 - 2) * 0.007,
+      ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final offline =
+        _step.kind == StepKind.offline && _offline == _Offline.showing;
+    return Scaffold(
+      resizeToAvoidBottomInset: false,
+      body: Stack(
+        children: [
+          MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: false),
+            child: Vmap(
+              controller: _controller,
+              config: offline ? _offlineConfig : _config,
+              style: _step.style,
+              limits: const VmapLimits(maxPitch: 85),
+              customLayers: _scene?.layers ?? const [],
+              markers: [
+                if (_step.kind == StepKind.pins)
+                  for (final point in _pins)
+                    VmapMarker(
+                      point: point,
+                      width: 44,
+                      height: 44,
+                      alignment: Alignment.topCenter,
+                      onTap: () => setState(() => _taps++),
+                      child: const Icon(
+                        Icons.location_on,
+                        size: 44,
+                        color: Color(0xFFD93025),
+                      ),
+                    ),
+              ],
+              onIdle: _idle,
+              onError: _error,
+              onCameraMoveStarted: (reason) {
+                if (reason == VmapMoveReason.gesture) _director?.stop();
+              },
+            ),
+          ),
+          SafeArea(
+            child: Column(
+              children: [
+                _card(),
+                const Spacer(),
+                _buttons(),
+                const SizedBox(height: 28),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _card() => Card(
+    margin: const EdgeInsets.all(10),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '${_at + 1} of ${steps.length}: ${_step.title}',
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+          ),
+          const SizedBox(height: 4),
+          Text(_text, style: const TextStyle(fontSize: 14.5, height: 1.35)),
+          if (!_online && _step.kind != StepKind.offline)
+            const Text(
+              '\nSwitch the network on again first.',
+              style: TextStyle(color: Color(0xFFB3261E), fontSize: 14.5),
+            ),
+          if (_problem case final problem?)
+            Text(problem, style: const TextStyle(color: Color(0xFFB3261E))),
+          if (_step.kind == StepKind.offline && _offline == _Offline.ready)
+            TextButton(onPressed: _keep, child: const Text('Keep the map')),
+          if (_offline == _Offline.loading)
+            LinearProgressIndicator(value: _share),
+          if ((_director?.stopped ?? false) && !_closing && !_longDone)
+            TextButton(onPressed: _play, child: const Text('Play it again')),
+        ],
+      ),
+    ),
+  );
+
+  Widget _buttons() {
+    final usable = _answerable && !_closing;
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Row(
+          spacing: 6,
+          children: [
+            Expanded(
+              child: FilledButton(
+                onPressed: usable ? () => _answer('fine') : null,
+                child: const Text('Fine'),
+              ),
+            ),
+            Expanded(
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFB3261E),
+                ),
+                onPressed: usable ? () => _answerWithNote('WRONG') : null,
+                child: const Text('Wrong'),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Fine, with a word',
+              onPressed: usable ? () => _answerWithNote('fine') : null,
+              icon: const Icon(Icons.edit_note),
+            ),
+            TextButton(
+              onPressed: _closing ? null : () => _answer('skipped'),
+              child: const Text('Skip'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NoteDialog extends StatefulWidget {
+  const _NoteDialog();
+
+  @override
+  State<_NoteDialog> createState() => _NoteDialogState();
+}
+
+class _NoteDialogState extends State<_NoteDialog> {
+  final _text = TextEditingController();
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('What did you see?'),
+    content: TextField(
+      controller: _text,
+      autofocus: true,
+      maxLines: null,
+      decoration: const InputDecoration(hintText: 'A word is enough, or none'),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Back'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, _text.text.trim()),
+        child: const Text('Save'),
+      ),
+    ],
+  );
+}

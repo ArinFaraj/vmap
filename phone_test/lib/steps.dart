@@ -1,0 +1,257 @@
+import 'package:vmap/vmap.dart';
+
+import 'director.dart';
+import 'scenes.dart';
+
+/// What a step needs of the page besides a map and two buttons.
+enum StepKind { usual, pins, offline, background, long }
+
+/// One thing to look at or to do.
+class CheckStep {
+  const CheckStep(
+    this.title,
+    this.text, {
+    required this.camera,
+    this.style = VmapStyle.light,
+    this.play,
+    this.scene,
+    this.kind = StepKind.usual,
+  });
+
+  final String title, text;
+  final VmapCamera camera;
+  final VmapStyle style;
+  final Future<void> Function(Director)? play;
+  final Scene Function()? scene;
+  final StepKind kind;
+}
+
+const erbil = LatLng(36.1912, 44.0092);
+const _paris = LatLng(48.8606, 2.3376);
+const _hills = VmapStyle.builtIn(hills: VmapHills());
+
+const _city = VmapCamera(center: erbil, zoom: 14);
+const _newYork = VmapCamera(
+  center: LatLng(40.7069, -74.0113),
+  zoom: 15.1,
+  pitch: 68,
+  bearing: 28,
+);
+const _globe = VmapCamera(center: LatLng(28, 38), zoom: 1.7);
+const _citadel = VmapCamera(center: erbil, zoom: 16.4, pitch: 62, bearing: -20);
+const _matterhorn = VmapCamera(
+  center: LatLng(45.9763, 7.6586),
+  zoom: 12.6,
+  pitch: 63,
+  bearing: 222,
+);
+
+final sulaymaniyah = VmapRegion(
+  name: 'sulaymaniyah',
+  bounds: const VmapBounds(LatLng(35.53, 45.38), LatLng(35.59, 45.48)),
+  maxZoom: 16,
+);
+
+Future<void> _circle(Director d) async {
+  await d.rest(1);
+  for (var i = 0; i < 6; i++) {
+    await d.turn(60, 6);
+  }
+}
+
+Future<void> _through(Director d, List<VmapCamera> cameras) async {
+  for (final camera in cameras) {
+    await d.rest(3.5);
+    await d.fly(camera);
+  }
+  await d.rest(3.5);
+}
+
+Future<void> _long(Director d) async {
+  const places = [
+    _newYork,
+    VmapCamera(center: _paris, zoom: 15.5, pitch: 65, bearing: 40),
+    _citadel,
+    VmapCamera(center: LatLng(35.6812, 139.7671), zoom: 15.3, pitch: 68),
+  ];
+  for (final place in places) {
+    await d.fly(place, seconds: 8);
+    await d.turn(120, 12);
+    await d.turn(-90, 8);
+  }
+}
+
+final steps = <CheckStep>[
+  const CheckStep(
+    'First picture',
+    'Look at the names. Kurdish and Arabic letters should be joined and easy '
+        'to read, and nothing should blink.',
+    camera: _city,
+  ),
+  const CheckStep(
+    'Fling',
+    'Fling the map hard, a few times and in different directions. It should '
+        'glide on for a pleasant distance, not too far.',
+    camera: _city,
+  ),
+  const CheckStep(
+    'Quick pinch',
+    'Pinch quickly and let go, a few times. It should zoom on a little, and '
+        'the place between your fingers should stay there. Then double tap '
+        'near an edge, and double tap and drag.',
+    camera: _city,
+  ),
+  const CheckStep(
+    'Pins and taps',
+    'Fling the map and stop it with a finger on a pin: the number below '
+        'should stay. Then tap a pin slowly: it should go up by one.',
+    camera: _city,
+    kind: StepKind.pins,
+  ),
+  const CheckStep(
+    'Tilt',
+    'Put two fingers down and move both up, to tilt the map all the way. Then '
+        'fling it up and down, also from near the horizon. It should never '
+        'jump or stop dead.',
+    camera: VmapCamera(center: erbil, zoom: 15.5),
+  ),
+  const CheckStep(
+    'Quick tilt',
+    'Flick the map up and down with two fingers, quickly, a few times. Each '
+        'flick should tilt it, and it should not zoom or turn.',
+    camera: VmapCamera(center: erbil, zoom: 15.5, pitch: 30),
+  ),
+  const CheckStep(
+    'New York by day',
+    'The map turns by itself. Nothing should flicker, and there should be no '
+        'dark patches without a building that could cast them.',
+    camera: _newYork,
+    play: _circle,
+  ),
+  const CheckStep(
+    'New York by night',
+    'The same at night. Look for flicker on the towers and for windows or '
+        'lights that jump.',
+    camera: _newYork,
+    style: VmapStyle.dark,
+    play: _circle,
+  ),
+  const CheckStep(
+    'Globe',
+    'Turn the globe with a finger, also up to a pole. It should follow the '
+        'finger and keep its size, and the names should be sharp.',
+    camera: _globe,
+  ),
+  CheckStep(
+    'Dive to Erbil',
+    'The map flies down and up again by itself. Look for jumps, empty '
+        'patches and names that blink.',
+    camera: _globe,
+    play: (d) => _through(d, const [_citadel, _globe]),
+  ),
+  CheckStep(
+    'Hills going flat',
+    'The map tilts by itself. The mountains should sink and rise smoothly, '
+        'and nothing should jump.',
+    camera: _matterhorn,
+    style: _hills,
+    play: (d) async {
+      await d.rest(3);
+      await d.ease(_matterhorn.copyWith(pitch: 0), 5);
+      await d.rest(1);
+      await d.ease(_matterhorn, 5);
+      await d.turn(40, 5);
+      await d.ease(_matterhorn, 3);
+    },
+  ),
+  const CheckStep(
+    'Hills under a finger',
+    'Drag and pinch with a finger on a peak. The peak should stay under the '
+        'finger, also when you let go.',
+    camera: _matterhorn,
+    style: _hills,
+  ),
+  CheckStep(
+    'Chinese names',
+    'Beijing, then Taipei. The names should be whole, sharp and written with '
+        'one kind of letter.',
+    camera: const VmapCamera(center: LatLng(39.909, 116.397), zoom: 13),
+    style: const VmapStyle.builtIn(languages: ['zh']),
+    play: (d) => _through(d, const [
+      VmapCamera(center: LatLng(25.042, 121.52), zoom: 14),
+      VmapCamera(center: LatLng(39.909, 116.397), zoom: 13),
+    ]),
+  ),
+  const CheckStep(
+    'Hindi names',
+    'Delhi. The line on top of the letters should join them into words, with '
+        'no dotted circles.',
+    camera: VmapCamera(center: LatLng(28.63, 77.22), zoom: 11),
+    style: VmapStyle.builtIn(languages: ['hi']),
+  ),
+  const CheckStep(
+    'Kurdish names',
+    'Erbil from farther off. Look for letters that are missing, apart or in '
+        'the wrong order.',
+    camera: VmapCamera(center: erbil, zoom: 12.5),
+    style: VmapStyle.builtIn(languages: ['ckb']),
+  ),
+  CheckStep(
+    'Road signs and icons',
+    'Frankfurt, then New Jersey, then the middle of Paris. The numbers should '
+        'fit their signs, and the icons of places should be sharp.',
+    camera: const VmapCamera(center: LatLng(50.09, 8.6), zoom: 11.5),
+    play: (d) => _through(d, const [
+      VmapCamera(center: LatLng(40.74, -74.14), zoom: 12),
+      VmapCamera(center: _paris, zoom: 16.5),
+      VmapCamera(center: LatLng(50.09, 8.6), zoom: 11.5),
+    ]),
+  ),
+  CheckStep(
+    'A route',
+    'A car drives round the citadel and the map follows. The way behind it '
+        'turns grey, and the car should not shake.',
+    camera: const VmapCamera(center: erbil, zoom: 16.5, pitch: 50),
+    scene: Drive.new,
+  ),
+  CheckStep(
+    'A thousand moving things',
+    'A thousand arrows drive through Paris. They should glide evenly. Move '
+        'the map too.',
+    camera: const VmapCamera(center: _paris, zoom: 14.5, pitch: 50),
+    scene: () => Crowd(_paris),
+  ),
+  CheckStep(
+    '3D cars',
+    'Cars drive down a street. The houses before them should hide them, and '
+        'they should look solid, with a shadow. Move closer.',
+    camera: const VmapCamera(
+      center: LatLng(48.8627, 2.3358),
+      zoom: 18,
+      pitch: 60,
+      bearing: 20,
+    ),
+    scene: Models.new,
+  ),
+  const CheckStep(
+    'Without a network',
+    '',
+    camera: VmapCamera(center: LatLng(35.5613, 45.4302), zoom: 14),
+    kind: StepKind.offline,
+  ),
+  const CheckStep(
+    'Leave and come back',
+    'Go to the home screen, wait about ten seconds and come back. The map '
+        'should be there at once, whole.',
+    camera: _citadel,
+    kind: StepKind.background,
+  ),
+  const CheckStep(
+    'Long run',
+    'Leave the phone alone for five minutes. Then feel the back: warm is '
+        'fine, hot is wrong.',
+    camera: _newYork,
+    play: _long,
+    kind: StepKind.long,
+  ),
+];
