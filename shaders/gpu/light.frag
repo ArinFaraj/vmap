@@ -28,8 +28,9 @@ uniform sampler2D cast_map;
 uniform sampler2D soft_map;
 
 float map_height(vec2 texel) {
-  vec2 v = floor(texture(cast_map, (texel + 0.5) / look_info.far_map.w).rg * 255.0 + 0.5);
-  return v.r * 4.0 + v.g / 64.0;
+  vec2 size = look_info.far_map.w * vec2(1.0, 0.5);
+  vec2 v = floor(texture(cast_map, (texel + 0.5) / size).rg * 255.0 + 0.5);
+  return (v.r - step(127.5, v.r) * 128.0) * 8.0 + v.g / 32.0;
 }
 
 // How near place p is to the edge of a light map, 1 inside.
@@ -38,7 +39,7 @@ float inside(vec2 p) {
   return 1.0 - smoothstep(0.86, 0.97, max(e.x, e.y));
 }
 
-// Corner of the quarter of a light map that holds [far], and with [low] its
+// Corner of the quarter of the soft map that holds [far], and with [low] its
 // lower one.
 vec2 quarter(vec2 p, float far, float low) {
   return (vec2(far, low) + clamp(p * 0.5 + 0.5, 0.002, 0.998)) * 0.5;

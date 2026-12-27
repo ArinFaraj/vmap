@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../apart.dart';
 import 'gpu_shim/gpu.dart' as gpu;
+import 'ground_fog.dart';
 
 import '../style/expr.dart';
 import '../labels/sdf_text.dart';
@@ -105,6 +106,10 @@ class GpuMap extends MapRenderer {
   /// Whether the shadows' textures are held.
   @visibleForTesting
   bool get holdsLight => _made?.city.hasMaps ?? false;
+
+  /// Whether what only making the light map takes is there.
+  @visibleForTesting
+  bool get makesLight => _made?.city.hasMaking ?? false;
 
   /// What the last frame was drawn from; a tile uploaded before the next
   /// is painted from it too.
@@ -361,12 +366,15 @@ class GpuMap extends MapRenderer {
     if (width <= 0 || height <= 0) return false;
     _frames
       ..size(device, width, height)
-      ..sampled =
-          _frames.multisamples &&
-          (view.globe != null ||
-              terrain != null ||
-              CustomLayers.needSamples(f.custom) ||
-              (view.pitch > 0 && sheet.extrusions.any(f.shows)));
+      ..sample(
+        device,
+        _frames.multisamples &&
+            (view.globe != null ||
+                terrain != null ||
+                CustomLayers.needSamples(f.custom) ||
+                (view.pitch > 0 && sheet.extrusions.any(f.shows))),
+        onSettled: () => onNeedsFrame?.call(),
+      );
     // Making a pipeline compiles its shaders on this thread, which on iOS
     // is the app's main thread. The first frame makes only the pipelines it
     // draws with, the second warms up the rest into the spare frame, which
@@ -377,10 +385,9 @@ class GpuMap extends MapRenderer {
       whole: f.oneImage && !(f.planes?.waits ?? true),
     );
     if (_frame >= 2 && !_warm) _warmUp(device);
-    if ((kIsWeb || _frame >= 2) &&
-        sheet.sky != null &&
-        sheet.projection.globeAt(0) > 0) {
-      p.makeAir();
+    if ((kIsWeb || _frame >= 2) && sheet.sky != null) {
+      if (sheet.projection.globeAt(0) > 0) p.makeAir();
+      if (sheet.look == null) p.makeFog();
     }
     if (_frame >= 3 && f.labelsVisible) sdf.build();
     final again = _frames.showAgain(view, _frame, planes: f.planes != null);
@@ -467,8 +474,11 @@ class GpuMap extends MapRenderer {
     gpu.BufferView? uniforms(Float32List? values) =>
         values == null ? null : host.emplace(ByteData.sublistView(values));
     final sky = uniforms(f.air?.sky), air = uniforms(f.air?.air);
+    final fog = terrain != null && globe == null
+        ? null
+        : GroundFog.of(sheet, context, view, devicePixelRatio);
     traced('vmap.gpu.draw', () {
-      if (!raised) return _layOut(layers, f, heats, _Layout.flat, custom);
+      if (!raised) return _layOut(layers, f, heats, _Layout.flat, custom, fog);
       // The flat layers are in the drape; the ground and buildings stand
       // in the frame with depth. With terrain MapLibre draws the map into
       // a texture laid over the ground, as the drape is; without, onto
@@ -491,8 +501,15 @@ class GpuMap extends MapRenderer {
       });
       if (!drape.holdsVectors) {
         layers.setUpPasses((pass) => pass.globe = globe);
-        _layOut(layers, f, heats, _Layout.globe, null);
+        _layOut(layers, f, heats, _Layout.globe, null, fog);
       } else {
+        if (fog != null) {
+          layers.each(
+            (pass) => pass
+              ..globe = globe
+              ..layFog(fog),
+          );
+        }
         // Circles and heatmaps stand on raised ground.
         layers.setUpPasses(
           (pass) => pass
@@ -501,12 +518,15 @@ class GpuMap extends MapRenderer {
             ..standing = true
             ..globe = globe,
         );
-        _layOut(layers, f, heats, _Layout.standing, null);
+        _layOut(layers, f, heats, _Layout.standing, null, null);
       }
       for (final building in sheet.extrusions) {
-        if (layers.showsBuildings(building)) {
-          layers.each((into) => into.drawBuildings(building));
-        }
+        if (!layers.showsBuildings(building)) continue;
+        final opacity = _opacityOf(building, context);
+        layers.within(
+          opacity,
+          (into) => into.drawBuildings(building, opacity: opacity),
+        );
       }
       custom?.drawAll(layers);
     });
@@ -518,7 +538,14 @@ class GpuMap extends MapRenderer {
         buffers,
         _heap,
         textRun: sheet.labelsRun,
-        over: air == null ? null : (pass) => pass.fill(p.air, p.airInfo, air),
+        over: air == null
+            ? null
+            : (pass) => pass.fill(
+                p.air,
+                p.airInfo,
+                air,
+                blend: sheet.look == null ? screenBlend : null,
+              ),
         snapshot: f.planes == null,
       ),
     );
@@ -531,8 +558,12 @@ class GpuMap extends MapRenderer {
         !_warm;
   }
 
+  static double _opacityOf(ExtrusionLayer building, EvalContext context) =>
+      (asNumber(building.opacity(context)) ?? 1).clamp(0.0, 1.0);
+
   /// Draws the style's runs into [layers] in order, as [layout] lays them,
-  /// each heatmap run coloured from its density in [heats].
+  /// each heatmap run coloured from its density in [heats] and [fog] laid
+  /// over the last layer that lies on the ground.
   @apart
   void _layOut(
     FrameLayers layers,
@@ -540,11 +571,22 @@ class GpuMap extends MapRenderer {
     Map<StyleRun, Heat> heats,
     _Layout layout,
     CustomDraws? custom,
+    GroundFog? fog,
   ) {
     final RenderFrame(:sheet, :context) = f;
     final flat = layout == _Layout.flat;
     final splits = flat ? _FlatSplits(layers, sheet.labelsRun) : null;
     var laid = !flat || sheet.look == null || !(_made?.city.lays ?? false);
+    final (fogRun, fogLayer) = fog == null
+        ? (-1, -1)
+        : sheet.lastOnGround(f.styleZoom);
+    void layFog(int index) {
+      splits?.drawn(index);
+      layers
+        ..flush()
+        ..each((into) => into.layFog(fog!));
+    }
+
     // Under the labels, over all else: before what goes over the labels.
     var topped = custom == null || !custom.holds(CustomDraws.top);
     void top() {
@@ -564,6 +606,11 @@ class GpuMap extends MapRenderer {
             ..each((into) => into.layLight());
         }
         top();
+      }
+      if (!vector && index == fogRun) {
+        splits?.before(index, run);
+        layFog(index);
+        continue;
       }
       if (vector && (custom?.holds(run.first) ?? false)) {
         splits?.before(index, run);
@@ -596,28 +643,39 @@ class GpuMap extends MapRenderer {
       if (!vector) continue;
       if (building != null) {
         if (!layers.showsBuildings(building)) continue;
-        final opacity = (asNumber(building.opacity(context)) ?? 1).clamp(
-          0.0,
-          1.0,
-        );
+        final opacity = _opacityOf(building, context);
         layers.within(
           opacity,
           (into) => into.drawBuildings(building, opacity: opacity),
         );
       } else if (heat != null) {
         layers.heat(heat);
+      } else if (layout != _Layout.standing &&
+          sheet.layerBlend.containsKey(run.first)) {
+        if (layers.holds(run)) {
+          layers.blended(
+            sheet.layerBlend[run.first]!,
+            sheet.runOpacity(run, context) ?? 1,
+            (into) => into.drawRuns([run]),
+          );
+        }
+        if (index == fogRun) layFog(index);
       } else {
         var from = run.first;
-        for (var at = from + 1; custom != null && at < run.end; at++) {
-          if (!custom.holds(at)) continue;
+        for (var at = from + 1; at < run.end; at++) {
+          final foggy = index == fogRun && at == fogLayer + 1;
+          final holds = custom?.holds(at) ?? false;
+          if (!foggy && !holds) continue;
           layers.add(StyleRun.vector(run.source, from, at), null);
-          custom.drawAt(at, layers);
+          if (foggy) layFog(index);
+          if (holds) custom!.drawAt(at, layers);
           from = at;
         }
         layers.add(
           from == run.first ? run : StyleRun.vector(run.source, from, run.end),
           layout == _Layout.standing ? null : sheet.runOpacity(run, context),
         );
+        if (index == fogRun && run.end == fogLayer + 1) layFog(index);
       }
     }
     layers.flush();
@@ -813,6 +871,7 @@ class GpuMap extends MapRenderer {
     }
     _heap.clear();
     _made?.sdf.dispose();
+    _made?.city.rest();
     _custom.clear();
     _made = null;
     _in = null;

@@ -11,6 +11,7 @@ import 'style/expr.dart';
 import 'tiles/feature_states.dart';
 import 'render/custom_layer.dart';
 import 'render/frame_planes.dart';
+import 'render/layer_blend.dart';
 import 'render/globe_air.dart';
 import 'render/map_renderer.dart';
 import 'render/noting_canvas.dart';
@@ -202,10 +203,14 @@ class FramePainter {
       _paintWhileLoading(canvas, camera.size, sheet);
       return;
     }
+    // A layer mixes with the map alone, not with what the app has under it.
+    final apart = sheet.blends;
+    if (apart) canvas.saveLayer(null, ui.Paint());
     _drawSky(f);
     _drawBelowLabels(f);
     _drawLabels(f);
     _drawAboveLabels(f);
+    if (apart) canvas.restore();
     _layersOnCanvas = _putsLayersOnCanvas(f);
     _finishFrame(f);
   }
@@ -321,7 +326,8 @@ class FramePainter {
     final variableZoom = terrain != null;
     return _Frame(
       canvas: canvas,
-      planes: planes,
+      // Page elements only lie over each other.
+      planes: sheet.blends ? null : planes,
       camera: camera,
       view: view,
       sheet: sheet,
@@ -414,20 +420,19 @@ class FramePainter {
     final b = view.unrolledBounds;
     final globe = view.globe;
     if (globe == null) {
-      if (view.horizonY <= b.top) return;
+      if (view.skyY <= b.top) return;
       _unroll(canvas, view);
       // As MapLibre's sky shader, every pixel whose centre is above the
       // horizon is wholly sky: an edge across a pixel would leave it part
       // see-through, the ground reaching only up to the horizon.
       final dpr = f.camera.devicePixelRatio;
       final bottom = view.roll == 0
-          ? (view.horizonY * dpr).roundToDouble() / dpr
-          : view.horizonY;
+          ? (view.skyY * dpr).roundToDouble() / dpr
+          : view.skyY;
       final area = ui.Rect.fromLTRB(b.left, b.top, b.right, bottom);
       f.known(
         f.planes == null ? null : _plainSky(sky, view, size, area),
-        () =>
-            _backdrop.drawSky(canvas, sky, size, area, horizonY: view.horizonY),
+        () => _backdrop.drawSky(canvas, sky, size, area, horizonY: view.skyY),
       );
       canvas.restore();
       return;
@@ -576,6 +581,8 @@ class FramePainter {
             ),
           );
         case _CanvasRun.raster:
+          final blend = sheet.rasterBlend[run.raster];
+          if (blend != null) canvas.saveLayer(null, blendPaint(blend));
           _rasters[run.raster].paint(
             canvas,
             _context,
@@ -586,6 +593,7 @@ class FramePainter {
             soon: f.camera.soon,
             drape: f.drape,
           );
+          if (blend != null) canvas.restore();
       }
       canvas.restore();
     }
@@ -595,16 +603,7 @@ class FramePainter {
   Object _plainSky(SkyPaint sky, MapView view, ui.Size size, ui.Rect area) {
     final (:top, :low, :band) = _backdrop.skyOf(sky, size);
     final (:x, :y) = view.screenCenter;
-    return (
-      top.toArgb(),
-      low.toArgb(),
-      band,
-      area,
-      view.horizonY,
-      view.roll,
-      x,
-      y,
-    );
+    return (top.toArgb(), low.toArgb(), band, area, view.skyY, view.roll, x, y);
   }
 
   /// What background [layer] looks like where it is plain: its colour, and
@@ -670,6 +669,7 @@ class FramePainter {
         (f.horizon > 0 || (f.renderer.sdfText?.apart ?? false))) {
       return false;
     }
+    if (f.sheet.layerBlend.isNotEmpty) return false;
     if (f.drape) return true;
     var begun = false;
     for (final (index, run) in f.sheet.runs.indexed) {

@@ -350,10 +350,7 @@ class LabelEngine {
           'icon_shown': st.placed && st.showIcon,
           'order': st.placeOrder,
           'scale': st.scale,
-          'anchor': switch (sheet.symbols[c.tile.layer].anchors) {
-            final sides when st.side < sides.length => sides[st.side],
-            _ => null,
-          },
+          'anchor': _style.sideOf(st),
         },
   ];
 
@@ -1205,7 +1202,7 @@ class LabelEngine {
     final sprite = cached ?? _rasterize(st, zoom, background);
     if (sprite == null) return false;
     if (st.sprite == null && st.opacity == 0) {
-      st.guessed = _style.symbolOf(st.candidate)?.anchors.isNotEmpty ?? false;
+      st.guessed = _style.symbolOf(st.candidate)?.hasSides ?? false;
     }
     st
       ..sprite = sprite
@@ -1265,8 +1262,12 @@ class LabelEngine {
     final size = _style.size(st.candidate, styleZoom) * perspective;
     if (size == st.placedSize || size <= 0) return;
     final k = size / st.placedSize;
-    final fitted = _style.symbolOf(st.candidate)?.textFit ?? false;
-    final i = fitted ? k : perspective / st.perspective;
+    final symbol = _style.symbolOf(st.candidate);
+    final i = symbol?.textFit ?? false
+        ? k
+        : (symbol?.iconKeepsSize ?? false) && !(st.icon?.sdf ?? false)
+        ? 1.0
+        : perspective / st.perspective;
     st
       ..scale *= k
       ..dx = st.moveX + (st.dx - st.moveX) * k
@@ -1344,6 +1345,7 @@ class LabelEngine {
         if (_view.ratio < _perspectiveCutoff || _view.ratio > _tooNear) {
           continue;
         }
+        if (!_style.passesCamera(c)) continue;
         if (noRoads && c.road != null) continue;
         if (tooFlat && _lostToTilt(c, styleZoom, slant)) continue;
         if (sx < -margin ||

@@ -150,11 +150,13 @@ class _Run {
       'settledMs': clock.elapsedMilliseconds,
       'load': Map.of(gpuCounts),
     };
+    result['held'] = await _held();
     await _save(view.name);
     if (view.measured && frames > 0) {
       await _visitEnd();
       result['still'] = await _count(10, (_) => 0);
       result['moving'] = await _count(frames, (i) => (i + 1) / frames);
+      result['heldMoving'] = await _held();
       result['heapBytes'] = await _heapPerFrame();
     }
     _sent();
@@ -313,14 +315,25 @@ class _Run {
 
   static final HttpClient _client = HttpClient();
 
-  static Future<int> _heapUsed() async {
+  static Future<Map<String, Object?>> _ask(String method) async {
     final info = await dev.Service.getInfo();
     final id = Uri.encodeComponent(dev.Service.getIsolateId(Isolate.current)!);
+    final and = method.contains('?') ? '&' : '?';
     final request = await _client.getUrl(
-      info.serverUri!.resolve('getMemoryUsage?isolateId=$id'),
+      info.serverUri!.resolve('$method${and}isolateId=$id'),
     );
     final response = await request.close();
     final body = jsonDecode(await response.transform(utf8.decoder).join());
-    return ((body as Map)['result'] as Map)['heapUsage'] as int;
+    return ((body as Map)['result'] as Map).cast();
+  }
+
+  static Future<int> _heapUsed() async =>
+      (await _ask('getMemoryUsage'))['heapUsage']! as int;
+
+  /// The bytes held on the GPU by kind, after a collection.
+  static Future<Map<String, int>> _held() async {
+    await _ask('getAllocationProfile?gc=true');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    return gpuHeld();
   }
 }

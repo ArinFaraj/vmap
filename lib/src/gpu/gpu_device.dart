@@ -16,6 +16,14 @@ final overBlend = gpu.ColorBlendEquation(
   destinationAlphaBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
 );
 
+/// Light laid over what is below, as the `screen` blend mode does.
+final screenBlend = gpu.ColorBlendEquation(
+  sourceColorBlendFactor: gpu.BlendFactor.one,
+  destinationColorBlendFactor: gpu.BlendFactor.oneMinusSourceColor,
+  sourceAlphaBlendFactor: gpu.BlendFactor.one,
+  destinationAlphaBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
+);
+
 /// Draws that add up, as a heatmap's density does.
 final addBlend = gpu.ColorBlendEquation(
   sourceColorBlendFactor: gpu.BlendFactor.one,

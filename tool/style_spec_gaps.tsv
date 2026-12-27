@@ -14,8 +14,6 @@ $root.pitch	unused	the app sets the camera
 $root.roll	unused	the app sets the camera
 $root.name	unused	only names the style
 font-faces	missing	text is shaped from the app's fonts or the style's glyph ranges
-ambient-color	missing	light on faces turned away from the light
-ambient-intensity	missing	light on faces turned away from the light
 shadow-intensity	missing	building shadows, drawn by no MapLibre SDK yet
 sparse	missing	a missing tile is drawn from its nearest ancestor
 volatile	missing	keeping a source out of the tile cache
@@ -28,12 +26,6 @@ mvt	default	vector tiles are Mapbox Vector Tiles unless named mlt
 xyz	default	tile rows count from the north unless named tms
 video	missing	video sources
 urls	missing	video sources
-fill-layer-blend	missing	blend modes
-line-layer-blend	missing	blend modes
-raster-layer-blend	missing	blend modes
-fill-rounded-corner-distance	missing	rounded corners on fills
-fill-extrusion-ambient-occlusion-wall-intensity	missing	darkening where walls meet the ground
-fill-extrusion-ambient-occlusion-wall-radius	missing	darkening where walls meet the ground
 fill-extrusion-ambient-occlusion-ground-intensity	missing	darkening of the ground beside walls
 fill-extrusion-ambient-occlusion-ground-radius	missing	darkening of the ground beside walls
 fill-extrusion-roof-shape	missing	roofs other than flat, drawn by no MapLibre SDK yet
@@ -43,8 +35,3 @@ fill-extrusion-roof-color	missing	a roof's own colour
 heatmap-geometry-mode	missing	heatmaps of lines and polygons
 icon-keep-upright	missing	icons along a line are never turned upright
 symbol-avoid-edges	unused	labels are placed across tiles, so no tile edge cuts one
-interpolate-oklab	missing	colours mixed in OKLab
-interpolate-oklch	missing	colours mixed in OKLCH
-expression.pitch	missing	the camera in the filter of a symbol layer
-expression.bearing	missing	the camera in the filter of a symbol layer
-distance-from-camera	missing	the camera in the filter of a symbol layer
