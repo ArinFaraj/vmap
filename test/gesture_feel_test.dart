@@ -47,6 +47,23 @@ Future<VmapController> _pump(
 }
 
 void main() {
+  testWidgets('two fast fingers going up tilt the map', (tester) async {
+    final controller = await _pump(tester);
+    final a = await tester.startGesture(const Offset(340, 400), pointer: 1);
+    final b = await tester.startGesture(const Offset(460, 400), pointer: 2);
+    for (var i = 0; i < 8; i++) {
+      await a.moveBy(const Offset(0, -14));
+      await b.moveBy(const Offset(0, -14));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await a.up();
+    await b.up();
+    await tester.pumpAndSettle();
+    expect(controller.camera.pitch, greaterThan(20));
+    expect(controller.camera.bearing, 0);
+    expect(controller.camera.zoom, _erbil.zoom);
+  });
+
   testWidgets('a fling on a tilted map goes one way and slows evenly', (
     tester,
   ) async {

@@ -480,9 +480,16 @@ const String? defaultWorkerScript = null;
 /// The script a browser builds tiles and draws glyphs in; unused here.
 String? workerScript;
 
+/// Whether a worker sends the page plain pixels, for a browser only.
+const bool plainRasters = true;
+
 /// A raster of premultiplied [rgba] pixels made ready to go to the page.
-Future<Object> rasterForPage(Uint8List rgba, int width, int height) async =>
-    pack(rgba);
+Future<Object> rasterForPage(
+  Uint8List rgba,
+  int width,
+  int height, {
+  bool plain = false,
+}) async => pack(rgba);
 
 /// The image of a raster from [rasterForPage]. [readable] is for a
 /// browser, see [imagePixels].

@@ -9,11 +9,12 @@ import 'dart:typed_data';
 /// Typed data that owns its whole buffer is added to [moved], to be handed
 /// over instead of copied.
 /// A browser object, such as an `ImageBitmap`, handed to the other side of
-/// a worker rather than copied.
+/// a worker rather than copied. [object] is null when it was lost on the
+/// way, as Safari does with an `ImageBitmap` when its graphics process fails.
 class Moved {
   const Moved(this.object);
 
-  final JSObject object;
+  final JSObject? object;
 }
 
 JSAny? encodeMessage(Object? message, [List<JSObject>? moved]) =>
@@ -63,7 +64,7 @@ JSArray<JSAny?> _list(Iterable<Object?> items, List<JSObject>? moved) {
       case final Moved v:
         kinds.write('o');
         out.add(v.object);
-        moved?.add(v.object);
+        if (v.object case final object?) moved?.add(object);
       case final Map<Object?, Object?> v:
         kinds.write('m');
         out.add(
@@ -112,7 +113,7 @@ List<Object?> _items(JSArray<JSAny?> list) {
       'D' => (item! as JSFloat64Array).toDart,
       'U' => (item! as JSUint8Array).toDart,
       'I' => (item! as JSInt32Array).toDart,
-      'o' => Moved(item! as JSObject),
+      'o' => Moved(item as JSObject?),
       'm' => _map(_items(item! as JSArray<JSAny?>)),
       _ => _items(item! as JSArray<JSAny?>),
     };
