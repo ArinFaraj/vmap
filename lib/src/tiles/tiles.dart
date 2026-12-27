@@ -151,6 +151,21 @@ class LoadedTile {
     if (since == null || since > stood) stoodSinceMs = stood;
   }
 
+  /// Has the tile's buildings stand at [nowMs] as far as the most risen of
+  /// those of [under], whose place they take, or whole where there are none.
+  void standAs(Iterable<LoadedTile> under, int nowMs) {
+    var stood = nowMs;
+    var any = false;
+    for (final t in under) {
+      any = true;
+      final since = t.risesNow ? nowMs : t.stoodSinceMs;
+      stood = math.min(stood, since ?? nowMs - riseMs);
+    }
+    if (!any) return standWhole(nowMs);
+    risesNow = false;
+    stoodSinceMs = math.min(stoodSinceMs ?? stood, stood);
+  }
+
   /// How far the tile's buildings are still sunk at [nowMs]: 1 when they
   /// first stand, easing to 0 over [riseMs], and 0 before they first do.
   double sunkAt(int nowMs) {
@@ -572,10 +587,12 @@ class TileSource {
       tile.wantsBuildings &&
       !retries.resting(tile.id, nowMs) &&
       !_lastShown.contains(tile) &&
-      _overBuildings(tile.id);
+      lastStanding(tile.id).isNotEmpty;
 
-  bool _overBuildings(TileId id) =>
-      _lastShown.any((t) => t.extrusions.isNotEmpty && t.id.overlaps(id));
+  /// The tiles the last frame showed with buildings over some of [id]'s
+  /// ground.
+  Iterable<LoadedTile> lastStanding(TileId id) =>
+      _lastShown.where((t) => t.extrusions.isNotEmpty && t.id.overlaps(id));
 
   /// The tile [t] of a cover is, or null off the top or bottom of the
   /// world.
