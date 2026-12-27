@@ -199,11 +199,10 @@ final steps = <CheckStep>[
   ),
   CheckStep(
     'Outlines of names',
-    'Paris at night, slowly closer and farther. Every name should have a thin, '
-        'even outline all round, that is not cut off, doubled or patchy, and '
-        'the letters should stay sharp.',
+    'Paris, slowly closer and farther. Names have a pale edge that lifts them '
+        'off the map. It should go evenly round every letter, never cut off, '
+        'doubled or patchy, and the letters should stay sharp.',
     camera: const VmapCamera(center: _paris, zoom: 14.5),
-    style: VmapStyle.dark,
     play: (d) async {
       const near = VmapCamera(center: _paris, zoom: 16.5, pitch: 50);
       await d.rest(3);
