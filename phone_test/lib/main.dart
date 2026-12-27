@@ -4,6 +4,8 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+// ignore: implementation_imports
+import 'package:vmap/src/platform/io.dart' show imageReading;
 
 import 'check_page.dart';
 import 'phone.dart';
@@ -59,7 +61,7 @@ class PhoneTest extends StatefulWidget {
 
 class _PhoneTestState extends State<PhoneTest> {
   late final Record _record = widget.record;
-  bool _running = false;
+  bool _running = false, _settling = false;
   Heat? _heat;
   int? _appStart;
 
@@ -110,6 +112,11 @@ class _PhoneTestState extends State<PhoneTest> {
           'Before this run it ended: ${end.join('\n   ')}',
       ])
       ..save();
+    final memory = await Phone.memory();
+    if (!mounted) return;
+    _record
+      ..facts.add('Memory before the first map: $memory')
+      ..save();
     setState(() => _running = true);
   }
 
@@ -128,10 +135,22 @@ class _PhoneTestState extends State<PhoneTest> {
           'At the end: ${await Phone.heat()}, '
           '${await Phone.memory()}',
         )
+        ..facts.add('Heights read: ${imageReading?.name ?? 'none'}')
         ..finished = true
         ..save();
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _settling = true;
+      });
+      await Future<void>.delayed(const Duration(seconds: 5));
+      _record
+        ..facts.add(
+          'Memory 5 s after the map was gone: ${await Phone.memory()}',
+        )
+        ..save();
     }
-    if (mounted) setState(() => _running = false);
+    if (mounted) setState(() => _running = _settling = false);
   }
 
   @override
@@ -144,6 +163,10 @@ class _PhoneTestState extends State<PhoneTest> {
             phone: widget.phone,
             record: _record,
             onDone: () => unawaited(_finished()),
+          )
+        : _settling
+        ? const Scaffold(
+            body: Center(child: Text('Measuring for five more seconds')),
           )
         : _record.finished
         ? ResultPage(record: _record, onAgain: () => setState(_record.clear))

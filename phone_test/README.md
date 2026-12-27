@@ -26,6 +26,9 @@ builds for an emulator, and `LONG=1` makes the long run one minute.
 - Each fault is told with its step, its times and the first lines of its stack;
   one of the GPU also with what the app and the driver logged, and a native
   crash with what Android kept of it.
+- Memory is also read before the first map, with the first flat and the first
+  tilted map at rest, and once the map is gone: what is there without a map is
+  Flutter's and the driver's.
 - A step that the canvas renderer drew is marked, and says nothing of the GPU
   renderer.
 - The camera moves in steps that play by themselves, also where the system asks

@@ -30,6 +30,7 @@ const erbil = LatLng(36.1912, 44.0092);
 const _square = LatLng(48.86555, 2.32115);
 const _paris = LatLng(48.8606, 2.3376);
 const _hills = VmapStyle.builtIn(hills: VmapHills());
+const _local = VmapStyle.builtIn(languages: []);
 
 const _city = VmapCamera(center: erbil, zoom: 14);
 const _newYork = VmapCamera(
@@ -62,7 +63,7 @@ Future<void> _circle(Director d) async {
 }
 
 Future<void> _riseAndCircle(Director d) async {
-  await d.rest(2);
+  await d.rest(5);
   await d.ease(_newYork.copyWith(pitch: 0), 4);
   await d.rest(2);
   await d.ease(_newYork, 4);
@@ -98,6 +99,7 @@ final fullTour = <CheckStep>[
     'Look at the names. Kurdish and Arabic letters should be joined and easy '
         'to read, and nothing should blink.',
     camera: _city,
+    style: _local,
   ),
   const CheckStep(
     'Fling',
@@ -172,14 +174,14 @@ final fullTour = <CheckStep>[
   CheckStep(
     'Dive to Erbil',
     'The map flies down and up again by itself. Look for jumps, empty '
-        'patches and names that blink.',
+        'patches, names that blink and shadows without a building.',
     camera: _globe,
     play: (d) => _through(d, const [_citadel, _globe]),
   ),
   CheckStep(
     'Hills going flat',
-    'The map tilts by itself. The mountains should sink and rise smoothly, '
-        'and nothing should jump.',
+    'The map tilts by itself. The mountains should be smooth, without dots or '
+        'spikes, and sink and rise without a jump.',
     camera: _matterhorn,
     style: _hills,
     play: (d) async {
