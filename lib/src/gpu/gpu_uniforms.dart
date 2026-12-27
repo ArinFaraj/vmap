@@ -22,6 +22,7 @@ import 'gpu_pipelines.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 import 'layer_paint.dart';
 import 'line_ramps.dart';
+import 'pixel_texture.dart';
 
 /// The style's sprite sheet on the GPU, for patterned fills, buildings and
 /// icons, and the uniform blocks that say where its patterns are.
@@ -39,15 +40,12 @@ class SpriteTextures {
   /// on the drape is cut from.
   ByteData? pixels;
 
+  final Retry _retry = Retry();
+
   /// The sheet's pixels are on their way to the GPU.
   bool loading = false;
 
-  late final gpu.Texture blank = gpu.gpuContext.createTexture(
-    gpu.StorageMode.hostVisible,
-    1,
-    1,
-    format: gpu.PixelFormat.r8g8b8a8UNormInt,
-  )..overwrite(ByteData(4));
+  late final gpu.Texture blank = pixelTexture(1, 1, ByteData(4));
 
   /// The sheet's size and the line ramps' size, as flat.frag takes them.
   final Float32List _frag = Float32List(4);
@@ -67,14 +65,10 @@ class SpriteTextures {
       final read = await imagePixels(from);
       if (read == null || !identical(from, image)) return;
       pixels = read;
-      texture = gpu.gpuContext.createTexture(
-        gpu.StorageMode.hostVisible,
-        from.width,
-        from.height,
-        format: gpu.PixelFormat.r8g8b8a8UNormInt,
-      )..overwrite(read);
+      texture = pixelTexture(from.width, from.height, read);
+      _retry.done();
     } catch (e) {
-      _onFailure(e);
+      if (identical(from, image) && _retry.refused()) _onFailure(e);
     } finally {
       loading = false;
     }
@@ -88,7 +82,10 @@ class SpriteTextures {
       image = now;
       texture = null;
       pixels = null;
+      _retry.done();
       if (now != null) _load(now);
+    } else if (!loading && now != null && _retry.due) {
+      _load(now);
     }
     final shown = texture ?? blank;
     _frag

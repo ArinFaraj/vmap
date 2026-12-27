@@ -53,8 +53,9 @@ class SdfTextGpu implements SdfText {
   void _makeRoom() {
     _sinceEmptied++;
     if (!_emptiesNext || _atlasTexture == null) return;
-    _atlas.empty();
-    _atlasTexture = _atlas.createTexture();
+    final texture = _guard<gpu.Texture?>(null, _atlas.empty);
+    if (texture == null) return;
+    _atlasTexture = texture;
     _atlasNumber++;
     _sinceEmptied = 0;
     _laid = false;
@@ -178,7 +179,7 @@ class SdfTextGpu implements SdfText {
       _spriteSlot = fragment.getUniformSlot('sprites');
       _fragmentFrameSlot = fragment.getUniformSlot('SdfFrame');
       _glyphSlot = fragment.getUniformSlot('glyphs');
-      _atlasTexture = _atlas.createTexture();
+      _atlasTexture = SdfAtlas.createTexture(_atlas.height);
     } catch (e) {
       _device.fail(e);
       _pipeline = null;
@@ -1208,13 +1209,14 @@ class _KeptBlock {
 
   gpu.BufferView send() {
     if (stale) {
-      stale = false;
-      _at = (_at + 1) % framesInFlight;
+      final next = (_at + 1) % framesInFlight;
       gpu.writeGeometryData(
-        _buffers[_at] ??= gpu.createUniformBuffer(SdfBlock.bytes),
+        _buffers[next] ??= gpu.createUniformBuffer(SdfBlock.bytes),
         Float32List.sublistView(data.floats, 0, data.used * 4),
         destinationOffsetInBytes: 0,
       );
+      _at = next;
+      stale = false;
     }
     return gpu.BufferView(
       _buffers[_at]!,
@@ -1386,10 +1388,10 @@ class SdfGlyphStream {
     final i = _next = (_next + 1) % framesInFlight;
     var buffer = _buffers[i];
     if (buffer == null || _room[i] < _words.length) {
-      _room[i] = _words.length;
       buffer = _buffers[i] = gpu
           .createGeometryBuffers(_words.length * 4, 0)
           .vertex;
+      _room[i] = _words.length;
       _staleFrom[i] = 0;
       _staleTo[i] = count * _floats;
       if (_stale.length * _stretch < _words.length) {
