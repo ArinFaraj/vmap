@@ -18,7 +18,8 @@ import '../terrain/terrain.dart';
 ///
 /// Make one and keep it, in a `State` for example: the map knows a layer by
 /// identity, and a new object each build would load again each time. A layer
-/// belongs to one map at a time. The canvas renderer does not draw it.
+/// belongs to one map at a time. Where the canvas draws the map the layer is
+/// missing, and the map's `onError` is told so.
 abstract class VmapCustomLayer {
   /// A layer drawn below the style's layer [before], and drawn again when
   /// [repaint] tells its listeners.

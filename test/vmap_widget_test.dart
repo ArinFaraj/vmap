@@ -9,6 +9,7 @@ import 'package:vmap/src/camera/map_camera.dart';
 import 'package:vmap/src/render/map_renderer.dart';
 import 'package:vmap/src/style/style_model.dart';
 import 'package:vmap/src/tiles/tiles.dart' show LoadedTile;
+import 'package:vmap/moving.dart' show VmapFleet;
 import 'package:vmap/vmap.dart';
 
 /// A renderer whose device gives out on the first frame it draws.
@@ -845,6 +846,36 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(errors.single.kind, VmapErrorKind.gpu);
     expect(engine.drawingWith, VmapRenderer.canvas);
+  });
+
+  testWidgets('an app is told once that the canvas leaves its layers out', (
+    tester,
+  ) async {
+    final errors = <VmapError>[];
+    final engine = VmapEngine(
+      style: _empty,
+      config: const VmapConfig(
+        rendering: VmapRenderOptions(renderer: VmapRenderer.canvas),
+      ),
+    )..onError = errors.add;
+    addTearDown(engine.dispose);
+    final controller = VmapController(_erbil);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Vmap(controller: controller, engine: engine, attribution: false),
+      ),
+    );
+    await _settle(tester);
+    expect(errors, isEmpty);
+    engine.customLayers = [VmapFleet()];
+    for (var i = 0; i < 5; i++) {
+      controller.camera = VmapCamera(center: _erbil.center, zoom: 10 + i / 10);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(errors.single.kind, VmapErrorKind.gpu);
+    expect('${errors.single}', contains('customLayers'));
   });
 
   testWidgets('a globe that falls to the canvas keeps the screen full of map', (

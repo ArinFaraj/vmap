@@ -198,8 +198,9 @@ class TowerLayer extends gpu.VmapCustomLayer {
 - The layer lies over the buildings and under the names. `before`, in its
   constructor, puts it under a layer of the style.
 - The import has a prefix because Flutter has a `Texture` and a `Viewport` too.
-- The layer draws on phones, desktops and the web. The canvas leaves it out, so
-  [Flutter GPU](show-a-map.md#2-switch-flutter-gpu-on) has to be on.
+- The layer draws on phones, desktops and the web. The canvas cannot draw
+  it, so [Flutter GPU](show-a-map.md#2-switch-flutter-gpu-on) has to be on.
+  Where it is not, `onError` is told that the layer is missing.
 - `frame.sunLight`, `skyLight` and `groundLight` are the light the map's buildings
   stand in, linear: a layer lit by them is as dark as they are at night.
 - What `load` made is let go of in `unload`, where there is something to

@@ -330,7 +330,8 @@ class Tower extends VmapCustomLayer {
 Keep one in a `State` and give it to the map with `customLayers: [tower]`. It
 lies over the buildings and under the labels, or under a style layer with
 `before:`, and `repaint:` takes an animation that moves it. The same layer draws
-on phones, desktops and the web, and the canvas renderer leaves it out.
+on phones, desktops and the web. The canvas renderer cannot draw it, and tells
+`onError` so.
 The guide [Your own 3D](doc/guides/own-3d.md) builds a whole one.
 
 `package:vmap/moving.dart` has two that are ready: `VmapRoute` shows a route

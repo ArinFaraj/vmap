@@ -251,6 +251,31 @@ class VmapEngine extends ChangeNotifier {
     notifyListeners();
   });
 
+  bool _leftOutTold = false;
+
+  /// Tells the app once that its own layers are not drawn, where the canvas
+  /// draws the map: without a word they would only be missing.
+  void _tellLeftOut() {
+    if (_painter.drawsWithCanvas && (_renderer?.loading ?? false)) return;
+    final leftOut = _painter.drawsWithCanvas && customLayers.isNotEmpty;
+    if (leftOut == _leftOutTold) return;
+    _leftOutTold = leftOut;
+    if (!leftOut) return;
+    final report = VmapError(
+      VmapErrorKind.gpu,
+      'The canvas draws the map, so nothing in customLayers shows: models, '
+      'routes, fleets and other layers of the app need Flutter GPU.',
+    );
+    scheduleMicrotask(() {
+      if (_disposed) return;
+      assert(() {
+        debugPrint('vmap: $report');
+        return true;
+      }());
+      onError?.call(report);
+    });
+  }
+
   late final StyleResources _resources = StyleResources(
     _labels,
     _network,
@@ -798,6 +823,8 @@ class VmapEngine extends ChangeNotifier {
   }
 
   /// The app's own layers, drawn by the GPU renderer in the map's own pass.
+  /// Where the canvas draws the map they are missing, and [onError] is told
+  /// so with a [VmapErrorKind.gpu] error.
   List<VmapCustomLayer> get customLayers => _painter.customLayers;
   set customLayers(List<VmapCustomLayer> value) =>
       _painter.customLayers = value;
@@ -1069,6 +1096,7 @@ class VmapEngine extends ChangeNotifier {
       labelsVisible: _labelOptions.visible,
       planes: planes,
     );
+    _tellLeftOut();
   }
 
   final CameraForecast _forecast = CameraForecast();

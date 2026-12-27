@@ -59,7 +59,8 @@ and halo and an icon's size, colour and opacity, and all of them may read
 - 3D under flutter_map: its camera does not tilt, so the adapter draws flat
   buildings.
 - On the canvas renderer, the fallback where Flutter GPU does not run:
-  terrain and the globe.
+  terrain, the globe, and the app's own layers, which are 3D models, routes and
+  fleets too. `onError` is told when a map has some that are not drawn.
 
 The [roadmap](../ROADMAP.md) lists the kinds of render tests that still
 fail.
