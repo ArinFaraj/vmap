@@ -27,7 +27,9 @@ import 'typed_buffer.dart';
 ///   gradient in 127ths, all of it negative on a wall without windows;
 /// - y the same way, and above it the low 7 bits of the way the wall faces,
 ///   all of it negative when that has its highest bit, the tenth;
-/// - the height in metres. On a wall with windows, minus the height in
+/// - the height in metres. On a building with an opacity of its own, minus
+///   the height in eighths of a metre plus 2^14 times the opacity in 1023rds,
+///   all that over eight. On a wall with windows, minus the height in
 ///   eighths of a metre plus 2^14 times what [_BuildingWriter.reach] gives,
 ///   all that over eight;
 /// - the colour as red plus 256 green plus 65536 blue, from 0 to 255 each,
@@ -180,6 +182,9 @@ class ExtrusionBuilder {
   final _wallMiddles = DoubleBuffer(4096);
   final _roofMiddles = DoubleBuffer(4096);
   final List<int> _patternOf = [];
+
+  /// What each building's heights are lowered by to hold its opacity.
+  final _opacities = DoubleBuffer();
   final List<String> _patterns = [];
 
   /// Adds one feature: rings of x, y pairs in tile units between the point
@@ -195,6 +200,7 @@ class ExtrusionBuilder {
     double height,
     double base,
     Rgba color, {
+    double? opacity,
     double rounding = 0,
     String? pattern,
     int cut = 1,
@@ -372,6 +378,11 @@ class ExtrusionBuilder {
       }
     }
     _patternOf.add(patternIndex);
+    _opacities.add(
+      opacity == null || windowed != null
+          ? 0
+          : math.max(1, (opacity * 1023).round()) * 2048.0,
+    );
     _info
       ..add4(height, base, sx / area, sy / area)
       ..add4(
@@ -504,9 +515,8 @@ class ExtrusionBuilder {
       ..fillRange(0, _roof.length ~/ 2, -1);
     var part = 0;
     for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
-      double level(double z) => metre == null
-          ? z
-          : (z * 8).roundToDouble().clamp(0, 16383).toDouble() / 8;
+      double level(double z) => metre == null ? z : _eighths(z);
+      final own = _opacities[i ~/ BuiltExtrusion.stride];
       final top = _info[i], bottom = _info[i + 1];
       final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1;
       final rgb = pattern > 0 ? 0.0 : _rgb(i);
@@ -548,8 +558,11 @@ class ExtrusionBuilder {
         final reach = metre == null || _bare[j] == 1
             ? 0
             : _BuildingWriter.reach(x0, y0, x1, y1, metre);
-        double tall(double z, int end) =>
-            reach == 0 ? level(z) : -level(z) - (reach + end) * 2048.0;
+        double tall(double z, int end) => own > 0
+            ? _faded(z, own)
+            : reach == 0
+            ? level(z)
+            : -level(z) - (reach + end) * 2048.0;
         final behind = _behind((x0 + x1) / 2, (y0 + y1) / 2);
         if (metre != null && behind > 0) {
           final by = behind * metre / math.sqrt(dx * dx + dy * dy);
@@ -584,7 +597,7 @@ class ExtrusionBuilder {
           roofVertex[v] = writer.vertex(
             _roof[v * 2],
             _roof[v * 2 + 1],
-            level(top),
+            own > 0 ? _faded(top, own) : level(top),
             1,
             pattern,
             rgb,
@@ -622,7 +635,12 @@ class ExtrusionBuilder {
               (_info[info + 10] * 255).round() * 65536)
           .toDouble();
 
-  static const _loose = 10;
+  static double _eighths(double z) =>
+      (z * 8).roundToDouble().clamp(0, 16383).toDouble() / 8;
+
+  static double _faded(double z, double own) => -_eighths(z) - own;
+
+  static const _loose = 11;
 
   _BuildingWriter _cut(int cells) {
     final cut = Subdivider(_loose, tileExtent / cells);
@@ -631,6 +649,7 @@ class ExtrusionBuilder {
       final top = _info[i], bottom = _info[i + 1];
       final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1.0;
       final rgb = pattern > 0 ? 0.0 : _rgb(i);
+      final own = _opacities[i ~/ BuiltExtrusion.stride];
       void put(
         int at,
         double x,
@@ -653,6 +672,7 @@ class ExtrusionBuilder {
         ny,
         mx,
         my,
+        own,
       ]);
 
       double shade(double t) =>
@@ -692,7 +712,7 @@ class ExtrusionBuilder {
       writer.vertex(
         v[o],
         v[o + 1],
-        v[o + 2],
+        v[o + 10] > 0 ? _faded(v[o + 2], v[o + 10]) : v[o + 2],
         v[o + 3],
         v[o + 4].round(),
         v[o + 5],

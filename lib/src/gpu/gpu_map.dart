@@ -512,9 +512,12 @@ class GpuMap extends MapRenderer {
         _layOut(layers, f, heats, _Layout.standing, null, null);
       }
       for (final building in sheet.extrusions) {
-        if (layers.showsBuildings(building)) {
-          layers.each((into) => into.drawBuildings(building));
-        }
+        if (!layers.showsBuildings(building)) continue;
+        final opacity = _opacityOf(building, context);
+        layers.within(
+          opacity,
+          (into) => into.drawBuildings(building, opacity: opacity),
+        );
       }
       custom?.drawAll(layers);
     });
@@ -545,6 +548,9 @@ class GpuMap extends MapRenderer {
         (f.labelsVisible && sdf.unbuilt) ||
         !_warm;
   }
+
+  static double _opacityOf(ExtrusionLayer building, EvalContext context) =>
+      (asNumber(building.opacity(context)) ?? 1).clamp(0.0, 1.0);
 
   /// Draws the style's runs into [layers] in order, as [layout] lays them,
   /// each heatmap run coloured from its density in [heats] and [fog] laid
@@ -627,10 +633,7 @@ class GpuMap extends MapRenderer {
       if (!vector) continue;
       if (building != null) {
         if (!layers.showsBuildings(building)) continue;
-        final opacity = (asNumber(building.opacity(context)) ?? 1).clamp(
-          0.0,
-          1.0,
-        );
+        final opacity = _opacityOf(building, context);
         layers.within(
           opacity,
           (into) => into.drawBuildings(building, opacity: opacity),

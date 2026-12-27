@@ -247,6 +247,14 @@ class TileBuilder {
       final height = math.max(0.0, asNumber(extrude.height(context)) ?? 0);
       final base = math.max(0.0, asNumber(extrude.base(context)) ?? 0);
       final color = Rgba.of(extrude.color(context)) ?? Rgba.black;
+      final double? opacity = switch (extrude.opacity) {
+        null => null,
+        final by => finiteOr(by(context), 1).clamp(0, 1),
+      };
+      if (opacity == 0) {
+        context.state = const {};
+        return;
+      }
       _starts.clear();
       _ends.clear();
       for (var r = 0; r < _sink.ringCount; r++) {
@@ -269,6 +277,7 @@ class TileBuilder {
         height.toDouble(),
         base.toDouble(),
         color,
+        opacity: opacity,
         rounding: tileUnitsForMeters(
           (asNumber(extrude.roundedCorners?.call(context)) ?? 0).toDouble(),
           z,
