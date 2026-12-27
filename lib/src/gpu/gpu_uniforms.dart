@@ -115,8 +115,16 @@ class SpriteTextures {
   }
 
   /// The sprite sheet for patterned buildings.
-  void bindBuildings(gpu.RenderPass pass, GpuPipelines p, UniformArena host) {
+  ///
+  /// [wallShade] is how dark walls get at the ground.
+  void bindBuildings(
+    gpu.RenderPass pass,
+    GpuPipelines p,
+    UniformArena host, {
+    double wallShade = 0,
+  }) {
     final texture = current();
+    _frag[2] = wallShade;
     pass
       ..bindUniform(p.buildingSheet, host.emplace(_fragBytes))
       ..bindTexture(
@@ -194,7 +202,10 @@ class FrameBlocks {
     40,
     76,
   );
+
+  /// Under the style's own light, what lights every face.
   static const place = 76;
+  final Float32List _ambient = Float32List(4);
 
   /// How far one screen pixel reaches across clip space, each way.
   (double, double) clipPerPixel = (0, 0);
@@ -242,6 +253,12 @@ class FrameBlocks {
       ..[36] = light.color.r
       ..[37] = light.color.g
       ..[38] = light.color.b;
+    final left = 1 - light.intensity, ambient = light.ambient;
+    _ambient
+      ..[0] = ambient?.r ?? light.color.r * left
+      ..[1] = ambient?.g ?? light.color.g * left
+      ..[2] = ambient?.b ?? light.color.b * left
+      ..[3] = ambient == null ? 1 : 0;
   }
 
   /// [clip] times a tile's placement into the frame info block: tile units
@@ -285,8 +302,12 @@ class FrameBlocks {
     required double eyeHeight,
     required double reach,
     required double sunk,
+    double wallShadeReach = 0,
   }) {
-    building.setAll(0, frame);
+    building
+      ..setAll(0, frame)
+      ..setAll(place, _ambient)
+      ..[39] = wallShadeReach > 0 ? 1 / wallShadeReach : 0;
     final out = _buildingTile;
     if (globe == null) {
       out
@@ -508,6 +529,7 @@ class LayerSlots {
     final gate = d.gate(styleZoom);
     for (var i = from; i < to; i++) {
       final (layerIndex, props) = stream.slots[i];
+      if (layerIndex < 0) continue;
       final layer = sheet.layers[layerIndex];
       // Out of its zooms MapLibre hides a layer at once; a tile standing in
       // for others shows its layers as at the zoom it was built for.

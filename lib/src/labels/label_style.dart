@@ -253,7 +253,7 @@ class LabelStyle {
   bool flushApart(SymbolLayer? layer, String? one, String other) {
     final end = other.length - 1;
     return layer != null &&
-        layer.anchors.isNotEmpty &&
+        layer.hasSides &&
         one != null &&
         one.length == other.length &&
         other[end - 1] == '|' &&
@@ -317,7 +317,9 @@ class LabelStyle {
   /// The side of the anchor [st] takes, which `text-justify: auto` makes
   /// its lines flush on.
   ui.TextAlign autoJustify(LabelState st, SymbolLayer symbol) {
-    final anchors = symbol.anchors;
+    final anchors = symbol.sidesBy == null
+        ? symbol.anchors
+        : symbol.sidesAt(layoutContext(st.candidate)).$1;
     final anchor = anchors.isEmpty
         ? (symbol.layoutAt.anchor == null
               ? symbol.anchor
@@ -326,6 +328,32 @@ class LabelStyle {
     if (anchor.endsWith('left')) return ui.TextAlign.left;
     if (anchor.endsWith('right')) return ui.TextAlign.right;
     return ui.TextAlign.center;
+  }
+
+  /// The side of its point [st]'s text took last, null when its layer gives
+  /// it one place.
+  String? sideOf(LabelState st) {
+    final symbol = symbolOf(st.candidate);
+    if (symbol == null || !symbol.hasSides) return null;
+    final sides = symbol.sidesBy == null
+        ? symbol.anchors
+        : symbol.sidesAt(layoutContext(st.candidate)).$1;
+    return st.side < sides.length ? sides[st.side] : null;
+  }
+
+  /// Whether the part of its layer's filter that reads the camera lets [c],
+  /// just projected, show.
+  bool passesCamera(LabelCandidate c) {
+    final filter = symbolOf(c)?.cameraFilter;
+    if (filter == null) return true;
+    final view = _view.tilted;
+    return filter(
+      layoutContext(c)
+        ..geometryType = c.road == null ? 'Point' : 'LineString'
+        ..pitch = view.pitch
+        ..bearing = view.bearing
+        ..cameraDistance = _view.depth,
+    );
   }
 
   /// Whether [c]'s text and icon both overlap anything and are ignored by

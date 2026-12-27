@@ -247,6 +247,14 @@ class TileBuilder {
       final height = math.max(0.0, asNumber(extrude.height(context)) ?? 0);
       final base = math.max(0.0, asNumber(extrude.base(context)) ?? 0);
       final color = Rgba.of(extrude.color(context)) ?? Rgba.black;
+      final double? opacity = switch (extrude.opacity) {
+        null => null,
+        final by => finiteOr(by(context), 1).clamp(0, 1),
+      };
+      if (opacity == 0) {
+        context.state = const {};
+        return;
+      }
       _starts.clear();
       _ends.clear();
       for (var r = 0; r < _sink.ringCount; r++) {
@@ -269,6 +277,7 @@ class TileBuilder {
         height.toDouble(),
         base.toDouble(),
         color,
+        opacity: opacity,
         rounding: tileUnitsForMeters(
           (asNumber(extrude.roundedCorners?.call(context)) ?? 0).toDouble(),
           z,
@@ -311,11 +320,20 @@ class TileBuilder {
       }
     }
 
+    double rounding(Bucket bucket) => switch (bucket.roundedCorners) {
+      null => 0,
+      final metres => tileUnitsForMeters(
+        (asNumber(metres(context)) ?? 0).toDouble(),
+        z,
+        y,
+      ),
+    };
+
     void stroke(Bucket bucket, TileShapes group) {
       for (var r = 0; r < _sink.ringCount; r++) {
         final start = _sink.ringStart(r);
         final end = _sink.ringEnd(r);
-        if (f.type == mvtLine) {
+        if (f.type == mvtLine && !bucket.outline) {
           final shares = bucket.metered && f is MeasuredFeature
               ? (f as MeasuredFeature).lineMetrics
               : null;
@@ -351,12 +369,15 @@ class TileBuilder {
           );
           continue;
         }
-        final count = end - start;
+        var count = end - start;
         if (count < 3) continue;
         if (_ring.length < (count + 1) * 2) {
           _ring = Float64List((count + 1) * 4);
         }
         _ring.setRange(0, count * 2, _sink.coords, start * 2);
+        if (rounding(bucket) case final distance when distance > 0) {
+          count = _roundInPlace(0, count, distance);
+        }
         _ring[count * 2] = _ring[0];
         _ring[count * 2 + 1] = _ring[1];
         final ring = lineCell > 0
@@ -374,17 +395,23 @@ class TileBuilder {
     void shape(int b) {
       final bucket = sheet.buckets[b];
       final fits = switch (bucket.kind) {
-        BucketKind.fill || BucketKind.extrusion => f.type == mvtPolygon,
+        BucketKind.fill => f.type != mvtPoint,
+        BucketKind.extrusion => f.type == mvtPolygon,
         BucketKind.circle => true,
-        BucketKind.line =>
-          bucket.outline ? f.type == mvtPolygon : f.type != mvtPoint,
+        BucketKind.line => f.type != mvtPoint,
       };
       if (!fits || !bucket.filter(context)) return;
       if (bucket.extrude case final extrude?) return raise(b, extrude);
       final group = groupFor(b, bucket);
       if (bucket.kind == BucketKind.fill) {
         geometry();
-        _addPolygons(group, pending, ringTolerance);
+        _addPolygons(
+          group,
+          pending,
+          ringTolerance,
+          line: f.type == mvtLine,
+          rounding: rounding(bucket),
+        );
         return;
       }
       scaled();
@@ -747,16 +774,25 @@ class TileBuilder {
 
   /// Groups the sink's rings into outer-ring-plus-holes polygons by winding
   /// and hands each to [group].
-  void _addPolygons(TileShapes group, double scale, double tolerance) {
+  /// The polygons of the feature read last. The pieces of a [line] are taken
+  /// for rings, as MapLibre fills them, whichever way the first one turns.
+  void _addPolygons(
+    TileShapes group,
+    double scale,
+    double tolerance, {
+    bool line = false,
+    double rounding = 0,
+  }) {
     final src = _sink.coords;
     if (_sink.coordCount > _ring.length) {
       _ring = Float64List(_sink.coordCount * 2);
     }
-    final out = _ring;
+    var out = _ring;
     final minSq = tolerance * tolerance;
     final minArea = tolerance * tolerance * 4;
     var n = 0;
     var polygonStart = -1;
+    double? turn;
     _holes.clear();
 
     void flush() {
@@ -782,6 +818,10 @@ class TileBuilder {
         out[n * 2 + 1] = y;
         n++;
       }
+      if (rounding > 0 && n - ringStart >= 3) {
+        n = ringStart + _roundInPlace(ringStart, n - ringStart, rounding);
+        out = _ring;
+      }
       final count = n - ringStart;
       var area = 0.0;
       if (count >= 3) {
@@ -794,6 +834,13 @@ class TileBuilder {
           px = x;
           py = y;
         }
+      }
+      if (line && count >= 3) {
+        if (_sink.ringCount == 1) {
+          polygonStart = ringStart;
+          break;
+        }
+        if (area != 0) area *= turn ??= area.sign;
       }
       final isOuter = area > 0;
       if (count < 3 || area.abs() * 0.5 < minArea) {
@@ -814,6 +861,24 @@ class TileBuilder {
       }
     }
     flush();
+  }
+
+  /// Rounds the corners of the ring of [count] points from point [start] of
+  /// [_ring], keeping room after it for the rest of the feature, and returns
+  /// how many points it has then.
+  int _roundInPlace(int start, int count, double distance) {
+    var end = (start + count) * 2;
+    if (_ring[start * 2] == _ring[end - 2] &&
+        _ring[start * 2 + 1] == _ring[end - 1]) {
+      end -= 2;
+    }
+    final round = roundRing(_ring.sublist(start * 2, end), distance);
+    final needed = start * 2 + round.length + _sink.coordCount * 2 + 2;
+    if (_ring.length < needed) {
+      _ring = Float64List(needed * 2)..setRange(0, start * 2, _ring);
+    }
+    _ring.setRange(start * 2, start * 2 + round.length, round);
+    return round.length ~/ 2;
   }
 
   List<Float32List> _sinkRings() => [

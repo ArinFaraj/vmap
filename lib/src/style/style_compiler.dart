@@ -56,12 +56,23 @@ class StyleCompiler {
             _layerOpacity[i] = opacity;
           }
         }
+        final blend = LayerBlend.of(layer.paint['${layer.type}-layer-blend']);
+        if (blend != null) {
+          for (var i = before; i < _vectors.layers.length; i++) {
+            _layerBlend[i] = blend;
+          }
+        }
       } else if (layer.type == 'background') {
         _addBackground(layer);
       } else if (layer.type == 'raster' ||
           layer.type == 'hillshade' ||
           layer.type == 'color-relief') {
+        final before = _rasters.length;
         _addRaster(layer);
+        final blend = LayerBlend.of(layer.paint['raster-layer-blend']);
+        if (blend != null && _rasters.length > before) {
+          _rasterBlend[before] = blend;
+        }
       }
     }
     final runs = _runs();
@@ -73,6 +84,8 @@ class StyleCompiler {
       light: ExtrusionLight.of(json['light']),
       look: MapLook.of(json['metadata']),
       layerOpacity: _layerOpacity,
+      layerBlend: _layerBlend,
+      rasterBlend: _rasterBlend,
       aboveLabels: _aboveLabels,
       backgrounds: _backgrounds,
       buckets: _vectors.buckets,
@@ -347,6 +360,10 @@ class StyleCompiler {
   /// Paint layers in runs of one source, broken by every raster layer and
   /// around layers that spill past their tiles or glow.
   final Map<int, Expr> _layerOpacity = {};
+  final Map<int, LayerBlend> _layerBlend = {}, _rasterBlend = {};
+
+  bool _drawnWhole(int layer) =>
+      _layerOpacity.containsKey(layer) || _layerBlend.containsKey(layer);
 
   /// The first paint layer after the style's last symbol layer.
   int _aboveLabels = -1;
@@ -418,8 +435,7 @@ class StyleCompiler {
                   layers[i].spills != layers[runStart].spills ||
                   layers[i] is HeatmapLayer ||
                   layers[runStart] is HeatmapLayer ||
-                  ((_layerOpacity.containsKey(i) ||
-                          _layerOpacity.containsKey(runStart)) &&
+                  ((_drawnWhole(i) || _drawnWhole(runStart)) &&
                       layers[i].id != layers[i - 1].id) ||
                   _standsAlone(layers[i]) ||
                   _standsAlone(layers[runStart])))) {

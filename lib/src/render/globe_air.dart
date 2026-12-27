@@ -27,7 +27,7 @@ class GlobeAir {
     final globe = view.globe!;
     final (cx, cy, cz) = globe.viewCentre;
     final rays = globe.viewRays;
-    final share = blend * _altitudeBlend(globe);
+    final share = blend * altitudeBlend(globe);
     final roll = view.roll * math.pi / 180;
     final (x: middleX, y: middleY) = view.screenCenter;
     List<double> of(Rgba c) => [c.r * c.a, c.g * c.a, c.b * c.a, c.a];
@@ -69,7 +69,7 @@ class GlobeAir {
 
   /// MapLibre's `getAtmosphereAltitudeBlend`: none inside the air, all of
   /// it from ten times its height.
-  static double _altitudeBlend(Globe globe) {
+  static double altitudeBlend(Globe globe) {
     final (cx, cy, cz) = globe.viewCentre;
     final altitude = math.sqrt(cx * cx + cy * cy + cz * cz) - globe.radius;
     final height = globe.radius * 100000 / 6371000;

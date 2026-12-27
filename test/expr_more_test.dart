@@ -281,4 +281,55 @@ void main() {
     expect(at, lessThan(25));
     expect(at, greaterThan(0));
   });
+
+  test('oklab, oklch and display-p3 colours are read', () {
+    List<int> bytes(String color) {
+      final c = Rgba.of(color)!;
+      return [
+        for (final v in [c.r, c.g, c.b, c.a]) (v * 255).round(),
+      ];
+    }
+
+    expect(bytes('oklab(100% 0 0)'), [255, 255, 255, 255]);
+    expect(bytes('oklch(62.8% 0.2577 29.23)'), [255, 0, 0, 255]);
+    expect(bytes('oklch(0.628 0.2577 0.0812turn / 50%)'), [255, 0, 0, 128]);
+    expect(bytes('color(display-p3 1 1 1)'), [255, 255, 255, 255]);
+    expect(bytes('color(display-p3 0 1 none)'), [0, 255, 0, 255]);
+    for (final wrong in ['oklab(1 2)', 'oklch(1 2 3%)', 'color(srgb 1 1 1)']) {
+      expect(Rgba.of(wrong), isNull, reason: wrong);
+    }
+  });
+
+  test('colours are mixed through OKLab and OKLCH', () {
+    List<int> middle(String space, String from, String to) {
+      final c =
+          _eval(
+                [
+                  'interpolate-$space',
+                  ['linear'],
+                  ['get', 'x'],
+                  0,
+                  from,
+                  1,
+                  to,
+                ],
+                {'x': 0.5},
+              )!
+              as Rgba;
+      return [
+        for (final v in [c.r, c.g, c.b]) (v * 255).round(),
+      ];
+    }
+
+    expect(middle('oklab', 'black', 'white'), [99, 99, 99]);
+    expect(middle('oklch', 'black', 'white'), [99, 99, 99]);
+    final grey = middle(
+      'oklab',
+      'oklab(0.7 0.1 0.05)',
+      'oklab(0.7 -0.1 -0.05)',
+    );
+    expect(grey.toSet(), hasLength(1));
+    final red = middle('oklch', 'white', 'red');
+    expect(red[0], greaterThan(red[1] + 40), reason: 'a grey has no hue');
+  });
 }

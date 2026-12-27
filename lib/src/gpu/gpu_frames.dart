@@ -95,7 +95,54 @@ class GpuFrames {
   /// standing buildings are. A flat map's edges are cut at pixel centres,
   /// as MapLibre draws without its `antialias` option, where its fills'
   /// outlines and its lines' faded edges are what smooth them.
-  bool sampled = false;
+  bool get sampled => _sampled;
+  bool _sampled = false;
+
+  /// Runs once [sampled] has not changed for [_settles], where the GPU has no
+  /// tile memory: what frames of the other kind were drawn with is let go
+  /// then, some 130 MB for multisampled ones on a large screen.
+  Timer? _settling;
+  bool _settled = false;
+  static const _settles = Duration(seconds: 3);
+
+  /// Whether what no frame is drawn with now is there.
+  bool get _holdsOther => (_sampled ? _depth : _multisampled) != null;
+
+  /// Draws this frame [sampled] or not. [onSettled] asks for a frame.
+  void sample(
+    GpuDevice device,
+    bool sampled, {
+    required void Function() onSettled,
+  }) {
+    if (sampled != _sampled) {
+      _sampled = sampled;
+      _settling?.cancel();
+      _settled = false;
+      _settling = !_msaa || !_desktop
+          ? null
+          : Timer(_settles, () {
+              if (!_holdsOther) return;
+              _settled = true;
+              onSettled();
+            });
+    }
+    if (!_settled) return;
+    _settled = false;
+    // The textures go too: on Vulkan each keeps the first framebuffer made
+    // for it, and that one its samples and depth.
+    if (_holdsOther) _make(device);
+  }
+
+  static bool get _desktop => switch (defaultTargetPlatform) {
+    TargetPlatform.linux ||
+    TargetPlatform.macOS ||
+    TargetPlatform.windows => true,
+    _ => false,
+  };
+
+  /// Whether the samples of multisampled frames are there.
+  @visibleForTesting
+  bool get holdsSamples => _multisampled != null;
 
   /// Whether the device multisamples at all.
   bool get multisamples => _msaa;
@@ -118,6 +165,10 @@ class GpuFrames {
     }
     this.width = width;
     this.height = height;
+    _make(device);
+  }
+
+  void _make(GpuDevice device) {
     shown.drop();
     final old = _ring;
     _ring = const [];
@@ -325,10 +376,13 @@ class GpuFrames {
 
   void dispose() {
     shown.dispose();
+    _settling?.cancel();
     for (final frame in _ring) {
       frame.dispose();
     }
     _ring = const [];
+    _settling?.cancel();
+    _settling = null;
     _forgetAsked();
     _depth = null;
     _multisampled = null;
