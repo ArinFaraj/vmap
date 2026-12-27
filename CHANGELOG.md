@@ -355,6 +355,8 @@ after this one.
   binding, which a driver may crash on.
 - Fixed: on Vulkan each height tile, picture tile and sprite sheet made Flutter
   wait for the whole GPU while the map drew, which could crash the app.
+- Heights are right on phones whose GPU stores what it draws compressed with a
+  loss. Hills would be dotted with flecks and spikes there.
 - Buildings that come in over a dense city hand the GPU half as much in a pass.
 - Shadows and ground shading come and go with their buildings. On a fast zoom
   into a city they showed first, as a dark patch.
