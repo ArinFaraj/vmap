@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../render/map_renderer.dart';
 import '../style/expr.dart';
@@ -320,7 +320,6 @@ class CityLight {
   bool get hasMaps => _cast != null;
 
   /// Whether what the light map is made with is there.
-  @visibleForTesting
   bool get hasMaking => _top != null;
 
   /// Whether [d]'s buildings or their shadows reach into the far map.
