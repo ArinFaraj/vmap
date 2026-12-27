@@ -18,7 +18,8 @@ import '../terrain/terrain.dart';
 ///
 /// Make one and keep it, in a `State` for example: the map knows a layer by
 /// identity, and a new object each build would load again each time. A layer
-/// belongs to one map at a time. The canvas renderer does not draw it.
+/// belongs to one map at a time. Where the canvas draws the map the layer is
+/// missing, and the map's `onError` is told so.
 abstract class VmapCustomLayer {
   /// A layer drawn below the style's layer [before], and drawn again when
   /// [repaint] tells its listeners.
@@ -39,7 +40,8 @@ abstract class VmapCustomLayer {
 
   /// Makes the layer's pipelines, buffers and textures. The layer is not
   /// drawn until this is done. Called again after [unload] when a browser
-  /// took its WebGL context back, and all that was made in it.
+  /// took its WebGL context back, and all that was made in it, and a few times
+  /// when the layer threw, as a GPU short of memory refuses it what it asks.
   FutureOr<void> load() {}
 
   /// Draws what [draw] samples, into textures of the layer's own, before the
@@ -82,6 +84,7 @@ class VmapCustomFrame {
     required this.groundLight,
     this._terrain,
     this.buildings = true,
+    this._hiding = 1,
   });
 
   final MapView _view;
@@ -103,6 +106,13 @@ class VmapCustomFrame {
   /// Whether the style shows buildings that stand.
   @internal
   final bool buildings;
+
+  /// How opaque a thing is behind them that is [opaque] behind buildings of
+  /// their full height.
+  @internal
+  double behindBuildings(double opaque) =>
+      1 - (1 - opaque.clamp(0.0, 1.0)) * _hiding;
+  final double _hiding;
 
   /// The map's size in logical pixels, and how many of the screen's pixels
   /// each is wide.

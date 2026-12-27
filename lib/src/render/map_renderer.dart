@@ -58,6 +58,7 @@ class RenderFrame {
     this.before,
     this.labelsVisible = true,
     this.standing = 1,
+    this.shown = 1,
     this.custom = const [],
     this.air,
     this.oneImage = false,
@@ -77,12 +78,21 @@ class RenderFrame {
   /// How much of their height the buildings of a style with a look have.
   final double standing;
 
+  /// How much of themselves those buildings show, whatever their height: they
+  /// come in by time once they stand, and leave the same way.
+  final double shown;
+
   /// Whether [layer] is the one the style's look lights and raises.
   bool looksAfter(ExtrusionLayer layer) => sheet.look?.buildings == layer.id;
 
   /// Whether [layer]'s buildings stand at all in this frame.
   bool shows(ExtrusionLayer layer) =>
-      layer.showsAt(styleZoom) && (standing > 0 || !looksAfter(layer));
+      layer.showsAt(styleZoom) && (shown > 0 || !looksAfter(layer));
+
+  /// How much the outlines of flat fills still show where multisampling
+  /// smooths them: they leave as a look's buildings come in over them.
+  double get outlines =>
+      sheet.look == null || view.globe != null ? 0 : 1 - shown;
 
   /// The tiles the frame's own fade in over, or null when none do.
   final TilesBefore? before;
@@ -220,6 +230,10 @@ abstract class MapRenderer {
   /// not be made. Where it can no longer draw, [supports] answers false and
   /// the canvas draws instead.
   void Function(Object error)? onFailure;
+
+  /// Told of a frame the device refused, which is drawn again: the one
+  /// before shows meanwhile.
+  void Function(Object error)? onSetback;
 
   /// Told when it needs a frame drawn that nothing else asks for.
   void Function()? onNeedsFrame;

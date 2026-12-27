@@ -30,6 +30,10 @@ class GpuFrames {
   List<_FrameTarget> _ring = const [];
   int _next = 0;
 
+  /// Whether a frame was begun and not kept, and whether the one kept still
+  /// has its last commands to be sent.
+  bool _begun = false, _unsent = false;
+
   /// The depth and stencil of the images the canvas shows, of the images
   /// a pass reads, and of the pictures an image fades from: on the web a
   /// pass read by another is drawn while that other is still drawing, so
@@ -295,15 +299,18 @@ class GpuFrames {
     required MapPass Function(gpu.RenderPass pass, {required bool before})
     passOn,
     double? mix,
+    double most = double.infinity,
   }) {
     // A frame never laid down, as when painting it threw, still sends the
     // pass it began.
     shown.sendText();
+    _begun = true;
     final frame = _ring[_next]..rewind();
     _next = (_next + 1) % _ring.length;
     return FrameLayers(
       frame,
       mix: mix,
+      most: most,
       passOn: (target, {required before}) {
         final commands = gpu.gpuContext.createCommandBuffer();
         return (
@@ -338,18 +345,15 @@ class GpuFrames {
     final under = FrameShow.upTo(textRun, images.length, layers.splits) - 1;
     final held = under >= 0 ? images[under] : null;
     final last = held ?? images.last;
-    for (final commands in before) {
-      commands.submit();
-    }
+    before.forEach(_send);
     for (final image in images) {
-      for (final commands in image.before) {
-        commands.submit();
-      }
-      if (!identical(image, last)) image.commands.submit();
+      image.before.forEach(_send);
+      if (!identical(image, last)) _send(image.commands);
     }
     void send() {
       over?.call(last.pass);
       submit(last.commands, heap);
+      _unsent = false;
     }
 
     shown.keep(
@@ -359,7 +363,23 @@ class GpuFrames {
       text: held == null ? null : TextPass(held.pass.renderPass, under, send),
       copies: kIsWeb && snapshot,
     );
+    _begun = false;
+    _unsent = true;
     if (held == null) send();
+  }
+
+  /// How many of the next submits fail, as on a GPU out of memory.
+  int debugRefusals = 0;
+
+  void _refuse() {
+    if (debugRefusals == 0) return;
+    debugRefusals--;
+    throw StateError('refused');
+  }
+
+  void _send(gpu.CommandBuffer commands) {
+    _refuse();
+    commands.submit();
   }
 
   /// Hands the GPU [commands], a frame's last, counting the frame in
@@ -368,13 +388,42 @@ class GpuFrames {
   void submit(gpu.CommandBuffer commands, GpuHeap heap) {
     _inFlight++;
     heap.submitted++;
-    gpu.submitCounted(commands, () {
+    try {
+      _refuse();
+      gpu.submitCounted(commands, () {
+        _inFlight--;
+        heap.completed++;
+      });
+    } catch (_) {
       _inFlight--;
-      heap.completed++;
-    });
+      heap.submitted--;
+      rethrow;
+    }
   }
 
+  /// Goes back to the last frame the GPU took, after it refused some of the
+  /// one being drawn, which is drawn again in the same textures.
+  void refused() {
+    _sendText();
+    if (!_begun && !_unsent) return;
+    if (_unsent) shown.undo();
+    _begun = _unsent = false;
+    _next = (_next - 1) % _ring.length;
+  }
+
+  void _sendText() {
+    try {
+      shown.sendText();
+    } catch (_) {
+      // Only ever called once the GPU is asked for no more of this frame.
+    }
+  }
+
+  /// Lets go of what only some frames are drawn with.
+  void trim() => _forgetAsked();
+
   void dispose() {
+    _sendText();
     shown.dispose();
     _settling?.cancel();
     for (final frame in _ring) {
@@ -402,8 +451,22 @@ class _FrameTarget implements FrameTextures {
   final List<FrameTexture> _overlays = [];
   int _nextOverlay = 0, _nextFed = 0, _nextBefore = 0;
 
+  /// Frames in a row that left the last overlay out, and after how many it
+  /// is let go.
+  int _spared = 0;
+  static const _mostSpared = 120;
+
   /// Starts a frame, which takes the textures from the first again.
-  void rewind() => _nextOverlay = _nextFed = _nextBefore = 0;
+  void rewind() {
+    _spared = _nextOverlay < _overlays.length ? _spared + 1 : 0;
+    if (_spared > _mostSpared) {
+      final overlay = _overlays.removeLast();
+      overlay.image?.dispose();
+      gpu.forgetFramebuffers(drop: [overlay.target.texture]);
+      _spared = 0;
+    }
+    _nextOverlay = _nextFed = _nextBefore = 0;
+  }
 
   @override
   PassTarget nextBefore() => _beforeAt(_nextBefore++);

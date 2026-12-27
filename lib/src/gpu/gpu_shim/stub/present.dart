@@ -52,6 +52,9 @@ void overwriteTextureRows(
   required int rows,
 }) => throw UnimplementedError();
 
+/// As the native readyToKeep.
+void readyToKeep(Texture texture) => throw UnimplementedError();
+
 /// Makes sure [pipeline] was built, throwing an [Exception] when it could
 /// not be: here [GpuContext.createRenderPipeline] already did.
 void checkPipeline(RenderPipeline pipeline) {}

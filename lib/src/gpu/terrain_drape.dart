@@ -20,6 +20,7 @@ import 'gpu_device.dart';
 import 'gpu_map_pass.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 import 'pass_target.dart';
+import 'pixel_texture.dart';
 import 'terrain_grid.dart';
 
 /// The map laid over raised ground, as MapLibre draws terrain: each tile's
@@ -315,6 +316,9 @@ class Drape {
     if (_pages.isEmpty || ++_unused < _lingers) return;
     _letGo();
   }
+
+  /// Lets go of the atlas and all in it, to be drawn again.
+  void forget() => _letGo();
 
   void _letGo() {
     final drop = [
@@ -648,9 +652,40 @@ class Drape {
         (s.x.toDouble(), s.y.toDouble(), s.size.toDouble()),
     ];
     var stale = 0;
+    // What the vertices of the slots drawn this frame hand on, in bytes. Past
+    // what a pass should, a slot waits where an ancestor's covers it, or
+    // keeps what it shows.
+    var bytes = 0.0;
+    final costs = <int, double>{};
+    double costOf(CoverTile t) {
+      if (!vectorsInAtlas) return 0;
+      final span = view.worldSize / (1 << t.z);
+      final left = t.x * span - origin.dx, top = t.y * span - origin.dy;
+      var sum = 0.0;
+      for (final d in [...ideal, ...fallback].expand((tiles) => tiles)) {
+        if (!overlaps(d.left, d.top, d.size, d.size, left, top, span)) continue;
+        sum += MapPass.tileBytes(
+          sheet,
+          d,
+          frame.styleZoom,
+          0,
+          sheet.layers.length,
+        );
+      }
+      return sum;
+    }
+
     for (final (i, (t, slot)) in chosen.indexed) {
       var (key, ready, filled, known) = keyOf(t, slot.drawn);
+      final full = redraw.isNotEmpty && bytes >= _device.passBytes;
       if (slot.key == null) {
+        if (full) {
+          if (_ancestorRead(t, filled) case final read?) {
+            _reads[i] = read;
+            sending = true;
+            continue;
+          }
+        }
         if (!ready) {
           if (_ancestorRead(t, filled) case final read?) {
             _reads[i] = read;
@@ -670,10 +705,12 @@ class Drape {
       } else if (slot.key == key) {
         continue;
       } else if (known <= slot.filled + 0.01) {
-        if (!ready || stale >= _staleBudget) continue;
+        if (full) sending = true;
+        if (!ready || full || stale >= _staleBudget) continue;
         stale++;
       }
       redraw.add(i);
+      bytes += costs[i] = costOf(t);
       slot
         ..key = key
         ..drawn = _frame
@@ -837,57 +874,79 @@ class Drape {
     if (sheet.layerOpacity.isEmpty) _layerPage = null;
     for (final (number, target) in _pages.indexed) {
       if (target == null) continue;
-      inPage = [
+      final slots = [
         for (final i in redraw)
           if (_slots[i].$2 ~/ _pageHeight == number) i,
       ];
-      if (inPage.isEmpty) continue;
-      var pass = begin(target);
-      for (final (index, (apart, opacity, runs)) in groups.indexed) {
-        if (apart != null) {
-          final above = _layerPage ??= PassTarget(
-            _texture(),
-            depth: _stencilOf(),
-          );
-          final alone = begin(above);
-          inSlots(alone, (i, clip, left, top, span) {
-            layersIn(alone, [apart], i, clip, left, top, span);
-          });
-          pass = begin(target);
-          final into = pass;
-          inSlots(into, (i, clip, left, top, span) {
-            _lay(into, i, clip, left, top, span, opacity);
+      for (final part in _within(_device.passBytes, slots, costs)) {
+        inPage = part;
+        var pass = begin(target);
+        for (final (index, (apart, opacity, runs)) in groups.indexed) {
+          if (apart != null) {
+            final above = _layerPage ??= PassTarget(
+              _texture(),
+              depth: _stencilOf(),
+            );
+            final alone = begin(above);
+            inSlots(alone, (i, clip, left, top, span) {
+              layersIn(alone, [apart], i, clip, left, top, span);
+            });
+            pass = begin(target);
+            final into = pass;
+            inSlots(into, (i, clip, left, top, span) {
+              _lay(into, i, clip, left, top, span, opacity);
+            });
+          }
+          if (index > 0 && runs.isEmpty) continue;
+          final p = pass;
+          inSlots(p, (i, clip, left, top, span) {
+            if (index == 0) _clearSlot(p, clip, span, left, top);
+            layersIn(p, runs, i, clip, left, top, span);
           });
         }
-        if (index > 0 && runs.isEmpty) continue;
-        final p = pass;
-        inSlots(p, (i, clip, left, top, span) {
-          if (index == 0) _clearSlot(p, clip, span, left, top);
-          layersIn(p, runs, i, clip, left, top, span);
+        if (laid.isEmpty) continue;
+        inSlots(pass, (i, clip, left, top, span) {
+          pass
+            ..clearBindings()
+            ..setCullMode(gpu.CullMode.none)
+            ..setDepthWriteEnable(false)
+            ..setDepthCompareOperation(gpu.CompareFunction.always)
+            ..setStencilConfig(gpu.StencilConfig())
+            ..setColorBlendEnable(true)
+            ..setColorBlendEquation(overBlend);
+          for (final layer in laid) {
+            layer.drawOnGround(
+              pass,
+              view,
+              origin,
+              clip,
+              groundOf(_tiles[i]),
+              span / _slots[i].$3,
+            );
+          }
         });
       }
-      if (laid.isEmpty) continue;
-      inSlots(pass, (i, clip, left, top, span) {
-        pass
-          ..clearBindings()
-          ..setCullMode(gpu.CullMode.none)
-          ..setDepthWriteEnable(false)
-          ..setDepthCompareOperation(gpu.CompareFunction.always)
-          ..setStencilConfig(gpu.StencilConfig())
-          ..setColorBlendEnable(true)
-          ..setColorBlendEquation(overBlend);
-        for (final layer in laid) {
-          layer.drawOnGround(
-            pass,
-            view,
-            origin,
-            clip,
-            groundOf(_tiles[i]),
-            span / _slots[i].$3,
-          );
-        }
-      });
     }
+  }
+
+  /// [slots] in turn, as many together as [costs] at most [most] bytes.
+  static List<List<int>> _within(
+    int most,
+    List<int> slots,
+    Map<int, double> costs,
+  ) {
+    final parts = <List<int>>[];
+    var bytes = 0.0;
+    for (final i in slots) {
+      final cost = costs[i]!;
+      if (parts.isEmpty || bytes + cost > most) {
+        parts.add([]);
+        bytes = 0;
+      }
+      parts.last.add(i);
+      bytes += cost;
+    }
+    return parts;
   }
 
   /// Clears the slot the pass is scissored to, colour and stencil: the
@@ -1123,12 +1182,7 @@ class Drape {
         final at = ((y0 + y) * sheetWidth + x0) * 4;
         cut.setRange(y * w * 4, (y + 1) * w * 4, from, at);
       }
-      return gpu.gpuContext.createTexture(
-        gpu.StorageMode.hostVisible,
-        w,
-        h,
-        format: gpu.PixelFormat.r8g8b8a8UNormInt,
-      )..overwrite(ByteData.sublistView(cut));
+      return pixelTexture(w, h, ByteData.sublistView(cut));
     });
   }
 
@@ -1202,12 +1256,7 @@ class Drape {
         ..setUint8(1, byte(color.g))
         ..setUint8(2, byte(color.b))
         ..setUint8(3, (a * 255).round());
-      return gpu.gpuContext.createTexture(
-        gpu.StorageMode.hostVisible,
-        1,
-        1,
-        format: gpu.PixelFormat.r8g8b8a8UNormInt,
-      )..overwrite(pixel);
+      return pixelTexture(1, 1, pixel);
     }();
     _bindFlatGround(pass);
     _device.blocks.times(clip, span / tileExtent, 0, left, top, 0);
@@ -1259,12 +1308,7 @@ class Drape {
     final image = piece.image;
     _pictures[image] = (
       piece.filter,
-      gpu.gpuContext.createTexture(
-        gpu.StorageMode.hostVisible,
-        image.width,
-        image.height,
-        format: gpu.PixelFormat.r8g8b8a8UNormInt,
-      )..overwrite(pixels),
+      pixelTexture(image.width, image.height, pixels),
       image.width,
       image.height,
     );
@@ -1305,6 +1349,7 @@ class Drape {
       if (pixels != null) _keep(piece, pixels);
     } catch (e) {
       _device.fail(e);
+      await Future<void>.delayed(const Duration(seconds: 1));
     } finally {
       filtered?.dispose();
       _inFlight[image] = false;

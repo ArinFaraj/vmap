@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide Retry;
 import 'package:latlong2/latlong.dart';
 import 'package:vector_math/vector_math_64.dart';
 import 'package:vmap/src/camera/mercator.dart';
@@ -13,6 +13,7 @@ import 'package:vmap/src/camera/view.dart';
 import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
 import 'package:vmap/src/gpu/gpu_shim/gpu.dart' as gpu;
+import 'package:vmap/src/gpu/pixel_texture.dart' show Retry;
 import 'package:vmap/src/render/custom_layer.dart';
 import 'package:vmap/src/render/map_renderer.dart';
 import 'package:vmap/src/stats.dart';
@@ -44,12 +45,14 @@ class _Pane extends VmapCustomLayer {
     super.repaint,
     this.loaded,
     this.fails = false,
+    this.refusals = 0,
     this.clings = false,
   });
 
   final LatLng at;
   final Future<void>? loaded;
   final bool fails, clings;
+  int refusals;
   int loads = 0, unloads = 0, draws = 0, samples = 0;
   ui.Offset middle = ui.Offset.zero;
   List<Vector3> lights = const [];
@@ -96,6 +99,10 @@ class _Pane extends VmapCustomLayer {
     samples = frame.sampleCount;
     lights = [frame.sunLight, frame.skyLight, frame.groundLight];
     if (fails) throw StateError('a layer of the app');
+    if (refusals > 0) {
+      refusals--;
+      throw StateError('refused');
+    }
     final upright = frame.matrixAt(at)!
       ..multiply(Matrix4(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1));
     final p = upright.transform(Vector4(0, 10, 0, 1));
@@ -365,6 +372,31 @@ void main() {
       expect(bad.unloads, 1);
     },
   );
+
+  test('a layer the GPU refused something comes back', skip: gpuSkip, () async {
+    await _Map.setUp();
+    final first = Retry.first;
+    Retry.first = const Duration(milliseconds: 20);
+    addTearDown(() => Retry.first = first);
+    final map = _Map(_sheet(_fields));
+    addTearDown(map.map.dispose);
+    final errors = <Object>[];
+    var asked = 0;
+    map.map
+      ..onFailure = errors.add
+      ..onNeedsFrame = () => asked++;
+    final pane = _Pane(_place(2050, 2100), refusals: 2);
+    await map.paint([pane]);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(asked, greaterThan(0));
+    while (pane.refusals > 0 || pane.loads < 3) {
+      await map.paint([pane]);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(_at(await map.paint([pane]), pane.middle), 0);
+    expect(errors, hasLength(1));
+    expect([pane.loads, pane.unloads], [3, 2]);
+  });
 
   test('a layer that says it moved asks for a frame', skip: gpuSkip, () async {
     await _Map.setUp();

@@ -131,12 +131,25 @@ Future<(Uint8List, int, int)> _pixels(
       );
     },
   );
-  final image = (await codec.getNextFrame()).image;
+  final decoded = (await codec.getNextFrame()).image;
   codec.dispose();
+  final width = decoded.width, height = decoded.height;
+  // Impeller stops the GPU to read a decoded image, but not one it drew.
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawImage(
+    decoded,
+    ui.Offset.zero,
+    ui.Paint()
+      ..blendMode = ui.BlendMode.src
+      ..isAntiAlias = false,
+  );
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(width, height);
+  picture.dispose();
+  decoded.dispose();
   final bytes = await image.toByteData(
     format: ui.ImageByteFormat.rawStraightRgba,
   );
-  final width = image.width, height = image.height;
   image.dispose();
   return (Uint8List.sublistView(bytes!), width, height);
 }

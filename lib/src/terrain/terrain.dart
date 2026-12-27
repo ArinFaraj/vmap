@@ -49,7 +49,16 @@ class Terrain {
       Terrain(heights, exaggeration, maxZoom, centre, shallower: shallower);
 
   /// The ground's height in metres, exaggerated, above [centre], at [wx],
-  /// [wy] in fractions of the world.
-  double at(double wx, double wy, int zoom) =>
-      heights.heightAt(wx, wy, zoomFor(zoom)) * exaggeration - centre;
+  /// [wy] in fractions of the world. Ground whose heights are on their way is
+  /// level with [centre].
+  double at(double wx, double wy, int zoom) {
+    final z = zoomFor(zoom);
+    final height = heights.heightAt(wx, wy, z);
+    if (height == 0 &&
+        heights.locate(wx, wy, z) == null &&
+        heights.awaitsAt(wx, wy, z)) {
+      return 0;
+    }
+    return height * exaggeration - centre;
+  }
 }

@@ -12,7 +12,6 @@ import '../style/style_model.dart';
 import '../terrain/terrain.dart' show perMetreAt;
 import '../tiles/built_tile.dart' show tileExtent;
 import '../tiles/tiles.dart';
-import 'gpu_buffers.dart' show BuildingGpu;
 import 'gpu_device.dart';
 import 'gpu_pipelines.dart';
 import 'gpu_shim/gpu.dart' as gpu;
@@ -150,25 +149,18 @@ class CityLight {
     const plain = gpu.PixelFormat.r8g8b8a8UNormInt;
     final commands = gpu.gpuContext.createCommandBuffer();
     buffers.add(commands);
-    final nothing = gpu.BufferView(
-      gpu.gpuContext.createDeviceBufferWithCopy(
-        ByteData(3 * BuildingGpu.stride),
-      ),
-      offsetInBytes: 0,
-      lengthInBytes: 3 * BuildingGpu.stride,
-    );
     switch (_warmed++) {
       case 0:
         _castPass(p, target(_heights).begin(commands))
-          ..bindVertexBuffer(nothing)
+          ..bindVertexBuffer(p.nothing)
           ..bindUniform(p.castInfo, host.emplace(_infoBytes))
           ..draw(3);
       case 1:
         _softPass(
             p,
             PassTarget(target(plain).texture).begin(commands),
-            target(_heights).texture,
-            target(_heights).texture,
+            device.sprites.blank,
+            device.sprites.blank,
           )
           ..bindUniform(p.softenInfo, host.emplace(_infoBytes))
           ..draw(3);
@@ -188,7 +180,7 @@ class CityLight {
               ..setDepthWriteEnable(true)
               ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
               ..setStencilConfig(gpu.StencilConfig())
-              ..bindVertexBuffer(nothing)
+              ..bindVertexBuffer(p.nothing)
               ..bindUniform(
                 p.cityFrame,
                 host.emplace(
@@ -221,7 +213,7 @@ class CityLight {
     final span = 1000 / _world;
     final half =
         math.pow(2, (math.log(span) / math.ln2 * 2).ceil() / 2) as double;
-    double snap(double v, [double step = 0.25]) =>
+    double snap(double v, [double step = 0.5]) =>
         (v / step / half).roundToDouble() * step * half;
     final turn = view.bearing * math.pi / 180;
     final ahead = math.sin(view.pitch * math.pi / 180);

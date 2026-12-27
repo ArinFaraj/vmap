@@ -9,6 +9,7 @@ import '../render/custom_layer.dart';
 import '../render/map_renderer.dart';
 import '../render/pattern_growth.dart';
 import '../style/expr.dart';
+import '../style/look.dart';
 import '../style/style_model.dart';
 import '../tiles/built_tile.dart';
 import '../tiles/gpu_geometry.dart';
@@ -102,6 +103,60 @@ class MapPass {
 
   /// The source whose tiles' numbers are in the stencil, or -1.
   int _marked = -1;
+
+  /// About what the vertices drawn so far hand on, in bytes.
+  double bytes = 0;
+
+  /// About what drawing layers [from] to [to] of [source] would add to
+  /// [bytes].
+  double bytesOf(int source, int from, int to) {
+    if (source < 0 || source >= _ideal.length) return 0;
+    var sum = 0.0;
+    for (final d in _ideal[source]) {
+      sum += tileBytes(_sheet, d, _styleZoom, from, to);
+    }
+    for (final d in _fallback[source]) {
+      sum += tileBytes(_sheet, d, _styleZoom, from, to);
+    }
+    return sum;
+  }
+
+  /// About what the vertices of layers [from] to [to] of [d] hand on.
+  static double tileBytes(
+    StyleSheet sheet,
+    TileDraw d,
+    double styleZoom,
+    int from,
+    int to,
+  ) {
+    final stream = switch (d.tile.rendererData) {
+      final TileGpu data when data.groundReady => data.stream,
+      _ => null,
+    };
+    if (stream == null) return 0;
+    final layerFirst = stream.layerFirst;
+    var indices = layerFirst[to] - layerFirst[from];
+    for (final layer in stream.heavyLayers) {
+      if (layer < from || layer >= to) continue;
+      if (sheet.layers[layer].showsAt(d.gate(styleZoom))) continue;
+      indices -= layerFirst[layer + 1] - layerFirst[layer];
+    }
+    return indices * stream.verticesPerIndex * GpuDevice.flatVertexBytes;
+  }
+
+  /// About what drawing [layer]'s buildings once would add to [bytes].
+  double bytesOfBuildings(ExtrusionLayer layer) {
+    var vertices = 0;
+    for (final sources in [_ideal, _fallback, ?_far]) {
+      for (final d in sources.expand((tiles) => tiles)) {
+        if (!_stands(layer, d)) continue;
+        for (final e in d.tile.extrusions) {
+          if (e.bucket == layer.bucket) vertices += e.vertexCount;
+        }
+      }
+    }
+    return vertices * GpuDevice.buildingVertexBytes.toDouble();
+  }
 
   /// Draws add up, as a heatmap's density does.
   bool adding = false;
@@ -503,11 +558,12 @@ class MapPass {
         rampRows: _device.ramps.rowCount,
         edges: outline
             ? FillEdges.lines
-            : sampled
+            : _outlines == 0
             ? FillEdges.none
             : standing == false
             ? FillEdges.quadsInPart
             : FillEdges.quads,
+        outlines: _outlines,
       ),
     );
   }
@@ -631,12 +687,12 @@ class MapPass {
       final end = stream.layerFirst[layer + 1];
       if (!_shows(d, layer)) {
         // A layer with so many edges costs more than the draw it splits.
-        _drawRange(d, data, stream, scale, done, stream.layerFirst[layer]);
+        _drawShown(d, data, stream, scale, done, stream.layerFirst[layer]);
         done = math.max(done, end);
         continue;
       }
       if (!_outlinesAsLines) continue;
-      _drawRange(d, data, stream, scale, done, end);
+      _drawShown(d, data, stream, scale, done, end);
       done = math.max(done, end);
       _bindSegment(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
       if (!_outlining) {
@@ -653,14 +709,17 @@ class MapPass {
         outlines[o + 3],
       );
     }
-    _drawRange(d, data, stream, scale, done, to);
+    _drawShown(d, data, stream, scale, done, to);
     if (_outlining) renderPass.setPrimitiveType(gpu.PrimitiveType.triangle);
   }
 
   /// Whether fills of many edges have their outlines drawn as lines. Those are
   /// faded by where they land on the screen, which a tile of raised ground's
   /// texture is not.
-  bool get _outlinesAsLines => !sampled && standing != false;
+  bool get _outlinesAsLines => _outlines > 0 && standing != false;
+
+  /// How much fills' outlines show.
+  late final double _outlines = sampled ? _frame.outlines : 1;
 
   /// Whether the pass is set to draw the tile's outlines.
   bool _outlining = false;
@@ -680,6 +739,28 @@ class MapPass {
       _device.pipelines.flatSlots,
       _slotsOf(d, data, s, scale),
     );
+  }
+
+  /// Draws the indices [from] to [to] of [stream] but for those of large
+  /// layers that do not show at the frame's zoom.
+  void _drawShown(
+    TileDraw d,
+    TileGpu data,
+    GpuStream stream,
+    double scale,
+    int from,
+    int to,
+  ) {
+    var at = from;
+    for (final layer in stream.heavyLayers) {
+      final first = stream.layerFirst[layer],
+          end = stream.layerFirst[layer + 1];
+      if (first >= to) break;
+      if (end <= at || _shows(d, layer)) continue;
+      _drawRange(d, data, stream, scale, at, math.min(first, to));
+      at = end;
+    }
+    _drawRange(d, data, stream, scale, at, to);
   }
 
   /// Draws the indices [from] to [to] of [stream], each segment's with its
@@ -708,6 +789,7 @@ class MapPass {
       _bindSegment(d, data, s, scale);
       final index = segments[s + 3] + first - segments[s];
       _drawIndices(stream, data, data.indexOffset, index, count);
+      bytes += count * stream.verticesPerIndex * GpuDevice.flatVertexBytes;
     }
   }
 
@@ -772,10 +854,16 @@ class MapPass {
   /// after the flat layers. Below 1 they are drawn as
   /// MapLibre draws them, in this pass: their depth alone first, then their
   /// colour where it is the nearest, each pixel once, so the walls behind
-  /// do not show through those in front.
-  void drawBuildings(ExtrusionLayer layer, {double opacity = 1}) {
+  /// do not show through those in front. With [whole] none of them shows only
+  /// in part, so that they are drawn once.
+  void drawBuildings(
+    ExtrusionLayer layer, {
+    double opacity = 1,
+    bool whole = false,
+  }) {
     if (opacity <= 0) return;
-    if (opacity >= 1 && (!layer.nearestOnly || _cityOf(layer) != null)) {
+    _whole = whole;
+    if (!drawsTwice(layer, opacity, whole: whole)) {
       _drawBuildings(layer, _Walls.whole, 1);
     } else {
       _drawBuildings(layer, _Walls.depth, 1);
@@ -783,6 +871,35 @@ class MapPass {
       _clearStencil();
     }
     renderPass.setCullMode(gpu.CullMode.none);
+  }
+
+  bool _whole = false;
+
+  /// Whether [drawBuildings] draws [layer]'s twice.
+  bool drawsTwice(
+    ExtrusionLayer layer,
+    double opacity, {
+    required bool whole,
+  }) =>
+      opacity < 1 ||
+      (!whole && _comesIn(layer)) ||
+      (layer.nearestOnly && _cityOf(layer) == null);
+
+  /// How much of themselves the buildings of [layer] in [d] show.
+  double _seen(ExtrusionLayer layer, TileDraw d) =>
+      !_whole && _frame.looksAfter(layer)
+      ? MapLook.seen(1 - d.sunk) * _frame.shown
+      : 1;
+
+  /// Whether some of [layer]'s buildings show only in part.
+  bool _comesIn(ExtrusionLayer layer) {
+    if (!_frame.looksAfter(layer)) return false;
+    if (_frame.shown < 1) return true;
+    bool part(List<TileDraw> tiles) =>
+        tiles.any((d) => _stands(layer, d) && MapLook.seen(1 - d.sunk) < 1);
+    return _ideal.any(part) ||
+        _fallback.any(part) ||
+        (_far?.any(part) ?? false);
   }
 
   /// Whether a tile in view shows [layer]'s buildings.
@@ -809,7 +926,7 @@ class MapPass {
   /// Whether [d] has buildings of [layer] to stand, at the zoom its layers
   /// are shown by.
   bool _stands(ExtrusionLayer layer, TileDraw d) =>
-      (_frame.standing > 0 || !_frame.looksAfter(layer)) &&
+      (_frame.shown > 0 || !_frame.looksAfter(layer)) &&
       d.tile.extrusions.isNotEmpty &&
       layer.showsAt(d.gate(_styleZoom));
 
@@ -1020,7 +1137,14 @@ class MapPass {
       }
       final unit = d.size / tileExtent;
       final blocks = _device.blocks
-        ..times(_clip, unit, perMetre, d.left + mx, d.top + my, opacity)
+        ..times(
+          _clip,
+          unit,
+          perMetre,
+          d.left + mx,
+          d.top + my,
+          opacity * _seen(layer, d),
+        )
         ..buildingTile(
           view.globe,
           d.tile.id,
@@ -1059,6 +1183,7 @@ class MapPass {
           );
         }
         b.draw(renderPass, data);
+        bytes += b.vertexCount * GpuDevice.buildingVertexBytes;
       }
     }
   }
