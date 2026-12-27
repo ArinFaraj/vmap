@@ -509,12 +509,13 @@ ranges cannot shape, such as the Kurdish letters ڵ and ێ.
 `VmapRenderOptions(glyphs: VmapGlyphs.fonts)` draws every label from fonts.
 
 vmap ships Vazirmatn and Noto Sans Syriac Eastern (300 KB together), so
-Arabic script and Syriac work with no setup. Text drawn from fonts goes
-through vmap's own OpenType shaper, written in Dart and tested against
-HarfBuzz glyph for glyph: joining forms, ligatures, kerning, mark placement,
-variable weights, and right-to-left text in the Unicode bidirectional
-order. Fonts need TrueType outlines (`.ttf`). Indic and Southeast Asian
-scripts, which need their letters reordered, are planned.
+Arabic script and Syriac work with no setup. They are loaded once a name needs
+them, so a page whose names the style's glyphs can write never downloads them.
+Text drawn from fonts goes through vmap's own OpenType shaper, written in Dart
+and tested against HarfBuzz glyph for glyph: joining forms, ligatures, kerning,
+mark placement, variable weights, and right-to-left text in the Unicode
+bidirectional order. Fonts need TrueType outlines (`.ttf`). Indic and Southeast
+Asian scripts, which need their letters reordered, are planned.
 
 `labels: VmapLabelOptions(...)` hides every label, keeps road names off
 bends, or lets the labels of different sources overlap. Labels grow with the

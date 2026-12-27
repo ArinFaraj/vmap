@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -85,4 +86,61 @@ void main() {
     )!;
     expect(long.textHeight / short.textHeight, closeTo(2, 0.01));
   });
+
+  test('vmap\'s own fonts are asked for by the first name the style\'s glyphs '
+      'cannot write', () async {
+    final landed = Completer<void>();
+    var asked = 0, done = 0;
+    final glyphs = LabelGlyphs()..useFonts(GlyphFonts(const []));
+    glyphs
+      ..useRanges(
+        'https://example.org/{fontstack}/{range}.pbf',
+        const VmapNetworkOptions(),
+        () {},
+        fetch: (_) async => null,
+      )
+      ..leaveFonts(() async {
+        asked++;
+        await landed.future;
+        glyphs.pages!.addFont(
+          File('assets/fonts/Vazirmatn-Variable.ttf').readAsBytesSync(),
+          'Vazirmatn',
+        );
+      }, () => done++);
+    final sprites = LabelSprites(
+      VmapLabelWork(),
+      LabelStyle(const VmapTextStyle(), LabelView()),
+      glyphs,
+    );
+    const stack = ['Nowhere Sans'];
+    sprites.ask('Zürich', stack);
+    expect((asked, glyphs.fontsPending), (0, false));
+
+    sprites.ask('هەولێر', stack);
+    expect((asked, glyphs.fontsPending), (1, true));
+    final look = _look('هەولێر', stack);
+    expect(sprites.draw('erbil', look, dpr: 1, pass: 1), isNull);
+
+    landed.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect((asked, done, glyphs.fontsPending), (1, 1, false));
+    expect(sprites.draw('erbil', look, dpr: 1, pass: 1), isA<GlyphSprite>());
+  });
+
+  test(
+    'a name is still written when vmap\'s own fonts cannot be loaded',
+    () async {
+      final glyphs = LabelGlyphs()..useFonts(GlyphFonts(const []));
+      glyphs.leaveFonts(() async {}, () {});
+      final sprites = LabelSprites(
+        VmapLabelWork(),
+        LabelStyle(const VmapTextStyle(), LabelView()),
+        glyphs,
+      );
+      final look = _look('هەولێر', const []);
+      expect(sprites.draw('erbil', look, dpr: 1, pass: 1), isNull);
+      await Future<void>.delayed(Duration.zero);
+      expect(sprites.draw('erbil', look, dpr: 1, pass: 1), isA<ImageSprite>());
+    },
+  );
 }
