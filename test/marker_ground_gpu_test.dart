@@ -85,17 +85,24 @@ void main() {
       );
       addTearDown(controller.dispose);
       final shot = GlobalKey();
-      for (final place in const [
-        LatLng(45.985, 7.70),
-        LatLng(45.95, 7.62),
-        LatLng(46.01, 7.66),
+      for (final (projection, zoom, place) in const [
+        ('mercator', 11.0, LatLng(45.985, 7.70)),
+        ('mercator', 11.0, LatLng(45.95, 7.62)),
+        ('mercator', 11.0, LatLng(46.01, 7.66)),
+        ('vertical-perspective', 11.0, LatLng(45.985, 7.70)),
+        ('vertical-perspective', 11.0, LatLng(45.95, 7.62)),
+        ('vertical-perspective', 9.0, LatLng(46.05, 7.66)),
+        ('vertical-perspective', 5.0, LatLng(47.05, 8.66)),
+        ('globe', 11.5, LatLng(45.985, 7.70)),
       ]) {
+        controller.camera = controller.camera.copyWith(zoom: zoom);
         final engine = VmapEngine(
           style: VmapStyle.json(
-            const {
+            {
               'version': 8,
-              'sources': <String, Object?>{},
-              'layers': [
+              'projection': {'type': projection},
+              'sources': const <String, Object?>{},
+              'layers': const [
                 {
                   'id': 'land',
                   'type': 'background',
@@ -177,7 +184,11 @@ void main() {
         expect(controller.engine!.drawingWith, VmapRenderer.gpu);
         expect(label, isNotNull);
         final flat = controller.camera;
-        expect((marker - label!).distance, lessThan(1), reason: '$place $flat');
+        expect(
+          (marker - label!).distance,
+          lessThan(1),
+          reason: '$projection $place $flat',
+        );
         final read = controller.toLatLng(marker)!;
         expect(read.latitude, closeTo(place.latitude, 2e-4));
         expect(read.longitude, closeTo(place.longitude, 2e-4));
