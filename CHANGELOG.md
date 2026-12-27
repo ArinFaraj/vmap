@@ -224,7 +224,7 @@ after this one.
   its 326.
   Without a GPU, over seven views in Chrome, it took 1.0 to 1.8 times as long as
   MapLibre GL JS's, down from 1.8 to 3.1.
-- Hill shading comes 0.6 to 0.8 seconds sooner in Chrome: a tile of heights is
+- Hill shading comes 0.7 to 0.9 seconds sooner in Chrome: a tile of heights is
   shaded once, where it was shaded again for every tile that came beside it.
 - Letters of vmap's own fonts, such as Arabic, are drawn in the workers that
   build tiles instead of one more, which starts them sooner. Erbil's first full
