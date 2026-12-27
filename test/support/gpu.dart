@@ -90,7 +90,7 @@ class SquareGlyphs implements PbfGlyphs {
     for (var y = b; y < b + ink; y++) {
       field.fillRange(y * w + b, y * w + b + ink, 255);
     }
-    _glyph = PbfGlyph(0x6C, field, ink, ink, 0, ink, ink);
+    _glyph = PbfGlyph(0x6C, field, ink, ink, 0, ink, ink.toDouble());
   }
 
   late final PbfGlyph _glyph;

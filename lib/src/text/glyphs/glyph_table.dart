@@ -4,6 +4,8 @@
 class GlyphTable<T extends Object> {
   final List<List<List<T?>?>?> _faces = [];
 
+  void clear() => _faces.clear();
+
   T? at(int face, int codePoint) {
     if (face < 0 || face >= _faces.length || codePoint < 0) return null;
     final pages = _faces[face];

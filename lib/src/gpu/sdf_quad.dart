@@ -13,8 +13,9 @@ abstract final class SdfWords {
   static const reach = 2047.0;
 
   /// Writes a glyph whose quad starts at texel [tx], [ty] of the atlas and
-  /// spans [tw] by [th] of them, its corner [x], [y] glyph pixels from its
-  /// label's middle, turned [angle] radians. False when it cannot be packed.
+  /// spans [tw] by [th] glyph pixels, its corner [x], [y] glyph pixels from its
+  /// label's middle, turned [angle] radians, of a [fine] glyph with two
+  /// texels to a pixel each way. False when it cannot be packed.
   static bool pack(
     Float32List out,
     int o,
@@ -24,14 +25,15 @@ abstract final class SdfWords {
     int th,
     double x,
     double y,
-    double angle,
-  ) {
+    double angle, {
+    bool fine = false,
+  }) {
     if (tw > 255 || th > 255 || !(x.abs() < reach) || !(y.abs() < reach)) {
       return false;
     }
     final turn = (angle * (16384 / (2 * math.pi))).round() & 16383;
     out
-      ..[o] = (tx + ty * 4096).toDouble()
+      ..[o] = (tx + (fine ? 2048 : 0) + ty * 4096).toDouble()
       ..[o + 1] = (tw + th * 256).toDouble()
       ..[o + 2] = ((x * 32).round() + 65536 + (turn >> 7) * 131072).toDouble()
       ..[o + 3] = ((y * 32).round() + 65536 + (turn & 127) * 131072).toDouble();
