@@ -15,7 +15,7 @@ List<List<double>> cornersOf(ModelMesh mesh, [int from = 0, int count = 3]) => [
   for (final i in mesh.indices as Uint16List)
     [
       for (var k = 0; k < count; k++)
-        (mesh.vertices[i * ModelMesh.floats + from + k] * 1000).round() / 1000,
+        (mesh.vertices[i * mesh.floats + from + k] * 1000).round() / 1000,
     ],
 ];
 
@@ -240,6 +240,173 @@ void main() {
       [1, 0, 7],
       [0, 1, 6],
     ]);
+  });
+
+  test('a mesh stands as often as its node says', () async {
+    final bytes = floats([...triangle, 0, 0, 0, 0, 0, 4]);
+    final file = meshFile(
+      nodes: [
+        {
+          'mesh': 0,
+          'translation': [1, 0, 0],
+          'extensions': {
+            'EXT_mesh_gpu_instancing': {
+              'attributes': {'TRANSLATION': 1},
+            },
+          },
+        },
+      ],
+      more: {
+        'extensionsRequired': ['EXT_mesh_gpu_instancing'],
+      },
+    );
+    file['buffers'] = (gltf(const {}, bytes: bytes))['buffers'];
+    (file['bufferViews']! as List).add({
+      'buffer': 0,
+      'byteOffset': 36,
+      'byteLength': 24,
+    });
+    (file['accessors']! as List).add({
+      'bufferView': 1,
+      'componentType': 5126,
+      'count': 2,
+      'type': 'VEC3',
+    });
+    final mesh = (await read(file)).meshes.single;
+    expect(mesh.indexCount, 6);
+    expect(cornersOf(mesh)[0], [1, 0, 0]);
+    expect(cornersOf(mesh)[3], [1, 0, 4]);
+  });
+
+  test('a hidden node hides what hangs on it', () async {
+    final model = await read(
+      meshFile(
+        nodes: [
+          {'mesh': 0},
+          {
+            'children': [2],
+            'extensions': {
+              'KHR_node_visibility': {'visible': false},
+            },
+          },
+          {'mesh': 0},
+        ],
+      ),
+    );
+    expect(model.meshes.single.indexCount, 3);
+  });
+
+  test('a morph target is mixed in as the file has it', () async {
+    final file = meshFile(
+      primitive: {
+        'targets': [
+          {'POSITION': 0},
+          {'POSITION': 0},
+        ],
+      },
+    );
+    file['meshes'] = [
+      {
+        ...(file['meshes']! as List).first as Map<String, Object?>,
+        'weights': [0.5, 0],
+      },
+    ];
+    expect(cornersOf((await read(file)).meshes.single), [
+      [0, 0, 0],
+      [1.5, 0, 0],
+      [0, 1.5, 0],
+    ]);
+  });
+
+  Future<Model> worn(Map<String, Object?> material) => read(
+    meshFile(
+      primitive: {'material': 0},
+      more: {
+        'materials': [material],
+        'textures': [
+          for (var i = 0; i < 3; i++) {'source': i},
+        ],
+        'images': [
+          for (var i = 0; i < 3; i++)
+            {
+              'uri': 'data:image/png;base64,${base64Encode([i])}',
+            },
+        ],
+      },
+    ),
+  );
+
+  test('occlusion of its own is laid into the surface texture', () async {
+    final model = await worn({
+      'pbrMetallicRoughness': {
+        'baseColorTexture': {'index': 0},
+        'metallicRoughnessTexture': {'index': 1},
+      },
+      'occlusionTexture': {'index': 2, 'strength': 0.5},
+    });
+    final material = model.meshes.single.material;
+    expect(material.occlusion, 0.5);
+    final picture = model.pictures[material.surfaceMap!.image];
+    expect(picture.file, [1]);
+    expect(picture.shade, [2]);
+    expect(model.leftOut, isEmpty);
+  });
+
+  test('a normal map keeps a placing of its own', () async {
+    final material = (await worn({
+      'pbrMetallicRoughness': {
+        'baseColorTexture': {
+          'index': 0,
+          'extensions': {
+            'KHR_texture_transform': {
+              'scale': [2, 2],
+              'offset': [1, 0],
+            },
+          },
+        },
+      },
+      'normalTexture': {
+        'index': 1,
+        'scale': 0.7,
+        'extensions': {
+          'KHR_texture_transform': {
+            'scale': [6, 4],
+          },
+        },
+      },
+    })).meshes.single.material;
+    expect(material.bumps, 0.7);
+    expect(material.bumpPlace, [3, 0, -3, 0, 2, 0]);
+  });
+
+  test('what is left out is told', () async {
+    final model = await worn({
+      'pbrMetallicRoughness': {
+        'baseColorTexture': {'index': 0},
+      },
+      'emissiveFactor': [1, 1, 1],
+      'emissiveTexture': {'index': 1, 'texCoord': 1},
+      'extensions': {'KHR_materials_sheen': <String, Object?>{}},
+    });
+    final material = model.meshes.single.material;
+    expect(material.emissiveMap, isNull);
+    expect(material.emissive, [0, 0, 0]);
+    expect(model.leftOut, [
+      'KHR_materials_sheen',
+      'an emissive texture placed otherwise than the first',
+    ]);
+  });
+
+  test('glass lets light through, less where it is rough', () async {
+    Future<ModelMaterial> glass(double roughness) async => (await worn({
+      'pbrMetallicRoughness': {'roughnessFactor': roughness},
+      'extensions': {
+        'KHR_materials_transmission': {'transmissionFactor': 1},
+      },
+    })).meshes.single.material;
+    expect((await glass(0)).through, 1);
+    expect((await glass(1)).through, 0.5);
+    expect((await glass(0)).blended, isTrue);
   });
 
   test('a file beside it is asked for by its name', () async {
