@@ -1,3 +1,5 @@
+#include "sphere.glsl"
+
 // What the shaders of routes and moving things share: a frame's view, and
 // where a place of the world lands in it.
 uniform MoveFrame {
@@ -50,11 +52,7 @@ vec2 from_centre(vec3 place) {
 // MapLibre's projectToSphere.
 vec3 to_sphere(vec2 p) {
   vec2 m = (vec2(move_frame.centre.x - CELLS, move_frame.centre.y) + move_frame.centre.zw + p / move_frame.world.x) / CELLS;
-  float lng = m.x * PI * 2.0 + PI;
-  float t = exp(PI - m.y * PI * 2.0);
-  float d = t * t + 1.0;
-  float c = 2.0 * t / d;
-  return vec3(sin(lng) * c, (t * t - 1.0) / d, cos(lng) * c);
+  return sphere_at(m);
 }
 
 // How much wider than on the flat map a pixel's width is drawn at p, so that

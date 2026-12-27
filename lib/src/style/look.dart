@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'expr.dart';
 
 /// The light a style asks for past what MapLibre draws: cast shadows, sky
@@ -108,6 +110,20 @@ class MapLook {
   /// map tilted [pitch] degrees, from 0 to 1.
   double standing(double zoom, double pitch) =>
       _ease(zooms, zoom) * _ease(pitches, pitch);
+
+  /// Whether the buildings are wanted for [standing] at [zoom] and [pitch], or
+  /// for a map that has begun to tilt that far.
+  bool wantsBuildings(double zoom, double pitch) =>
+      _ease(zooms, zoom) > 0 && pitch > math.min(3, pitches.$1);
+
+  /// How much of itself a building shows that has risen to [part] of its
+  /// height as its tile arrives: it comes in over its plan on the ground.
+  static double seen(double part) => _ease(const (0, 0.4), part);
+
+  /// How much buildings with [part] of their height hide of what drives
+  /// between them. Low ones look like the ground: cut off at their edges, a
+  /// thing would lie in slivers with nothing in front of it.
+  static double hides(double part) => _ease(const (0.25, 0.85), part);
 
   /// The ground rises as the map tilts over these degrees of pitch: from
   /// above, raised ground looks as shaded flat ground does and costs more.

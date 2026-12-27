@@ -667,6 +667,7 @@ extension VmapControllerHost on VmapController {
   void layout(Size size, {required bool flat}) {
     if (size == _size && flat == _flat) return;
     final first = _size.isEmpty;
+    final unrolled = !_flat && flat && (_engine?.styleLoaded ?? false);
     _size = size;
     _flat = flat;
     if (size.isEmpty) return;
@@ -682,7 +683,8 @@ extension VmapControllerHost on VmapController {
         ),
       );
     } else {
-      _camera = _inBounds(_camera);
+      // A place on the globe may lie outside the flat map.
+      _camera = unrolled ? _allowed(_camera) : _inBounds(_camera);
     }
     if (_camera != before) _afterFrame(_told);
   }

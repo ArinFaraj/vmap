@@ -191,7 +191,11 @@ Map<String, Object?> builtInStyle(
     'aeroway',
     Tone.aeroway,
     minZoom: 10,
-    filter: ['in', 'class', 'runway', 'taxiway', 'apron'],
+    filter: [
+      'all',
+      _isArea,
+      ['in', 'class', 'runway', 'taxiway', 'apron'],
+    ],
   );
   line(
     'runway',
@@ -213,7 +217,11 @@ Map<String, Object?> builtInStyle(
     'pedestrian',
     'transportation',
     Tone.pedestrian,
-    filter: ['==', 'class', 'path'],
+    filter: [
+      'all',
+      _isArea,
+      ['==', 'class', 'path'],
+    ],
   );
   fill(
     'building',
@@ -1075,6 +1083,9 @@ Object _sign(List<List<String>> signs, int part) => [
   signs[1][part],
   signs[2][part],
 ];
+
+/// Fill layers fill lines too, closed as rings, and these sources hold both.
+const _isArea = ['==', r'$type', 'Polygon'];
 
 const _snow = Color(0xFFF4FAFF);
 const _moonlit = Color(0xFF5F7DB0);

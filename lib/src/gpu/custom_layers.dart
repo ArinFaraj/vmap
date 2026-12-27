@@ -8,14 +8,21 @@ import 'package:vector_math/vector_math_64.dart' show Vector3;
 import '../moving/map_layer.dart';
 import '../render/custom_layer.dart';
 import '../render/map_renderer.dart';
+import '../style/look.dart';
 import '../style/style_model.dart';
 import 'frame_layers.dart';
 import 'gpu_device.dart';
+import 'pixel_texture.dart';
 
 /// The app's own layers as the renderer holds them: loaded when they first
 /// come, and unloaded when they leave or the GPU's context is lost.
 class CustomLayers {
   final Map<VmapCustomLayer, _State> _held = Map.identity();
+
+  /// When those that failed are loaded again, as the device may only have
+  /// refused them for want of memory.
+  final Map<VmapCustomLayer, Retry> _retries = Map.identity();
+  final Set<Timer> _again = {};
 
   void Function(Object error)? _fail;
 
@@ -40,7 +47,16 @@ class CustomLayers {
     _fail = device.fail;
     final wanted = Set<VmapCustomLayer>.identity()..addAll(f.custom);
     for (final layer in [..._held.keys]) {
-      if (!wanted.contains(layer)) _unload(layer);
+      if (!wanted.contains(layer)) {
+        _unload(layer);
+        _retries.remove(layer);
+      }
+    }
+    _onReady = onReady;
+    for (final MapEntry(key: layer, value: retry) in _retries.entries) {
+      if (_held[layer] == _State.failed && retry.due) {
+        _unload(layer, quietly: true);
+      }
     }
     for (final layer in wanted) {
       if (!_held.containsKey(layer)) _load(layer, device, onReady);
@@ -71,6 +87,12 @@ class CustomLayers {
       ),
       sunIntensity: light.intensity,
       buildings: f.sheet.extrusions.any(f.shows),
+      // Raised ground hides things too, whatever stands on it.
+      hiding:
+          f.terrain != null ||
+              f.sheet.extrusions.any((e) => f.shows(e) && !f.looksAfter(e))
+          ? 1
+          : MapLook.hides(f.standing),
       sunLight: sun,
       skyLight: sky,
       groundLight: ground,
@@ -103,8 +125,7 @@ class CustomLayers {
   void _load(VmapCustomLayer layer, GpuDevice device, void Function() ready) {
     void loaded() => _held[layer] = _State.ready;
     void failed(Object error) {
-      _held[layer] = _State.failed;
-      device.fail(error);
+      _failed(layer, device, error);
     }
 
     _held[layer] = _State.loading;
@@ -129,38 +150,62 @@ class CustomLayers {
     }
   }
 
+  void Function()? _onReady;
+
+  /// Leaves [layer] out until it is loaded again, and reports the first of
+  /// its failures.
+  void _failed(VmapCustomLayer layer, GpuDevice device, Object error) {
+    _held[layer] = _State.failed;
+    final retry = _retries[layer] ??= Retry();
+    if (retry.refused()) device.fail(error);
+    if (retry.wait case final wait?) {
+      late final Timer again;
+      again = Timer(wait, () {
+        _again.remove(again);
+        _onReady?.call();
+      });
+      _again.add(again);
+    }
+  }
+
   /// Which load of each layer counts: one that was unloaded meanwhile lets go
   /// of what it made as it ends.
   final Expando<Object> _tokens = Expando();
 
-  void _unload(VmapCustomLayer layer) {
+  void _unload(VmapCustomLayer layer, {bool quietly = false}) {
     _tokens[layer] = null;
-    if (_held.remove(layer) != _State.loading) _letGo(layer);
+    if (_held.remove(layer) != _State.loading) _letGo(layer, quietly: quietly);
   }
 
   /// One that failed to load may lack what it would let go of, and throw: the
   /// map draws on all the same.
-  void _letGo(VmapCustomLayer layer) {
+  void _letGo(VmapCustomLayer layer, {bool quietly = false}) {
     try {
       layer.unload();
     } catch (error) {
-      _fail?.call(error);
+      if (!quietly) _fail?.call(error);
     }
   }
 
-  /// Runs [draw]. A layer that throws is reported once and left out from then
-  /// on, and the map goes on without it.
+  /// Runs [draw]. A layer that throws is reported once, and the map goes on
+  /// without it.
   void _guard(VmapCustomLayer layer, GpuDevice device, void Function() draw) {
     if (_held[layer] != _State.ready) return;
     try {
       draw();
     } catch (error) {
-      _held[layer] = _State.failed;
-      device.fail(error);
+      _failed(layer, device, error);
     }
   }
 
-  void clear() => [..._held.keys].forEach(_unload);
+  void clear() {
+    for (final again in _again) {
+      again.cancel();
+    }
+    _again.clear();
+    [..._held.keys].forEach(_unload);
+    _retries.clear();
+  }
 }
 
 enum _State { loading, ready, failed }
