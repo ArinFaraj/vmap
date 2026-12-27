@@ -26,7 +26,11 @@ what it does to an app.
 
    Arm's region is 180 MB and vmap aims at 96. With hills on the most is now
    126 MB, with the Liberty style 101 MB. It is a likely cause of refused
-   frames while tilting [J].
+   frames while tilting [J]. Buildings that share their depth with an app's own
+   layers cannot fade in as a picture of their own, and drawn once they pop up
+   in one frame [M: `tilt_gpu_test.dart`]. They are drawn twice up to 160 MB,
+   so there only a city like Paris pops. A browser draws them twice always, as
+   before.
 2. **A layer of the app the GPU refused something was gone for good.** One
    buffer or texture refused, and the models, the route or the fleet it was
    for never came back, though the map went on. Such a layer is let go of and

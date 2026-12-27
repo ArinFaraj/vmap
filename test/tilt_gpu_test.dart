@@ -109,12 +109,13 @@ _Look _look(ByteData pixels) {
 
 /// A map of [_style], drawn a sixtieth of a second at a time.
 class _Map {
-  _Map(this.tester, this.engine, this.controller, this._heap);
+  _Map(this.tester, this.engine, this.controller, this._heap, this.gpu);
 
   final WidgetTester tester;
   final VmapEngine engine;
   final VmapController controller;
   final GpuHeap _heap;
+  final GpuMap gpu;
 
   /// The map's time at each frame, in microseconds.
   final List<int> times = [];
@@ -130,14 +131,13 @@ class _Map {
     final controller = VmapController(camera);
     addTearDown(controller.dispose);
     final heap = GpuHeap();
+    final gpu = GpuMap.withShaders(library, heap, multisample: true);
     final map = _Map(
       tester,
-      VmapEngine(
-        style: VmapStyle.json(_style()),
-        debugRenderer: GpuMap.withShaders(library, heap, multisample: true),
-      ),
+      VmapEngine(style: VmapStyle.json(_style()), debugRenderer: gpu),
       controller,
       heap,
+      gpu,
     );
     await tester.pumpWidget(
       RepaintBoundary(
@@ -194,51 +194,59 @@ VmapCamera _at(double pitch, {double zoom = 17}) =>
     VmapCamera(center: _middle, zoom: zoom, pitch: pitch);
 
 void main() {
-  testWidgets(
-    'as the map tilts and back, buildings come and go over their plans',
-    skip: !hasGpu,
-    (tester) async {
-      final map = await _Map.open(tester, _at(0));
-      for (var i = 0; i < 40; i++) {
-        await map.frame();
-      }
-      expect(map.engine.drawingWith, VmapRenderer.gpu);
-      final looks = [await map.frame()];
-      for (var pitch = 0.0; pitch <= 35; pitch += 0.5) {
-        map.controller.camera = _at(pitch);
-        looks.add(await map.frame());
-      }
-      for (var i = 0; i < 40; i++) {
-        looks.add(await map.frame());
-      }
-      final whole = _apart(looks.first, looks.last);
-      expect(whole, greaterThan(40));
-      expect(looks.first.black, greaterThan(0.01));
-      for (var pitch = 35.0; pitch >= 0; pitch -= 0.5) {
-        map.controller.camera = _at(pitch);
-        looks.add(await map.frame());
-      }
-      for (var i = 0; i < 40; i++) {
-        looks.add(await map.frame());
-      }
-      var step = 0.0, outline = 0.0;
-      for (var i = 1; i < looks.length; i++) {
-        // A busy machine holds a frame up, and more happens in that time.
-        final at = map.times.length - looks.length + i;
-        final frames = (map.times[at] - map.times[at - 1]) / 16667;
-        final share = 1 / math.max(1, frames);
-        step = math.max(step, _apart(looks[i], looks[i - 1]) * share);
-        outline = math.max(
-          outline,
-          (looks[i - 1].black - looks[i].black) * share,
-        );
-      }
-      expect(_apart(looks.first, looks.last), lessThan(1));
-      expect(step, lessThan(whole / 5));
-      expect(outline, lessThan(looks.first.black / 3));
-      await map.close();
-    },
-  );
+  for (final (name, things, passBytes) in const [
+    ('', false, null),
+    (' where twice is too much for a pass', false, 400000),
+    (' beside things of the app where twice is a lot', true, 400000),
+  ]) {
+    testWidgets(
+      'as the map tilts and back, buildings come and go over their plans$name',
+      skip: !hasGpu,
+      (tester) async {
+        final map = await _Map.open(tester, _at(0));
+        if (things) map.engine.customLayers = [VmapFleet<int>()];
+        if (passBytes != null) map.gpu.debugPassBytes = passBytes;
+        for (var i = 0; i < 40; i++) {
+          await map.frame();
+        }
+        expect(map.engine.drawingWith, VmapRenderer.gpu);
+        final looks = [await map.frame()];
+        for (var pitch = 0.0; pitch <= 35; pitch += 0.5) {
+          map.controller.camera = _at(pitch);
+          looks.add(await map.frame());
+        }
+        for (var i = 0; i < 40; i++) {
+          looks.add(await map.frame());
+        }
+        final whole = _apart(looks.first, looks.last);
+        expect(whole, greaterThan(40));
+        expect(looks.first.black, greaterThan(0.01));
+        for (var pitch = 35.0; pitch >= 0; pitch -= 0.5) {
+          map.controller.camera = _at(pitch);
+          looks.add(await map.frame());
+        }
+        for (var i = 0; i < 40; i++) {
+          looks.add(await map.frame());
+        }
+        var step = 0.0, outline = 0.0;
+        for (var i = 1; i < looks.length; i++) {
+          // A busy machine holds a frame up, and more happens in that time.
+          final at = map.times.length - looks.length + i;
+          final frames = (map.times[at] - map.times[at - 1]) / 16667;
+          final share = 1 / math.max(1, frames);
+          step = math.max(step, _apart(looks[i], looks[i - 1]) * share);
+          outline = math.max(
+            outline,
+            (looks[i - 1].black - looks[i].black) * share,
+          );
+        }
+        expect(_apart(looks.first, looks.last), lessThan(1));
+        expect(step, lessThan(whole / 5));
+        expect(outline, lessThan(looks.first.black / 3));
+        await map.close();
+      },
+    );
+  }
 
   testWidgets(
     'a map at rest draws solid buildings, however low they stand',
