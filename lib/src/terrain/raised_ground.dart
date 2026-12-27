@@ -27,6 +27,9 @@ class RaisedGround {
 
   double _centre = 0, _rise = 1;
 
+  /// How high the highest ground in view stands, in metres.
+  double highest = 0;
+
   /// The heights the last [raise] asked for, whose highest lets the globe
   /// find the hills that stand into view over its edge.
   List<TileId> _under = const [];
@@ -119,7 +122,7 @@ class RaisedGround {
     final easing = fixed == null && (under - centre).abs() > 0.5;
     final centreTile = terrain.heights.locate(view.centerX, view.centerY, zoom);
     if (!holds) _stands = centreTile != null && !easing;
-    var highest = centreTile?.$1.max ?? 0;
+    var top = centreTile?.$1.max ?? 0;
     if (globe != null) {
       for (final id in _under) {
         final n = 1 << id.z;
@@ -128,7 +131,7 @@ class RaisedGround {
           (id.y + 0.5) / n,
           id.z,
         );
-        if (here != null) highest = math.max(highest, here.$1.max);
+        if (here != null) top = math.max(top, here.$1.max);
       }
     } else {
       for (final p in [(x: eye.x, y: eye.y), ...view.ground().skip(2)]) {
@@ -137,13 +140,13 @@ class RaisedGround {
           p.y / view.worldSize,
           zoom,
         );
-        if (near != null) highest = math.max(highest, near.$1.max);
+        if (near != null) top = math.max(top, near.$1.max);
       }
     }
     final raised = view.withGround(
       centre,
       (centreTile?.$1.min ?? 0) * exaggeration,
-      highest * exaggeration,
+      highest = top * exaggeration,
     );
     terrain.want(
       _under = {

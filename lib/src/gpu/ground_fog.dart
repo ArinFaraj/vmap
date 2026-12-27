@@ -106,8 +106,8 @@ class GroundFog {
 
   /// The fog of [sheet]'s sky for the globe's own mesh where hills raise it.
   /// A style with a look of its own has the haze its flat map's hills have,
-  /// as far as the globe has turned into that map. With no fog, as strong as
-  /// nothing.
+  /// which comes in late as the globe turns into that map, once no space is
+  /// left behind the horizon to show it up. With no fog, as strong as nothing.
   static Float32List onGlobe(
     StyleSheet sheet,
     EvalContext context,
@@ -119,7 +119,7 @@ class GroundFog {
       return of(sheet, context, view, devicePixelRatio)?.info ??
           Float32List(36);
     }
-    final share = view.globe!.transition;
+    final flat = 1 - view.globe!.transition;
     return Float32List(36)
       ..setRange(0, 3, frame, 20)
       ..[3] = 1
@@ -127,7 +127,7 @@ class GroundFog {
       ..[7] = 1
       ..[12] = frame[24]
       ..[13] = frame[25]
-      ..[14] = frame[31] * (1 - share)
+      ..[14] = frame[31] * flat * flat * flat
       ..[23] = 1
       ..[28] = 1
       ..[29] = 2;

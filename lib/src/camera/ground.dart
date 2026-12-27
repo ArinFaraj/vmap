@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show Offset;
 
+import '../terrain/terrain.dart' show perMetreAt;
 import 'view.dart';
 
 /// Whether the ground, [height] world pixels high at fractions of the world,
@@ -42,10 +43,31 @@ bool _hiddenOnGlobe(
   final sx = view.outX, sy = view.outY, far = view.outDepth;
   if (sx < -1e5 || !(far > 0) || !sx.isFinite || !sy.isFinite) return false;
   final margin = 0.002 * far * view.cameraToCenterDistance;
+  // The line of sight is long only where it is far above every hill. Of what
+  // is left of it, the ground's bend is a parabola.
+  final top = math.max(view.groundHighest - view.groundElevation, 0);
+  final ceiling = top * perMetreAt(view) + margin;
+  final eye = view.alongSight(sx, sy, 0).height;
+  var from = 1 / 16;
+  if (top > 0 && eye > ceiling && ceiling > at) {
+    from = math.max(from, (eye - ceiling) / (eye - at) * 0.9);
+  }
+  final a = view.alongSight(sx, sy, far * from);
+  final b = view.alongSight(sx, sy, far * (from + 1) / 2);
+  final c = view.alongSight(sx, sy, far);
   const steps = 32;
-  for (var i = 2; i < steps - 2; i++) {
-    final p = view.alongSight(sx, sy, far * i / steps);
-    if (height(p.x / w, p.y / w) > p.height + margin) return true;
+  final last = (29 / 32 - from) / (1 - from);
+  if (last <= 0) return false;
+  for (var i = 0; i <= steps; i++) {
+    final t = last * i / steps, u = 2 * t - 1;
+    final p = -u * (1 - u) / 2, q = 1 - u * u, r = u * (1 + u) / 2;
+    if (height(
+          (a.x * p + b.x * q + c.x * r) / w,
+          (a.y * p + b.y * q + c.y * r) / w,
+        ) >
+        a.height * p + b.height * q + c.height * r + margin) {
+      return true;
+    }
   }
   return false;
 }
