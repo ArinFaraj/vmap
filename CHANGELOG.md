@@ -49,9 +49,27 @@ after this one.
   child.
 - `VmapStyle(hills:)` raises the ground under any style, and
   `VmapHills(exaggeration:)` sets how high. Colours in edits may be `Color`s.
-- Accessibility: screen readers find each marker by its name and zoom the map,
-  labels grow with the system's text size up to 1.5 times, and with reduced
-  motion flights are jumps.
+- Screen readers find each marker and each named point, line and area of the
+  app by itself, hear the zoom and the places in view, zoom the map, in a
+  browser too, and move it. `nameOf` on `VmapData` names features; without it
+  a `name` property does.
+- The Tab key goes from the map to its markers and named features in view,
+  each with a ring. Enter taps a cross in the middle of a map that takes taps.
+- `VmapZoomButtons`, for whoever cannot pinch.
+- With the system's high contrast the built in style writes names at 7 to 1
+  and draws road edges at 3 to 1; with bold text its names are heavier. Lesser
+  names are a little darker by day.
+- An iPhone's Reduce Motion makes flights jump, as Android's setting did.
+- Words and digits follow the locale in English, Kurdish, Arabic, Persian and
+  Turkish; `VmapWords.delegate` gives others. `semanticLabel` of `Vmap` may be
+  null and is by default.
+- Where text runs right to left the credit is bottom left. It grows with the
+  system's text size up to 1.6 times.
+- Control, command and alt with a key are left to the browser and the app:
+  control and plus zoomed the map instead of the page. Arrow keys are left to
+  a text field on the map.
+- A position that is out of date is drawn as a ring.
+- Labels grow with the system's text size up to 1.5 times.
 - doc/guides has a page for each task, each opening with a program to paste and
   run. The example app has a page for what is under a tap on the base map.
 - What another map widget needs is in `package:vmap/host.dart`; `gestures.dart`

@@ -118,6 +118,7 @@ the [example app](example/lib/main.dart) has them side by side:
 [taps and highlights](doc/guides/taps.md) |
 [the camera](doc/guides/camera.md) |
 [location and controls](doc/guides/location.md) |
+[for everyone](doc/guides/access.md) |
 [look and language](doc/guides/look.md) |
 [3D and terrain](doc/guides/terrain.md) |
 [your own 3D](doc/guides/own-3d.md) |
@@ -238,7 +239,7 @@ the map on something that moves: see [The camera](doc/guides/camera.md).
 | Touch | One finger pans. Two pinch to zoom and twist to turn, and tilt when dragged up or down together. A double tap zooms in, a two finger tap zooms out, and a double tap held and dragged zooms. |
 | Mouse | The wheel zooms about the pointer. A double click zooms in, and with shift, out. A right drag or a control drag turns and tilts. A shift drag zooms to the box it draws. |
 | Trackpad | In a browser, as on MapLibre GL JS maps: two fingers sliding up or down zoom, as does a pinch. In an app, two fingers slide the map, a pinch zooms about the fingers, and a twist turns it. |
-| Keyboard | Once the map has focus: the arrows pan, shift with them turns and tilts, and `+` and `-` zoom a level, two with shift. |
+| Keyboard | Once the map has focus: the arrows pan, shift with them turns and tilts, and `+` and `-` zoom a level, two with shift. Tab goes on to the markers. |
 
 `gestures` switches them off one by one, by MapLibre GL JS's handler
 names, with flutter_map's two flags for turning and tilting on top:
@@ -434,8 +435,9 @@ Stack(
   children: [
     Vmap(controller: controller),
     VmapUserLocation(controller, positions: positions),
-    Positioned(top: 12, right: 12, child: VmapCompass(controller)),
-    Positioned(bottom: 12, left: 12, child: VmapScaleBar(controller)),
+    PositionedDirectional(top: 12, end: 12, child: VmapCompass(controller)),
+    PositionedDirectional(top: 68, end: 10, child: VmapZoomButtons(controller)),
+    PositionedDirectional(bottom: 12, start: 12, child: VmapScaleBar(controller)),
   ],
 )
 ```
@@ -523,7 +525,8 @@ fonts.
 `labels: VmapLabelOptions(...)` hides every label, keeps road names off
 bends, or lets the labels of different sources overlap. Labels grow with the
 text size set for the system, up to `maxTextScale`, 1.5 unless you say
-otherwise.
+otherwise. The guide [For everyone](doc/guides/access.md) says what else the map
+does for screen readers, the keyboard and right-to-left apps.
 
 ## Offline
 

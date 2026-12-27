@@ -82,6 +82,7 @@ class _ControlsSampleState extends State<ControlsSample> {
               }),
             ),
             VmapCompass(_controller),
+            VmapZoomButtons(_controller),
           ],
         ),
       ),

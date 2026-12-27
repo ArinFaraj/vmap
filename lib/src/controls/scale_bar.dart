@@ -2,8 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../access/words.dart';
 import '../camera/map_camera.dart';
 import '../terrain/terrain.dart' show earthCircumference;
+import '../text/bidi.dart' show textIsRightToLeft;
 import '../widget/vmap_controller.dart';
 import 'control_look.dart';
 
@@ -42,8 +44,8 @@ class VmapScaleBar extends StatelessWidget {
   /// Its colours, which follow the map's background when null.
   final VmapControlLook? look;
 
-  /// Writes the distance, for an app in another language: [value] is round,
-  /// and [unit] one of `m`, `km`, `ft`, `mi` and `nm`.
+  /// Writes the distance in place of [VmapWords]: [value] is round, and
+  /// [unit] one of `m`, `km`, `ft`, `mi` and `nm`.
   final String Function(double value, String unit)? format;
 
   /// The longest round distance at most [maxWidth] logical pixels long at
@@ -87,10 +89,21 @@ class VmapScaleBar extends StatelessWidget {
             : 1);
   }
 
-  static String _write(double value, String unit) {
-    if (value >= 1) return '${value.round()} $unit';
+  static String _write(VmapWords words, double value, String unit) {
+    final written = switch (unit) {
+      'm' => words.metres,
+      'km' => words.kilometres,
+      'ft' => words.feet,
+      'mi' => words.miles,
+      _ => words.nauticalMiles,
+    };
+    return '${words.number(_digits(value))} $written';
+  }
+
+  static String _digits(double value) {
+    if (value >= 1) return '${value.round()}';
     final digits = (-math.log(value) / math.ln10 - 1e-9).ceil();
-    return '${value.toStringAsFixed(math.max(digits, 1))} $unit';
+    return value.toStringAsFixed(math.max(digits, 1));
   }
 
   @override
@@ -130,9 +143,15 @@ class _BarState extends State<_Bar> {
 
   void _moved() => _shown.value = _measure();
 
+  /// Counts the fonts that came late, as a browser's do: letters drawn before
+  /// theirs are boxes until they are drawn again.
+  int _fonts = 0;
+  void _fontsCame() => setState(() => _fonts++);
+
   @override
   void initState() {
     super.initState();
+    PaintingBinding.instance.systemFonts.addListener(_fontsCame);
     widget.bar.controller.addListener(_moved);
   }
 
@@ -148,6 +167,7 @@ class _BarState extends State<_Bar> {
 
   @override
   void dispose() {
+    PaintingBinding.instance.systemFonts.removeListener(_fontsCame);
     widget.bar.controller.removeListener(_moved);
     _shown.dispose();
     super.dispose();
@@ -157,12 +177,16 @@ class _BarState extends State<_Bar> {
   Widget build(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.maybeOf(context) ?? TextDirection.ltr;
+    final bold = MediaQuery.maybeBoldTextOf(context) ?? false;
+    final words = VmapWords.of(context);
     return IgnorePointer(
       child: ValueListenableBuilder(
         valueListenable: _shown,
         builder: (context, shown, _) {
           final (value, unit, width) = shown;
-          final text = (widget.bar.format ?? VmapScaleBar._write)(value, unit);
+          final text =
+              widget.bar.format?.call(value, unit) ??
+              VmapScaleBar._write(words, value, unit);
           return Semantics(
             label: text,
             child: RepaintBoundary(
@@ -177,6 +201,8 @@ class _BarState extends State<_Bar> {
                   widget.look,
                   scaler,
                   direction,
+                  bold,
+                  _fonts,
                 ),
               ),
             ),
@@ -188,7 +214,15 @@ class _BarState extends State<_Bar> {
 }
 
 class _BarPainter extends CustomPainter {
-  _BarPainter(this.text, this.width, this.look, this.scaler, this.direction);
+  _BarPainter(
+    this.text,
+    this.width,
+    this.look,
+    this.scaler,
+    this.direction,
+    this.bold,
+    this.fonts,
+  );
 
   static const fontSize = 11.0;
 
@@ -197,6 +231,8 @@ class _BarPainter extends CustomPainter {
   final VmapControlLook look;
   final TextScaler scaler;
   final TextDirection direction;
+  final bool bold;
+  final int fonts;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -232,11 +268,13 @@ class _BarPainter extends CustomPainter {
             inherit: false,
             fontSize: fontSize,
             height: 1.25,
-            fontWeight: FontWeight.w600,
+            fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
             foreground: ink,
           ),
         ),
-        textDirection: direction,
+        textDirection: textIsRightToLeft(text)
+            ? TextDirection.rtl
+            : TextDirection.ltr,
         textScaler: scaler,
       )..layout();
       final x = math.max(
@@ -264,5 +302,7 @@ class _BarPainter extends CustomPainter {
       old.width != width ||
       old.look != look ||
       old.scaler != scaler ||
-      old.direction != direction;
+      old.direction != direction ||
+      old.bold != bold ||
+      old.fonts != fonts;
 }

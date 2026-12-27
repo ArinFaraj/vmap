@@ -95,6 +95,7 @@ class _LocationPageState extends State<LocationPage> {
 - `VmapFollow.heading` also turns the map the way the user faces.
 - The compass hides while the map faces north and lies flat, unless
   `alwaysShown` is set. A tap on it turns the map back.
+- `VmapZoomButtons` zooms in and out for whoever cannot pinch.
 - The scale bar takes `units: VmapUnits.imperial` or `nautical`.
 - Their colours follow the map from day to night, or `look`, a
   `VmapControlLook` of your own.

@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import 'browser_wheel.dart';
 import '../render/page_frames.dart';
+import '../access/focus_ring.dart';
 import 'gesture_options.dart';
 import 'gesture_target.dart';
 import 'wheel_zoom.dart';
@@ -91,7 +92,9 @@ class MapGestureRecognizer {
     this.onTap,
     this.onLongPress,
     this.onSettle,
-  }) : _options = ValueNotifier(options);
+  }) : _options = ValueNotifier(options) {
+    focus.addListener(_focused);
+  }
 
   MapGestureTarget target;
 
@@ -106,12 +109,30 @@ class MapGestureRecognizer {
   /// Called with where a finger was held still.
   void Function(Offset at)? onLongPress;
 
+  /// Whether a tap on the map does anything. While it does, Enter and Space
+  /// tap the middle of a map the keyboard has come to, and a cross shows
+  /// where that is.
+  bool takesTaps = false;
+
   /// Called when a gesture has let go of the map, for the host to tell
   /// whether the camera has come to rest.
   VoidCallback? onSettle;
 
   /// Takes the map's key presses once a press on it gave it focus.
   final FocusNode focus = FocusNode(debugLabel: 'vmap gestures');
+
+  /// Whether the keyboard has come to the map, rather than a pointer.
+  final ValueNotifier<bool> ringed = ValueNotifier(false);
+  bool _byPointer = false;
+
+  /// Whether the keyboard is on the map or on something that stands on it.
+  final ValueNotifier<bool> keyed = ValueNotifier(false);
+
+  void _focused() {
+    if (!focus.hasPrimaryFocus) _byPointer = false;
+    ringed.value = focus.hasPrimaryFocus && !_byPointer;
+    keyed.value = focus.hasFocus && !_byPointer;
+  }
 
   /// The box a shift drag draws so far, in logical pixels.
   final ValueNotifier<Rect?> box = ValueNotifier(null);
@@ -273,7 +294,11 @@ class MapGestureRecognizer {
   void down(PointerDownEvent e) {
     final onMarker = _onMarker;
     _onMarker = false;
-    if (options.keyboard) focus.requestFocus();
+    if (options.keyboard) {
+      _byPointer = true;
+      ringed.value = keyed.value = false;
+      focus.requestFocus();
+    }
     if (_fingers.isEmpty) {
       final glide = _glide;
       _caught =
@@ -716,7 +741,27 @@ class MapGestureRecognizer {
   KeyEventResult key(FocusNode node, KeyEvent e) {
     if (!options.keyboard || e is KeyUpEvent) return KeyEventResult.ignored;
     final key = e.logicalKey;
-    final shift = HardwareKeyboard.instance.isShiftPressed;
+    final keys = HardwareKeyboard.instance;
+    // With these the keys are the browser's, the system's or the app's: a
+    // page is made larger with control and plus.
+    if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (!focus.hasPrimaryFocus && _writing) return KeyEventResult.ignored;
+    if (ringed.value && takesTaps && _presses.contains(key)) {
+      if (e is KeyDownEvent) {
+        (keys.isShiftPressed ? onLongPress : onTap)?.call(target.centre);
+      }
+      return KeyEventResult.handled;
+    }
+    // The arrows of a remote control are all there is to leave the map by.
+    if (_arrows.contains(key) &&
+        node.context != null &&
+        MediaQuery.maybeNavigationModeOf(node.context!) ==
+            NavigationMode.directional) {
+      return KeyEventResult.ignored;
+    }
+    final shift = keys.isShiftPressed;
     if (key == LogicalKeyboardKey.escape && box.value != null) {
       box.value = null;
       _gesture = _Gesture.undecided;
@@ -768,6 +813,25 @@ class MapGestureRecognizer {
     return KeyEventResult.handled;
   }
 
+  /// Whether the keys go to a text field above the map.
+  static bool get _writing =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<EditableText>() !=
+      null;
+
+  static final _presses = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+    LogicalKeyboardKey.select,
+  };
+  static final _arrows = {
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+  };
+
   static const _keyTime = Duration(milliseconds: 200);
 
   static double? _keyTurn(LogicalKeyboardKey key) => switch (key) {
@@ -790,7 +854,11 @@ class MapGestureRecognizer {
     _releaseContextMenu();
     box.dispose();
     cursor.dispose();
-    focus.dispose();
+    ringed.dispose();
+    keyed.dispose();
+    focus
+      ..removeListener(_focused)
+      ..dispose();
   }
 }
 
@@ -872,6 +940,23 @@ class _MapGestureDetectorState extends State<MapGestureDetector> {
         children: [
           widget.child,
           ValueListenableBuilder(
+            valueListenable: r.ringed,
+            builder: (context, ringed, _) => ringed
+                ? IgnorePointer(
+                    child: CustomPaint(
+                      foregroundPainter: r.takesTaps
+                          ? _Cross(() => r.target.centre)
+                          : null,
+                      child: const FocusRing(
+                        shown: true,
+                        inside: true,
+                        child: SizedBox.expand(),
+                      ),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          ValueListenableBuilder(
             valueListenable: r.box,
             builder: (context, box, _) => box == null
                 ? const SizedBox.shrink()
@@ -911,4 +996,36 @@ class _MapGestureDetectorState extends State<MapGestureDetector> {
       ),
     );
   }
+}
+
+/// Marks the middle of the map, where Enter taps.
+class _Cross extends CustomPainter {
+  _Cross(this.centre);
+
+  final Offset Function() centre;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final at = centre();
+    final pen = Paint()..strokeCap = StrokeCap.round;
+    for (final (width, color) in const [
+      (5.0, Color(0xFFFFFFFF)),
+      (2.0, Color(0xFF0B57D0)),
+    ]) {
+      pen
+        ..strokeWidth = width
+        ..color = color;
+      for (final way in const [
+        Offset(1, 0),
+        Offset(-1, 0),
+        Offset(0, 1),
+        Offset(0, -1),
+      ]) {
+        canvas.drawLine(at + way * 4, at + way * 13, pen);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Cross old) => true;
 }

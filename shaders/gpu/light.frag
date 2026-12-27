@@ -5,7 +5,8 @@ uniform LookInfo {
   // Its colour, and a metre in the near light map's span.
   vec4 sun_color;
   // Light from the sky and off the ground; w how strong wall and ground
-  // occlusion are.
+  // occlusion are,
+  // and how much of the ground's shade still waits for buildings that rise.
   vec4 sky_color;
   vec4 bounce_color;
   // The haze: its colour and strength, then where it starts and is whole, in
@@ -97,9 +98,11 @@ void main() {
   float d = 1.0 / v_ground.z;
   float dark = 0.0;
   if (look_info.shade_color.a > 0.0) {
-    float shade = soft_at(p, 1.0).r * look_info.sun.w;
+    vec4 low = soft_at(p, 1.0);
+    float rising = look_info.bounce_color.a;
+    float shade = mix(low.r, low.g, rising) * look_info.sun.w;
     float open = soft_at(p, 0.0).g;
-    float closed = (1.0 - open) * look_info.sky_color.a;
+    float closed = (1.0 - open) * (1.0 - low.b * rising) * look_info.sky_color.a;
     dark = 1.0 - (1.0 - shade) * (1.0 - closed);
     float last = look_info.haze.w;
     if (last > 0.0) dark *= 1.0 - smoothstep(last * 0.7, last, d);
