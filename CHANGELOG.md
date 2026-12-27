@@ -294,6 +294,7 @@ after this one.
   Linux and Windows and 40 in a page, from 58 on each.
 - Fixed: a flat map could go on drawing frames after the globe or raised ground.
 - Fixed: patterns could stay missing on the globe and on raised ground.
+- Fixed: in a browser raised ground could show a wrong tile for one frame.
 
 **Terrain**
 
