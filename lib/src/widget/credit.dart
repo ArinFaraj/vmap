@@ -1,9 +1,10 @@
 import 'package:flutter/widgets.dart';
 
 import '../engine.dart';
+import '../text/bidi.dart' show textIsRightToLeft;
 
-/// The credit the style's sources ask for, small in the bottom right, light
-/// or dark as the map is. `Vmap` shows it by itself; another map widget that
+/// The credit the style's sources ask for, small in the bottom right, or
+/// the bottom left where text runs right to left, light or dark as the map is. `Vmap` shows it by itself; another map widget that
 /// draws with [engine] puts it over the map.
 class VmapCredit extends StatefulWidget {
   const VmapCredit(this.engine, {super.key});
@@ -66,7 +67,7 @@ class _VmapCreditState extends State<VmapCredit> {
       if (text.isEmpty) return const SizedBox.shrink();
       return SafeArea(
         child: Align(
-          alignment: Alignment.bottomRight,
+          alignment: AlignmentDirectional.bottomEnd,
           child: Container(
             margin: const EdgeInsets.all(4),
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
@@ -74,13 +75,21 @@ class _VmapCreditState extends State<VmapCredit> {
               color: night ? const Color(0x99101828) : const Color(0xB3FFFFFF),
               borderRadius: BorderRadius.circular(3),
             ),
-            child: Text(
-              text,
-              style: TextStyle(
-                inherit: false,
-                fontSize: 10,
-                height: 1.2,
-                color: Color(night ? 0xFFC3CADB : 0xFF333333),
+            child: Semantics(
+              container: true,
+              child: Text(
+                text,
+                textDirection: textIsRightToLeft(text)
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
+                textScaler: MediaQuery.maybeTextScalerOf(context)
+                    ?.clamp(maxScaleFactor: 1.6),
+                style: TextStyle(
+                  inherit: false,
+                  fontSize: 10,
+                  height: 1.2,
+                  color: Color(night ? 0xFFC3CADB : 0xFF333333),
+                ),
               ),
             ),
           ),

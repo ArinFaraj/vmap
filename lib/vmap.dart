@@ -21,11 +21,13 @@ library;
 
 export 'package:latlong2/latlong.dart' show LatLng;
 
+export 'src/access/words.dart' show VmapWords;
 export 'src/controls/compass.dart' show VmapCompass;
 export 'src/controls/control_look.dart' show VmapControlLook;
 export 'src/controls/scale_bar.dart' show VmapScaleBar, VmapUnits;
 export 'src/controls/user_location.dart'
     show VmapFollow, VmapPosition, VmapUserLocation;
+export 'src/controls/zoom_buttons.dart' show VmapZoomButtons;
 export 'src/engine.dart' show VmapEngine;
 export 'src/errors.dart' show VmapError, VmapErrorKind, VmapStatus;
 export 'src/gestures/gesture_options.dart' show VmapGestureOptions;

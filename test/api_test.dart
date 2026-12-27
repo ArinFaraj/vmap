@@ -531,7 +531,13 @@ void main() {
       for (final name in ['a', 'b']) {
         expect(
           tester.getSemantics(find.bySemanticsLabel(name)),
-          matchesSemantics(label: name, isButton: true, hasTapAction: true),
+          matchesSemantics(
+            label: name,
+            isButton: true,
+            isFocusable: true,
+            hasTapAction: true,
+            hasFocusAction: true,
+          ),
         );
       }
       expect(find.semantics.byLabel('far'), findsNothing);

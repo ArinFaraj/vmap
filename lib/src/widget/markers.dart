@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../access/focus_ring.dart';
 import '../camera/mercator.dart';
 import '../engine.dart';
 import 'marker.dart';
@@ -9,7 +10,7 @@ import 'vmap_controller.dart';
 
 /// The markers of a map, moved with its camera every frame without
 /// building again.
-class MarkerLayer extends StatelessWidget {
+class MarkerLayer extends StatefulWidget {
   const MarkerLayer({
     required this.controller,
     required this.engine,
@@ -39,16 +40,25 @@ class MarkerLayer extends StatelessWidget {
   final Listenable rests;
 
   @override
+  State<MarkerLayer> createState() => _MarkerLayerState();
+}
+
+class _MarkerLayerState extends State<MarkerLayer> {
+  /// The markers last painted.
+  final Set<int> _shown = {};
+
+  @override
   Widget build(BuildContext context) => _Markers(
-    delegate: _MarkerFlow(this),
-    rests: rests,
+    delegate: _MarkerFlow(widget, _shown),
+    rests: widget.rests,
     children: [
-      for (final m in markers)
+      for (final (i, m) in widget.markers.indexed)
         Listener(
           key: m.key,
           behavior: HitTestBehavior.deferToChild,
-          onPointerDown: (_) => onMarkerDown(),
-          child: _spoken(
+          onPointerDown: (_) => widget.onMarkerDown(),
+          child: _reached(
+            i,
             m,
             m.fitted
                 ? m.child
@@ -59,22 +69,50 @@ class MarkerLayer extends StatelessWidget {
   );
 
   /// Each marker is found by itself, by its name, and can be tapped there.
-  static Widget? _spoken(VmapMarker m, Widget? child) {
+  Widget _reached(int i, VmapMarker m, Widget? child) {
     final onTap = m.onTap;
-    if (onTap == null && m.name == null) return child;
+    if (onTap == null && m.name == null && m.child == null) return child!;
+    bool shown() => _shown.contains(i);
+    if (onTap != null) {
+      return MapButton(label: m.name, onTap: onTap, shown: shown, child: child);
+    }
     return Semantics(
       container: true,
       label: m.name,
-      button: onTap == null ? null : true,
-      child: onTap == null
-          ? child
-          : GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onTap,
-              child: child,
-            ),
+      child: _InView(shown: shown, child: child!),
     );
   }
+}
+
+/// Keeps the keyboard from a marker that is out of view.
+class _InView extends StatefulWidget {
+  const _InView({required this.shown, required this.child});
+
+  final bool Function() shown;
+  final Widget child;
+
+  @override
+  State<_InView> createState() => _InViewState();
+}
+
+class _InViewState extends State<_InView> {
+  late final FocusNode _node = InViewNode(
+    () => widget.shown(),
+    canRequestFocus: false,
+  );
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus.withExternalFocusNode(
+    focusNode: _node,
+    includeSemantics: false,
+    child: widget.child,
+  );
 }
 
 class _Markers extends Flow {
@@ -99,12 +137,6 @@ class _Markers extends Flow {
 class _RenderMarkers extends RenderFlow {
   _RenderMarkers(_MarkerFlow delegate, this._rests)
     : super(delegate: delegate, clipBehavior: Clip.hardEdge);
-
-  @override
-  set delegate(FlowDelegate value) {
-    (value as _MarkerFlow).shown = (delegate as _MarkerFlow).shown;
-    super.delegate = value;
-  }
 
   Listenable _rests;
   set rests(Listenable value) {
@@ -139,7 +171,7 @@ class _RenderMarkers extends RenderFlow {
 }
 
 class _MarkerFlow extends FlowDelegate {
-  _MarkerFlow(this.layer)
+  _MarkerFlow(this.layer, this.shown)
     : markers = List.of(layer.markers),
       super(repaint: Listenable.merge([layer.controller, layer.engine]));
 
@@ -149,9 +181,9 @@ class _MarkerFlow extends FlowDelegate {
   /// it was.
   final List<VmapMarker> markers;
 
-  /// The markers last painted, handed on to the delegate after this one, as
-  /// not every one paints.
-  Set<int> shown = {};
+  /// The markers last painted, by this delegate or one before it, as not
+  /// every one paints.
+  final Set<int> shown;
 
   @override
   BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
