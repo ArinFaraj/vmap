@@ -44,6 +44,7 @@ class GpuPipelines {
     _softenFragment = shader('SoftenFragment');
     softenInfo = _softenFragment.getUniformSlot('SoftenInfo');
     softenCast = _softenFragment.getUniformSlot('cast_map');
+    softenTop = _softenFragment.getUniformSlot('top_map');
 
     _lightVertex = shader('LightVertex');
     _lightFragment = shader('LightFragment');
@@ -114,6 +115,7 @@ class GpuPipelines {
       castInfo,
       softenInfo,
       softenCast,
+      softenTop,
       lightScreen,
       lightLook,
       lightSoft;

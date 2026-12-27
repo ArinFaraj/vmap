@@ -59,9 +59,10 @@ class GpuStream extends GpuGeometry {
   /// among its triangles instead, as thin quads after its fills.
   final Int32List outlines;
 
-  /// For each of the style's paint layers, the first index of its geometry,
-  /// and one more entry for the end: a run of the style's layers is the
-  /// indices from its first layer's entry to the entry after its last.
+  /// For each of the style's paint layers, where its geometry starts among
+  /// the indices drawn, and one more entry for the end: a run of the style's
+  /// layers is what is drawn from its first layer's entry to the entry after
+  /// its last.
   final Int32List layerFirst;
 
   static const floatsPerVertex = 4, wideFloats = 5;
@@ -80,14 +81,22 @@ class GpuStream extends GpuGeometry {
   static const _edgeLeft = 1, _edgeRight = 2;
 
   /// Per slot: the style layer it paints and the feature values its paint
-  /// reads, null when it reads none.
+  /// reads, null when it reads none. A slot its segment does not use has
+  /// layer -1.
   final List<(int, Map<String, Object?>?)> slots;
 
-  /// Per draw, [segmentLength] numbers: first index, index count and the
-  /// first slot it uses.
+  /// Per draw, [segmentLength] numbers: where it starts among the indices
+  /// drawn, its index count, the first slot it uses and its first index.
+  /// Two draws can have the same indices: a road's casing and the road
+  /// itself differ only in their slots, so many of them are held once and
+  /// drawn twice.
   final Int32List segments;
 
-  static const segmentLength = 3;
+  static const segmentLength = 4;
+
+  /// What shapes drawn again must take before they are held once, in bytes:
+  /// for less a copy is better than the two draws it saves.
+  static const sharedBytes = 128 << 10;
 
   /// Slots one draw can name, the size of the shader's slot table.
   static const slotsPerDraw = 76;
@@ -226,7 +235,7 @@ class GpuStream extends GpuGeometry {
     final context = EvalContext()..zoom = zoom;
     final layerFirst = Int32List(sheet.layers.length + 1);
     for (var p = 0; p < sheet.layers.length; p++) {
-      layerFirst[p] = writer.out.indexCount;
+      layerFirst[p] = writer.drawn;
       final layer = sheet.layers[p];
       final kind = kindOf(layer);
       if (kind < 0) continue;
@@ -249,7 +258,7 @@ class GpuStream extends GpuGeometry {
       }
       if (joins && joined.contains(layer)) writer.joinEdges(p);
     }
-    layerFirst[sheet.layers.length] = writer.out.indexCount;
+    layerFirst[sheet.layers.length] = writer.drawn;
     return writer.finish(layerFirst);
   }
 
@@ -294,7 +303,21 @@ class _StreamWriter implements MeshSink {
 
   /// What each group was written as, for the next layer that draws it.
   final Map<TileShapes, _Written> _written = Map.identity();
+
+  /// The groups written, by how many points they have.
+  final Map<int, List<(TileShapes, Bucket)>> _byPoints = {};
   int _start = 0, _firstSlot = 0;
+
+  /// Groups to be drawn again, not yet written: a run of them whose indices
+  /// follow each other in one segment.
+  final List<(int, Map<String, Object?>?, _Written)> _again = [];
+  int _againIndices = 0;
+
+  /// How many indices are drawn without having been written for it.
+  int _shared = 0;
+
+  /// The indices drawn so far.
+  int get drawn => out.indexCount + _shared + _againIndices;
 
   /// What the vertices being added have in common: their slot, moved above
   /// a coordinate, their kind, how a line vertex's last floats are used,
@@ -314,9 +337,68 @@ class _StreamWriter implements MeshSink {
 
   void _endSegment() {
     if (out.indexCount == _start) return;
-    _segments.addAll([_start, out.indexCount - _start, _firstSlot]);
+    _segments.addAll([
+      _start + _shared,
+      out.indexCount - _start,
+      _firstSlot,
+      _start,
+    ]);
     _start = out.indexCount;
     _firstSlot = _slots.length;
+  }
+
+  void _drawAgain(int p, Map<String, Object?>? props, _Written before) {
+    if (_again.lastOrNull case (_, _, final last)
+        when last.segment != before.segment || last.indexEnd != before.index) {
+      _settleAgain();
+    }
+    _again.add((p, props, before));
+    _againIndices += before.indexEnd - before.index;
+  }
+
+  /// Has the groups waiting to be drawn again drawn from where they stand,
+  /// or copies them when they are few.
+  void _settleAgain() {
+    if (_again.isEmpty) return;
+    final first = _again.first.$3;
+    var vertices = 0;
+    for (final (_, _, before) in _again) {
+      vertices += before.vertexEnd - before.vertex;
+    }
+    final count = _againIndices;
+    _againIndices = 0;
+    if (vertices * out.stride * 4 + count * 2 >= GpuStream.sharedBytes) {
+      _endSegment();
+      _segments.addAll([drawn, count, _slots.length, first.index]);
+      final slot = _slots.length;
+      for (final (p, props, before) in _again) {
+        while (_slots.length - slot < before.slot) {
+          _slots.add((-1, null));
+        }
+        _slots.add((p, props));
+      }
+      _firstSlot = _slots.length;
+      _shared += count;
+    } else {
+      for (final (p, props, before) in _again) {
+        _slot(p, props);
+        _repeat(before, before.kind);
+      }
+    }
+    _again.clear();
+  }
+
+  /// Writes what [before] is of once more, for the slot and as [kind].
+  void _repeat(_Written before, int kind) {
+    final shift = out.vertexCount - before.vertex;
+    out
+      ..repeatVertices(
+        before.vertex,
+        before.vertexEnd,
+        _slotWord - (before.slot * GpuGeometry.positionCodes).toDouble(),
+        ((kind - before.kind) * GpuGeometry.positionCodes).toDouble(),
+      )
+      ..repeatIndices(before.index, before.indexEnd, shift);
   }
 
   void _vertex(
@@ -400,8 +482,16 @@ class _StreamWriter implements MeshSink {
     Bucket bucket,
     TileShapes group,
   ) {
-    _slot(p, group.props);
     final ramp = !bucket.offset && GpuStream._dashedRamp(layer);
+    final before = _written[group] ?? _like(group, bucket);
+    if (before != null &&
+        before.ramp == ramp &&
+        before.kind == kind &&
+        !GpuStream._outlined(layer)) {
+      return _drawAgain(p, group.props, before);
+    }
+    _settleAgain();
+    _slot(p, group.props);
     final segment = _segments.length ~/ GpuStream.segmentLength;
     IndexBuffer? edges;
     if (GpuStream._outlined(layer)) {
@@ -412,19 +502,11 @@ class _StreamWriter implements MeshSink {
     }
     final vertex = out.vertexCount, index = out.indexCount;
     final edge = edges?.length ?? 0;
-    final before = _written[group];
     if (before != null &&
         before.ramp == ramp &&
         (edges == null || before.edges != null)) {
       final shift = vertex - before.vertex;
-      out
-        ..repeatVertices(
-          before.vertex,
-          before.vertexEnd,
-          _slotWord - before.slotWord,
-          ((kind - before.kind) * GpuGeometry.positionCodes).toDouble(),
-        )
-        ..repeatIndices(before.index, before.indexEnd, shift);
+      _repeat(before, kind);
       if (edges != null) {
         for (var i = before.edge; i < before.edgeEnd; i++) {
           edges.add(before.edges![i] + shift);
@@ -447,7 +529,8 @@ class _StreamWriter implements MeshSink {
     _written[group] = _Written(
       kind: kind,
       ramp: ramp,
-      slotWord: _slotWord,
+      segment: segment,
+      slot: _slots.length - 1 - _firstSlot,
       vertex: vertex,
       vertexEnd: out.vertexCount,
       index: index,
@@ -456,6 +539,19 @@ class _StreamWriter implements MeshSink {
       edge: edge,
       edgeEnd: edges?.length ?? 0,
     );
+    (_byPoints[group.pointCount] ??= []).add((group, bucket));
+  }
+
+  /// What was written of shapes the same as [group]'s: layers whose filters
+  /// differ in words alone take the same features.
+  _Written? _like(TileShapes group, Bucket bucket) {
+    for (final (other, its)
+        in _byPoints[group.pointCount] ?? const <(TileShapes, Bucket)>[]) {
+      if (bucket.meshesAs(its) && group.sameAs(other)) {
+        return _written[group] = _written[other]!;
+      }
+    }
+    return null;
   }
 
   /// Writes the edges of layer [p]'s fills as quads after them, unless its
@@ -525,6 +621,7 @@ class _StreamWriter implements MeshSink {
       );
     }
     final code = kind + facing * GpuStream._kinds;
+    _settleAgain();
     _slot(p, group.props);
     for (var i = 0; i < group.pointCount; i++) {
       final at = out.vertexCount;
@@ -564,6 +661,7 @@ class _StreamWriter implements MeshSink {
 
   /// Writes the fills of [group] cut along a grid of [cell] tile units.
   void cutFills(int p, int kind, Bucket bucket, TileShapes group, double cell) {
+    _settleAgain();
     final cut = Subdivider(2, cell);
     for (final MeshChunk(:positions, :indices) in group.chunks(
       bucket,
@@ -586,6 +684,7 @@ class _StreamWriter implements MeshSink {
   }
 
   GpuStream? finish(Int32List layerFirst) {
+    _settleAgain();
     if (out.indexCount == 0) return null;
     _endSegment();
     final outlines = <int>[];
@@ -614,7 +713,8 @@ class _Written {
   const _Written({
     required this.kind,
     required this.ramp,
-    required this.slotWord,
+    required this.segment,
+    required this.slot,
     required this.vertex,
     required this.vertexEnd,
     required this.index,
@@ -626,7 +726,7 @@ class _Written {
 
   final int kind;
   final bool ramp;
-  final double slotWord;
+  final int segment, slot;
   final int vertex, vertexEnd, index, indexEnd;
   final IndexBuffer? edges;
   final int edge, edgeEnd;

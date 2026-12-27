@@ -188,6 +188,10 @@ void main() {
 
       await paint(city);
       expect(map.holdsLight, isTrue);
+      expect(map.makesLight, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 2200));
+      expect(map.makesLight, isFalse, reason: 'none was made for a while');
+      expect(map.holdsLight, isTrue);
       await paint(_frame(_sheet(look: false)));
       expect(map.holdsLight, isFalse);
     },
@@ -234,24 +238,32 @@ void main() {
           const TileId(0, 0, 0),
           DemTile.decode(Uint8List(64 * 64 * 4), 64, terrarium: false),
         );
-      Future<int> height({required bool look}) async {
-        final (_, device) = await gpuDevice();
-        final frame = _frame(
-          _sheet(look: look),
-          size: const ui.Size(1080, 2000),
-          pitch: 68,
-          terrain: Terrain(heights, 1, 0, 0),
-        );
+      final (_, device) = await gpuDevice();
+      RenderFrame ground(ui.Size size, double pitch, {bool look = true}) =>
+          _frame(
+            _sheet(look: look),
+            size: size,
+            pitch: pitch,
+            terrain: Terrain(heights, 1, 0, 0),
+          );
+      int height(Drape drape, RenderFrame frame) {
         device.blocks.frame
           ..[26] = 1
           ..[27] = 1;
         device.paints.begin(frame);
-        final drape = Drape(device)..drawAtlas(<gpu.CommandBuffer>[], frame);
+        drape.drawAtlas(<gpu.CommandBuffer>[], frame);
         return drape.atlasHeight;
       }
 
-      expect(await height(look: true), 2048);
-      expect(await height(look: false), 4096);
+      const phone = ui.Size(1080, 2000);
+      final drape = Drape(device);
+      expect(height(drape, ground(phone, 68)), 2048);
+      expect(height(Drape(device), ground(phone, 68, look: false)), 4096);
+      final small = ground(const ui.Size(200, 200), 0);
+      for (var i = 0; i < 480; i++) {
+        height(drape, small);
+      }
+      expect(drape.atlasHeight, 1024, reason: 'an empty page is let go');
     },
   );
 }
