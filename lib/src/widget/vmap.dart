@@ -262,6 +262,14 @@ class _VmapState extends State<Vmap>
     markers: _boxed,
     engine: widget.engine,
     onChanged: _engineChanged,
+    locale: _locale,
+  );
+
+  void _updateOwner() => _owner.update(
+    options: _options,
+    markers: _boxed,
+    engine: widget.engine,
+    locale: _locale,
   );
 
   VmapEngine get _engine => _owner.engine;
@@ -283,6 +291,9 @@ class _VmapState extends State<Vmap>
     overlay: widget.overlay,
     styleEdits: widget.styleEdits,
   );
+
+  /// The app's language.
+  Locale? _locale;
 
   /// How much larger than usual the user has set text to be.
   double _textScale = 1;
@@ -399,7 +410,9 @@ class _VmapState extends State<Vmap>
     final bold = MediaQuery.maybeBoldTextOf(context) ?? false;
     final scaler = MediaQuery.maybeTextScalerOf(context);
     final textScale = scaler == null ? 1.0 : scaler.scale(16) / 16;
+    final locale = VmapEngineOwner.localeOf(context);
     if (_started &&
+        locale == _locale &&
         animates == _animates &&
         textScale == _textScale &&
         contrast == _contrast &&
@@ -407,12 +420,13 @@ class _VmapState extends State<Vmap>
       return;
     }
     if (contrast != _contrast || bold != _bold) _legible = null;
+    _locale = locale;
     _contrast = contrast;
     _bold = bold;
     _animates = animates;
     _textScale = textScale;
     if (_started) {
-      _owner.update(options: _options, markers: _boxed, engine: widget.engine);
+      _updateOwner();
       _attach();
       return;
     }
@@ -457,7 +471,7 @@ class _VmapState extends State<Vmap>
         ..addListener(_cameraChanged);
     }
     final drawnWith = _engine;
-    _owner.update(options: _options, markers: _boxed, engine: widget.engine);
+    _updateOwner();
     if (!identical(drawnWith, _engine)) {
       _stylesSeen = 0;
       _failed = _engine.error;

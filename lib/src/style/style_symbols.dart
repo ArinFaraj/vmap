@@ -427,6 +427,9 @@ class SymbolLayer {
   final bool hiddenByBuildings;
   static const hiddenByBuildingsKey = 'vmap:hidden-by-buildings';
 
+  /// In a layer's metadata, that its text picks the language of names itself.
+  static const ownNamesKey = 'vmap:own-names';
+
   /// `text-max-angle` in radians: the sharpest turn a name bent along a
   /// line takes. Null for the package's own.
   final double? maxBend;
