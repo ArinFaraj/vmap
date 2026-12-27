@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import '../style/style_model.dart' show ExtrusionLayer, LayerBlend, StyleRun;
@@ -108,6 +109,15 @@ class FrameLayers {
   /// What the vertices of all images drawn so far hand on, in bytes.
   double get bytes => _taken + _pass.bytes;
 
+  /// The most that those of one pass hand on.
+  double get mostBytes => math.max(_most, _pass.bytes);
+  double _most = 0;
+
+  void _count(MapPass pass) {
+    _taken += pass.bytes;
+    _most = math.max(_most, pass.bytes);
+  }
+
   /// The picture the image drawn now fades from.
   ({OpenPass open, gpu.Texture texture})? _before;
 
@@ -208,11 +218,37 @@ class FrameLayers {
     _below.add(StyleRun.vector(run.source, from, run.end));
   }
 
-  /// Ends the image where [layer]'s buildings would take it past [most].
-  void roomFor(ExtrusionLayer layer, double opacity) {
-    if (!cuts || _pass.bytes + _queued == 0) return;
-    final more = _pass.bytesOfBuildings(layer, opacity);
-    if (_pass.bytes + _queued + more > most) split();
+  /// Draws [layer]'s buildings at [opacity], in an image of their own where
+  /// they would take this one past [most]. Those that come in, [shown] of
+  /// them, or show through, are drawn twice. Where that is more than [most]
+  /// they are drawn once instead: apart, and laid over the image as much as
+  /// they show, or where they have to share its depth with what stands beside
+  /// them, as [alone] says they do not, at once wholly there.
+  void buildings(
+    ExtrusionLayer layer,
+    double opacity, {
+    double shown = 1,
+    bool alone = false,
+  }) {
+    if (opacity <= 0) return;
+    final once = _pass.bytesOfBuildings(layer);
+    final twice = _pass.drawsTwice(layer, opacity, whole: false);
+    final heavy =
+        twice && once * 2 > most && !_pass.drawsTwice(layer, 1, whole: true);
+    if (heavy && alone && opacity * shown < 1) {
+      apart(opacity * shown, (into) => into.drawBuildings(layer, whole: true));
+      return;
+    }
+    final times = twice && !(heavy && opacity == 1) ? 2 : 1;
+    if (cuts &&
+        _pass.bytes + _queued > 0 &&
+        _pass.bytes + _queued + once * times > most) {
+      split();
+    }
+    within(
+      opacity,
+      (into) => into.drawBuildings(layer, opacity: opacity, whole: heavy),
+    );
   }
 
   /// Draws the runs queued so far.
@@ -226,7 +262,7 @@ class FrameLayers {
   /// Ends the image being drawn: what comes next goes into a new one.
   void split() {
     close();
-    _taken += _pass.bytes;
+    _count(_pass);
     _show(_textures.nextShown());
   }
 
@@ -244,6 +280,7 @@ class FrameLayers {
       final fed = _textures.nextFed();
       final open = _open(fed, before: before);
       draw(open.pass);
+      _count(open.pass);
       images.last.before.add(open.commands);
       onto.composite(fed.texture, opacity);
     }
