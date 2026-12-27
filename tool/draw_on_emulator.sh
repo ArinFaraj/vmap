@@ -42,4 +42,4 @@ draw() {
   return "$code"
 }
 
-draw map_draws_test.dart 300 && draw views_test.dart 600
+draw map_draws_test.dart 300 && draw views_test.dart 720
