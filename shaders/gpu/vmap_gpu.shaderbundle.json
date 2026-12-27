@@ -83,6 +83,14 @@
     "type": "vertex",
     "file": "shaders/gpu/light.vert"
   },
+  "GlobeSkyFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/globe_sky.frag"
+  },
+  "AirFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/air.frag"
+  },
   "LightFragment": {
     "type": "fragment",
     "file": "shaders/gpu/light.frag"

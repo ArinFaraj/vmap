@@ -1,10 +1,12 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../engine.dart';
 import '../render/frame_planes.dart';
+import '../render/page_frames.dart';
 import 'map_painter.dart';
 import 'map_showing.dart';
 import 'page_plane.dart';
@@ -21,6 +23,7 @@ class PlanesView extends StatefulWidget {
     required this.controller,
     required this.devicePixelRatio,
     required this.showing,
+    required this.alone,
     required this.painted,
     required this.missed,
     super.key,
@@ -32,6 +35,11 @@ class PlanesView extends StatefulWidget {
 
   /// How the page and Flutter's canvas show a frame together.
   final MapShowing showing;
+
+  /// Whether nothing else follows the map frame by frame. Such a map draws
+  /// in the page between Flutter's frames, which draw all of the app's
+  /// canvases again, for as long as its own pictures on them stay the same.
+  final bool alone;
 
   /// Told after each frame the map drew.
   final VoidCallback painted;
@@ -64,6 +72,7 @@ class _PlanesViewState extends State<PlanesView> {
   int? _refused;
 
   bool _takes(int images) {
+    if (_unseen) return false;
     if (!_trails && _pictures.isEmpty || images <= _pages.length) return true;
     _refused = images;
     return false;
@@ -80,21 +89,110 @@ class _PlanesViewState extends State<PlanesView> {
     _drawAgain();
   }
 
+  /// Whether the last frame's pictures are the ones Flutter's canvases show.
+  bool _still = false;
+
+  /// Whether [_pictures] are those of the last frame drawn.
+  bool _keptLast = false;
+
+  /// Whether the frame drawn last came between Flutter's, and its pictures
+  /// are for Flutter's next one to paint.
+  bool _painted = false;
+
+  /// Whether the map changed since it was drawn, and a frame of the page is
+  /// to draw it.
+  bool _stale = false;
+  Size _size = Size.zero;
+  final GlobalKey _boundary = GlobalKey();
+
+  bool get _goesAlone {
+    if (pageFrames == null || !widget.alone || !_still || !_shown) return false;
+    final on = _boundary.currentContext?.findRenderObject();
+    return !_onCanvas && !_missed && on is _RenderShown && on.shows;
+  }
+
+  void _changed() {
+    _stale = true;
+    if (!_goesAlone) return _paintWithFlutter();
+    switch (SchedulerBinding.instance.schedulerPhase) {
+      case SchedulerPhase.idle || SchedulerPhase.postFrameCallbacks:
+        pageFrames!.paint(_drawAlone);
+      case _:
+        // Moved by one of Flutter's frames, it is drawn at the end of it.
+        SchedulerBinding.instance.addPostFrameCallback((_) => _drawAlone());
+    }
+  }
+
+  void _paintWithFlutter() {
+    widget.engine.frames.onPage = false;
+    _again.value++;
+  }
+
+  void _drawAlone() {
+    if (!mounted || !_stale) return;
+    if (!_goesAlone) return _paintWithFlutter();
+    _draw(_size);
+    if (_whole) return _paintWithFlutter();
+    if (_still) return;
+    _painted = true;
+    _paintWithFlutter();
+  }
+
+  /// Draws the frame into the page's elements.
+  void _draw(Size size) {
+    _stale = false;
+    _planes.waits = widget.showing == MapShowing.pageWithCanvas;
+    widget.engine.paintPlanes(
+      _planes,
+      size,
+      widget.controller.camera,
+      devicePixelRatio: widget.devicePixelRatio,
+      ahead: widget.controller.destination,
+    );
+    _drawn();
+    widget.engine.frames.onPage = _goesAlone;
+  }
+
+  /// Draws the frame as Flutter paints, unless it was drawn already.
+  void _drawPainting(Size size) {
+    final painted = _painted && !_stale && size == _size;
+    _painted = false;
+    _size = size;
+    if (!painted) _draw(size);
+  }
+
   void _drawAgain() => SchedulerBinding.instance
     ..addPostFrameCallback((_) {
-      if (mounted) _again.value++;
+      if (mounted) _paintWithFlutter();
     })
     ..scheduleFrame();
+
+  void _listen(PlanesView to) {
+    to.engine.addListener(_changed);
+    to.controller.addListener(_changed);
+  }
+
+  void _unlisten(PlanesView to) {
+    to.engine
+      ..removeListener(_changed)
+      ..frames.onPage = false;
+    to.controller.removeListener(_changed);
+  }
 
   @override
   void initState() {
     super.initState();
+    _listen(widget);
     if (_trails) _await();
   }
 
   @override
   void didUpdateWidget(PlanesView old) {
     super.didUpdateWidget(old);
+    if (old.engine != widget.engine || old.controller != widget.controller) {
+      _unlisten(old);
+      _listen(widget);
+    }
     // Until the canvas with the whole map is there, the page keeps showing
     // the frame under it.
     if (widget.showing == MapShowing.canvas && old.showing != widget.showing) {
@@ -104,6 +202,7 @@ class _PlanesViewState extends State<PlanesView> {
 
   @override
   void dispose() {
+    _unlisten(widget);
     if (_since != null) {
       SchedulerBinding.instance.removeTimingsCallback(_reached);
     }
@@ -127,7 +226,12 @@ class _PlanesViewState extends State<PlanesView> {
   /// The time from which a frame of Flutter's has the page as it is laid
   /// out now, while none has reached it.
   double? _since;
-  static const _patienceMicros = 1000000;
+
+  /// How long to wait for word of it. A map going to the canvas shows right
+  /// meanwhile, and let go early it is empty where Flutter takes a second
+  /// over a frame.
+  int get _patienceMicros =>
+      widget.showing == MapShowing.canvas ? 10000000 : 1000000;
 
   /// Waits for Flutter's canvases to catch up with the page's elements.
   void _await() {
@@ -165,6 +269,18 @@ class _PlanesViewState extends State<PlanesView> {
       widget.showing == MapShowing.canvas ||
       _trails && (_since != null || _pages.length < _places);
 
+  /// Whether the map opened with nothing loaded and no frame of it has been
+  /// shown. Until the page's elements are there it draws unseen, over its
+  /// background: a frame laid on Flutter's canvas for that moment would
+  /// leave a copy the size of the screen in Flutter's memory.
+  late bool _unseen = !widget.engine.styleLoaded;
+
+  void _drawUnseen(Size size) {
+    _draw(size);
+    _whole = false;
+    _wait();
+  }
+
   /// Whether this frame's map goes on the last picture.
   bool _whole = false;
 
@@ -175,6 +291,13 @@ class _PlanesViewState extends State<PlanesView> {
 
   void _drawWhole() {
     _whole = true;
+    _still = _keptLast = false;
+    _wait();
+  }
+
+  /// Draws on until Flutter's canvases have caught up, or for as long as it
+  /// has patience.
+  void _wait() {
     final since = _since;
     if (since == null) return;
     if (pageMicros() - since > _patienceMicros) {
@@ -191,14 +314,23 @@ class _PlanesViewState extends State<PlanesView> {
     final gpu = _planes.gpu;
     final refused = _refused;
     _refused = null;
+    if (refused != null) _still = false;
     _whole = refused != null && _trails;
     if (refused == null) {
-      _pictures = [..._planes.pictures];
+      _still = _keptLast && _planes.same;
+      if (_still && _pictures.length == _planes.pictures.length) {
+        for (final picture in _planes.pictures) {
+          picture.dispose();
+        }
+      } else {
+        _pictures = [..._planes.pictures];
+      }
       for (var i = gpu.length; i < _places; i++) {
         _planes.onHand!(i, const GpuPlane([]));
       }
       if (gpu.isNotEmpty) _shown = true;
     }
+    _keptLast = refused == null;
     final places = refused ?? gpu.length;
     if (!_trails && places != _places) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -223,7 +355,8 @@ class _PlanesViewState extends State<PlanesView> {
       widget.devicePixelRatio,
       widget.painted,
     );
-    return RepaintBoundary(
+    return _Shown(
+      key: _boundary,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -244,16 +377,22 @@ class _PlanesViewState extends State<PlanesView> {
   }
 }
 
+/// A repaint boundary that knows whether Flutter shows it: it does not under
+/// another page of the app.
+class _Shown extends SingleChildRenderObjectWidget {
+  const _Shown({super.key, super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderShown();
+}
+
+class _RenderShown extends RenderRepaintBoundary {
+  bool get shows => layer?.attached ?? false;
+}
+
 /// Draws the frame into the planes and paints the first picture.
 class _FramePainter extends CustomPainter {
-  _FramePainter(this.state, this.whole)
-    : super(
-        repaint: Listenable.merge([
-          whole.engine,
-          whole.controller,
-          state._again,
-        ]),
-      );
+  _FramePainter(this.state, this.whole) : super(repaint: state._again);
 
   final _PlanesViewState state;
 
@@ -262,24 +401,27 @@ class _FramePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (state._onCanvas) {
-      state._drawWhole();
+    if (!state._onCanvas) {
+      state
+        .._unseen = false
+        .._drawPainting(size);
+    } else if (state._unseen && state.widget.showing != MapShowing.canvas) {
+      state._drawUnseen(size);
     } else {
-      whole.engine.paintPlanes(
-        state._planes,
-        size,
-        whole.controller.camera,
-        devicePixelRatio: whole.devicePixelRatio,
-        ahead: whole.controller.destination,
-      );
-      state._drawn();
+      state
+        .._unseen = false
+        .._drawWhole();
     }
     canvas
       ..clipRect(Offset.zero & size)
       // Something is always drawn here, or Flutter would do without this
       // canvas in one frame and add it in another.
       ..drawRect(Offset.zero & size, Paint()..color = const Color(0x00000000));
-    if (state._whole && !state._shown) {
+    if (state._unseen) {
+      if (state.widget.engine.backgroundColor case final color?) {
+        canvas.drawRect(Offset.zero & size, Paint()..color = color);
+      }
+    } else if (state._whole && !state._shown) {
       state._map.paint(canvas, size);
     } else if (state._pictures.firstOrNull case final first?) {
       canvas.drawPicture(first);

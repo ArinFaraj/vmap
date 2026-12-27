@@ -19,6 +19,7 @@ import '../camera/map_camera.dart';
 import 'credit.dart';
 import 'engine_owner.dart';
 import 'marker.dart';
+import 'motion_ticker.dart';
 import '../options.dart';
 import '../style/data.dart';
 import '../render/custom_layer.dart';
@@ -244,7 +245,10 @@ class Vmap extends StatefulWidget {
 
 class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   VmapController? _ownController;
-  late final Ticker _ticker = createTicker((elapsed) => _c.tick(elapsed));
+  late final MotionTicker _ticker = MotionTicker(
+    this,
+    (elapsed) => _c.tick(elapsed),
+  );
 
   late final _owner = VmapEngineOwner(
     options: _options,
@@ -378,6 +382,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
 
   void _configureGestures() => _gestures
     ..target = _c.gestureTarget
+    ..frames = _engine.frames
     ..options = widget.gestures
     ..onTap = _tap
     ..onLongPress = widget.onLongPress == null ? null : _longPress;
@@ -470,8 +475,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   /// After each frame the map drew: the loading cover goes once tiles show,
   /// and [Vmap.onIdle] hears when nothing is left to do.
   void _painted() {
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+    _afterPainting(() {
       final stats = _engine.stats;
       if (_loading &&
           _engine.styleLoaded &&
@@ -489,20 +493,36 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     });
   }
 
-  void _missed() => SchedulerBinding.instance.addPostFrameCallback((_) {
-    if (mounted) _show();
-  });
+  void _missed() => _afterPainting(_show);
+
+  /// Runs [then] after the frame Flutter is painting, or at once when the
+  /// map was drawn between two of them or at the end of one, which no other
+  /// may follow.
+  void _afterPainting(VoidCallback then) {
+    switch (SchedulerBinding.instance.schedulerPhase) {
+      case SchedulerPhase.idle || SchedulerPhase.postFrameCallbacks:
+        then();
+      case _:
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (mounted) then();
+        });
+    }
+  }
 
   void _show() {
-    if (_showingNow != _showing) setState(() {});
+    if (_showingNow != _showing || _alone != _aloneNow) setState(() {});
   }
+
+  /// Whether no widget follows the map frame by frame.
+  bool get _aloneNow => _engine.markers.isEmpty && _c.followers == 0;
+  bool _alone = false;
 
   /// Where the map's frames are shown. [build] decides it, and each frame
   /// asks for a build when it changed: a style or an option may move a
   /// layer to the canvas.
   MapShowing get _showingNow => mapShowing(
     mapOnCanvas: _engine.paintsMapOnCanvas,
-    widgetsOverMap: _engine.markers.isNotEmpty || _c.followers > 0,
+    widgetsOverMap: !_aloneNow,
   );
   MapShowing? _showing;
 
@@ -601,6 +621,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
         ? widget.statusBuilder?.call(context, VmapStatus(error: _failed))
         : null;
     final showing = _showing = _showingNow;
+    _alone = _aloneNow;
     if (showing != MapShowing.canvas) _paged = true;
     final view = LayoutBuilder(
       builder: (context, constraints) {
@@ -625,6 +646,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
                         controller: _c,
                         devicePixelRatio: dpr,
                         showing: showing,
+                        alone: _alone,
                         painted: _painted,
                         missed: _missed,
                       ),

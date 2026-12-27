@@ -13,14 +13,15 @@ final class WebGlContext extends GpuContext {
     // can blitFramebuffer single-sample render targets onto it for present.
     // Without preserveDrawingBuffer, transferToImageBitmap hands the canvas's
     // buffer over instead of copying it: every snapshot blits fresh content
-    // first, and the copy cost Chrome about 0.7 ms of GPU time an image.
+    // first, and the copy cost Chrome about 0.7 ms of GPU time an image. A
+    // canvas in the page costs that copy, and nothing else.
     final attrs = web.WebGLContextAttributes(
       antialias: false,
       alpha: true,
       depth: _presenter.framesInCanvas,
       stencil: _presenter.framesInCanvas,
       powerPreference: 'high-performance',
-      preserveDrawingBuffer: false,
+      preserveDrawingBuffer: _presenter.preserves,
     );
     final gl =
         _canvas.getContext('webgl2', attrs) as web.WebGL2RenderingContext?;

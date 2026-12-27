@@ -55,6 +55,20 @@ class _Plane implements PagePlane {
   /// The backend's own canvas, while this plane shows a frame left in it.
   web.HTMLCanvasElement? _own;
 
+  /// The frame shown in [_own].
+  PageCanvas? _left;
+
+  /// Shows [bitmap] in place [index] in the stead of the frame left in the
+  /// backend's canvas, which it is a copy of.
+  void _taken(int index, Object bitmap) {
+    final (canvas, context) = _canvases[index];
+    context.transferFromImageBitmap(bitmap as web.ImageBitmap);
+    canvas.style.display = 'block';
+    _own?.style.display = 'none';
+    _own = _left = null;
+    _last[index] = canvas;
+  }
+
   /// What each place showed last, for an image kept there.
   final List<web.HTMLCanvasElement?> _last = [];
 
@@ -100,6 +114,10 @@ class _Plane implements PagePlane {
       ));
     }
     web.HTMLCanvasElement? shown;
+    if (!images.any((image) => image is PageKept)) {
+      _left?.onTaken = null;
+      _left = null;
+    }
     for (var i = 0; i < _canvases.length; i++) {
       final (canvas, context) = _canvases[i];
       canvas.style.display = 'none';
@@ -112,6 +130,7 @@ class _Plane implements PagePlane {
           showing = canvas;
         case PageCanvas(:final source):
           showing = shown = source as web.HTMLCanvasElement;
+          _left = image..onTaken = (bitmap) => _taken(i, bitmap);
           if (!element.isSameNode(showing.parentNode)) {
             _fill(showing);
             element.append(showing);
