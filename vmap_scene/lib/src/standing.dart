@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:vector_math/vector_math_64.dart';
 import 'package:vmap/custom_layer.dart';
@@ -52,6 +53,8 @@ class Standing {
     final half = frame.size.height * frame.pixelRatio / 2;
     final sun = frame.sunDirection;
     final sunUp = Vector3.zero(), up = Vector3.zero();
+    ui.Color? tint;
+    var red = 1.0, green = 1.0, blue = 1.0;
     for (final (i, place) in places.indexed) {
       final clip = frame.matrixAt(place.place, height: place.height);
       if (clip == null) continue;
@@ -80,12 +83,17 @@ class Standing {
       _put(at + 16, sunUp);
       _put(at + 19, up);
       _put(at + 22, eyeOf(m));
-      final tint = place.tint;
+      if (!identical(place.tint, tint)) {
+        tint = place.tint;
+        red = _linear(tint.r);
+        green = _linear(tint.g);
+        blue = _linear(tint.b);
+      }
       _floats
-        ..[at + 25] = _linear(tint.r)
-        ..[at + 26] = _linear(tint.g)
-        ..[at + 27] = _linear(tint.b)
-        ..[at + 28] = tint.a
+        ..[at + 25] = red
+        ..[at + 26] = green
+        ..[at + 27] = blue
+        ..[at + 28] = place.tint.a
         ..[at + 29] = place.height / scale
         ..[at + 30] = shadowLift / scale
         ..[at + 31] = scale;
@@ -161,20 +169,28 @@ class Standing {
 
   /// The place that [m] takes to a w, an x and a y of zero: the camera.
   static Vector3 eyeOf(Float64List m) {
-    final a = Vector3(m[0], m[4], m[8]), b = Vector3(m[1], m[5], m[9]);
-    final c = Vector3(m[3], m[7], m[11]);
-    final bc = b.cross(c), ca = c.cross(a), ab = a.cross(b);
-    final whole = a.dot(bc);
+    final ax = m[0], ay = m[4], az = m[8], ad = m[12];
+    final bx = m[1], by = m[5], bz = m[9], bd = m[13];
+    final cx = m[3], cy = m[7], cz = m[11], cd = m[15];
+    final x = by * cz - bz * cy, y = bz * cx - bx * cz, z = bx * cy - by * cx;
+    final whole = ax * x + ay * y + az * z;
     if (whole == 0) return Vector3(0, 0, 1);
-    return (bc * m[12] + ca * m[13] + ab * m[15]) / -whole;
+    return Vector3(
+      x * ad + (cy * az - cz * ay) * bd + (ay * bz - az * by) * cd,
+      y * ad + (cz * ax - cx * az) * bd + (az * bx - ax * bz) * cd,
+      z * ad + (cx * ay - cy * ax) * bd + (ax * by - ay * bx) * cd,
+    )..scale(-1 / whole);
   }
 
   /// From a model's axes, x to its left, y up and z ahead, to the map's.
   static Matrix3 turnOf(VmapModelPlace place) {
     const degree = math.pi / 180;
     final heading = place.heading * degree;
-    final pitch = place.pitch * degree, roll = place.roll * degree;
     final sh = math.sin(heading), ch = math.cos(heading);
+    if (place.pitch == 0 && place.roll == 0) {
+      return Matrix3(-ch, sh, 0, 0, 0, 1, sh, ch, 0);
+    }
+    final pitch = place.pitch * degree, roll = place.roll * degree;
     final sp = math.sin(pitch), cp = math.cos(pitch);
     final sr = math.sin(roll), cr = math.cos(roll);
     final ahead = Vector3(sh * cp, ch * cp, sp);

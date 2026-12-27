@@ -38,13 +38,18 @@ class Poses {
     var moves = false;
     final texels = motion.bones * 3;
     double? now;
+    String? name;
+    var clip = motion.clip(null);
     for (var i = 0; i < _count; i++) {
       final (place: which, :pixels, key: _, slot: _) = standing.order[i];
       final played = places[which].animation;
       var a = 0, b = 0;
       var mixed = 0.0;
       if (played != null) {
-        final clip = motion.clip(played.name);
+        if (!identical(played.name, name)) {
+          name = played.name;
+          clip = motion.clip(name);
+        }
         if (clip == null) {
           throw VmapModelException(
             _name,
