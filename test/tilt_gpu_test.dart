@@ -109,11 +109,15 @@ _Look _look(ByteData pixels) {
 
 /// A map of [_style], drawn a sixtieth of a second at a time.
 class _Map {
-  _Map(this.tester, this.engine, this.controller);
+  _Map(this.tester, this.engine, this.controller, this._heap);
 
   final WidgetTester tester;
   final VmapEngine engine;
   final VmapController controller;
+  final GpuHeap _heap;
+
+  /// The map's time at each frame, in microseconds.
+  final List<int> times = [];
   final GlobalKey _shot = GlobalKey();
 
   static Future<_Map> open(WidgetTester tester, VmapCamera camera) async {
@@ -125,17 +129,15 @@ class _Map {
     final library = (await tester.runAsync(gpuDevice))!.$1;
     final controller = VmapController(camera);
     addTearDown(controller.dispose);
+    final heap = GpuHeap();
     final map = _Map(
       tester,
       VmapEngine(
         style: VmapStyle.json(_style()),
-        debugRenderer: GpuMap.withShaders(
-          library,
-          GpuHeap(),
-          multisample: true,
-        ),
+        debugRenderer: GpuMap.withShaders(library, heap, multisample: true),
       ),
       controller,
+      heap,
     );
     await tester.pumpWidget(
       RepaintBoundary(
@@ -156,15 +158,20 @@ class _Map {
     engine.dispose();
   }
 
+  /// The next frame, once the GPU has told of the last: while it has not, the
+  /// map shows that one again, and the next moves on by the time of two.
   Future<_Look> frame() async {
     late _Look look;
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 16)),
-    );
+    await tester.runAsync(() async {
+      do {
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+      } while (_heap.completed < _heap.submitted);
+    });
     final clock = engine.clock..start();
     final until = clock.elapsedMicroseconds + 16667;
     while (clock.elapsedMicroseconds < until) {}
     clock.stop();
+    times.add(clock.elapsedMicroseconds);
     await tester.pump(const Duration(milliseconds: 16));
     await tester.runAsync(() async {
       await gpuFinished();
@@ -216,8 +223,15 @@ void main() {
       }
       var step = 0.0, outline = 0.0;
       for (var i = 1; i < looks.length; i++) {
-        step = math.max(step, _apart(looks[i], looks[i - 1]));
-        outline = math.max(outline, looks[i - 1].black - looks[i].black);
+        // A busy machine holds a frame up, and more happens in that time.
+        final at = map.times.length - looks.length + i;
+        final frames = (map.times[at] - map.times[at - 1]) / 16667;
+        final share = 1 / math.max(1, frames);
+        step = math.max(step, _apart(looks[i], looks[i - 1]) * share);
+        outline = math.max(
+          outline,
+          (looks[i - 1].black - looks[i].black) * share,
+        );
       }
       expect(_apart(looks.first, looks.last), lessThan(1));
       expect(step, lessThan(whole / 5));
