@@ -23,6 +23,8 @@ dependencies:
     path: ..
   vmap_flutter_map:
     path: ../vmap_flutter_map
+  vmap_scene:
+    path: ../vmap_scene
   web: ^1.1.1
 
 dev_dependencies:
