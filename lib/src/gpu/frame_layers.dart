@@ -99,6 +99,9 @@ class FrameLayers {
   /// next goes into another image where [cuts] allows.
   final double most;
 
+  /// How far past [most] a pass may go at worst: to 160 MB of Arm's 180.
+  static const _atWorst = 5 / 3;
+
   /// Whether an image may end between any two layers.
   bool cuts = false;
 
@@ -223,7 +226,8 @@ class FrameLayers {
   /// them, or show through, are drawn twice. Where that is more than [most]
   /// they are drawn once instead: apart, and laid over the image as much as
   /// they show, or where they have to share its depth with what stands beside
-  /// them, as [alone] says they do not, at once wholly there.
+  /// them, as [alone] says they do not, at once wholly there. As that shows,
+  /// it waits until they come near what a GPU can hold.
   void buildings(
     ExtrusionLayer layer,
     double opacity, {
@@ -234,7 +238,9 @@ class FrameLayers {
     final once = _pass.bytesOfBuildings(layer);
     final twice = _pass.drawsTwice(layer, opacity, whole: false);
     final heavy =
-        twice && once * 2 > most && !_pass.drawsTwice(layer, 1, whole: true);
+        twice &&
+        once * 2 > (alone ? most : most * _atWorst) &&
+        !_pass.drawsTwice(layer, 1, whole: true);
     if (heavy && alone && opacity * shown < 1) {
       apart(opacity * shown, (into) => into.drawBuildings(layer, whole: true));
       return;
