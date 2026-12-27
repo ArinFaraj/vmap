@@ -74,5 +74,8 @@ difference. The two rows with no limit were measured against a bundle of
   GPU was done; they wait now, and pass.
 - MapLibre's render tests: 1,438 of 1,778.
 - Release builds for Linux and the web on 3.47.1, stable and beta.
+- The example draws a map in CI with the cut files: on Linux and Windows on
+  3.47.1, stable and beta, on macOS on 3.47.1 and stable, on iOS on 3.47.1 and
+  beta, on Android on stable and beta.
 
 Not checked: real devices, Safari and Firefox with this change.

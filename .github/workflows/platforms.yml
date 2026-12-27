@@ -4,8 +4,6 @@ name: Platforms
 # the current stable Flutter and on beta, where a change that breaks vmap shows
 # before it reaches a stable release. Run by hand it takes any versions.
 on:
-  push:
-    branches: [overhaul/5-lighter]
   schedule:
     - cron: '0 5 * * 1'
   workflow_dispatch:
@@ -26,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flutter: ${{ fromJSON(inputs.flutter || '["stable", "beta", "3.47.1"]') }}
+        flutter: ${{ fromJSON(inputs.flutter || '["stable", "beta"]') }}
         platform: [linux, windows, macos, ios, android]
     name: ${{ matrix.platform }} on ${{ matrix.flutter }}
     runs-on: ${{ matrix.platform == 'windows' && 'windows-latest' || contains('macos ios', matrix.platform) && 'macos-latest' || 'ubuntu-latest' }}
