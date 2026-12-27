@@ -504,8 +504,9 @@ Vmap(
 )
 ```
 
-`languages` picks the language of names: the first a place has a name in, or
-else its local name. Letters come from the
+The built in style writes names in the app's language where the tiles have one.
+`languages` picks others: the first a place has a name in, or else its local
+name; an empty list keeps all names local. Letters come from the
 style's glyph ranges, as MapLibre draws them, and from fonts for what the
 ranges cannot shape, such as the Kurdish letters ڵ and ێ. Scripts neither has,
 and those whose letters join or change places, such as Devanagari and Khmer,
