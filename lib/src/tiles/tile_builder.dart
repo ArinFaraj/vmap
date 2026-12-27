@@ -324,7 +324,7 @@ class TileBuilder {
       for (var r = 0; r < _sink.ringCount; r++) {
         final start = _sink.ringStart(r);
         final end = _sink.ringEnd(r);
-        if (f.type == mvtLine) {
+        if (f.type == mvtLine && !bucket.outline) {
           final shares = bucket.metered && f is MeasuredFeature
               ? (f as MeasuredFeature).lineMetrics
               : null;
@@ -383,17 +383,17 @@ class TileBuilder {
     void shape(int b) {
       final bucket = sheet.buckets[b];
       final fits = switch (bucket.kind) {
-        BucketKind.fill || BucketKind.extrusion => f.type == mvtPolygon,
+        BucketKind.fill => f.type != mvtPoint,
+        BucketKind.extrusion => f.type == mvtPolygon,
         BucketKind.circle => true,
-        BucketKind.line =>
-          bucket.outline ? f.type == mvtPolygon : f.type != mvtPoint,
+        BucketKind.line => f.type != mvtPoint,
       };
       if (!fits || !bucket.filter(context)) return;
       if (bucket.extrude case final extrude?) return raise(b, extrude);
       final group = groupFor(b, bucket);
       if (bucket.kind == BucketKind.fill) {
         geometry();
-        _addPolygons(group, pending, ringTolerance);
+        _addPolygons(group, pending, ringTolerance, line: f.type == mvtLine);
         return;
       }
       scaled();
@@ -756,7 +756,14 @@ class TileBuilder {
 
   /// Groups the sink's rings into outer-ring-plus-holes polygons by winding
   /// and hands each to [group].
-  void _addPolygons(TileShapes group, double scale, double tolerance) {
+  /// The polygons of the feature read last. The pieces of a [line] are taken
+  /// for rings, as MapLibre fills them, whichever way the first one turns.
+  void _addPolygons(
+    TileShapes group,
+    double scale,
+    double tolerance, {
+    bool line = false,
+  }) {
     final src = _sink.coords;
     if (_sink.coordCount > _ring.length) {
       _ring = Float64List(_sink.coordCount * 2);
@@ -766,6 +773,7 @@ class TileBuilder {
     final minArea = tolerance * tolerance * 4;
     var n = 0;
     var polygonStart = -1;
+    double? turn;
     _holes.clear();
 
     void flush() {
@@ -803,6 +811,13 @@ class TileBuilder {
           px = x;
           py = y;
         }
+      }
+      if (line && count >= 3) {
+        if (_sink.ringCount == 1) {
+          polygonStart = ringStart;
+          break;
+        }
+        if (area != 0) area *= turn ??= area.sign;
       }
       final isOuter = area > 0;
       if (count < 3 || area.abs() * 0.5 < minArea) {

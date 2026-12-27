@@ -128,18 +128,24 @@ class LayerPaint {
         if (layer.outline) gapShare = -outlineCode;
         offset = (asNumber(layer.offset?.call(context)) ?? 0).toDouble();
         dashChoice = layer.dashChoiceAt(context);
-        if (layer.dashFor(context, styleZoom) case final dash?) {
-          // As MapLibre's line-floorwidth and tile ratio: dashes are as
-          // long as the line is wide at the zoom level's floor, and grow
-          // with the map from there to the next level.
+        // As MapLibre's line-floorwidth and tile ratio: dashes and patterns
+        // are as long as the line is wide at the zoom level's floor, and
+        // grow with the map from there to the next level.
+        double grownWidth() {
           final zoom = context.zoom;
           final tileZoom = math.max(0.0, styleZoom.floorToDouble());
           context.zoom = styleZoom.floorToDouble();
           final floorWidth = (asNumber(layer.width(context)) ?? 0).toDouble();
           context.zoom = zoom;
+          return floorWidth * math.pow(2, styleZoom - tileZoom);
+        }
+
+        if (layer.pattern != null) {
+          dashPeriod = grownWidth();
+        } else if (layer.dashFor(context, styleZoom) case final dash?) {
           dashOn = layer.dashCap.index.toDouble();
           final total = dash.fold(0.0, (a, b) => a + b);
-          dashPeriod = total * floorWidth * math.pow(2, styleZoom - tileZoom);
+          dashPeriod = total * grownWidth();
           if (fade.mix < 1 && total > 0) {
             final before = layer.dashFor(context, fade.fromZoom);
             if (before != null) {
@@ -331,11 +337,11 @@ class LayerPaint {
           dashed ? dashPeriod / scale : 0,
         );
       case GpuStream.patternedLine:
-        // Stretched across the line's width and repeated along it, as the
-        // canvas draws it.
+        // Stretched across the line's width and repeated along it by the
+        // width [dashPeriod] carries.
         final length = source == null || source.height <= 0
             ? 0.0
-            : source.width / source.height * halfWidth * 2 / scale;
+            : source.width / source.height * dashPeriod / scale;
         put(
           halfWidth / scale,
           offset / scale,

@@ -538,7 +538,8 @@ class LineMesher {
           final nx = cx - (ddx * k).roundToDouble();
           final ny = cy - (ddy * k).roundToDouble();
           _along += _dist(px, py, nx, ny);
-          _pair(nx, ny, pnx, pny, 0, 0, pnx, pny);
+          final (ox, oy) = _besideJoin(pnx, pny, ojx, ojy, fallback);
+          _pair(nx, ny, pnx, pny, 0, 0, ox, oy);
           px = nx;
           py = ny;
         }
@@ -666,7 +667,8 @@ class LineMesher {
           final nx = cx + (ddx * k).roundToDouble();
           final ny = cy + (ddy * k).roundToDouble();
           _along += _dist(cx, cy, nx, ny);
-          _pair(nx, ny, nnx, nny, 0, 0, nnx, nny);
+          final (ox, oy) = _besideJoin(nnx, nny, ojx, ojy, fallback);
+          _pair(nx, ny, nnx, nny, 0, 0, ox, oy);
           cx = nx;
           cy = ny;
         }
@@ -698,6 +700,28 @@ class LineMesher {
     double ny,
     double k,
   ) => (ox + (nx - ox) * k, oy + (ny - oy) * k);
+
+  /// Where a line offset moves a vertex beside a join: a corner is moved along
+  /// its line as well as across it, by ([ox], [oy]), and a vertex near it on
+  /// the stretch with the normal ([nx], [ny]) goes along by as much, or the
+  /// line would fold back on itself. MapLibre's offsetNormalNearJoin.
+  static (double, double) _besideJoin(
+    double nx,
+    double ny,
+    double ox,
+    double oy,
+    double fallback,
+  ) {
+    final across = ox * nx + oy * ny;
+    var ax = ox - nx * across, ay = oy - ny * across;
+    final most = math.sqrt(_maxOffsetMiter * _maxOffsetMiter - 1);
+    final along = math.sqrt(ax * ax + ay * ay);
+    if (along > most) {
+      ax *= most / along;
+      ay *= most / along;
+    }
+    return _eased(nx + ax, ny + ay, nx, ny, fallback);
+  }
 
   /// The last two vertices of the strip being added, on the line's left and
   /// right: each new vertex makes a triangle with them, as MapLibre's line
