@@ -156,7 +156,8 @@ class GlyphPage {
 /// Every page in use, and the batches of glyphs one frame draws from them:
 /// all halos first, then all text, one atlas draw per image.
 class GlyphPages {
-  GlyphPages(this.fonts) : _worker = GlyphRasterWorker(fonts);
+  GlyphPages(this.fonts, {Worker? Function()? beside})
+    : _worker = GlyphRasterWorker(fonts, beside);
 
   final GlyphFonts fonts;
   final GlyphRasterWorker _worker;

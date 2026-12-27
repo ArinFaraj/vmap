@@ -105,12 +105,17 @@ class LabelPainter {
   /// the ground its size facing the viewer times half its anchor's
   /// distance ratio and a half, foreshortened by the tilt. Leaves [LabelView.x]
   /// and [LabelView.y] at the anchor.
-  (double, double, double, double) _groundBasis(LabelState st, double onMap) {
+  (double, double, double, double) _groundBasis(
+    LabelState st,
+    double onMap, {
+    required bool grows,
+  }) {
     _view.project(st.worldX, st.worldY);
     final x0 = _view.x, y0 = _view.y;
     final unit =
-        (0.5 + 0.5 * _view.depth) /
-        math.max(st.perspective, 1e-6) /
+        (grows
+            ? (0.5 + 0.5 * _view.depth) / math.max(st.perspective, 1e-6)
+            : 1) /
         _view.world *
         _view.groundScale(st.worldY);
     final c = math.cos(onMap) * unit, s = math.sin(onMap) * unit;
@@ -187,6 +192,11 @@ class LabelPainter {
   ) {
     final gpu = _view.sdf, c = st.candidate;
     if (gpu == null || symbol == null || _view.still || c is! TileLabel) {
+      return false;
+    }
+    if (symbol.iconKeepsSize &&
+        !icon.sdf &&
+        (_view.tilted.pitch > 0 || _view.tilted.globe != null)) {
       return false;
     }
     if (icon.sdf || symbol.textFit) {
@@ -379,7 +389,11 @@ class LabelPainter {
               : angle - _view.mapTurn,
         MarkerName() => -_view.mapTurn,
       };
-      basis = _groundBasis(st, onMap + quarter);
+      basis = _groundBasis(
+        st,
+        onMap + quarter,
+        grows: icon.sdf || !(symbol?.iconKeepsSize ?? false),
+      );
     }
     // As MapLibre's getIconQuads, an icon's offset and anchor are in its
     // own frame, turned and laid down with it; a fitted icon's follow its

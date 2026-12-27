@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import '../apart.dart';
 import '../camera/globe.dart';
 import '../camera/mercator.dart';
 import '../camera/view.dart';
@@ -114,8 +115,16 @@ class SpriteTextures {
   }
 
   /// The sprite sheet for patterned buildings.
-  void bindBuildings(gpu.RenderPass pass, GpuPipelines p, UniformArena host) {
+  ///
+  /// [wallShade] is how dark walls get at the ground.
+  void bindBuildings(
+    gpu.RenderPass pass,
+    GpuPipelines p,
+    UniformArena host, {
+    double wallShade = 0,
+  }) {
     final texture = current();
+    _frag[2] = wallShade;
     pass
       ..bindUniform(p.buildingSheet, host.emplace(_fragBytes))
       ..bindTexture(
@@ -193,7 +202,10 @@ class FrameBlocks {
     40,
     76,
   );
+
+  /// Under the style's own light, what lights every face.
   static const place = 76;
+  final Float32List _ambient = Float32List(4);
 
   /// How far one screen pixel reaches across clip space, each way.
   (double, double) clipPerPixel = (0, 0);
@@ -241,6 +253,12 @@ class FrameBlocks {
       ..[36] = light.color.r
       ..[37] = light.color.g
       ..[38] = light.color.b;
+    final left = 1 - light.intensity, ambient = light.ambient;
+    _ambient
+      ..[0] = ambient?.r ?? light.color.r * left
+      ..[1] = ambient?.g ?? light.color.g * left
+      ..[2] = ambient?.b ?? light.color.b * left
+      ..[3] = ambient == null ? 1 : 0;
   }
 
   /// [clip] times a tile's placement into the frame info block: tile units
@@ -284,8 +302,12 @@ class FrameBlocks {
     required double eyeHeight,
     required double reach,
     required double sunk,
+    double wallShadeReach = 0,
   }) {
-    building.setAll(0, frame);
+    building
+      ..setAll(0, frame)
+      ..setAll(place, _ambient)
+      ..[39] = wallShadeReach > 0 ? 1 / wallShadeReach : 0;
     final out = _buildingTile;
     if (globe == null) {
       out
@@ -340,7 +362,8 @@ class FrameBlocks {
   /// The frame info block map.vert reads for a tile [id]: [frame]'s first
   /// 28 floats, then where it lays the tile on [globe], zero on the flat
   /// map, and the frame's dash cross-fade [dashMix] and ramp rows. With
-  /// [edges] is how the block has the outlines of the tile's fills drawn.
+  /// [edges] is how the block has the outlines of the tile's fills drawn, and
+  /// [outlines] how much of them shows.
   ByteData mapFor(
     Globe? globe,
     TileId id,
@@ -348,6 +371,7 @@ class FrameBlocks {
     required double dashMix,
     required int rampRows,
     FillEdges edges = FillEdges.quads,
+    double outlines = 1,
   }) {
     final out = map;
     for (var i = 0; i < 28; i++) {
@@ -368,7 +392,8 @@ class FrameBlocks {
       ..[59] = cornerY - highY * 65536
       ..[60] = edges.index.toDouble()
       ..[61] = dashMix
-      ..[62] = rampRows.toDouble();
+      ..[62] = rampRows.toDouble()
+      ..[63] = outlines;
     if (globe == null) {
       out.fillRange(28, 56, 0);
       return mapBytes;
@@ -447,6 +472,7 @@ class LayerSlots {
       _arena.emplace(filled, boundBytes: slotBytes.lengthInBytes);
 
   /// Begins frame [f], forgetting the paint kept when it no longer holds.
+  @apart
   void begin(RenderFrame f) {
     final sheet = f.sheet;
     if (!identical(sheet, _turnsOf)) {

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+import '../apart.dart';
 import '../render/map_renderer.dart';
 import '../style/expr.dart';
 import '../style/look.dart';
@@ -11,7 +12,6 @@ import '../style/style_model.dart';
 import '../terrain/terrain.dart' show perMetreAt;
 import '../tiles/built_tile.dart' show tileExtent;
 import '../tiles/tiles.dart';
-import 'gpu_buffers.dart' show BuildingGpu;
 import 'gpu_device.dart';
 import 'gpu_pipelines.dart';
 import 'gpu_shim/gpu.dart' as gpu;
@@ -104,6 +104,7 @@ class CityLight {
   /// of the first building in view, whose frame would wait for them all.
   /// Where making a pipeline only starts its shaders compiling, as in a
   /// browser, they get [compile] to finish first, so no frame waits.
+  @apart
   void warmUp(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers, {
@@ -148,17 +149,10 @@ class CityLight {
     const plain = gpu.PixelFormat.r8g8b8a8UNormInt;
     final commands = gpu.gpuContext.createCommandBuffer();
     buffers.add(commands);
-    final nothing = gpu.BufferView(
-      gpu.gpuContext.createDeviceBufferWithCopy(
-        ByteData(3 * BuildingGpu.stride),
-      ),
-      offsetInBytes: 0,
-      lengthInBytes: 3 * BuildingGpu.stride,
-    );
     switch (_warmed++) {
       case 0:
         _castPass(p, target(_heights).begin(commands))
-          ..bindVertexBuffer(nothing)
+          ..bindVertexBuffer(p.nothing)
           ..bindUniform(p.castInfo, host.emplace(_infoBytes))
           ..draw(3);
       case 1:
@@ -186,7 +180,7 @@ class CityLight {
               ..setDepthWriteEnable(true)
               ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
               ..setStencilConfig(gpu.StencilConfig())
-              ..bindVertexBuffer(nothing)
+              ..bindVertexBuffer(p.nothing)
               ..bindUniform(
                 p.cityFrame,
                 host.emplace(
@@ -202,6 +196,7 @@ class CityLight {
   /// Readies the light for frame [f], drawing the light map into [buffers]
   /// when it has to be made again. True when it is behind the tiles and
   /// waits its turn.
+  @apart
   bool update(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -218,7 +213,7 @@ class CityLight {
     final span = 1000 / _world;
     final half =
         math.pow(2, (math.log(span) / math.ln2 * 2).ceil() / 2) as double;
-    double snap(double v, [double step = 0.25]) =>
+    double snap(double v, [double step = 0.5]) =>
         (v / step / half).roundToDouble() * step * half;
     final turn = view.bearing * math.pi / 180;
     final ahead = math.sin(view.pitch * math.pi / 180);
@@ -350,6 +345,7 @@ class CityLight {
         format: format,
       );
 
+  @apart
   void _make(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -446,6 +442,7 @@ class CityLight {
     ..bindTexture(p.softenCast, cast, sampler: _nearest)
     ..bindTexture(p.softenTop, top, sampler: _nearest);
 
+  @apart
   void _soften(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -483,6 +480,7 @@ class CityLight {
     }
   }
 
+  @apart
   void _write(
     MapLook look,
     (double, double, double) sun,
@@ -546,6 +544,7 @@ class CityLight {
   }
 
   /// Lays shadows, occlusion and haze over the flat ground drawn in [pass].
+  @apart
   void layGround(GpuDevice device, gpu.RenderPass pass) {
     final p = device.pipelines;
     pass

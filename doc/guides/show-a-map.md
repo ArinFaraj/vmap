@@ -23,8 +23,8 @@ need nothing. Elsewhere:
 
 These files are built into the app, so stop it and run it again: a hot
 restart does not see them. A map without the switch still draws, with
-Flutter's canvas: buildings are flat, there is no terrain or globe, and the
-debug console says which switch is missing.
+Flutter's canvas: there is no terrain or globe, no 3D models, routes or fleets,
+and the debug console says which switch is missing.
 
 ## 3. Show it
 

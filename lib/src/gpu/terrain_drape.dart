@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
+import '../apart.dart';
 import '../camera/globe.dart';
 import '../camera/view.dart';
 import '../moving/map_layer.dart';
@@ -308,11 +309,15 @@ class Drape {
   /// Lets go of the atlas once nothing was laid over the ground for
   /// [_lingers] frames, so a map that went from the globe or from raised
   /// ground to flat ground does not hold it.
+  @apart
   void rest() {
     sending = false;
     if (_pages.isEmpty || ++_unused < _lingers) return;
     _letGo();
   }
+
+  /// Lets go of the atlas and all in it, to be drawn again.
+  void forget() => _letGo();
 
   void _letGo() {
     final drop = [
@@ -394,6 +399,7 @@ class Drape {
   /// Draws the flat layers of every tile of ground under [view] into its
   /// slot, in a command buffer added to [buffers] ahead of the frame's, and
   /// [laid] over them.
+  @apart
   void drawAtlas(
     List<gpu.CommandBuffer> buffers,
     RenderFrame frame, [
@@ -645,9 +651,40 @@ class Drape {
         (s.x.toDouble(), s.y.toDouble(), s.size.toDouble()),
     ];
     var stale = 0;
+    // What the vertices of the slots drawn this frame hand on, in bytes. Past
+    // what a pass should, a slot waits where an ancestor's covers it, or
+    // keeps what it shows.
+    var bytes = 0.0;
+    final costs = <int, double>{};
+    double costOf(CoverTile t) {
+      if (!vectorsInAtlas) return 0;
+      final span = view.worldSize / (1 << t.z);
+      final left = t.x * span - origin.dx, top = t.y * span - origin.dy;
+      var sum = 0.0;
+      for (final d in [...ideal, ...fallback].expand((tiles) => tiles)) {
+        if (!overlaps(d.left, d.top, d.size, d.size, left, top, span)) continue;
+        sum += MapPass.tileBytes(
+          sheet,
+          d,
+          frame.styleZoom,
+          0,
+          sheet.layers.length,
+        );
+      }
+      return sum;
+    }
+
     for (final (i, (t, slot)) in chosen.indexed) {
       var (key, ready, filled, known) = keyOf(t, slot.drawn);
+      final full = redraw.isNotEmpty && bytes >= _device.passBytes;
       if (slot.key == null) {
+        if (full) {
+          if (_ancestorRead(t, filled) case final read?) {
+            _reads[i] = read;
+            sending = true;
+            continue;
+          }
+        }
         if (!ready) {
           if (_ancestorRead(t, filled) case final read?) {
             _reads[i] = read;
@@ -667,10 +704,12 @@ class Drape {
       } else if (slot.key == key) {
         continue;
       } else if (known <= slot.filled + 0.01) {
-        if (!ready || stale >= _staleBudget) continue;
+        if (full) sending = true;
+        if (!ready || full || stale >= _staleBudget) continue;
         stale++;
       }
       redraw.add(i);
+      bytes += costs[i] = costOf(t);
       slot
         ..key = key
         ..drawn = _frame
@@ -834,61 +873,84 @@ class Drape {
     if (sheet.layerOpacity.isEmpty) _layerPage = null;
     for (final (number, target) in _pages.indexed) {
       if (target == null) continue;
-      inPage = [
+      final slots = [
         for (final i in redraw)
           if (_slots[i].$2 ~/ _pageHeight == number) i,
       ];
-      if (inPage.isEmpty) continue;
-      var pass = begin(target);
-      for (final (index, (apart, opacity, runs)) in groups.indexed) {
-        if (apart != null) {
-          final above = _layerPage ??= PassTarget(
-            _texture(),
-            depth: _stencilOf(),
-          );
-          final alone = begin(above);
-          inSlots(alone, (i, clip, left, top, span) {
-            layersIn(alone, [apart], i, clip, left, top, span);
-          });
-          pass = begin(target);
-          final into = pass;
-          inSlots(into, (i, clip, left, top, span) {
-            _lay(into, i, clip, left, top, span, opacity);
+      for (final part in _within(_device.passBytes, slots, costs)) {
+        inPage = part;
+        var pass = begin(target);
+        for (final (index, (apart, opacity, runs)) in groups.indexed) {
+          if (apart != null) {
+            final above = _layerPage ??= PassTarget(
+              _texture(),
+              depth: _stencilOf(),
+            );
+            final alone = begin(above);
+            inSlots(alone, (i, clip, left, top, span) {
+              layersIn(alone, [apart], i, clip, left, top, span);
+            });
+            pass = begin(target);
+            final into = pass;
+            inSlots(into, (i, clip, left, top, span) {
+              _lay(into, i, clip, left, top, span, opacity);
+            });
+          }
+          if (index > 0 && runs.isEmpty) continue;
+          final p = pass;
+          inSlots(p, (i, clip, left, top, span) {
+            if (index == 0) _clearSlot(p, clip, span, left, top);
+            layersIn(p, runs, i, clip, left, top, span);
           });
         }
-        if (index > 0 && runs.isEmpty) continue;
-        final p = pass;
-        inSlots(p, (i, clip, left, top, span) {
-          if (index == 0) _clearSlot(p, clip, span, left, top);
-          layersIn(p, runs, i, clip, left, top, span);
+        if (laid.isEmpty) continue;
+        inSlots(pass, (i, clip, left, top, span) {
+          pass
+            ..clearBindings()
+            ..setCullMode(gpu.CullMode.none)
+            ..setDepthWriteEnable(false)
+            ..setDepthCompareOperation(gpu.CompareFunction.always)
+            ..setStencilConfig(gpu.StencilConfig())
+            ..setColorBlendEnable(true)
+            ..setColorBlendEquation(overBlend);
+          for (final layer in laid) {
+            layer.drawOnGround(
+              pass,
+              view,
+              origin,
+              clip,
+              groundOf(_tiles[i]),
+              span / _slots[i].$3,
+            );
+          }
         });
       }
-      if (laid.isEmpty) continue;
-      inSlots(pass, (i, clip, left, top, span) {
-        pass
-          ..clearBindings()
-          ..setCullMode(gpu.CullMode.none)
-          ..setDepthWriteEnable(false)
-          ..setDepthCompareOperation(gpu.CompareFunction.always)
-          ..setStencilConfig(gpu.StencilConfig())
-          ..setColorBlendEnable(true)
-          ..setColorBlendEquation(overBlend);
-        for (final layer in laid) {
-          layer.drawOnGround(
-            pass,
-            view,
-            origin,
-            clip,
-            groundOf(_tiles[i]),
-            span / _slots[i].$3,
-          );
-        }
-      });
     }
+  }
+
+  /// [slots] in turn, as many together as [costs] at most [most] bytes.
+  static List<List<int>> _within(
+    int most,
+    List<int> slots,
+    Map<int, double> costs,
+  ) {
+    final parts = <List<int>>[];
+    var bytes = 0.0;
+    for (final i in slots) {
+      final cost = costs[i]!;
+      if (parts.isEmpty || bytes + cost > most) {
+        parts.add([]);
+        bytes = 0;
+      }
+      parts.last.add(i);
+      bytes += cost;
+    }
+    return parts;
   }
 
   /// Clears the slot the pass is scissored to, colour and stencil: the
   /// page keeps the other slots, so it is not cleared whole.
+  @apart
   void _clearSlot(
     gpu.RenderPass pass,
     Float64List clip,
@@ -926,6 +988,7 @@ class Drape {
 
   /// Lays slot [i] of the layer's page over the same slot of its own at
   /// [opacity], with the ground's pipeline drawing flat.
+  @apart
   void _lay(
     gpu.RenderPass pass,
     int i,
@@ -970,6 +1033,7 @@ class Drape {
   /// whose tile spans [span] from [left], [top], under its other layers, as
   /// flat ground with the ground's pipeline, or for slopes the one that
   /// lights them.
+  @apart
   void _drawPictures(
     gpu.RenderPass pass,
     List<RasterPiece> pieces,
@@ -1132,6 +1196,7 @@ class Drape {
   /// [worldLeft], [worldTop] the tile's, as MapLibre's
   /// `background_pattern`: each image its size at the whole [zoom] below,
   /// grown with the map until the next.
+  @apart
   void _drawBackground(
     gpu.RenderPass pass,
     Float64List clip,
@@ -1326,6 +1391,7 @@ class Drape {
 
   /// Draws the raised ground of every tile [drawAtlas] drew, coloured from
   /// its slot, writing depth.
+  @apart
   void drawGround(
     gpu.RenderPass pass,
     Terrain terrain,
@@ -1410,6 +1476,7 @@ class Drape {
   /// the tiles at the top and bottom of the world stretched to the poles,
   /// as MapLibre covers them. Between the flat map and the globe, each
   /// point is drawn that far between where each puts it.
+  @apart
   void drawGlobe(
     gpu.RenderPass pass,
     Globe globe,

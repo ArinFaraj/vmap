@@ -141,12 +141,14 @@ class VmapEngine extends ChangeNotifier {
                 )
               : null) {
     _labels.clock = _clock;
+    _labels.glyphs.beside = () => _tileWorkers.idlest;
     _labels.stateOf = (source, id) => _states.at(_sources[source].def.name, id);
     if (config.rendering.renderer == VmapRenderer.gpu && _renderer == null) {
       _gpuFailed(_gpuOff);
     }
     _renderer
       ?..onFailure = _gpuFailed
+      ..onSetback = ((error) => _gpuFailed(error, willRetry: true))
       ..onNeedsFrame = () {
         if (!_disposed) notifyListeners();
       };
@@ -237,26 +239,53 @@ class VmapEngine extends ChangeNotifier {
 
   /// A device can give out in the middle of a frame, where a listener may
   /// neither build nor paint, so the report waits for the frame to end.
-  void _gpuFailed(Object error) => scheduleMicrotask(() {
-    if (_disposed) return;
-    final report = VmapError(VmapErrorKind.gpu, error);
-    if (!_gpuReported) {
-      _gpuReported = true;
+  void _gpuFailed(Object error, {bool willRetry = false}) => scheduleMicrotask(
+    () {
+      if (_disposed) return;
+      final report = VmapError(VmapErrorKind.gpu, error, willRetry: willRetry);
+      if (!_gpuReported) {
+        _gpuReported = true;
+        assert(() {
+          debugPrint('vmap: $report');
+          return true;
+        }());
+      }
+      onError?.call(report);
+      notifyListeners();
+    },
+  );
+
+  bool _leftOutTold = false;
+
+  /// Tells the app once that its own layers are not drawn, where the canvas
+  /// draws the map: without a word they would only be missing.
+  void _tellLeftOut() {
+    if (_painter.drawsWithCanvas && (_renderer?.loading ?? false)) return;
+    final leftOut = _painter.drawsWithCanvas && customLayers.isNotEmpty;
+    if (leftOut == _leftOutTold) return;
+    _leftOutTold = leftOut;
+    if (!leftOut) return;
+    final report = VmapError(
+      VmapErrorKind.gpu,
+      'The canvas draws the map, so nothing in customLayers shows: models, '
+      'routes, fleets and other layers of the app need Flutter GPU.',
+    );
+    scheduleMicrotask(() {
+      if (_disposed) return;
       assert(() {
         debugPrint('vmap: $report');
         return true;
       }());
-    }
-    onError?.call(report);
-    notifyListeners();
-  });
+      onError?.call(report);
+    });
+  }
 
   late final StyleResources _resources = StyleResources(
     _labels,
     _network,
     onSprites: (sheet) => _labels.sheet = sheet,
     onChange: () {
-      if (!_disposed) notifyListeners();
+      if (!_disposed) _cameIn();
     },
     onError: (e) => onError?.call(e),
   );
@@ -331,8 +360,15 @@ class VmapEngine extends ChangeNotifier {
   bool _disposed = false;
   final Stopwatch _clock = Stopwatch()..start();
 
-  /// Whether the style draws the map as a globe at some zoom.
-  bool get drawsGlobe => _sheet?.projection.isGlobe ?? false;
+  /// Whether the map is drawn as a globe at some zoom: the style asks for
+  /// one, and the GPU draws it, as the canvas only knows the flat map.
+  bool get drawsGlobe {
+    final sheet = _sheet, gpu = _renderer;
+    return sheet != null &&
+        sheet.projection.isGlobe &&
+        gpu != null &&
+        (gpu.loading || gpu.supports(sheet));
+  }
 
   /// Whether the last frame painted anything that moves with the map on
   /// Flutter's canvas.
@@ -791,6 +827,8 @@ class VmapEngine extends ChangeNotifier {
   }
 
   /// The app's own layers, drawn by the GPU renderer in the map's own pass.
+  /// Where the canvas draws the map they are missing, and [onError] is told
+  /// so with a [VmapErrorKind.gpu] error.
   List<VmapCustomLayer> get customLayers => _painter.customLayers;
   set customLayers(List<VmapCustomLayer> value) =>
       _painter.customLayers = value;
@@ -934,7 +972,8 @@ class VmapEngine extends ChangeNotifier {
     if (_disposed || !_sources.contains(from)) return;
     from.put(LoadedTile(id, built, _sheet!)..usedFrame = _painter.frame);
     from.retries.loaded(id);
-    notifyListeners();
+    _labels.expect(built.labels);
+    _cameIn();
   }
 
   void _onBuildings(TileSource from, TileId id, BuiltTile built) {
@@ -948,8 +987,35 @@ class VmapEngine extends ChangeNotifier {
     final tile = from.tiles[id];
     if (tile == null) return;
     tile.replaceLabels(built.labels);
+    _labels.expect(built.labels);
+    _cameIn();
+  }
+
+  /// Draws what just came. While the first picture is still short of tiles,
+  /// those that come close together are drawn together: each frame takes time
+  /// from the building of the rest.
+  void _cameIn() {
+    final now = _clock.elapsedMilliseconds;
+    final wait = _painter.settled || !_sources.any((s) => s.pool.awaits)
+        ? 0
+        : _drewMs + _togetherMs - now;
+    if (wait > 0) return _drawIn(wait);
+    _drawSoon?.cancel();
+    _drawSoon = null;
+    _drewMs = now;
     notifyListeners();
   }
+
+  void _drawIn(int ms) => _drawSoon ??= Timer(Duration(milliseconds: ms), () {
+    _drawSoon = null;
+    if (_disposed) return;
+    _drewMs = _clock.elapsedMilliseconds;
+    notifyListeners();
+  });
+
+  static const _togetherMs = 80;
+  int _drewMs = -_togetherMs;
+  Timer? _drawSoon;
 
   late final FeatureQueries _queries = FeatureQueries(
     () => _sources,
@@ -1062,6 +1128,7 @@ class VmapEngine extends ChangeNotifier {
       labelsVisible: _labelOptions.visible,
       planes: planes,
     );
+    _tellLeftOut();
   }
 
   final CameraForecast _forecast = CameraForecast();
@@ -1125,14 +1192,16 @@ class VmapEngine extends ChangeNotifier {
     _disposed = true;
     _styleLoad.cancel();
     _frameLater?.cancel();
+    _drawSoon?.cancel();
     for (final s in _sources) {
       s.dispose();
     }
     _sources.clear();
-    _tileWorkers.close();
+    // Before the workers, one of which draws the glyphs.
     _labels
       ..clear()
       ..glyphs.disposePages();
+    _tileWorkers.close();
     _painter.dispose();
     _renderer?.dispose();
     _resources.dispose();
@@ -1154,6 +1223,9 @@ class _Host implements FrameHost {
 
   @override
   void requestFrameLater() => _engine._requestFrameLater();
+
+  @override
+  void requestFrameSoon() => _engine._drawIn(LabelEngine.loadingIntervalMs);
 
   @override
   bool get transitionsRunning => _engine._transitionsRunning();
@@ -1192,8 +1264,10 @@ extension VmapEngineGround on VmapEngine {
 
   /// How much of a globe the map is at [zoom].
   double globenessAt(double zoom) => switch (_sheet) {
-    final sheet? => sheet.projection.globeAt(zoom + sheet.zoomOffset),
-    null => 0,
+    final sheet? when drawsGlobe => sheet.projection.globeAt(
+      zoom + sheet.zoomOffset,
+    ),
+    _ => 0,
   };
 
   /// Keeps the height the map's middle stands at while [value], or lets it

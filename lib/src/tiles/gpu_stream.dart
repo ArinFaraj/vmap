@@ -65,6 +65,20 @@ class GpuStream extends GpuGeometry {
   /// its last.
   final Int32List layerFirst;
 
+  /// The layers that are worth a draw more to leave out where they do not
+  /// show.
+  late final List<int> heavyLayers = [
+    for (var l = 0; l < layerFirst.length - 1; l++)
+      if (layerFirst[l + 1] - layerFirst[l] >= heavyIndices) l,
+  ];
+  static const heavyIndices = 6000;
+
+  /// How many of its vertices an index stands for: a vertex is in several
+  /// triangles.
+  late final double verticesPerIndex = indexCount == 0
+      ? 0
+      : vertexBytes / stride / indexCount;
+
   static const floatsPerVertex = 4, wideFloats = 5;
 
   /// The codes of a y at a pole, below and above every other.
@@ -200,7 +214,7 @@ class GpuStream extends GpuGeometry {
       final (v, i) = isLine(kind)
           ? (_lineVertices, _lineIndices)
           : kind == circle || kind == heat
-          ? (4, 6)
+          ? (fillCells > 0 && _onMap(layer) ? (16, 54) : (4, 6))
           : (1, _outlined(layer) ? 5 : 3);
       vertices += points * v;
       indices += points * i;
@@ -242,7 +256,14 @@ class GpuStream extends GpuGeometry {
       final bucket = sheet.buckets[layer.bucket];
       for (final s in byBucket[layer.bucket] ?? const <TileShapes>[]) {
         if (kind == circle || kind == heat) {
-          writer.points(p, kind, layer, s, context);
+          writer.points(
+            p,
+            kind,
+            layer,
+            s,
+            context,
+            bent: fillCells > 0 && _onMap(layer),
+          );
         } else if (fillCells > 0 && !isLine(kind)) {
           writer.cutFills(p, kind, bucket, s, tileExtent / fillCells);
         } else {
@@ -257,6 +278,10 @@ class GpuStream extends GpuGeometry {
 
   /// About what a point of a line takes, to make room once.
   static const _lineVertices = 4, _lineIndices = 9;
+
+  /// Whether what [layer] draws about a point lies on the map.
+  static bool _onMap(PaintLayer layer) =>
+      layer is HeatmapLayer || layer is CircleLayer && layer.pitchWithMap;
 
   static bool _outlined(PaintLayer layer) =>
       layer is FillLayer && layer.outline != null;
@@ -590,14 +615,16 @@ class _StreamWriter implements MeshSink {
   /// lies in the square, which the shader scales by the radius and cuts
   /// round. It faces 1 for the screen, plus 2 when it keeps its size however
   /// far it is. A heatmap's point is a square on the map the shader scales
-  /// to where its kernel fades to nothing.
+  /// to where its kernel fades to nothing. [bent], the square is cut into
+  /// nine to follow the globe.
   void points(
     int p,
     int kind,
     PaintLayer layer,
     TileShapes group,
-    EvalContext context,
-  ) {
+    EvalContext context, {
+    required bool bent,
+  }) {
     var facing = 0, blur = 0.0;
     if (layer is CircleLayer) {
       facing = (layer.pitchWithMap ? 0 : 1) + (layer.scaleWithMap ? 0 : 2);
@@ -612,8 +639,18 @@ class _StreamWriter implements MeshSink {
     _slot(p, group.props);
     for (var i = 0; i < group.pointCount; i++) {
       final at = out.vertexCount;
-      for (final corner in _corners) {
+      for (final corner in bent ? _bentPoints : _corners) {
         _vertex(group.x(i), group.y(i), code, corner, blur);
+      }
+      if (bent) {
+        for (var v = at; v < at + 12; v += 4) {
+          for (var u = v; u < v + 3; u++) {
+            out
+              ..triangle(u, u + 1, u + 5)
+              ..triangle(u, u + 5, u + 4);
+          }
+        }
+        continue;
       }
       out
         ..triangle(at, at + 1, at + 2)
@@ -626,6 +663,14 @@ class _StreamWriter implements MeshSink {
     GpuStream.packPair(1, -1),
     GpuStream.packPair(1, 1),
     GpuStream.packPair(-1, 1),
+  ];
+
+  /// The points along each side of what lies on the globe, which bends with
+  /// it, as MapLibre's circle granularity of 3.
+  static const _bent = [-1.0, -3 / 7, 3 / 7, 1.0];
+  static final List<double> _bentPoints = [
+    for (final y in _bent)
+      for (final x in _bent) GpuStream.packPair(x, y),
   ];
 
   /// Writes the fills of [group] cut along a grid of [cell] tile units.

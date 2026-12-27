@@ -1,19 +1,15 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'building_index.dart';
 import 'covered_walls.dart';
 import '../style/expr.dart';
-import '../terrain/terrain.dart' show perMetreAt;
 import '../platform.dart';
 import 'round_corners.dart';
 import '../style/style_model.dart';
 import '../camera/subdivide.dart';
 import 'built_tile.dart';
 import 'gpu_geometry.dart';
-import 'tiles.dart' show TileDraw;
-import '../camera/view.dart';
 import 'triangulate.dart';
 import 'typed_buffer.dart';
 
@@ -27,7 +23,9 @@ import 'typed_buffer.dart';
 ///   gradient in 127ths, all of it negative on a wall without windows;
 /// - y the same way, and above it the low 7 bits of the way the wall faces,
 ///   all of it negative when that has its highest bit, the tenth;
-/// - the height in metres. On a wall with windows, minus the height in
+/// - the height in metres. On a building with an opacity of its own, minus
+///   the height in eighths of a metre plus 2^14 times the opacity in 1023rds,
+///   all that over eight. On a wall with windows, minus the height in
 ///   eighths of a metre plus 2^14 times what [_BuildingWriter.reach] gives,
 ///   all that over eight;
 /// - the colour as red plus 256 green plus 65536 blue, from 0 to 255 each,
@@ -180,6 +178,9 @@ class ExtrusionBuilder {
   final _wallMiddles = DoubleBuffer(4096);
   final _roofMiddles = DoubleBuffer(4096);
   final List<int> _patternOf = [];
+
+  /// What each building's heights are lowered by to hold its opacity.
+  final _opacities = DoubleBuffer();
   final List<String> _patterns = [];
 
   /// Adds one feature: rings of x, y pairs in tile units between the point
@@ -195,6 +196,7 @@ class ExtrusionBuilder {
     double height,
     double base,
     Rgba color, {
+    double? opacity,
     double rounding = 0,
     String? pattern,
     int cut = 1,
@@ -372,6 +374,11 @@ class ExtrusionBuilder {
       }
     }
     _patternOf.add(patternIndex);
+    _opacities.add(
+      opacity == null || windowed != null
+          ? 0
+          : math.max(1, (opacity * 1023).round()) * 2048.0,
+    );
     _info
       ..add4(height, base, sx / area, sy / area)
       ..add4(
@@ -504,9 +511,8 @@ class ExtrusionBuilder {
       ..fillRange(0, _roof.length ~/ 2, -1);
     var part = 0;
     for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
-      double level(double z) => metre == null
-          ? z
-          : (z * 8).roundToDouble().clamp(0, 16383).toDouble() / 8;
+      double level(double z) => metre == null ? z : _eighths(z);
+      final own = _opacities[i ~/ BuiltExtrusion.stride];
       final top = _info[i], bottom = _info[i + 1];
       final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1;
       final rgb = pattern > 0 ? 0.0 : _rgb(i);
@@ -548,8 +554,11 @@ class ExtrusionBuilder {
         final reach = metre == null || _bare[j] == 1
             ? 0
             : _BuildingWriter.reach(x0, y0, x1, y1, metre);
-        double tall(double z, int end) =>
-            reach == 0 ? level(z) : -level(z) - (reach + end) * 2048.0;
+        double tall(double z, int end) => own > 0
+            ? _faded(z, own)
+            : reach == 0
+            ? level(z)
+            : -level(z) - (reach + end) * 2048.0;
         final behind = _behind((x0 + x1) / 2, (y0 + y1) / 2);
         if (metre != null && behind > 0) {
           final by = behind * metre / math.sqrt(dx * dx + dy * dy);
@@ -584,7 +593,7 @@ class ExtrusionBuilder {
           roofVertex[v] = writer.vertex(
             _roof[v * 2],
             _roof[v * 2 + 1],
-            level(top),
+            own > 0 ? _faded(top, own) : level(top),
             1,
             pattern,
             rgb,
@@ -622,7 +631,12 @@ class ExtrusionBuilder {
               (_info[info + 10] * 255).round() * 65536)
           .toDouble();
 
-  static const _loose = 10;
+  static double _eighths(double z) =>
+      (z * 8).roundToDouble().clamp(0, 16383).toDouble() / 8;
+
+  static double _faded(double z, double own) => -_eighths(z) - own;
+
+  static const _loose = 11;
 
   _BuildingWriter _cut(int cells) {
     final cut = Subdivider(_loose, tileExtent / cells);
@@ -631,6 +645,7 @@ class ExtrusionBuilder {
       final top = _info[i], bottom = _info[i + 1];
       final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1.0;
       final rgb = pattern > 0 ? 0.0 : _rgb(i);
+      final own = _opacities[i ~/ BuiltExtrusion.stride];
       void put(
         int at,
         double x,
@@ -653,6 +668,7 @@ class ExtrusionBuilder {
         ny,
         mx,
         my,
+        own,
       ]);
 
       double shade(double t) =>
@@ -692,7 +708,7 @@ class ExtrusionBuilder {
       writer.vertex(
         v[o],
         v[o + 1],
-        v[o + 2],
+        v[o + 10] > 0 ? _faded(v[o + 2], v[o + 10]) : v[o + 2],
         v[o + 3],
         v[o + 4].round(),
         v[o + 5],
@@ -810,219 +826,5 @@ class _BuildingWriter {
       )
       ..add((middle + (turn >> 7 & 3) * 4194304).toDouble());
     return out.vertexCount - 1;
-  }
-}
-
-/// Draws buildings standing up on a tilted map with the canvas: walls and
-/// roofs projected through the view, farthest building first, walls facing
-/// away from the camera left out and each wall shaded by where it faces.
-class ExtrusionPainter {
-  Float32List _positions = Float32List(1 << 14);
-  Int32List _colors = Int32List(1 << 13);
-  int _vertices = 0;
-  Float64List _keys = Float64List(1024);
-  Int32List _order = Int32List(1024);
-  final List<(TileDraw, BuiltExtrusion)> _found = [];
-
-  void dispose() {}
-
-  /// Draws what it can and returns true when it held some back for the
-  /// next frame.
-  bool paint(
-    ui.Canvas canvas,
-    MapView view,
-    ui.Offset origin,
-    StyleSheet sheet,
-    Iterable<TileDraw> tiles,
-    EvalContext context,
-    double styleZoom,
-    double devicePixelRatio,
-  ) {
-    for (final layer in sheet.extrusions) {
-      if (styleZoom < layer.minZoom || styleZoom >= layer.maxZoom) continue;
-      final opacity = (asNumber(layer.opacity(context)) ?? 1).clamp(0.0, 1.0);
-      if (opacity == 0) continue;
-      _found.clear();
-      var n = 0;
-      for (final d in tiles) {
-        for (final e in d.tile.extrusions) {
-          if (e.bucket != layer.bucket) continue;
-          _found.add((d, e));
-          n += e.count;
-        }
-      }
-      if (n == 0) continue;
-      final (mx, my) = layer.moved(context, view.bearing);
-      _draw(
-        canvas,
-        view,
-        origin.translate(mx, my),
-        n,
-        opacity,
-        sheet.light,
-        sheet.buckets[layer.bucket].extrude?.verticalGradient ?? true,
-        sheet.look?.buildings == layer.id ? sheet.look!.tint : const [1, 1, 1],
-      );
-    }
-    return false;
-  }
-
-  void _draw(
-    ui.Canvas canvas,
-    MapView view,
-    ui.Offset origin,
-    int n,
-    double opacity,
-    ExtrusionLight light,
-    bool gradient,
-    List<double> tint,
-  ) {
-    if (_keys.length < n) {
-      _keys = Float64List(n * 2);
-      _order = Int32List(n * 2);
-    }
-    final cam = view.cameraGround;
-    const margin = 160.0;
-    final right = view.width + margin, bottom = view.height + margin;
-    var k = 0;
-    for (var t = 0; t < _found.length; t++) {
-      final (d, e) = _found[t];
-      final scale = d.size / tileExtent;
-      final ox = origin.dx + d.left, oy = origin.dy + d.top;
-      for (var b = 0; b < e.count; b++) {
-        final i = b * BuiltExtrusion.stride;
-        final cx = ox + e.info[i + 2] * scale, cy = oy + e.info[i + 3] * scale;
-        if (view.depth(cx, cy) < 0.2) continue;
-        final p = view.project(cx, cy);
-        if (p.x < -margin || p.y < -margin || p.x > right || p.y > bottom) {
-          continue;
-        }
-        final dx = cx - cam.x, dy = cy - cam.y;
-        _keys[k] = -(dx * dx + dy * dy);
-        _order[k] = t << 20 | b;
-        k++;
-      }
-    }
-    if (k == 0) return;
-    final order = List<int>.generate(k, (i) => i)
-      ..sort((a, b) => _keys[a].compareTo(_keys[b]));
-    final perMetre = perMetreAt(view);
-    _vertices = 0;
-    for (final o in order) {
-      final packed = _order[o];
-      final (d, e) = _found[packed >> 20];
-      _building(
-        view,
-        d,
-        e,
-        packed & 0xFFFFF,
-        origin,
-        cam,
-        perMetre,
-        opacity,
-        light,
-        gradient,
-        tint,
-      );
-    }
-    if (_vertices == 0) return;
-    canvas.drawVertices(
-      ui.Vertices.raw(
-        ui.VertexMode.triangles,
-        Float32List.sublistView(_positions, 0, _vertices * 2),
-        colors: Int32List.sublistView(_colors, 0, _vertices),
-      ),
-      ui.BlendMode.dst,
-      ui.Paint(),
-    );
-  }
-
-  void _reserve(int more) {
-    if ((_vertices + more) * 2 <= _positions.length) return;
-    final size = math.max(_positions.length * 2, (_vertices + more) * 4);
-    _positions = Float32List(size)..setAll(0, _positions);
-    _colors = Int32List(size ~/ 2)..setAll(0, _colors);
-  }
-
-  void _vertex(MapView view, double x, double y, double z, int color) {
-    final p = view.project3(x, y, z);
-    _positions[_vertices * 2] = p.x;
-    _positions[_vertices * 2 + 1] = p.y;
-    _colors[_vertices] = color;
-    _vertices++;
-  }
-
-  void _building(
-    MapView view,
-    TileDraw d,
-    BuiltExtrusion e,
-    int b,
-    ui.Offset origin,
-    WorldPoint cam,
-    double perMetre,
-    double opacity,
-    ExtrusionLight light,
-    bool gradient,
-    List<double> tint,
-  ) {
-    final info = e.info;
-    final i = b * BuiltExtrusion.stride;
-    final top = info[i] * perMetre, bottom = info[i + 1] * perMetre;
-    final scale = d.size / tileExtent;
-    final ox = origin.dx + d.left, oy = origin.dy + d.top;
-    final w = e.walls;
-    final firstWall = info[i + 4].toInt(), walls = info[i + 5].toInt();
-    for (var j = firstWall; j < firstWall + walls; j++) {
-      final x = ox + w[j * 4] * scale, y = oy + w[j * 4 + 1] * scale;
-      if (view.depth3(x, y, top) < 0.05) return;
-    }
-    final r = info[i + 8] * tint[0], g = info[i + 9] * tint[1];
-    final bl = info[i + 10] * tint[2];
-    final alpha = (info[i + 11] * opacity * 255).round() << 24;
-    final firstRoof = info[i + 6].toInt(), roofs = info[i + 7].toInt();
-    _reserve(walls * 6 + roofs);
-    for (var j = firstWall; j < firstWall + walls; j++) {
-      final x0 = ox + w[j * 4] * scale, y0 = oy + w[j * 4 + 1] * scale;
-      final x1 = ox + w[j * 4 + 2] * scale, y1 = oy + w[j * 4 + 3] * scale;
-      final nx = y1 - y0, ny = x0 - x1;
-      final mx = (x0 + x1) / 2 - cam.x, my = (y0 + y1) / 2 - cam.y;
-      if (nx * mx + ny * my >= 0) continue;
-      if (nx == 0 && ny == 0) continue;
-      int lit(double t) =>
-          alpha |
-          light.shade(
-            r,
-            g,
-            bl,
-            nx,
-            ny,
-            0,
-            t: t,
-            base: info[i + 1],
-            height: info[i],
-            gradient: gradient,
-            bearing: view.bearing,
-          );
-      final high = lit(1), low = lit(0);
-      _vertex(view, x0, y0, bottom, low);
-      _vertex(view, x1, y1, bottom, low);
-      _vertex(view, x1, y1, top, high);
-      _vertex(view, x0, y0, bottom, low);
-      _vertex(view, x1, y1, top, high);
-      _vertex(view, x0, y0, top, high);
-    }
-    final roofColor =
-        alpha | light.shade(r, g, bl, 0, 0, 1, bearing: view.bearing);
-    final rp = e.roof, ri = e.roofIndices;
-    for (var j = firstRoof; j < firstRoof + roofs; j++) {
-      final v = ri[j].toInt();
-      _vertex(
-        view,
-        ox + rp[v * 2] * scale,
-        oy + rp[v * 2 + 1] * scale,
-        top,
-        roofColor,
-      );
-    }
   }
 }

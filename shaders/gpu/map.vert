@@ -1,3 +1,5 @@
+#include "sphere.glsl"
+
 uniform FrameInfo {
   mat4 mvp;
   vec4 fade;
@@ -16,7 +18,8 @@ uniform FrameInfo {
   vec4 pattern_corner;
   // x 1 while fills' outlines are drawn, as lines through their vertices,
   // 2 where multisampling smooths fills and no outline is drawn, and 3 in a
-  // tile of raised ground's texture, which is only a part of what is drawn to.
+  // tile of raised ground's texture, which is only a part of what is drawn to;
+  // w how much of the outlines shows.
   vec4 outline_info;
 }
 frame_info;
@@ -74,27 +77,16 @@ const float GAUSS_COEF = 0.3989422804014327;
 // metres.
 float lift = 0.0;
 
+#include "heights.glsl"
+
 float ground_at(vec2 p) {
-  float size = dem_info.place.w;
-  vec2 at = dem_info.place.xy + p / 4096.0 * dem_info.place.z;
-  vec2 f = clamp(at - 0.5, vec2(0.0), vec2(size - 1.001));
-  vec2 i = floor(f);
-  vec2 t = f - i;
-  float a = texture(heights, (i + vec2(0.5, 0.5)) / size).r;
-  float b = texture(heights, (i + vec2(1.5, 0.5)) / size).r;
-  float c = texture(heights, (i + vec2(0.5, 1.5)) / size).r;
-  float d = texture(heights, (i + vec2(1.5, 1.5)) / size).r;
-  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y) * dem_info.scale.x - dem_info.scale.z;
+  return height_at(dem_info.place.xy + p / 4096.0 * dem_info.place.z) - dem_info.scale.z;
 }
 
 // MapLibre's projectToSphere, the latitude's sine and cosine from exp alone.
 vec3 to_sphere(vec2 p) {
   vec2 m = frame_info.globe_tile.xy + p / 4096.0 * frame_info.globe_tile.z;
-  float lng = m.x * PI * 2.0 + PI;
-  float t = exp(PI - m.y * PI * 2.0);
-  float d = t * t + 1.0;
-  float c = 2.0 * t / d;
-  return vec3(sin(lng) * c, (t * t - 1.0) / d, cos(lng) * c);
+  return sphere_at(m);
 }
 
 // The cosine of the latitude at tile point p.
@@ -327,9 +319,13 @@ void main() {
   if ((circle || heat) && dem_info.scale.x > 0.0) {
     lift = ground_at(pos);
   }
+  // What lies on the map about a centre, and how far from it the vertex is
+  // in tile units at the centre of the view.
+  vec2 centre = pos;
+  vec2 reach = vec2(0.0);
   if (circle && !on_screen) {
-    grow *= fixed_size ? project(pos).w : 1.0;
-    pos += corner * (p.x + p.y) * grow;
+    reach = corner * (p.x + p.y) * (fixed_size ? project(pos).w : 1.0);
+    pos += reach * grow;
   }
   // A heatmap's point, as MapLibre's: color.r its weight times the
   // intensity, p.x its radius in tile units. Its square reaches where its
@@ -337,9 +333,9 @@ void main() {
   float heat_reach = heat
       ? sqrt(max(-2.0 * log(HEAT_ZERO / max(color.r, 1e-9) / GAUSS_COEF), 0.0)) / 3.0
       : 0.0;
-  vec2 heat_centre = pos;
   if (heat) {
-    pos += corner * heat_reach * p.x * grow;
+    reach = corner * heat_reach * p.x;
+    pos += reach * grow;
   }
   // v_uv.z tells the fragment shader what to sample. 1, a patterned fill:
   // p is the pattern's place in the sprite sheet in its pixels, colour.r
@@ -400,7 +396,7 @@ void main() {
       frame_info.outline_info.y);
   }
   if (fill_edge) {
-    v_color = vec4(unpack_rgb(p.z) * p.w, p.w);
+    v_color = vec4(unpack_rgb(p.z) * p.w, p.w) * frame_info.outline_info.w;
   }
   // v_circle.z: one for a circle, plus its blur.
   v_circle = vec4(corner, circle ? 1.0 + along : 0.0, 1.0 / max(frame_info.fade.y, 1e-6));
@@ -409,13 +405,14 @@ void main() {
     v_circle = vec4(corner * heat_reach, 0.0, 0.0);
     v_uv = vec3(0.0, 0.0, 4.0);
   }
-  vec3 on_sphere = globe ? to_sphere(heat ? heat_centre : pos) : vec3(0.0);
-  if (heat && globe) {
-    // On the sphere the square's corners are turned about its centre by
-    // its radius as an angle, as MapLibre's heatmap does: a tile unit is
-    // globe_tile.z / 4096 of a turn at the equator, globe_centre.x the
-    // scale at the centre's latitude.
-    vec2 angles = corner * heat_reach * p.x * (2.0 * PI * frame_info.globe_tile.z / 4096.0) * frame_info.globe_centre.x;
+  bool turned = heat || (circle && !on_screen);
+  vec3 on_sphere = globe ? to_sphere(turned ? centre : pos) : vec3(0.0);
+  if (turned && globe) {
+    // On the sphere the square's points are turned about its centre by
+    // their distance as an angle, as MapLibre's circles and heatmaps do: a
+    // tile unit is globe_tile.z / 4096 of a turn at the equator,
+    // globe_centre.x the scale at the centre's latitude.
+    vec2 angles = reach * (2.0 * PI * frame_info.globe_tile.z / 4096.0) * frame_info.globe_centre.x;
     on_sphere = rotate_on_sphere(on_sphere, angles);
   }
   gl_Position = at_pole(pos) ? project_pole(pos) : project_to(pos, on_sphere);
@@ -426,6 +423,7 @@ void main() {
       v_color = vec4(unpack_rgb(p.z) * p.w, p.w);
       v_uv = vec3(0.0);
     }
+    v_color *= frame_info.outline_info.w;
     v_outline = vec3(1.0, on_device(gl_Position));
   }
   if (on_screen) {

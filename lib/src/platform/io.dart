@@ -454,6 +454,9 @@ Float32List ownFloats(Float32List list) => list;
 /// As [ownFloats], for ints.
 Int32List ownInts(Int32List list) => list;
 
+/// As [ownFloats], for bytes.
+Uint8List ownBytes(Uint8List list) => list;
+
 class Worker {
   Worker._(this._isolate, this._inbox, this._died);
 
@@ -464,6 +467,9 @@ class Worker {
 
   /// Only a browser's page can start workers before the map does.
   bool get ahead => false;
+
+  /// Only a browser's worker waits for the page's thread to start.
+  bool get starting => false;
 
   void send(Object? message) => _port.send(message);
 
@@ -504,8 +510,8 @@ Future<ui.Image> imageFromRaster(
 void prepareWorkers(int count, String? script) {}
 
 /// Starts [body] on an isolate of its own. It must be a top level function.
-/// [onDied] is told when an error in it ends the isolate. [script] is for a
-/// browser only.
+/// [onDied] is told when an error in it ends the isolate. [script] and
+/// [beside] are for a browser only.
 Future<Worker> startWorker(
   WorkerBody body,
   List<Object?> init,
@@ -513,6 +519,7 @@ Future<Worker> startWorker(
   void Function(Object error)? onDied,
   String? script,
   String? debugName,
+  Worker? beside,
 }) async {
   final inbox = ReceivePort();
   final died = onDied == null ? null : ReceivePort();

@@ -3,7 +3,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 
+import '../apart.dart';
 import 'gpu_shim/gpu.dart' as gpu;
+import 'ground_fog.dart';
 
 import '../style/expr.dart';
 import '../labels/sdf_text.dart';
@@ -97,6 +99,18 @@ class GpuMap extends MapRenderer {
   @visibleForTesting
   set debugReuseFrames(bool reuse) => _frames.debugReuseFrames = reuse;
 
+  /// The most a pass should hand from vertices to pixels, in bytes.
+  @visibleForTesting
+  set debugPassBytes(int bytes) => _ready()!.device.passBytes = bytes;
+
+  /// How many images the last frame drew.
+  @visibleForTesting
+  int get images => _frames.shown.images;
+
+  /// Has the GPU refuse the next [count] submits.
+  @visibleForTesting
+  set debugRefusals(int count) => _frames.debugRefusals = count;
+
   /// Whether the pipelines of a style's own light are warmed up.
   @visibleForTesting
   bool get lightWarm => _made?.city.warm ?? false;
@@ -117,7 +131,12 @@ class GpuMap extends MapRenderer {
   bool get drawsIn3d => true;
 
   @override
-  bool get fadesTiles => true;
+  bool get fadesTiles => _fades;
+
+  /// Whether tiles fade in, which draws the map twice: not where once is a
+  /// lot for the GPU, or it was too slow before. A fade that runs is left
+  /// to end.
+  bool _fades = true;
 
   /// What [_library] and all else held on the GPU were made in.
   late gpu.GpuContext _context;
@@ -215,7 +234,11 @@ class GpuMap extends MapRenderer {
         fail: (e) =>
             gpu.isGpuLost(_context) ? _takenBack() : onFailure?.call(e),
       );
-      final sdf = SdfTextGpu(device, library, guard: _guard);
+      final sdf = SdfTextGpu(
+        device,
+        library,
+        guard: <T>(lost, draw) => _resting ? lost : _guard<T>(lost, draw),
+      );
       if (kIsWeb) _startPipelines(device, sdf);
       return _made = (
         device: device,
@@ -234,13 +257,15 @@ class GpuMap extends MapRenderer {
 
   @override
   bool makeReady(LoadedTile tile, double scale, Stopwatch clock, int deadline) {
-    var data = tile.rendererData as TileGpu?;
-    if (data == null) {
-      data = TileGpu(tile, _heap);
-      tile.keepForRenderer(data);
-    }
-    final sending = data;
-    return traced('vmap.gpu.upload', () => sending.send(clock, deadline));
+    if (_resting) return false;
+    return _upload(() {
+      var data = tile.rendererData as TileGpu?;
+      if (data == null) {
+        data = TileGpu(tile, _heap);
+        tile.keepForRenderer(data);
+      }
+      return data.send(clock, deadline);
+    });
   }
 
   @override
@@ -251,12 +276,12 @@ class GpuMap extends MapRenderer {
     int deadline,
   ) {
     final data = tile.rendererData as TileGpu?;
-    if (data == null) return false;
-    return traced(
-      'vmap.gpu.upload',
-      () => data.sendBuildings(buildings, clock, deadline),
-    );
+    if (data == null || _resting) return false;
+    return _upload(() => data.sendBuildings(buildings, clock, deadline));
   }
+
+  bool _upload(bool Function() send) =>
+      _guard(false, () => traced('vmap.gpu.upload', send));
 
   /// Frames a tile goes undrawn before [_trim] may take its memory: ten
   /// seconds at 120 frames a second.
@@ -265,6 +290,7 @@ class GpuMap extends MapRenderer {
   /// Past three quarters of the heap's cap, lets the tiles drawn longest
   /// ago, and not lately, give their memory back; such a tile is fetched
   /// again if it shows again, a tile standing in meanwhile.
+  @apart
   void _trim() {
     if (_heap.used <= GpuHeap.capBytes * 3 ~/ 4) return;
     final idle = [
@@ -278,12 +304,17 @@ class GpuMap extends MapRenderer {
   }
 
   @override
-  void trimMemory() {
+  void trimMemory() => _releaseUndrawn();
+
+  void _releaseUndrawn() {
     for (final data in [..._heap.tiles]) {
-      if (data.drawnFrame != _frame) data.tile.releaseRenderer();
+      if (data.drawnFrame < _drawnFrame) data.tile.releaseRenderer();
     }
     _shrinking = true;
   }
+
+  /// The last frame that was drawn and not shown again, whose tiles show.
+  int _drawnFrame = 0;
 
   /// Whether slabs freed by [trimMemory] are still to be let go, once the
   /// GPU finishes the frames that may read them.
@@ -293,17 +324,61 @@ class GpuMap extends MapRenderer {
   bool paint(ui.Canvas canvas, RenderFrame f) =>
       _guard(true, () => _paint(canvas, f));
 
-  /// Runs [draw], the frame's work on the GPU. A device that refuses a
-  /// texture or a command buffer in it hands the map to the canvas from
-  /// the next frame on, and [lost] is answered. Nothing reaches the
-  /// canvas before such a refusal, so the frame needs no unwinding.
+  /// Runs [draw], the frame's work on the GPU. Where the device refuses a
+  /// texture, a buffer or a command buffer in it, [lost] is answered.
   T _guard<T>(T lost, T Function() draw) {
     try {
       return draw();
     } catch (e) {
-      _lose(e);
+      if (kIsWeb) {
+        _lose(e);
+      } else {
+        _setBack(e);
+      }
       return lost;
     }
+  }
+
+  /// When the device refused a frame lately, and when the next is tried. One
+  /// that keeps refusing gets the canvas.
+  final List<Duration> _refusals = [];
+  Duration _retryAt = Duration.zero;
+  static const _mostRefusals = 5, _refusalsWithin = Duration(minutes: 1);
+  static const _firstRest = Duration(milliseconds: 100);
+
+  /// Whether the last refusal was too short ago to ask the device again.
+  bool get _resting => _refusals.isNotEmpty && _clock.elapsed < _retryAt;
+
+  /// Drops the frame the device refused and shows the last one it took until
+  /// it is asked again, each time after twice the wait. Most refusals are for
+  /// want of memory, so what the map can do without is let go, and from the
+  /// second on the shadows too, unless the app asked for them.
+  void _setBack(Object error) {
+    if (_off || _disposed) return;
+    final now = _clock.elapsed;
+    _refusals
+      ..removeWhere((at) => now - at > _refusalsWithin)
+      ..add(now);
+    if (_refusals.length > _mostRefusals) {
+      _giveUp(error);
+      return;
+    }
+    _retryAt = now + _firstRest * (1 << (_refusals.length - 1));
+    if (_refusals.length > 1) _slow.find();
+    _frames.refused();
+    if (_in case final f?) _frames.shown.again(f.view);
+    scheduleMicrotask(_shed);
+    onSetback?.call(error);
+  }
+
+  /// Lets go of what the frame that shows is not drawn from, and of what
+  /// refused commands may have left half drawn.
+  void _shed() {
+    if (_off || _disposed) return;
+    _made?.drape.forget();
+    _made?.city.rest();
+    _frames.trim();
+    _releaseUndrawn();
   }
 
   /// Starts over where the browser took the context back, and otherwise
@@ -322,15 +397,12 @@ class GpuMap extends MapRenderer {
   /// once the frame, which may still lay its images, ends.
   void _giveUp(Object error) {
     _failed = true;
-    try {
-      _frames.shown.sendText();
-    } catch (_) {
-      // The same device refusing again; its first refusal is reported.
-    }
+    _frames.refused();
     scheduleMicrotask(_letGo);
     onFailure?.call(error);
   }
 
+  @apart
   bool _paint(ui.Canvas canvas, RenderFrame f) {
     final RenderFrame(
       :view,
@@ -350,6 +422,10 @@ class GpuMap extends MapRenderer {
     final GpuDevice(pipelines: p, :host, :blocks, :sprites, :paints, :ramps) =
         device;
     final terrain = f.terrain;
+    if (_resting) {
+      _frames.shown.again(view);
+      return true;
+    }
     sprites.sheet = f.sprites;
     _frame++;
     _heap
@@ -381,10 +457,9 @@ class GpuMap extends MapRenderer {
       whole: f.oneImage && !(f.planes?.waits ?? true),
     );
     if (_frame >= 2 && !_warm) _warmUp(device);
-    if ((kIsWeb || _frame >= 2) &&
-        sheet.sky != null &&
-        sheet.projection.globeAt(0) > 0) {
-      p.makeAir();
+    if ((kIsWeb || _frame >= 2) && sheet.sky != null) {
+      if (sheet.projection.globeAt(0) > 0) p.makeAir();
+      if (sheet.look == null) p.makeFog();
     }
     if (_frame >= 3 && f.labelsVisible) sdf.build();
     final again = _frames.showAgain(view, _frame, planes: f.planes != null);
@@ -453,6 +528,7 @@ class GpuMap extends MapRenderer {
     final fadesFrom = f.before;
     final layers = _frames.begin(
       mix: fadesFrom?.mix,
+      most: device.passBytes.toDouble(),
       passOn: (pass, {required before}) => before
           ? MapPass.before(
               device,
@@ -471,8 +547,14 @@ class GpuMap extends MapRenderer {
     gpu.BufferView? uniforms(Float32List? values) =>
         values == null ? null : host.emplace(ByteData.sublistView(values));
     final sky = uniforms(f.air?.sky), air = uniforms(f.air?.air);
+    final fog = terrain != null && globe == null
+        ? null
+        : GroundFog.of(sheet, context, view, devicePixelRatio);
+    // Fog is laid by the ground's depth, and MapLibre's air is mixed with all
+    // of the globe, so with them all is in one image.
+    layers.cuts = !kIsWeb && fog == null && (air == null || sheet.look != null);
     traced('vmap.gpu.draw', () {
-      if (!raised) return _layOut(layers, f, heats, _Layout.flat, custom);
+      if (!raised) return _layOut(layers, f, heats, _Layout.flat, custom, fog);
       // The flat layers are in the drape; the ground and buildings stand
       // in the frame with depth. With terrain MapLibre draws the map into
       // a texture laid over the ground, as the drape is; without, onto
@@ -495,8 +577,15 @@ class GpuMap extends MapRenderer {
       });
       if (!drape.holdsVectors) {
         layers.setUpPasses((pass) => pass.globe = globe);
-        _layOut(layers, f, heats, _Layout.globe, null);
+        _layOut(layers, f, heats, _Layout.globe, null, fog);
       } else {
+        if (fog != null) {
+          layers.each(
+            (pass) => pass
+              ..globe = globe
+              ..layFog(fog),
+          );
+        }
         // Circles and heatmaps stand on raised ground.
         layers.setUpPasses(
           (pass) => pass
@@ -505,12 +594,15 @@ class GpuMap extends MapRenderer {
             ..standing = true
             ..globe = globe,
         );
-        _layOut(layers, f, heats, _Layout.standing, null);
+        _layOut(layers, f, heats, _Layout.standing, null, null);
       }
       for (final building in sheet.extrusions) {
-        if (layers.showsBuildings(building)) {
-          layers.each((into) => into.drawBuildings(building));
-        }
+        if (!layers.showsBuildings(building)) continue;
+        final opacity = _opacityOf(building, context);
+        layers.within(
+          opacity,
+          (into) => into.drawBuildings(building, opacity: opacity),
+        );
       }
       custom?.drawAll(layers);
     });
@@ -522,10 +614,21 @@ class GpuMap extends MapRenderer {
         buffers,
         _heap,
         textRun: sheet.labelsRun,
-        over: air == null ? null : (pass) => pass.fill(p.air, p.airInfo, air),
+        over: air == null
+            ? null
+            : (pass) => pass.fill(
+                p.air,
+                p.airInfo,
+                air,
+                blend: sheet.look == null ? screenBlend : null,
+              ),
         snapshot: f.planes == null,
       ),
     );
+    _drawnFrame = _frame;
+    if (fadesFrom == null && !kIsWeb) {
+      _fades = !_slow.found && layers.bytes <= device.passBytes;
+    }
     return lightWaits ||
         sprites.loading ||
         drape.sending ||
@@ -535,26 +638,48 @@ class GpuMap extends MapRenderer {
         !_warm;
   }
 
+  static double _opacityOf(ExtrusionLayer building, EvalContext context) =>
+      (asNumber(building.opacity(context)) ?? 1).clamp(0.0, 1.0);
+
   /// Draws the style's runs into [layers] in order, as [layout] lays them,
-  /// each heatmap run coloured from its density in [heats].
+  /// each heatmap run coloured from its density in [heats] and [fog] laid
+  /// over the last layer that lies on the ground.
+  @apart
   void _layOut(
     FrameLayers layers,
     RenderFrame f,
     Map<StyleRun, Heat> heats,
     _Layout layout,
     CustomDraws? custom,
+    GroundFog? fog,
   ) {
     final RenderFrame(:sheet, :context) = f;
     final flat = layout == _Layout.flat;
     final splits = flat ? _FlatSplits(layers, sheet.labelsRun) : null;
     var laid = !flat || sheet.look == null || !(_made?.city.lays ?? false);
+    final (fogRun, fogLayer) = fog == null
+        ? (-1, -1)
+        : sheet.lastOnGround(f.styleZoom);
+    void layFog(int index) {
+      splits?.drawn(index);
+      layers
+        ..flush()
+        ..each((into) => into.layFog(fog!));
+    }
+
+    // What stands shares its depth, in one image.
+    void drawCustom(int at, FrameLayers layers) {
+      layers.cuts = false;
+      custom!.drawAt(at, layers);
+    }
+
     // Under the labels, over all else: before what goes over the labels.
     var topped = custom == null || !custom.holds(CustomDraws.top);
     void top() {
       if (topped) return;
       topped = true;
       splits?.drawn(sheet.labelsRun - 1);
-      custom!.drawAt(CustomDraws.top, layers);
+      drawCustom(CustomDraws.top, layers);
     }
 
     for (final (index, run) in sheet.runs.indexed) {
@@ -568,9 +693,14 @@ class GpuMap extends MapRenderer {
         }
         top();
       }
+      if (!vector && index == fogRun) {
+        splits?.before(index, run);
+        layFog(index);
+        continue;
+      }
       if (vector && (custom?.holds(run.first) ?? false)) {
         splits?.before(index, run);
-        custom!.drawAt(run.first, layers);
+        drawCustom(run.first, layers);
       }
       final heat = heats[run];
       if (vector && heat == null && sheet.layers[run.first] is HeatmapLayer) {
@@ -599,28 +729,42 @@ class GpuMap extends MapRenderer {
       if (!vector) continue;
       if (building != null) {
         if (!layers.showsBuildings(building)) continue;
-        final opacity = (asNumber(building.opacity(context)) ?? 1).clamp(
-          0.0,
-          1.0,
-        );
-        layers.within(
-          opacity,
-          (into) => into.drawBuildings(building, opacity: opacity),
-        );
+        final opacity = _opacityOf(building, context);
+        layers
+          ..roomFor(building, opacity)
+          ..within(
+            opacity,
+            (into) => into.drawBuildings(building, opacity: opacity),
+          )
+          ..cuts = false;
       } else if (heat != null) {
         layers.heat(heat);
+      } else if (layout != _Layout.standing &&
+          sheet.layerBlend.containsKey(run.first)) {
+        if (layers.holds(run)) {
+          layers.blended(
+            sheet.layerBlend[run.first]!,
+            sheet.runOpacity(run, context) ?? 1,
+            (into) => into.drawRuns([run]),
+          );
+        }
+        if (index == fogRun) layFog(index);
       } else {
         var from = run.first;
-        for (var at = from + 1; custom != null && at < run.end; at++) {
-          if (!custom.holds(at)) continue;
+        for (var at = from + 1; at < run.end; at++) {
+          final foggy = index == fogRun && at == fogLayer + 1;
+          final holds = custom?.holds(at) ?? false;
+          if (!foggy && !holds) continue;
           layers.add(StyleRun.vector(run.source, from, at), null);
-          custom.drawAt(at, layers);
+          if (foggy) layFog(index);
+          if (holds) drawCustom(at, layers);
           from = at;
         }
         layers.add(
           from == run.first ? run : StyleRun.vector(run.source, from, run.end),
           layout == _Layout.standing ? null : sheet.runOpacity(run, context),
         );
+        if (index == fogRun && run.end == fogLayer + 1) layFog(index);
       }
     }
     layers.flush();
@@ -633,6 +777,7 @@ class GpuMap extends MapRenderer {
   /// The points of each heatmap run that shows, added up in a texture of
   /// its own. They are drawn before the frame's own passes, which sample
   /// them.
+  @apart
   Map<StyleRun, Heat> _heats(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -662,6 +807,7 @@ class GpuMap extends MapRenderer {
   /// Makes every pipeline at once. On the web that only starts their
   /// shaders compiling, all in parallel, and the first bind of each takes
   /// its result, so the frames' schedule in [_paint] finds them made.
+  @apart
   void _startPipelines(GpuDevice device, SdfTextGpu sdf) {
     device.pipelines.makeAll();
     if (_in?.labelsVisible ?? false) sdf.start();
@@ -671,18 +817,12 @@ class GpuMap extends MapRenderer {
   /// pipeline variant the first time a state is drawn in, which stalls that
   /// frame for several milliseconds. Every slot a pipeline reads is bound,
   /// as Vulkan leaves a draw that reads an unbound one undefined.
+  @apart
   void _warmUp(GpuDevice device) {
     _warm = true;
     final GpuDevice(pipelines: p, :host, :blocks, :sprites, :paints) = device;
     final commands = gpu.gpuContext.createCommandBuffer();
     final pass = _frames.spare.begin(commands, multisample: _frames.sampled);
-    const size = 3 * BuildingGpu.stride > 96 ? 3 * BuildingGpu.stride : 96;
-    final zeros = gpu.gpuContext.createDeviceBufferWithCopy(ByteData(size));
-    final vertices = gpu.BufferView(
-      zeros,
-      offsetInBytes: 0,
-      lengthInBytes: size,
-    );
     final frame = host.emplace(ByteData(blocks.mapBytes.lengthInBytes));
     final equal = gpu.StencilConfig(compareFunction: gpu.CompareFunction.equal);
     pass
@@ -697,7 +837,7 @@ class GpuMap extends MapRenderer {
           depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
         ),
       )
-      ..bindVertexBuffer(vertices)
+      ..bindVertexBuffer(p.nothing)
       ..bindUniform(p.stencilFrame, frame)
       ..draw(3)
       ..clearBindings()
@@ -710,7 +850,7 @@ class GpuMap extends MapRenderer {
     sprites.bind(pass, p, host);
     device.heights.bind(pass, p, host, null, null, flat: true);
     pass
-      ..bindVertexBuffer(vertices)
+      ..bindVertexBuffer(p.nothing)
       ..bindUniform(p.flatFrame, frame)
       ..bindUniform(
         p.flatSlots,
@@ -728,7 +868,7 @@ class GpuMap extends MapRenderer {
       ..setColorBlendEnable(true)
       ..setDepthWriteEnable(true)
       ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
-      ..bindVertexBuffer(vertices)
+      ..bindVertexBuffer(p.nothing)
       ..bindUniform(
         p.buildingFrame,
         host.emplace(ByteData(blocks.buildingBytes.lengthInBytes)),
@@ -786,7 +926,7 @@ class GpuMap extends MapRenderer {
   @override
   bool presentUntil(ui.Canvas canvas, int run) {
     if (_off) return false;
-    return _guard(true, () {
+    bool lay() {
       _frames.shown.presentUntil(
         canvas,
         run,
@@ -794,7 +934,13 @@ class GpuMap extends MapRenderer {
         planes: _in?.planes,
       );
       return false;
-    });
+    }
+
+    // Laying a frame down sends its last commands. Where the device refuses
+    // them, the frame before it is laid instead.
+    if (!_guard(true, lay)) return false;
+    if (!_off) lay();
+    return true;
   }
 
   @override
