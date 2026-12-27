@@ -53,7 +53,8 @@ suite passes 1,439 of 1,778, the same number as before.
 
 ## Worth doing, not done
 
-1. Done since, see [names.md](names.md): names in the language of the app.
+1. Done since: names in the language of the app, see
+   [Look and language](../../guides/look.md#names).
 2. Done since, see [signs.md](signs.md): edges of fills, road signs and icons
    for places.
 3. `VmapStyle.copyWith` cannot take hills or languages away, only replace them.
