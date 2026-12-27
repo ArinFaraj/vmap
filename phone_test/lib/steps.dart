@@ -198,6 +198,21 @@ final steps = <CheckStep>[
     style: VmapStyle.builtIn(languages: ['ckb']),
   ),
   CheckStep(
+    'Outlines of names',
+    'Paris at night, slowly closer and farther. Every name should have a thin, '
+        'even outline all round, that is not cut off, doubled or patchy, and '
+        'the letters should stay sharp.',
+    camera: const VmapCamera(center: _paris, zoom: 14.5),
+    style: VmapStyle.dark,
+    play: (d) async {
+      const near = VmapCamera(center: _paris, zoom: 16.5, pitch: 50);
+      await d.rest(3);
+      await d.ease(near, 8);
+      await d.rest(2);
+      await d.ease(const VmapCamera(center: _paris, zoom: 14.5), 8);
+    },
+  ),
+  CheckStep(
     'Road signs and icons',
     'Frankfurt, then New Jersey, then the middle of Paris. The numbers should '
         'fit their signs, and the icons of places should be sharp.',
