@@ -19,12 +19,20 @@ class Globe {
         : edge;
     _lat = latDeg * math.pi / 180;
     _lng = mercator.longitudeAt(view.centerX) * math.pi / 180;
-    radius = radiusAt(view.worldSize, latDeg);
+    final top = 1 + view.groundElevation / earthRadius;
+    radius = radiusAt(view.worldSize, latDeg) * top;
+    lowest = view.isRaised
+        ? (1 + math.min(0, view.groundElevation) / earthRadius) / top
+        : 1;
+    highest = view.isRaised
+        ? math.max(1, (1 + view.groundHighest / earthRadius) / top)
+        : 1;
     final w = view.width, h = view.height;
     final d = view.cameraToCenterDistance;
     final pitch = view.pitch * math.pi / 180;
     final bearing = view.bearing * math.pi / 180;
-    final m = _perspective(view.fov, w / h, 0.5, d + radius * 2);
+    final near = math.max(0.5, h / 50);
+    final m = _perspective(view.fov, w / h, near, d + radius * 2);
     final (:x, :y) = view.screenCenter;
     m[8] = -(x - w / 2) * 2 / w;
     m[9] = (y - h / 2) * 2 / h;
@@ -45,6 +53,8 @@ class Globe {
     _rotVecY(c, _lng);
     camera = c;
     plane = _clippingPlane(d / radius, pitch, bearing);
+    _bearing = bearing;
+    _pitch = pitch;
   }
 
   final MapView view;
@@ -52,7 +62,7 @@ class Globe {
   /// How far along from the flat map to the globe: 1 is the globe.
   final double transition;
 
-  late final double _lat, _lng;
+  late final double _lat, _lng, _bearing, _pitch;
   late final Float64List _unproject;
 
   /// MapLibre's `getGlobeCenterInViewSpace`: the sphere's centre in pixels,
@@ -97,7 +107,16 @@ class Globe {
     return (v[0], v[1], v[2]);
   }
 
-  /// The sphere's radius in screen pixels.
+  /// The earth's radius in metres, as MapLibre has it.
+  static const earthRadius = 6371008.8;
+
+  /// How far from the globe's middle its sea level is, or the map's middle
+  /// where that is lower, and the highest ground in view: 1 is the ground at
+  /// the map's middle. Both 1 on a globe without hills.
+  late final double lowest, highest;
+
+  /// The sphere's radius in screen pixels, out to the ground at the map's
+  /// middle.
   late final double radius;
 
   /// From the unit sphere to clip space, column-major.
@@ -151,9 +170,48 @@ class Globe {
     return (math.sin(lng) * cosLat, sinLat, math.cos(lng) * cosLat);
   }
 
-  /// Whether the unit sphere point [x], [y], [z] faces the camera.
-  bool faces(double x, double y, double z) =>
-      plane[0] * x + plane[1] * y + plane[2] * z + plane[3] >= 0;
+  /// Whether the unit sphere point [x], [y], [z] faces the camera. One that
+  /// hills lift over the sphere does as long as the sphere is not in the way,
+  /// as MapLibre's `isLineOfSightBlocked` has it.
+  bool faces(double x, double y, double z) {
+    if (plane[0] * x + plane[1] * y + plane[2] * z + plane[3] >= 0) return true;
+    if (!view.isRaised) return false;
+    final least = lowest * lowest;
+    if (x * x + y * y + z * z <= least) return false;
+    final cx = camera[0], cy = camera[1], cz = camera[2];
+    final dx = x - cx, dy = y - cy, dz = z - cz;
+    final t = (-(cx * dx + cy * dy + cz * dz) / (dx * dx + dy * dy + dz * dz))
+        .clamp(0.0, 1.0);
+    final ox = cx + dx * t, oy = cy + dy * t, oz = cz + dz * t;
+    return ox * ox + oy * oy + oz * oz >= least;
+  }
+
+  /// The point [t] of the way along the line of sight through [rx], [ry], in
+  /// pixels from where the camera looks before its roll, on the unit sphere's
+  /// scale: 0 is the camera, 1 as far as the map's middle.
+  (double, double, double) alongSight(double rx, double ry, double t) {
+    final v = Float64List(3)
+      ..[0] = rx * t / radius
+      ..[1] = -ry * t / radius
+      ..[2] = -view.cameraToCenterDistance * t / radius;
+    _rotVecX(v, _pitch);
+    _rotVecZ(v, -_bearing);
+    _rotVecX(v, -_lat);
+    _rotVecY(v, _lng);
+    return (camera[0] + v[0], camera[1] + v[1], camera[2] + v[2]);
+  }
+
+  /// The unit sphere point [x], [y], [z] in pixels from the map's middle: to
+  /// the east, to the north and up from the ground there.
+  (double, double, double) fromMiddle(double x, double y, double z) {
+    final v = Float64List(3)
+      ..[0] = x
+      ..[1] = y
+      ..[2] = z;
+    _rotVecY(v, -_lng);
+    _rotVecX(v, _lat);
+    return (v[0] * radius, v[1] * radius, (v[2] - 1) * radius);
+  }
 
   /// How squarely the camera sees the ground at fractions [mx], [my] of the
   /// mercator world: 1 from straight above, 0 at the edge of the globe, less
@@ -201,7 +259,7 @@ class Globe {
       return (x / w, y / w, zz / w);
     }
 
-    final (ax, ay, az) = at(-1);
+    final (ax, ay, az) = at(0);
     final (bx, by, bz) = at(1);
     var dx = bx - ax, dy = by - ay, dz = bz - az;
     final len = math.sqrt(dx * dx + dy * dy + dz * dz);
@@ -257,7 +315,9 @@ class Globe {
     // latitudes, so each is worked out once, as [surface] does.
     final sinLng = Float64List(samples + 1), cosLng = Float64List(samples + 1);
     final sinLat = Float64List(samples + 1), cosLat = Float64List(samples + 1);
-    final m = matrix, p = plane;
+    final m = matrix;
+    // Hills lift a tile into view over the globe's edge or the screen's.
+    final lifts = view.isRaised && highest > 1 ? [1.0, highest] : const [1.0];
     void visit(int z, int x, int y) {
       final n = 1 << z;
       var visible = false;
@@ -268,7 +328,7 @@ class Globe {
         final dx = px - cx, dy = py - cy, dz = pz - cz;
         final d = math.sqrt(dx * dx + dy * dy + dz * dz);
         if (d < nearest) nearest = d;
-        if (p[0] * px + p[1] * py + p[2] * pz + p[3] < 0) return;
+        if (!faces(px, py, pz)) return;
         final w = m[3] * px + m[7] * py + m[11] * pz + m[15];
         final sx =
             ((m[0] * px + m[4] * py + m[8] * pz + m[12]) / w + 1) /
@@ -296,9 +356,12 @@ class Globe {
         sinLat[j] = (t2 - 1) / (t2 + 1);
         cosLat[j] = 2 * t / (t2 + 1);
       }
-      for (var j = 0; j <= samples; j++) {
-        for (var i = 0; i <= samples; i++) {
-          sample(sinLng[i] * cosLat[j], sinLat[j], cosLng[i] * cosLat[j]);
+      for (final lift in lifts) {
+        for (var j = 0; j <= samples; j++) {
+          final level = cosLat[j] * lift, up = sinLat[j] * lift;
+          for (var i = 0; i <= samples; i++) {
+            sample(sinLng[i] * level, up, cosLng[i] * level);
+          }
         }
       }
       // As MapLibre's: a tile at the world's edge reaches on to its pole.
@@ -384,7 +447,7 @@ class Globe {
     final toA = math.sin(pitch) * distance;
     final aToC = math.cos(pitch) * distance + 1;
     final toC = math.sqrt(toA * toA + aToC * aToC);
-    final tangent = 1 / toC;
+    final tangent = lowest * lowest / toC;
     final v = Float64List(3)
       ..[1] = -toA / toC
       ..[2] = aToC / toC;
@@ -411,9 +474,9 @@ class Globe {
     return Float64List(16)
       ..[0] = f / aspect
       ..[5] = f
-      ..[10] = (far + near) * nf
+      ..[10] = far * nf
       ..[11] = -1
-      ..[14] = 2 * far * near * nf;
+      ..[14] = far * near * nf;
   }
 
   static void _translate(Float64List m, double x, double y, double z) {

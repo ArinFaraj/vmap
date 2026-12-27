@@ -15,6 +15,7 @@ bool hiddenByGround(
   double wy,
   double at,
 ) {
+  if (view.globe != null) return _hiddenOnGlobe(view, height, wx, wy, at);
   final w = view.worldSize;
   final (x: ex, y: ey, height: eh) = view.eye;
   final dx = wx * w - ex, dy = wy * w - ey, dh = at - eh;
@@ -24,6 +25,27 @@ bool hiddenByGround(
     final t = i / steps;
     final x = ex + dx * t, y = ey + dy * t;
     if (height(x / w, y / w) > eh + dh * t + margin) return true;
+  }
+  return false;
+}
+
+/// [hiddenByGround] on the globe, or on the way to it.
+bool _hiddenOnGlobe(
+  MapView view,
+  double Function(double wx, double wy) height,
+  double wx,
+  double wy,
+  double at,
+) {
+  final w = view.worldSize;
+  view.projectAt(wx * w, wy * w, at);
+  final sx = view.outX, sy = view.outY, far = view.outDepth;
+  if (sx < -1e5 || !(far > 0) || !sx.isFinite || !sy.isFinite) return false;
+  final margin = 0.002 * far * view.cameraToCenterDistance;
+  const steps = 32;
+  for (var i = 2; i < steps - 2; i++) {
+    final p = view.alongSight(sx, sy, far * i / steps);
+    if (height(p.x / w, p.y / w) > p.height + margin) return true;
   }
   return false;
 }
@@ -57,15 +79,13 @@ class GroundView {
   /// How much of what stands at [wx], [wy] shows: a hill in front leaves a
   /// trace of it, as MapLibre's markers.
   double showing(double wx, double wy) => switch (_height) {
-    final height?
-        when view.globe == null &&
-            hiddenByGround(view, height, wx, wy, height(wx, wy)) =>
+    final height? when hiddenByGround(view, height, wx, wy, height(wx, wy)) =>
       0.2,
     _ => 1,
   };
 
   /// Whether hills raise the ground.
-  bool get isRaised => _height != null && view.globe == null;
+  bool get isRaised => _height != null;
 
   /// The height of the ground at [wx], [wy] above the ground at the centre,
   /// in world pixels.
@@ -80,8 +100,8 @@ class GroundView {
   /// The place under screen point [at], in fractions of the world, or null
   /// where the sky is.
   ({double x, double y})? toGround(Offset at) {
-    if (view.globe != null) return _onGlobe(at);
     if (_height != null) return _onHills(at);
+    if (view.globe != null) return _onGlobe(at);
     final flat = view.unproject(at.dx, at.dy);
     if (flat == null) return null;
     return (x: flat.x / view.worldSize, y: flat.y / view.worldSize);

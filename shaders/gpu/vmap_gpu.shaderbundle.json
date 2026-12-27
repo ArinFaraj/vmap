@@ -31,6 +31,14 @@
     "type": "vertex",
     "file": "shaders/gpu/terrain.vert"
   },
+  "GlobeGroundVertex": {
+    "type": "vertex",
+    "file": "shaders/gpu/globe_ground.vert"
+  },
+  "GlobeGroundFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/globe_ground.frag"
+  },
   "GlobeVertex": {
     "type": "vertex",
     "file": "shaders/gpu/globe.vert"

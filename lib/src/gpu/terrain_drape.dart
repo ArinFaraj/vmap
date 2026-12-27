@@ -18,6 +18,7 @@ import '../tiles/tiles.dart';
 import 'gpu_device.dart';
 import 'gpu_map_pass.dart';
 import 'gpu_shim/gpu.dart' as gpu;
+import 'ground_fog.dart';
 import 'pass_target.dart';
 import 'terrain_grid.dart';
 
@@ -1325,7 +1326,7 @@ class Drape {
   }
 
   /// Draws the raised ground of every tile [drawAtlas] drew, coloured from
-  /// its slot, writing depth.
+  /// its slot, writing depth, and on the globe [fog] over it.
   void drawGround(
     gpu.RenderPass pass,
     Terrain terrain,
@@ -1333,8 +1334,14 @@ class Drape {
     ui.Offset origin,
     Float64List clip, {
     bool toned = false,
+    Float32List? fog,
   }) {
-    final pipeline = _device.pipelines.ground;
+    final p = _device.pipelines, globe = view.globe;
+    final pipeline = globe == null ? p.ground : p.globeGround;
+    final drapeSlot = globe == null ? p.groundDrape : p.globeGroundDrape;
+    final heightsSlot = globe == null ? p.groundHeights : p.globeGroundHeights;
+    final frameSlot = globe == null ? p.groundFrame : p.globeGroundFrame;
+    final demSlot = globe == null ? p.groundDem : p.globeGroundDem;
     if (_tiles.isEmpty) return;
     final perMetre = perMetreAt(view);
     final nearest = gpu.SamplerOptions(
@@ -1345,17 +1352,34 @@ class Drape {
       ..clearBindings()
       ..bindPipeline(pipeline)
       ..setCullMode(gpu.CullMode.none)
-      ..setColorBlendEnable(false)
+      ..setColorBlendEnable(globe != null)
       ..setStencilConfig(gpu.StencilConfig())
       ..setDepthWriteEnable(true)
       ..setDepthCompareOperation(gpu.CompareFunction.lessEqual);
+    if (globe != null) {
+      pass
+        ..setCullMode(gpu.CullMode.backFace)
+        ..setWindingOrder(gpu.WindingOrder.counterClockwise)
+        ..setColorBlendEquation(overBlend)
+        ..bindUniform(
+          p.globeGroundFog,
+          _device.host.emplace(ByteData.sublistView(fog!)),
+        );
+      _startGlobe(globe, view);
+      _globeInfo
+        ..setAll(40, globe.camera)
+        ..[43] = GroundFog.range(view).$1
+        ..[44] = 1
+        ..[45] = view.seaLevelDistance / view.cameraToCenterDistance
+        ..[46] = view.farDistance / view.cameraToCenterDistance;
+    }
     final height = _pageHeight.toDouble();
     GroundGrid? bound;
     PassTarget? page;
     for (final (i, t) in _tiles.indexed) {
       final (x, down, size) = _reads[i];
       final y = down % height;
-      page = _bindPage(pass, _device.pipelines.groundDrape, down, page);
+      page = _bindPage(pass, drapeSlot, down, page);
       final span = view.worldSize / (1 << t.z);
       _device.blocks.times(
         clip,
@@ -1382,20 +1406,26 @@ class Drape {
         (y + size - 0.5) / height,
       );
       pass
-        ..bindTexture(
-          _device.pipelines.groundHeights,
-          heights,
-          sampler: nearest,
-        )
+        ..bindTexture(heightsSlot, heights, sampler: nearest)
         ..bindUniform(
-          _device.pipelines.groundFrame,
-          _device.host.emplace(_device.blocks.frameBytes),
+          frameSlot,
+          _device.host.emplace(
+            globe == null
+                ? _device.blocks.frameBytes
+                : _globeTile(globe, t, _device.blocks.frame),
+          ),
         )
-        ..bindUniform(
-          _device.pipelines.groundDem,
-          _device.host.emplace(_device.heights.bytes),
-        )
+        ..bindUniform(demSlot, _device.host.emplace(_device.heights.bytes))
         ..drawIndexed(grid.count);
+      if (globe == null) continue;
+      void pole(int first) {
+        grid.bindIndices(pass, first, grid.poleCount);
+        pass.drawIndexed(grid.poleCount);
+        bound = null;
+      }
+
+      if (t.y == 0) pole(grid.count);
+      if (t.y == (1 << t.z) - 1) pole(grid.count + grid.poleCount);
     }
   }
 
@@ -1405,6 +1435,29 @@ class Drape {
   gpu.DeviceBuffer? _globeCorners, _globeIndices;
   final Float32List _globeInfo = Float32List(48);
   late final ByteData _globeBytes = ByteData.sublistView(_globeInfo);
+
+  /// Starts [_globeInfo] with the matrix of [globe], its depth in camera
+  /// distances as the flat map's.
+  void _startGlobe(Globe globe, MapView view) {
+    final unit = 1 / view.cameraToCenterDistance;
+    for (var i = 0; i < 16; i++) {
+      _globeInfo[i] = globe.matrix[i] * unit;
+    }
+  }
+
+  /// [_globeInfo] for tile [t]: how the flat map places it and its slot, as
+  /// [frame] has them, and where it lies in the world.
+  ByteData _globeTile(Globe globe, CoverTile t, Float32List frame) {
+    final n = 1 << t.z;
+    _globeInfo
+      ..setRange(16, 32, frame)
+      ..setRange(32, 36, frame, 16)
+      ..[36] = (t.x % n) / n
+      ..[37] = t.y / n
+      ..[38] = 1 / n
+      ..[39] = globe.transition;
+    return _globeBytes;
+  }
 
   /// Draws every tile [drawAtlas] drew on [globe], coloured from its slot,
   /// the tiles at the top and bottom of the world stretched to the poles,
@@ -1437,17 +1490,11 @@ class Drape {
           lengthInBytes: corners.sizeInBytes,
         ),
       );
-    final out = _globeInfo;
-    final unit = 1 / view.cameraToCenterDistance;
-    for (var i = 0; i < 16; i++) {
-      out[i] = globe.matrix[i] * unit;
-    }
-    for (var i = 0; i < 4; i++) {
-      out[40 + i] = globe.plane[i];
-    }
+    _startGlobe(globe, view);
     final height = _pageHeight.toDouble();
     PassTarget? page;
-    out
+    _globeInfo
+      ..setAll(40, globe.plane)
       ..[44] = 1
       ..[45] = 0.5 / _width
       ..[46] = 0.5 / height;
@@ -1465,21 +1512,14 @@ class Drape {
         t.y * span - origin.dy,
         1,
       );
-      for (var k = 0; k < 16; k++) {
-        out[16 + k] = _device.blocks.frame[k];
-      }
-      out
-        ..[32] = x / _width
-        ..[33] = y / height
-        ..[34] = size / _width
-        ..[35] = size / height
-        ..[36] = (t.x % n) / n
-        ..[37] = t.y / n
-        ..[38] = 1 / n
-        ..[39] = globe.transition;
+      _device.blocks.frame
+        ..[16] = x / _width
+        ..[17] = y / height
+        ..[18] = size / _width
+        ..[19] = size / height;
       pass.bindUniform(
         _device.pipelines.globeFrame,
-        _device.host.emplace(_globeBytes),
+        _device.host.emplace(_globeTile(globe, t, _device.blocks.frame)),
       );
       void draw(int first, int count) => pass
         ..bindIndexBuffer(

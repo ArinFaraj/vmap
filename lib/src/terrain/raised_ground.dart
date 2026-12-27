@@ -27,6 +27,10 @@ class RaisedGround {
 
   double _centre = 0, _rise = 1;
 
+  /// The heights the last [raise] asked for, whose highest lets the globe
+  /// find the hills that stand into view over its edge.
+  List<TileId> _under = const [];
+
   /// Whether the map's middle keeps the height it has while the ground under
   /// it rises and falls, so a drag moves the map alone. Heights still on
   /// their way are waited for first.
@@ -73,6 +77,7 @@ class RaisedGround {
     _rise = rise;
     if (terrain == null || rise == 0) {
       _stands = false;
+      _under = const [];
       terrain?.want(const []);
       this.terrain = null;
       return (view: view, easing: false);
@@ -84,7 +89,9 @@ class RaisedGround {
       math.min(view.zoom.floor() - shallower, terrain.maxZoom),
     );
     final perMetre = perMetreAt(view);
-    final eye = view.eye;
+    final globe = view.globe;
+    final (:x, :y) = view.screenCenter;
+    final eye = globe == null ? view.eye : view.alongSight(x, y, 0);
     final belowEye =
         terrain.heights.heightAt(
           eye.x / view.worldSize,
@@ -113,13 +120,25 @@ class RaisedGround {
     final centreTile = terrain.heights.locate(view.centerX, view.centerY, zoom);
     if (!holds) _stands = centreTile != null && !easing;
     var highest = centreTile?.$1.max ?? 0;
-    for (final p in [(x: eye.x, y: eye.y), ...view.ground().skip(2)]) {
-      final near = terrain.heights.locate(
-        p.x / view.worldSize,
-        p.y / view.worldSize,
-        zoom,
-      );
-      if (near != null) highest = math.max(highest, near.$1.max);
+    if (globe != null) {
+      for (final id in _under) {
+        final n = 1 << id.z;
+        final here = terrain.heights.locate(
+          (id.x + 0.5) / n,
+          (id.y + 0.5) / n,
+          id.z,
+        );
+        if (here != null) highest = math.max(highest, here.$1.max);
+      }
+    } else {
+      for (final p in [(x: eye.x, y: eye.y), ...view.ground().skip(2)]) {
+        final near = terrain.heights.locate(
+          p.x / view.worldSize,
+          p.y / view.worldSize,
+          zoom,
+        );
+        if (near != null) highest = math.max(highest, near.$1.max);
+      }
     }
     final raised = view.withGround(
       centre,
@@ -127,7 +146,7 @@ class RaisedGround {
       highest * exaggeration,
     );
     terrain.want(
-      {
+      _under = {
         for (final t in raised.cover(
           maxZoom: terrain.maxZoom + shallower,
           variableZoom: true,
