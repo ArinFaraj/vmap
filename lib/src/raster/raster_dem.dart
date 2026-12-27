@@ -595,7 +595,7 @@ class ShadeWorker {
   static const tag = 'vmap shade';
 
   /// Whether pictures come as pixels, which no browser loses on the way.
-  bool plain = false;
+  bool plain = plainRasters;
 
   Worker? _worker;
   final List<List<Object?>> _queued = [];

@@ -2,8 +2,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
-
 import '../../platform.dart';
 import 'font_fields.dart';
 import 'glyph_layout.dart';
@@ -131,7 +129,7 @@ class GlyphPage {
       final r = await _worker.draw(key, ids);
       return (r, await _image(r));
     } on Object {
-      if (plain || !kIsWeb) rethrow;
+      if (plain) rethrow;
       _worker.plain = true;
       final r = await _worker.draw(key, ids);
       return (r, await _image(r));

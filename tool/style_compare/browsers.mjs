@@ -29,6 +29,8 @@ const most = 0.03;
 
 const scenes = [
   {name: 'flat'}, {name: 'flat', night: 1},
+  // Kurdish names, whose letters come in a font fetched once they are met.
+  {name: 'flat', as: 'late-font', at: '35.5613,45.4302,15,0,0'},
   {name: 'tilted'}, {name: 'tilted', night: 1},
   {name: 'hills'}, {name: 'hills', night: 1},
   {name: 'above'}, {name: 'above', night: 1},
@@ -40,7 +42,7 @@ const scenes = [
   {name: 'flat', as: 'gestures', act: gestures},
   {name: 'tilted', as: 'lost', act: losesContext},
   {name: 'tilted', as: 'reopened', act: reopens},
-  {name: 'above', as: 'pictures-lost', lose: 1, act: losesPictures},
+  {name: 'above', as: 'pictures-lost', lose: 1, act: losesPictures, only: 'chrome'},
 ];
 
 // What Flutter's own renderer in Chrome says now and then: of a page's element
@@ -312,7 +314,8 @@ async function losesContext(b) {
   check(live === 1, `${live} contexts draw the map after its own was lost`);
 }
 
-// The page drops what a worker drew, and the map has to ask for it again.
+// The page drops what a worker drew, and the map has to ask for it again. Only
+// Chrome's renderer is sent such pictures from the start.
 async function losesPictures(b) {
   check(await b.run('seen.pictures') > 0, 'no picture was lost');
 }
@@ -394,12 +397,13 @@ let bad = 0;
 for (const name of names.split(',')) {
   const b = await browsers[name]();
   console.log(b.version ?? name);
-  for (const {title, name: scene, night, lose, act} of chosen) {
+  for (const {title, name: scene, night, lose, at, act, only} of chosen) {
+    if (only && only !== name) continue;
     const wrong = [];
     const began = Date.now();
     let did;
     try {
-      await b.open(`${server}/browsers.html?scene=${scene}&night=${night ?? 0}&lose=${lose ?? 0}`);
+      await b.open(`${server}/browsers.html?scene=${scene}&night=${night ?? 0}&lose=${lose ?? 0}${at ? `&at=${at}` : ''}`);
       await rests(b);
       did = await act?.(b, (what) => wrong.push(what));
       await rests(b);

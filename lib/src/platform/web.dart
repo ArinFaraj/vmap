@@ -252,10 +252,32 @@ Future<ByteData?> imagePixels(ui.Image image) async {
         web.ImageBitmapOptions(colorSpaceConversion: 'none'),
       )
       .toDart;
+  final ByteData pixels;
   try {
-    return _read(bitmap);
+    pixels = _read(bitmap, bitmap.width, bitmap.height);
   } finally {
     bitmap.close();
+  }
+  return _blank(pixels) ? _throughElement(encoded) : pixels;
+}
+
+bool _blank(ByteData pixels) {
+  for (var i = 3; i < pixels.lengthInBytes; i += 4) {
+    if (pixels.getUint8(i) != 0) return false;
+  }
+  return true;
+}
+
+/// The pixels of the picture [encoded] holds, by way of an `img`: on a busy
+/// machine WebKit now and then makes an `ImageBitmap` with nothing in it.
+Future<ByteData> _throughElement(Uint8List encoded) async {
+  final url = web.URL.createObjectURL(web.Blob([encoded.toJS].toJS));
+  try {
+    final element = web.HTMLImageElement()..src = url;
+    await element.decode().toDart;
+    return _read(element, element.naturalWidth, element.naturalHeight);
+  } finally {
+    web.URL.revokeObjectURL(url);
   }
 }
 
@@ -263,7 +285,9 @@ Future<ByteData?> imagePixels(ui.Image image) async {
 /// they have to be waited for.
 ByteData? imagePixelsNow(ui.Image image) {
   if (_pixelsOf[image] case final pixels?) return ByteData.sublistView(pixels);
-  if (_bitmapOf[image] case final bitmap?) return _read(bitmap);
+  if (_bitmapOf[image] case final bitmap?) {
+    return _read(bitmap, bitmap.width, bitmap.height);
+  }
   return null;
 }
 
@@ -299,14 +323,13 @@ Future<(int, int)?> _sizeOf(ui.Image image) async {
   return size;
 }
 
-/// [bitmap]'s premultiplied RGBA pixels.
-ByteData _read(web.ImageBitmap bitmap) {
-  final width = bitmap.width, height = bitmap.height;
+/// [picture]'s premultiplied RGBA pixels.
+ByteData _read(web.CanvasImageSource picture, int width, int height) {
   final canvas = web.OffscreenCanvas(width, height);
   final context =
       canvas.getContext('2d', {'willReadFrequently': true}.jsify())!
           as web.OffscreenCanvasRenderingContext2D;
-  context.drawImage(bitmap, 0, 0);
+  context.drawImage(picture, 0, 0);
   final pixels = Uint8List.sublistView(
     context.getImageData(0, 0, width, height).data.toDart,
   );
@@ -324,6 +347,11 @@ ByteData _read(web.ImageBitmap bitmap) {
   }
   return ByteData.sublistView(pixels);
 }
+
+/// Whether a worker sends the page plain pixels from the start. The JavaScript
+/// renderer draws those faster, see [imageFromRgba], and is what Safari and
+/// Firefox get: WebKit loses an `ImageBitmap` on its way, or its contents.
+const bool plainRasters = _javaScript;
 
 /// A raster of premultiplied [rgba] pixels made ready for the page: in a
 /// browser worker, an `ImageBitmap` made there and handed over, so the page
