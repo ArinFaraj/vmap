@@ -533,7 +533,7 @@ class GpuMap extends MapRenderer {
     final fadesFrom = f.before;
     final layers = _frames.begin(
       mix: fadesFrom?.mix,
-      most: device.passBytes.toDouble(),
+      most: kIsWeb ? double.infinity : device.passBytes.toDouble(),
       passOn: (pass, {required before}) => before
           ? MapPass.before(
               device,

@@ -355,6 +355,9 @@ after this one.
   binding, which a driver may crash on.
 - Fixed: on Vulkan each height tile, picture tile and sprite sheet made Flutter
   wait for the whole GPU while the map drew, which could crash the app.
+- Buildings that come in over a dense city hand the GPU half as much in a pass.
+- Icons, dashes, names, models, routes and fleets come back after a phone's GPU
+  refused them memory once.
 - Fixed: a globe far out could throw at every frame. Where the canvas draws the
   map it draws a globe style flat.
 - Where the canvas draws the map, buildings no longer vanish near the edge of the
