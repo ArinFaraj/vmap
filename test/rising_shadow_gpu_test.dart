@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/camera/view.dart';
+import 'package:vmap/src/gpu/city_light.dart';
 import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
 import 'package:vmap/src/render/map_renderer.dart';
@@ -54,14 +55,20 @@ StyleSheet _sheet() {
   });
 }
 
-/// A picture of the line between two tiles, each with a building beside it
-/// that is still [west] or [east] of its height in the ground, or null for
-/// a tile with none.
-Future<Uint8List> _picture({double? west, double? east}) async {
-  final (library, _) = await gpuDevice();
-  final heap = GpuHeap();
-  final map = GpuMap.withShaders(library, heap);
-  addTearDown(map.dispose);
+/// Draws a view of the line between two tiles.
+class _Scene {
+  _Scene._(this.map, this.heap);
+
+  static Future<_Scene> open() async {
+    final (library, _) = await gpuDevice();
+    final heap = GpuHeap();
+    final map = GpuMap.withShaders(library, heap);
+    addTearDown(map.dispose);
+    return _Scene._(map, heap);
+  }
+
+  final GpuMap map;
+  final GpuHeap heap;
   final sheet = _sheet();
   final view = MapView(
     centerX: 0.5,
@@ -71,61 +78,81 @@ Future<Uint8List> _picture({double? west, double? east}) async {
     height: _side.toDouble(),
     pitch: 50,
   );
-  final world = view.worldSize, span = world / (1 << _west.z);
   final clock = Stopwatch()..start();
-  final draws = [
-    for (final (id, sunk, x) in [(_west, west, 3820), (_east, east, 200)])
-      if (sunk != null)
-        TileDraw(
-          LoadedTile(
-            id,
-            TileBuilder(sheet, gpu: true).build(
-              tile('building', [
-                (
-                  polygon,
-                  const {},
-                  [
-                    [x, 2010, x + 76, 2010, x + 76, 2086, x, 2086],
-                  ],
-                ),
-              ]),
-              14,
+
+  /// The tile [id] with one building [side] units wide at [x] and [y].
+  TileDraw draw(TileId id, int x, int y, int side, double sunk) {
+    final span = view.worldSize / (1 << id.z);
+    final d = TileDraw(
+      LoadedTile(
+        id,
+        TileBuilder(sheet, gpu: true).build(
+          tile('building', [
+            (
+              polygon,
+              const {},
+              [
+                [x, y, x + side, y, x + side, y + side, x, y + side],
+              ],
             ),
-            sheet,
-          ),
-          identical(id, _west) ? -span : 0,
-          -span / 2,
-          span,
-        )..sunk = sunk,
-  ];
-  for (final d in draws) {
+          ]),
+          14,
+        ),
+        sheet,
+      ),
+      id.x * span - view.centerX * view.worldSize,
+      id.y * span - view.centerY * view.worldSize,
+      span,
+    )..sunk = sunk;
     while (!map.makeReady(d.tile, 1, clock, 1 << 40)) {}
+    return d;
   }
-  final frame = RenderFrame(
-    view: view,
-    origin: ui.Offset(view.centerX * world, view.centerY * world),
-    sheet: sheet,
-    fallback: const [[]],
-    ideal: [draws],
-    context: EvalContext()..zoom = 16,
-    styleZoom: 16,
-    devicePixelRatio: 1,
-    stats: VmapStats(),
-    states: const [null],
-    labelsVisible: false,
-  );
-  late ui.PictureRecorder recorder;
-  for (var i = 0; i < 6; i++) {
-    recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder);
-    await paintAfterGpu(map, heap, canvas, frame);
-    map.presentUntil(canvas, sheet.runs.length);
+
+  /// The last of [frames] pictures of [draws].
+  Future<Uint8List> picture(
+    List<TileDraw> draws, {
+    double shown = 1,
+    int frames = 6,
+  }) async {
+    final world = view.worldSize;
+    final frame = RenderFrame(
+      view: view,
+      origin: ui.Offset(view.centerX * world, view.centerY * world),
+      sheet: sheet,
+      fallback: const [[]],
+      ideal: [draws],
+      context: EvalContext()..zoom = 16,
+      styleZoom: 16,
+      devicePixelRatio: 1,
+      stats: VmapStats(),
+      states: const [null],
+      labelsVisible: false,
+      shown: shown,
+    );
+    late ui.PictureRecorder recorder;
+    for (var i = 0; i < frames; i++) {
+      recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      await paintAfterGpu(map, heap, canvas, frame);
+      map.presentUntil(canvas, sheet.runs.length);
+    }
+    await gpuFinished();
+    final image = await recorder.endRecording().toImage(_side, _side);
+    final pixels = (await image.toByteData())!;
+    image.dispose();
+    return Uint8List.sublistView(pixels);
   }
-  await gpuFinished();
-  final image = await recorder.endRecording().toImage(_side, _side);
-  final pixels = (await image.toByteData())!;
-  image.dispose();
-  return Uint8List.sublistView(pixels);
+}
+
+/// A picture of the line between two tiles, each with a building beside it
+/// that is still [west] or [east] of its height in the ground, or null for
+/// a tile with none.
+Future<Uint8List> _picture({double? west, double? east}) async {
+  final scene = await _Scene.open();
+  return scene.picture([
+    if (west != null) scene.draw(_west, 3820, 2010, 76, west),
+    if (east != null) scene.draw(_east, 200, 2010, 76, east),
+  ]);
 }
 
 /// The pixels that differ by more than a step or two, and by how much the
@@ -170,4 +197,60 @@ void main() {
     final nearly = await _picture(west: 0, east: 0.001);
     expect(_apart(nearly, both).$2, lessThan(24));
   });
+
+  test(
+    'buildings that fade in bring their shadow with them',
+    skip: gpuSkip,
+    () async {
+      final scene = await _Scene.open();
+      final bare = await scene.picture(const []);
+      final draws = [scene.draw(_west, 3820, 2010, 76, 0)];
+      final (whole, darkest) = _apart(await scene.picture(draws), bare);
+      expect(whole, greaterThan(500));
+      var before = 0;
+      for (var i = 1; i <= 10; i++) {
+        final left = 1 - i / 10;
+        final picture = await scene.picture(draws, shown: i / 10, frames: 1);
+        final (_, most) = _apart(picture, bare);
+        expect(
+          most,
+          lessThanOrEqualTo(darkest * (1 - left * left) + 3),
+          reason: '$i',
+        );
+        expect(most, greaterThanOrEqualTo(before), reason: '$i');
+        before = most;
+      }
+    },
+  );
+
+  test(
+    'sharper tiles in place of rising ones keep the shadow waiting',
+    skip: gpuSkip,
+    () async {
+      final scene = await _Scene.open();
+      final held = CityLight.remakesMs;
+      addTearDown(() => CityLight.remakesMs = held);
+      CityLight.remakesMs = 1 << 30;
+      final bare = await scene.picture(const []);
+      final coarse = scene.draw(_west, 3820, 1940, 76, 0.95);
+      await scene.picture([coarse]);
+      final finer = scene.draw(
+        TileId(15, _west.x * 2 + 1, _west.y * 2),
+        3544,
+        3880,
+        152,
+        0,
+      );
+      final last = <int>[];
+      for (final sunk in [0.95, 0.9, 0.7, 0.4, 0.1, 0.0]) {
+        coarse.sunk = finer.sunk = sunk;
+        final before = await scene.picture([coarse], frames: 1);
+        final after = await scene.picture([finer], frames: 1);
+        expect(_apart(after, before).$2, lessThan(24), reason: '$sunk');
+        last.add(_apart(after, bare).$2);
+      }
+      expect(last.first, lessThan(24));
+      expect(last.last, greaterThan(60));
+    },
+  );
 }

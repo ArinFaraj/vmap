@@ -315,6 +315,7 @@ class LabelEngine {
       for (final st in _allStates)
         if (st.candidate case final TileLabel c
             when st.placed &&
+                st.seenPass >= _pass &&
                 st.showText &&
                 c.tile.line == null &&
                 !skips(symbols[c.tile.layer].id))

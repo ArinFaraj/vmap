@@ -120,7 +120,7 @@ setting it off:
   117 waits in one run of the crash hunt over hills and none, 0 now.
 - An image the raster thread drew is read without any of it. `imagePixels` now
   draws the decoded image into one and reads that. The pixels are the same to
-  the bit (`test/image_pixels_gpu_test.dart`). A picture of 259 by 131 takes
+  the bit here, but not on every phone (see below). A picture of 259 by 131 takes
   about 1 ms more, not on the frame's thread.
 - What a phone's driver does then is not known. A refused submit, a stall or a
   crash would all fit what the phone showed; judged, this is the likeliest
@@ -139,7 +139,36 @@ What is still reported is Flutter's, and listed with the reason in
 waiting for frames that still read it, so new glyphs go into an atlas in use.
 The glyphs beside them in the rows sent are written again with the same bytes.
 
+## Heights read with a loss
+
+The next run on the phone, the first with the change above, showed hills covered
+in short dark and light flecks, with spikes. The run before had looked right.
+
+- Read (`render_target.cc`, `allocator_vk.cc`, `capabilities_vk.cc`): Impeller
+  marks what `Picture.toImage` draws into as open to loss. Where a Vulkan driver
+  has `VK_EXT_image_compression_control` and offers it, the texture is kept in
+  4 bits a channel. Decoded images are never marked. Current Arm GPUs have such
+  a format (AFRC).
+- The copy `imagePixels` read since the change above is such a texture. A height
+  is spread over three channels, and the second starts over every 256 metres.
+  Beside such a step a small error in a channel is many metres of ground.
+- Measured, with a loss made on purpose (4x4 pixels, 4 bits a channel): flecks in
+  rows along the lines where the second channel starts over, as on the phone but
+  fewer. 6.8% of the saved picture of hills differs, 0.5% is allowed.
+- Judged: this is the cause. That this phone's driver takes the format was not
+  seen, only that everything fits.
+
+`imagePixels` now reads noise first, once, and takes the first way that gives
+every bit back: the copy as before, a copy in floats, or the decoded image
+itself. Read: a picture drawn in a format the caller names is not marked for loss
+(`dl_dispatcher.cc`), and Vulkan has every driver draw to that float format.
+`imageReading` in `lib/src/platform/io.dart` says which way was taken. Slopes on
+raised ground, sprite sheets and picture tiles are read the same way.
+
 ## Left
+
+- `vmap_scene` still reads a model's pictures from a copy open to loss: colors
+  and normal maps, where it costs a little sharpness (judged).
 
 - Only a phone can show that the refusals, the stops and the crash are gone.
 - Judged: the stops of 4 seconds are the raster thread waiting for the screen's

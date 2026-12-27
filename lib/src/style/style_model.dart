@@ -795,6 +795,18 @@ class StyleSheet {
         );
   }
 
+  /// The sources whose labels read otherwise here than in [before], the same
+  /// style in another language, by their index. Null when the two do not have
+  /// the same labels.
+  Set<int>? renamedFrom(StyleSheet before) {
+    if (symbols.length != before.symbols.length) return null;
+    return {
+      for (final (i, layer) in symbols.indexed)
+        if (layer.build.signature != before.symbols[i].build.signature)
+          layer.build.source,
+    };
+  }
+
   /// The sources whose buildings are built from `feature-state`.
   late final Set<int> stateBuiltSources = {
     for (final b in buckets)
