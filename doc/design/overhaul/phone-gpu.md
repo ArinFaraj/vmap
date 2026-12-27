@@ -105,7 +105,7 @@ faults were vmap's, and all three were in the build the phone had:
   come before the first glyph.
 - **The warm up of the light's pipelines** read two textures never written.
 
-The app also crashed in 5 of 24 runs there. Flutter was to blame, and vmap for
+The app also crashed in 6 of 27 runs there. Flutter was to blame, and vmap for
 setting it off:
 
 - To read the pixels of a decoded image (`Image.toByteData`) Impeller makes
