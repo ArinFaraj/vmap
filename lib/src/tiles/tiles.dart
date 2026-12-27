@@ -560,7 +560,10 @@ class TileSource {
       tile.wantsBuildings &&
       !retries.resting(tile.id, nowMs) &&
       !_lastShown.contains(tile) &&
-      _lastShown.any((t) => t.extrusions.isNotEmpty && t.id.overlaps(tile.id));
+      _overBuildings(tile.id);
+
+  bool _overBuildings(TileId id) =>
+      _lastShown.any((t) => t.extrusions.isNotEmpty && t.id.overlaps(id));
 
   /// The tile [t] of a cover is, or null off the top or bottom of the
   /// world.
