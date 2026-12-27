@@ -137,6 +137,7 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     _nowMs = context.nowMs;
     super.draw(canvas, context, zoom, origin, size, view, drape: drape);
     if (urlTemplate == null) return;
+    _shadeNext();
     if (!byShader) {
       if (_settling == null) _catchUp();
       _dropSlopes();
@@ -325,19 +326,22 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
       ..edges = _edgesOf(data.buffer.asUint8List(), image.width, image.height);
     image.dispose();
     if (layer.relief.turnsWithScreen) await SlopeShader.load();
-    await _reshade(tile, z, x, y);
+    _reshade(tile, z, x, y);
     for (final (dx, dy) in _around) {
       final beside = _beside(z, x + dx, y + dy);
       if (beside != null && beside.pixels != null) {
-        unawaited(
-          _reshade(beside, z, (x + dx) % (1 << z), y + dy).catchError((
-            Object e,
-          ) {
-            if (!closed) onError?.call(e);
-          }),
-        );
+        _reshade(beside, z, (x + dx) % (1 << z), y + dy);
       }
     }
+    _shadeNext();
+  }
+
+  @override
+  Future<void> loadTile(RasterTile tile, int z, int x, int y) async {
+    if (tile.shading) return;
+    tile.askedFrame = frameNumber;
+    await super.loadTile(tile, z, x, y);
+    _shadeNext();
   }
 
   /// Above, below, left and right, in the order a tile's [RasterTile.edges]
@@ -375,67 +379,133 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
     ];
   }
 
-  /// Works [tile] out with what is known of the tiles around it, and again
-  /// when one of them arrived meanwhile.
-  Future<void> _reshade(RasterTile tile, int z, int x, int y) async {
+  /// The tiles to work out, in the order they came, by their keys.
+  final Map<int, RasterTile> _toShade = {};
+  int _shadingNow = 0;
+
+  /// How many times a tile was worked out.
+  @visibleForTesting
+  int shadings = 0;
+
+  /// How many tiles are worked out at once: in a browser one worker does it,
+  /// with the next at hand.
+  static const _shaders = kIsWeb ? 2 : 4;
+
+  /// Has [tile] worked out with what is known of the tiles around it, and
+  /// again when one of them arrives meanwhile.
+  void _reshade(RasterTile tile, int z, int x, int y) {
     if (tile.shading) {
       tile.shadeAgain = true;
       return;
     }
     tile.shading = true;
-    try {
-      do {
-        tile.shadeAgain = false;
-        final pixels = tile.pixels;
-        if (pixels == null) return;
-        final n = 1 << z;
-        var complete = true;
-        final sides = <Uint8List?>[
-          for (var i = 0; i < 4; i++)
-            () {
-              final (dx, dy) = _around[i];
-              if (y + dy < 0 || y + dy >= n) return null;
-              final beside = _beside(z, x + dx, y + dy);
-              final edges = beside?.edges;
-              if (edges == null ||
-                  beside!.width != tile.width ||
-                  beside.height != tile.height) {
-                complete = false;
-                return null;
-              }
-              // The side of the other tile that faces this one.
-              return edges[i ^ 1];
-            }(),
-        ];
-        final byShader = _byShader;
-        final light = _lightOver(z, y);
-        final (:image, :slopes) = await _render(
-          ShadeInput.heights(
-            pixels,
-            tile.width,
-            tile.height,
-            zoom: z,
-            terrarium: layer.relief.terrarium,
-            sides: sides,
-          ),
-          byShader ? null : light,
-        );
-        if (closed || !identical(_beside(z, x, y), tile)) {
-          image.dispose();
-          return;
+    _toShade[tileKey(z, x, y)] = tile;
+  }
+
+  /// Works out the tiles that wait, those first that none beside is to come
+  /// for. One that shows already waits for all beside it, so it is worked
+  /// out once more and not once for each.
+  void _shadeNext() {
+    while (!closed && _shadingNow < _shaders && _toShade.isNotEmpty) {
+      int? next;
+      for (final MapEntry(:key, value: tile) in [..._toShade.entries]) {
+        if (!identical(heldTiles[key], tile)) {
+          _toShade.remove(key);
+          continue;
         }
-        tile
-          ..replaceImage(image)
-          ..sloped = byShader
-          ..north = light.north
-          ..south = light.south
-          ..slopes = slopes
-          ..lit = byShader ? null : light;
-        if (complete && !tile.shadeAgain) tile.pixels = null;
-        onLoaded();
-      } while (tile.shadeAgain);
+        if (!_awaits(key)) {
+          next = key;
+          break;
+        }
+        if (tile.image == null) next ??= key;
+      }
+      if (next == null) return;
+      final id = tileIdOf(next);
+      _shadingNow++;
+      shadings++;
+      unawaited(
+        _shade(_toShade.remove(next)!, id.z, id.x, id.y).whenComplete(() {
+          _shadingNow--;
+          _shadeNext();
+        }),
+      );
+    }
+  }
+
+  /// Whether a tile beside the one of [key] is on its way.
+  bool _awaits(int key) {
+    final id = tileIdOf(key);
+    return _around.any((step) {
+      final beside = _beside(id.z, id.x + step.$1, id.y + step.$2);
+      return beside != null &&
+          beside.edges == null &&
+          !beside.empty &&
+          !beside.missing &&
+          !beside.resting(clock.elapsedMilliseconds) &&
+          (beside.loading || frameNumber - beside.askedFrame < 2);
+    });
+  }
+
+  Future<void> _shade(RasterTile tile, int z, int x, int y) async {
+    tile.shadeAgain = false;
+    try {
+      final pixels = tile.pixels;
+      if (pixels == null) return;
+      final n = 1 << z;
+      var complete = true;
+      final sides = <Uint8List?>[
+        for (var i = 0; i < 4; i++)
+          () {
+            final (dx, dy) = _around[i];
+            if (y + dy < 0 || y + dy >= n) return null;
+            final beside = _beside(z, x + dx, y + dy);
+            final edges = beside?.edges;
+            if (edges == null ||
+                beside!.width != tile.width ||
+                beside.height != tile.height) {
+              complete = false;
+              return null;
+            }
+            // The side of the other tile that faces this one.
+            return edges[i ^ 1];
+          }(),
+      ];
+      final byShader = _byShader;
+      final light = _lightOver(z, y);
+      final (:image, :slopes) = await _render(
+        ShadeInput.heights(
+          pixels,
+          tile.width,
+          tile.height,
+          zoom: z,
+          terrarium: layer.relief.terrarium,
+          sides: sides,
+        ),
+        byShader ? null : light,
+      );
+      if (closed || !identical(_beside(z, x, y), tile)) {
+        image.dispose();
+        return;
+      }
+      tile
+        ..replaceImage(image)
+        ..sloped = byShader
+        ..north = light.north
+        ..south = light.south
+        ..slopes = slopes
+        ..lit = byShader ? null : light;
+      if (complete && !tile.shadeAgain) tile.pixels = null;
+    } catch (e) {
+      tile
+        ..failedAtMs = clock.elapsedMilliseconds
+        ..failures += 1;
+      if (!closed) onError?.call(e);
     } finally {
       tile.shading = false;
+      if (!closed) {
+        if (tile.shadeAgain) _reshade(tile, z, x, y);
+        onLoaded();
+      }
     }
   }
 

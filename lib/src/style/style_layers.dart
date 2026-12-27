@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import '../apart.dart';
 import 'expr.dart';
 import 'style_model.dart';
 import '../tiles/tessellate.dart';
@@ -71,6 +72,7 @@ class VectorLayers {
     _ => _fill(vector),
   };
 
+  @apart
   void _symbol(VectorLayerJson vector) {
     final VectorLayerJson(:layer, :source, :sourceLayer) = vector;
     final (filter, cameraFilter) = splitByCamera(vector.filter);
@@ -303,6 +305,7 @@ class VectorLayers {
     shape.write(jsonText(['s', build.signature]));
   }
 
+  @apart
   void _heatmap(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -331,6 +334,7 @@ class VectorLayers {
     );
   }
 
+  @apart
   void _circle(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -373,6 +377,7 @@ class VectorLayers {
     );
   }
 
+  @apart
   void _line(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -472,6 +477,7 @@ class VectorLayers {
     );
   }
 
+  @apart
   void _fill(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -612,6 +618,7 @@ class VectorLayers {
 
   /// The bucket that builds what [vector] draws, shared with every other
   /// layer that draws the same features the same way.
+  @apart
   int _bucket(
     VectorLayerJson vector,
     BucketKind kind,
