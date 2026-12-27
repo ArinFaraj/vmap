@@ -382,10 +382,9 @@ class GpuMap extends MapRenderer {
       whole: f.oneImage && !(f.planes?.waits ?? true),
     );
     if (_frame >= 2 && !_warm) _warmUp(device);
-    if ((kIsWeb || _frame >= 2) &&
-        sheet.sky != null &&
-        sheet.projection.globeAt(0) > 0) {
-      p.makeAir();
+    if ((kIsWeb || _frame >= 2) && sheet.sky != null) {
+      if (sheet.projection.globeAt(0) > 0) p.makeAir();
+      if (sheet.look == null) p.makeFog();
     }
     if (_frame >= 3 && f.labelsVisible) sdf.build();
     final again = _frames.showAgain(view, _frame, planes: f.planes != null);

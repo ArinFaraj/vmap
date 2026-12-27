@@ -281,6 +281,11 @@ class GpuPipelines {
     [globeSky, air];
   }
 
+  /// Makes the pipeline of the fog over the ground.
+  void makeFog() {
+    fog;
+  }
+
   /// Makes the pipelines of a style's own light.
   void makeLight() {
     [cast, soften, light, city];

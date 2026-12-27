@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -89,6 +90,56 @@ RasterDrawing _drawing(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => HttpOverrides.global = null);
+
+  test(
+    'a picture at an angle is draped where its corners were moved',
+    () async {
+      final server = await _serve(await _png(8, const ui.Color(0xffff0000)));
+      ImageLayer at(double x) => ImageLayer(
+        minZoom: 0,
+        maxZoom: 24,
+        opacity: (_) => 1,
+        picture: 'http://127.0.0.1:${server.port}/a.png',
+        corners: Float64List.fromList([
+          x + 0.1, 0.4, x + 0.2, 0.5, x + 0.1, 0.6, x, 0.5, //
+        ]),
+      );
+      final drawing = _drawing(at(0.2), Completer());
+      Future<ui.Rect> settled(double left) async {
+        final context = EvalContext()..zoom = 0;
+        for (var i = 0; i < 100; i++) {
+          final recorder = ui.PictureRecorder();
+          drawing.paint(
+            ui.Canvas(recorder),
+            context,
+            0,
+            ui.Offset.zero,
+            const ui.Size(256, 256),
+            view: MapView(
+              centerX: 0.5,
+              centerY: 0.5,
+              zoom: -1,
+              width: 256,
+              height: 256,
+            ),
+            drape: true,
+          );
+          recorder.endRecording().dispose();
+          for (final piece in drawing.drawn) {
+            if ((piece.target.left - left).abs() < 0.1) return piece.target;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        fail('nothing is draped at $left');
+      }
+
+      final before = await settled(0.2 * 256);
+      drawing.restyle(at(0.6));
+      final after = await settled(0.6 * 256);
+      expect(after.size.width, closeTo(before.width, 0.1));
+      expect(after.top, closeTo(before.top, 0.1));
+    },
+  );
 
   test('each kind of raster layer gets its own drawing', () {
     Object? opacity(EvalContext _) => 1;
