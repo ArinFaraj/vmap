@@ -1,5 +1,4 @@
 # What Vulkan reports, as a pattern	Why it is not of vmap's making, read in Flutter 3.50.4
 VUID-VkPipelineInputAssemblyStateCreateInfo-topology-06252	Impeller turns primitive restart on for lists of lines (formats_vk.h, PrimitiveTopologySupportsPrimitiveRestart)
 InvalidImageLayout \[[0-9x]+ levels ([2-9]|1[0-9]) .* usage 0x7\]$	A picture Flutter decoded itself, with the smaller copies it makes; vmap's textures have usage 0x97
-UNASSIGNED-Threading-MultipleThreads-Write	Both submits hold one lock (queue_vk.cc and host.c); the other thread was making a command buffer
 SYNC-HAZARD-	With SYNC=on: barriers are Impeller's alone, and Flutter's own glyphs and pictures are reported as well

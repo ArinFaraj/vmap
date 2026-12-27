@@ -105,6 +105,26 @@ faults were vmap's, and all three were in the build the phone had:
   come before the first glyph.
 - **The warm up of the light's pipelines** read two textures never written.
 
+The app also crashed in 5 of 24 runs there. Flutter was to blame, and vmap for
+setting it off:
+
+- To read the pixels of a decoded image (`Image.toByteData`) Impeller makes
+  another renderer on the loading thread. Letting go of it calls
+  `vkDeviceWaitIdle`, which waits for all the GPU is doing (read,
+  `image_encoding_impeller.cc`, `host_buffer.cc`). The call does not take the
+  lock that submits take, and Vulkan allows no submit beside it. The crash was
+  inside that call in all four dumps kept, in the validation layer's own books.
+- vmap read every height tile, picture tile and sprite sheet that way: measured,
+  117 waits in one run of the crash hunt over hills and none, 0 now.
+- An image the raster thread drew is read without any of it. `imagePixels` now
+  draws the decoded image into one and reads that. The pixels are the same to
+  the bit (`test/image_pixels_gpu_test.dart`). A picture of 259 by 131 takes
+  about 1 ms more, not on the frame's thread.
+- What a phone's driver does then is not known. A refused submit, a stall or a
+  crash would all fit what the phone showed; judged, this is the likeliest
+  cause of the native crash.
+- An app that reads a decoded image itself still sets it off.
+
 What is still reported is Flutter's, and listed with the reason in
 `tool/vulkan/known.tsv`. One to know of: Impeller writes to a texture without
 waiting for frames that still read it, so new glyphs go into an atlas in use.
