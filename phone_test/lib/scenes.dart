@@ -85,7 +85,7 @@ class Crowd extends Scene {
 
   final LatLng middle;
   final _random = math.Random(7);
-  final _fleet = VmapFleet<int>();
+  final _fleet = VmapFleet<int>(behindBuildings: 0.4);
   final List<double> _east = [], _north = [], _heading = [];
   double _told = 0;
 
