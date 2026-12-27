@@ -20,6 +20,7 @@ import 'gpu_device.dart';
 import 'gpu_map_pass.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 import 'pass_target.dart';
+import 'pixel_texture.dart';
 import 'terrain_grid.dart';
 
 /// The map laid over raised ground, as MapLibre draws terrain: each tile's
@@ -1181,12 +1182,7 @@ class Drape {
         final at = ((y0 + y) * sheetWidth + x0) * 4;
         cut.setRange(y * w * 4, (y + 1) * w * 4, from, at);
       }
-      return gpu.gpuContext.createTexture(
-        gpu.StorageMode.hostVisible,
-        w,
-        h,
-        format: gpu.PixelFormat.r8g8b8a8UNormInt,
-      )..overwrite(ByteData.sublistView(cut));
+      return pixelTexture(w, h, ByteData.sublistView(cut));
     });
   }
 
@@ -1260,12 +1256,7 @@ class Drape {
         ..setUint8(1, byte(color.g))
         ..setUint8(2, byte(color.b))
         ..setUint8(3, (a * 255).round());
-      return gpu.gpuContext.createTexture(
-        gpu.StorageMode.hostVisible,
-        1,
-        1,
-        format: gpu.PixelFormat.r8g8b8a8UNormInt,
-      )..overwrite(pixel);
+      return pixelTexture(1, 1, pixel);
     }();
     _bindFlatGround(pass);
     _device.blocks.times(clip, span / tileExtent, 0, left, top, 0);
@@ -1317,12 +1308,7 @@ class Drape {
     final image = piece.image;
     _pictures[image] = (
       piece.filter,
-      gpu.gpuContext.createTexture(
-        gpu.StorageMode.hostVisible,
-        image.width,
-        image.height,
-        format: gpu.PixelFormat.r8g8b8a8UNormInt,
-      )..overwrite(pixels),
+      pixelTexture(image.width, image.height, pixels),
       image.width,
       image.height,
     );
@@ -1363,6 +1349,7 @@ class Drape {
       if (pixels != null) _keep(piece, pixels);
     } catch (e) {
       _device.fail(e);
+      await Future<void>.delayed(const Duration(seconds: 1));
     } finally {
       filtered?.dispose();
       _inFlight[image] = false;
