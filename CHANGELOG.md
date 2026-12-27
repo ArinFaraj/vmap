@@ -306,6 +306,8 @@ after this one.
 
 **Terrain**
 
+- Hills no longer move the camera as they load: the ground stays flat until its
+  heights are here, then rises, and finer heights blend in.
 - Over terrain, raster, hillshade and background layers keep their place in
   the style. They were drawn under every fill and line.
 - `hillshade-illumination-anchor` is read. Its default, `viewport`, keeps the
@@ -330,6 +332,8 @@ after this one.
   filter of a symbol layer.
 - The sky's fog lies over flat ground and the globe, as it did over terrain.
 - Fill layers fill lines too, as MapLibre does.
+- Buildings come in over their plans as the map tilts, and icons fade out with
+  their names.
 - Buildings of a see-through layer show only their nearest walls when they have
   a pattern, and take the opacity of their layer.
 - Lines with an offset keep their distance at sharp corners, and a line pattern
@@ -344,6 +348,11 @@ after this one.
 - A frame the GPU refuses no longer hands the map to the canvas for good. The
   frame before it stays, the GPU is asked again, and `onError` hears a `gpu`
   error with `willRetry`. The canvas takes over after six within a minute.
+- Fixed: a globe far out could throw at every frame. Where the canvas draws the
+  map it draws a globe style flat.
+- Where the canvas draws the map, buildings no longer vanish near the edge of the
+  screen or change order, and `onError` says when the app's own layers, routes,
+  fleets and models are left out.
 - Fixed: Android phones on OpenGL ES whose driver allows a shader no more than
   the 256 uniform vectors every phone has, and the Android emulator, drew the
   map on the canvas, without terrain or the globe. They draw it on the GPU.
