@@ -4,7 +4,6 @@ import '../raster/shade_light.dart' show PieceShade;
 import '../style/expr.dart';
 import '../labels/sdf_text.dart';
 import '../style/sprites.dart';
-import '../style/look.dart';
 import '../style/style_model.dart';
 import '../terrain/terrain.dart';
 import '../tiles/extrusion.dart' show BuiltExtrusion;
@@ -59,6 +58,7 @@ class RenderFrame {
     this.before,
     this.labelsVisible = true,
     this.standing = 1,
+    this.shown = 1,
     this.custom = const [],
     this.air,
     this.oneImage = false,
@@ -78,17 +78,21 @@ class RenderFrame {
   /// How much of their height the buildings of a style with a look have.
   final double standing;
 
+  /// How much of themselves those buildings show, whatever their height: they
+  /// come in by time once they stand, and leave the same way.
+  final double shown;
+
   /// Whether [layer] is the one the style's look lights and raises.
   bool looksAfter(ExtrusionLayer layer) => sheet.look?.buildings == layer.id;
 
   /// Whether [layer]'s buildings stand at all in this frame.
   bool shows(ExtrusionLayer layer) =>
-      layer.showsAt(styleZoom) && (standing > 0 || !looksAfter(layer));
+      layer.showsAt(styleZoom) && (shown > 0 || !looksAfter(layer));
 
   /// How much the outlines of flat fills still show where multisampling
   /// smooths them: they leave as a look's buildings come in over them.
   double get outlines =>
-      sheet.look == null || view.globe != null ? 0 : 1 - MapLook.seen(standing);
+      sheet.look == null || view.globe != null ? 0 : 1 - shown;
 
   /// The tiles the frame's own fade in over, or null when none do.
   final TilesBefore? before;

@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import '../camera/view.dart';
 import '../render/map_renderer.dart';
 import '../style/expr.dart';
-import '../style/look.dart';
 import '../style/style_model.dart';
 import '../terrain/terrain.dart' show perMetreAt;
 import '../tiles/built_tile.dart';
@@ -49,7 +48,7 @@ class BuildingPainter {
       final standing = ownLook ? frame.standing : 1.0;
       final opacity =
           (asNumber(layer.opacity(frame.context)) ?? 1).clamp(0.0, 1.0) *
-          (ownLook ? MapLook.seen(standing) : 1);
+          (ownLook ? frame.shown : 1);
       if (opacity == 0) continue;
       _vertices = _faces = 0;
       final (mx, my) = layer.moved(frame.context, view.bearing);
