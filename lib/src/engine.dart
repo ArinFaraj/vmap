@@ -304,6 +304,18 @@ class VmapEngine extends ChangeNotifier {
     return sheet == null ? const [] : _labels.debugLabels(sheet);
   }
 
+  /// The names of places the map shows now, the most important first and at
+  /// most [most]: what a screen reader says is in view. Those of [data] are
+  /// not among them.
+  List<String> placeNames([int most = 5]) {
+    if (_sheet == null) return const [];
+    final own = {
+      for (final d in _data)
+        for (final layer in d.layers) layer['id'],
+    };
+    return _labels.placeNames(most, skips: own.contains);
+  }
+
   final List<TileSource> _sources = [];
   late final TileWorkers _tileWorkers = TileWorkers(
     _network.workers,

@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 
+import '../access/less_motion.dart';
+import '../access/words.dart';
 import '../camera/ground.dart';
 import '../camera/map_camera.dart';
 import '../camera/mercator.dart';
@@ -84,6 +87,7 @@ class VmapUserLocation extends StatefulWidget {
     this.staleAfter = const Duration(seconds: 30),
     this.glide = const Duration(milliseconds: 900),
     this.onError,
+    this.semanticLabel,
     super.key,
   });
 
@@ -105,7 +109,7 @@ class VmapUserLocation extends StatefulWidget {
   final VmapControlLook? look;
 
   /// How long the last position counts. After that, and once [positions]
-  /// fails, the place is drawn grey.
+  /// fails, the place is drawn as a grey ring.
   final Duration staleAfter;
 
   /// How long the dot takes from one position to the next.
@@ -113,6 +117,10 @@ class VmapUserLocation extends StatefulWidget {
 
   /// Told what [positions] fails with, such as a permission taken back.
   final void Function(Object error)? onError;
+
+  /// What screen readers call the user's place, in place of what [VmapWords]
+  /// has.
+  final String? semanticLabel;
 
   @override
   State<VmapUserLocation> createState() => _VmapUserLocationState();
@@ -149,15 +157,36 @@ class _Place {
 
 class _VmapUserLocationState extends State<VmapUserLocation>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _glide = AnimationController(
-    vsync: this,
-    duration: widget.glide,
-  )..addListener(_step);
+  late final AnimationController _glide =
+      AnimationController(vsync: this, duration: widget.glide)
+        ..addListener(_step)
+        ..addStatusListener((status) {
+          if (status.isCompleted) _tell();
+        });
   final ValueNotifier<_Place?> _shown = ValueNotifier(null);
   _Place? _from, _to;
   StreamSubscription<VmapPosition>? _heard;
   Timer? _staleTimer;
   bool _stale = false;
+
+  /// Where a screen reader finds the user on the map, read a moment after the
+  /// map and the user have come to rest.
+  final ValueNotifier<Offset?> _at = ValueNotifier(null);
+  Timer? _telling;
+
+  void _tell() {
+    if (!SemanticsBinding.instance.semanticsEnabled || !mounted) return;
+    _telling?.cancel();
+    _telling = Timer(const Duration(milliseconds: 250), () {
+      final place = _shown.value;
+      final size = widget.controller.gestureTarget.size;
+      final at = place == null || widget.controller.isMoving
+          ? null
+          : widget.controller.ground.toScreen(place.x, place.y);
+      if (widget.controller.isMoving) return _tell();
+      _at.value = at != null && size.contains(at) ? at : null;
+    });
+  }
 
   /// Whether the map goes along now: asked to, and not moved away since.
   bool _following = false;
@@ -177,6 +206,7 @@ class _VmapUserLocationState extends State<VmapUserLocation>
       ..addListener(_moved)
       ..followers += 1;
     _following = widget.follow != VmapFollow.none;
+    SemanticsBinding.instance.addSemanticsEnabledListener(_tell);
   }
 
   @override
@@ -204,7 +234,10 @@ class _VmapUserLocationState extends State<VmapUserLocation>
   @override
   void dispose() {
     unawaited(_heard?.cancel());
+    SemanticsBinding.instance.removeSemanticsEnabledListener(_tell);
     _staleTimer?.cancel();
+    _telling?.cancel();
+    _at.dispose();
     widget.controller
       ..removeListener(_moved)
       ..followers -= 1;
@@ -235,6 +268,7 @@ class _VmapUserLocationState extends State<VmapUserLocation>
     final to = _to = _Place.of(position), from = _shown.value;
     if (from == null) {
       _shown.value = to;
+      _tell();
       if (_following) unawaited(_goThere());
       return;
     }
@@ -243,9 +277,10 @@ class _VmapUserLocationState extends State<VmapUserLocation>
     final far =
         math.max(eastward(from.x, to.x).abs(), (to.y - from.y).abs()) * world >
         2000;
-    if (far || (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+    if (far || asksForLessMotion(context)) {
       _glide.stop();
       _shown.value = to;
+      _tell();
       _keepUp();
       return;
     }
@@ -288,6 +323,7 @@ class _VmapUserLocationState extends State<VmapUserLocation>
   }
 
   void _moved() {
+    _tell();
     final place = _shown.value;
     if (!_following || _ours || place == null) return;
     final camera = widget.controller.camera;
@@ -301,20 +337,43 @@ class _VmapUserLocationState extends State<VmapUserLocation>
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-    child: ControlLookBuilder(
-      controller: widget.controller,
-      look: widget.look,
-      builder: (context, look, engine) => RepaintBoundary(
-        child: ClipRect(
-          child: CustomPaint(
-            size: Size.infinite,
-            painter: _LocationPainter(
-              widget.controller,
-              engine,
-              _shown,
-              look,
-              _stale,
-            ),
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        _drawn(),
+        ValueListenableBuilder(
+          valueListenable: _at,
+          builder: (context, at, _) => at == null
+              ? const SizedBox.shrink()
+              : Positioned.fromRect(
+                  rect: Rect.fromCircle(center: at, radius: 22),
+                  child: Semantics(
+                    container: true,
+                    label:
+                        widget.semanticLabel ??
+                        (_stale
+                            ? VmapWords.of(context).lastLocation
+                            : VmapWords.of(context).location),
+                  ),
+                ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _drawn() => ControlLookBuilder(
+    controller: widget.controller,
+    look: widget.look,
+    builder: (context, look, engine) => RepaintBoundary(
+      child: ClipRect(
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: _LocationPainter(
+            widget.controller,
+            engine,
+            _shown,
+            look,
+            _stale,
           ),
         ),
       ),
@@ -408,7 +467,15 @@ class _LocationPainter extends CustomPainter {
           ..maskFilter = null
           ..color = const Color(0xFFFFFFFF),
       )
-      ..drawCircle(at, _dot, paint..color = _color);
+      // Told from a fresh place by its shape, not its colour alone.
+      ..drawCircle(
+        at,
+        stale ? _dot - 1.75 : _dot,
+        paint
+          ..style = stale ? PaintingStyle.stroke : PaintingStyle.fill
+          ..strokeWidth = 3.5
+          ..color = _color,
+      );
     if (showing < 1) canvas.restore();
   }
 

@@ -78,7 +78,8 @@ class _CafesPageState extends State<CafesPage> {
   ```
 
 - A name hides when there is no room for it; the marker stays. Screen readers
-  speak it either way.
+  speak it either way, and the Tab key comes to each marker that takes a tap:
+  see [For everyone](access.md).
 - A tap on a marker does not reach the map's `onTap`.
 - Give a marker a `key` when its child has state and markers come and go.
 

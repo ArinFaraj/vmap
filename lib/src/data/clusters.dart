@@ -23,6 +23,7 @@ class VmapClusters {
     this.sums = const {},
     this.zoomOnTap = true,
     this.onTap,
+    this.nameOf,
   });
 
   /// How a cluster is drawn; a disc with the number of its points unless
@@ -50,6 +51,10 @@ class VmapClusters {
   /// `VmapController.clusterLeaves` takes.
   final void Function(VmapFeature cluster, LatLng point)? onTap;
 
+  /// What a screen reader calls a cluster, where the data's own features have
+  /// names; the number of its points unless given.
+  final String Function(VmapFeature cluster)? nameOf;
+
   static const _look = <VmapDataLayer>[
     VmapCircleLayer(
       radius: VmapValue.scale('point_count', [(2, 15), (100, 22), (1000, 30)]),
@@ -66,7 +71,7 @@ class VmapClusters {
     ),
   ];
 
-  /// Two that differ only in [onTap] are equal.
+  /// Two that differ only in [onTap] and [nameOf] are equal.
   @override
   bool operator ==(Object other) =>
       other is VmapClusters &&

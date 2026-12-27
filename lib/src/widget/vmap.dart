@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../access/legible.dart';
+import '../access/less_motion.dart';
+import '../access/words.dart';
 import '../engine.dart';
 import '../engine_options.dart';
 import '../errors.dart';
@@ -78,7 +82,7 @@ class Vmap extends StatefulWidget {
     this.onStyleLoaded,
     this.onIdle,
     this.onError,
-    this.semanticLabel = 'Map',
+    this.semanticLabel,
     @Deprecated('Use data: [VmapData.json(...)]') this.overlay,
     @Deprecated('Use the edits of VmapStyle') this.styleEdits = const [],
     @Deprecated('Use config: VmapConfig(...)') this.network,
@@ -202,8 +206,9 @@ class Vmap extends StatefulWidget {
   /// own engine; an app's [engine] reports to its own `onError`.
   final void Function(VmapError error)? onError;
 
-  /// What screen readers announce for the map.
-  final String semanticLabel;
+  /// What screen readers call the map; `Map` in the app's language when null,
+  /// as [VmapWords] has it.
+  final String? semanticLabel;
 
   /// Sources and layers of the app's own, drawn under [data].
   @Deprecated('Use data: [VmapData.json(...)]')
@@ -243,7 +248,8 @@ class Vmap extends StatefulWidget {
   State<Vmap> createState() => _VmapState();
 }
 
-class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
+class _VmapState extends State<Vmap>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   VmapController? _ownController;
   late final MotionTicker _ticker = MotionTicker(
     this,
@@ -261,7 +267,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   VmapEngine get _engine => _owner.engine;
 
   VmapEngineOptions get _options => VmapEngineOptions(
-    style: widget.style,
+    style: _style,
     data: widget.data,
     featureStates: widget.featureStates,
     customLayers: widget.customLayers,
@@ -281,19 +287,34 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   /// How much larger than usual the user has set text to be.
   double _textScale = 1;
 
+  bool _contrast = false, _bold = false;
+
+  VmapStyle? _legibleFrom, _legible;
+
+  VmapStyle get _style {
+    if (!_contrast && !_bold) return widget.style;
+    if (_legible case final legible? when _legibleFrom == widget.style) {
+      return legible;
+    }
+    _legibleFrom = widget.style;
+    return _legible = legible(widget.style, contrast: _contrast, bold: _bold);
+  }
+
   VmapTextStyle get _textStyle {
     final style = widget.textStyle;
     final times = _textScale.clamp(
       1.0,
       math.max(1.0, widget.labels.maxTextScale),
     );
-    if (times == 1) return style;
+    if (times == 1 && !_bold) return style;
     return VmapTextStyle(
       fontFamily: style.fontFamily,
       fontFamilyFallback: style.fontFamilyFallback,
       scale: style.scale * times,
       markerSize: style.markerSize,
-      markerWeight: style.markerWeight,
+      markerWeight: _bold
+          ? math.max(700, style.markerWeight)
+          : style.markerWeight,
       markerColor: style.markerColor,
     );
   }
@@ -355,12 +376,35 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
   bool _started = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    SemanticsBinding.instance.addSemanticsEnabledListener(_look);
+  }
+
+  @override
+  void didChangeAccessibilityFeatures() {
+    if (_animates != !asksForLessMotion(context)) didChangeDependencies();
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final animates = !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+    final animates = !asksForLessMotion(context);
+    final contrast = MediaQuery.maybeHighContrastOf(context) ?? false;
+    final bold = MediaQuery.maybeBoldTextOf(context) ?? false;
     final scaler = MediaQuery.maybeTextScalerOf(context);
     final textScale = scaler == null ? 1.0 : scaler.scale(16) / 16;
-    if (_started && animates == _animates && textScale == _textScale) return;
+    if (_started &&
+        animates == _animates &&
+        textScale == _textScale &&
+        contrast == _contrast &&
+        bold == _bold) {
+      return;
+    }
+    if (contrast != _contrast || bold != _bold) _legible = null;
+    _contrast = contrast;
+    _bold = bold;
     _animates = animates;
     _textScale = textScale;
     if (_started) {
@@ -385,7 +429,8 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     ..frames = _engine.frames
     ..options = widget.gestures
     ..onTap = _tap
-    ..onLongPress = widget.onLongPress == null ? null : _longPress;
+    ..onLongPress = widget.onLongPress == null ? null : _longPress
+    ..takesTaps = _takesTaps;
 
   void _attach() => _c.attach(
     ticker: _ticker,
@@ -420,6 +465,10 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    SemanticsBinding.instance.removeSemanticsEnabledListener(_look);
+    _seen.dispose();
+    _found.dispose();
     _gestures.dispose();
     _c
       ..removeListener(_cameraChanged)
@@ -435,6 +484,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     final camera = _c.camera;
     if (camera != _lastCamera) {
       _lastCamera = camera;
+      _stale = true;
       final reason = _c.moveReason;
       final started = !_c.placed && (!_cameraPending || reason != _movedBy);
       _movedBy = reason;
@@ -450,10 +500,16 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     if (!_cameraPending || _c.isFollowing) return;
     _cameraPending = false;
     _rests.value++;
+    if (_busy) {
+      _seen.value = (zoom: _c.camera.zoom.round(), names: _seen.value.names);
+    } else {
+      _look();
+    }
     widget.onCameraIdle?.call(_c.camera);
   }
 
   void _engineChanged() {
+    _stale = true;
     if (_engine.error != _failed) {
       _afterFrame(() => setState(() => _failed = _engine.error));
     }
@@ -489,6 +545,7 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
           stats.busy || stats.tilesLoading > 0 || stats.resourcesLoading > 0;
       if (_busy && !busy && _engine.styleLoaded) widget.onIdle?.call();
       _busy = busy;
+      if (_stale && !busy) _look();
       _show();
     });
   }
@@ -602,11 +659,158 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
     if (point != null) widget.onLongPress?.call(point);
   }
 
-  /// A screen reader's way to zoom.
-  void _zoomBy(double levels) {
-    final to = _c.destination ?? _c.camera;
-    _c.gestureTarget.ease(
-      MapGestureStep(zoomBy: to.zoom.roundToDouble() + levels - _c.camera.zoom),
+  bool get _takesTaps =>
+      widget.onTap != null ||
+      widget.onFeatureTap != null ||
+      _data.any((d) => d.onTap != null);
+
+  /// Whether the view may have changed since [_look].
+  bool _stale = true;
+
+  /// What a screen reader is told of the view: the zoom, and the names of
+  /// places on it.
+  final ValueNotifier<({int zoom, String names})> _seen = ValueNotifier((
+    zoom: 0,
+    names: '',
+  ));
+
+  /// The features of [Vmap.data] in view that have a name, as markers that
+  /// draw nothing.
+  final ValueNotifier<List<VmapMarker>> _found = ValueNotifier(const []);
+
+  /// Reads the view for a screen reader and for the Tab key, once the camera
+  /// rests and all is drawn. With neither in use it costs nothing.
+  void _look() {
+    if (!mounted || !_started || _c.isMoving || _gestures.active) return;
+    final spoken = SemanticsBinding.instance.semanticsEnabled;
+    if (!spoken &&
+        FocusManager.instance.highlightMode != FocusHighlightMode.traditional) {
+      if (_found.value.isNotEmpty) _found.value = const [];
+      return;
+    }
+    _stale = false;
+    unawaited(_find());
+    if (!spoken) return;
+    final words = VmapWords.of(context);
+    final names = _engine.placeNames().join(words.comma);
+    if (names != _seen.value.names &&
+        names.isNotEmpty &&
+        _movedBy == VmapMoveReason.gesture) {
+      _say(names);
+    }
+    _seen.value = (zoom: _c.camera.zoom.round(), names: names);
+  }
+
+  /// What a system that takes no announcements reads from a live region.
+  String _said = '';
+
+  void _say(String names) {
+    final features =
+        WidgetsBinding.instance.platformDispatcher.accessibilityFeatures;
+    if (!features.supportsAnnounce) {
+      setState(() => _said = names);
+      return;
+    }
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        names,
+        Directionality.maybeOf(context) ?? TextDirection.ltr,
+      ),
+    );
+  }
+
+  static const _mostFound = 40;
+
+  /// A browser gives them the clicks on their box, which are the map's around
+  /// what the app draws there.
+  static const _foundSize = kIsWeb ? 28.0 : 44.0;
+  int _finding = 0;
+
+  Future<void> _find() async {
+    final byLayer = {
+      for (final d in _data)
+        if (d.isFound)
+          for (final layer in d.layers)
+            if (layer['id'] case final String id) id: d,
+    };
+    final turn = ++_finding;
+    final area = byLayer.isEmpty ? null : _inView();
+    if (area == null) {
+      if (_found.value.isNotEmpty) _found.value = const [];
+      return;
+    }
+    final features = await _c.featuresIn(area, layers: [...byLayer.keys]);
+    if (!mounted || turn != _finding) return;
+    final words = VmapWords.of(context);
+    final size = _c.gestureTarget.size, middle = size.center(Offset.zero);
+    final found = <(double, VmapMarker)>[];
+    final keys = <Key>{};
+    for (final feature in features) {
+      final data = feature.layers.map((id) => byLayer[id]).nonNulls.firstOrNull;
+      final name = data?.called(
+        feature,
+        cluster: words.cluster,
+        comma: words.comma,
+        number: words.number,
+      );
+      if (data == null || name == null || name.isEmpty) continue;
+      LatLng? nearest;
+      var far = double.infinity;
+      for (final at in feature.geometry.expand((part) => part)) {
+        final on = _c.toScreen(at);
+        if (on == null || !size.contains(on)) continue;
+        final away = (on - middle).distance;
+        if (away < far) (nearest, far) = (at, away);
+      }
+      if (nearest == null) continue;
+      final key = ValueKey((
+        feature.source,
+        feature.id ?? feature.properties['cluster_id'] ?? nearest,
+      ));
+      if (!keys.add(key)) continue;
+      final at = nearest;
+      found.add((
+        far,
+        VmapMarker(
+          key: key,
+          point: at,
+          width: _foundSize,
+          height: _foundSize,
+          name: name,
+          onTap: data.onTap == null
+              ? null
+              : () {
+                  data.onTap!(feature, at);
+                  if (data.zoomsTo(feature)) unawaited(_comeApart(feature));
+                },
+        ),
+      ));
+    }
+    found.sort((a, b) => a.$1.compareTo(b.$1));
+    _found.value = [for (final (_, marker) in found.take(_mostFound)) marker];
+  }
+
+  /// The area on the screen, by the ground at points spread over it.
+  VmapBounds? _inView() {
+    final size = _c.gestureTarget.size;
+    final points = [
+      for (var i = 0; i <= 4; i++)
+        for (var j = 0; j <= 4; j++)
+          ?_c.toLatLng(Offset(size.width * i / 4, size.height * j / 4)),
+    ];
+    return points.length < 2 ? null : VmapBounds.around(points);
+  }
+
+  /// A screen reader's way to pan: half a screen towards [bearing].
+  void _moveTo(double bearing) {
+    final target = _c.gestureTarget;
+    final a = (bearing - _c.camera.bearing) * math.pi / 180;
+    final by =
+        Offset(math.sin(a), -math.cos(a)) * (target.size.shortestSide / 2);
+    final middle = target.centre;
+    target.ease(
+      MapGestureStep(from: middle + by, to: middle),
       const Duration(milliseconds: 300),
     );
   }
@@ -660,6 +864,29 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
                   onSizes: _sized,
                   rests: _rests,
                 ),
+              _Unpointed(
+                child: ValueListenableBuilder(
+                  valueListenable: _found,
+                  builder: (context, found, _) => found.isEmpty
+                      ? const SizedBox.shrink()
+                      : MarkerLayer(
+                          controller: _c,
+                          engine: engine,
+                          markers: found,
+                          onMarkerDown: () {},
+                          onSizes: (_) {},
+                          rests: _rests,
+                        ),
+                ),
+              ),
+              if (_said.isNotEmpty)
+                Semantics(
+                  container: true,
+                  liveRegion: true,
+                  accessibilityFocusBlockType:
+                      AccessibilityFocusBlockType.blockNode,
+                  label: _said,
+                ),
               if (widget.attribution) VmapCredit(engine),
               if (loading != null)
                 IgnorePointer(
@@ -672,18 +899,12 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
               if (status != null)
                 Listener(
                   onPointerDown: (_) => _gestures.claimPointer(),
-                  child: status,
+                  child: Semantics(container: true, child: status),
                 ),
             ],
           ),
         );
-        return Semantics(
-          container: true,
-          label: widget.semanticLabel,
-          onIncrease: widget.gestures.any ? () => _zoomBy(1) : null,
-          onDecrease: widget.gestures.any ? () => _zoomBy(-1) : null,
-          child: map,
-        );
+        return _spoken(context, map);
       },
     );
     // An app of the map alone has none, and text, labels for screen readers
@@ -692,4 +913,63 @@ class _VmapState extends State<Vmap> with SingleTickerProviderStateMixin {
         ? Directionality(textDirection: TextDirection.ltr, child: view)
         : view;
   }
+
+  /// The map as a screen reader has it: its name, zoom and the places on it,
+  /// with ways to zoom and move it.
+  Widget _spoken(BuildContext context, Widget map) => ValueListenableBuilder(
+    valueListenable: _seen,
+    child: map,
+    builder: (context, seen, map) {
+      final words = VmapWords.of(context);
+      final moves = widget.gestures.any;
+      final zoom = _c.camera.zoom.round();
+      String level(int zoom) => '${words.zoom} ${words.number('$zoom')}';
+      final target = _c.gestureTarget;
+      final canIncrease = moves && zoom < target.maxZoom;
+      final canDecrease = moves && zoom > target.minZoom;
+      return Semantics(
+        container: true,
+        label: widget.semanticLabel ?? words.map,
+        value: [
+          level(zoom),
+          if (seen.names.isNotEmpty) seen.names,
+        ].join(words.comma),
+        increasedValue: canIncrease ? level(zoom + 1) : null,
+        decreasedValue: canDecrease ? level(zoom - 1) : null,
+        onIncrease: canIncrease ? () => _c.zoomLevels(1) : null,
+        onDecrease: canDecrease ? () => _c.zoomLevels(-1) : null,
+        // A browser gives a click on what takes a tap to its middle.
+        onTap: _takesTaps && !kIsWeb ? () => _tap(target.centre) : null,
+        onLongPress: widget.onLongPress != null && !kIsWeb
+            ? () => _longPress(target.centre)
+            : null,
+        customSemanticsActions: moves
+            ? {
+                for (final (name, bearing) in [
+                  (words.moveNorth, 0.0),
+                  (words.moveEast, 90.0),
+                  (words.moveSouth, 180.0),
+                  (words.moveWest, 270.0),
+                ])
+                  CustomSemanticsAction(label: name): () => _moveTo(bearing),
+              }
+            : null,
+        child: map,
+      );
+    },
+  );
+}
+
+/// Lets pointers through to the map below, while a screen reader and the
+/// keyboard reach [child].
+class _Unpointed extends SingleChildRenderObjectWidget {
+  const _Unpointed({super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderUnpointed();
+}
+
+class _RenderUnpointed extends RenderProxyBox {
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) => false;
 }
