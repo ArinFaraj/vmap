@@ -594,6 +594,15 @@ abstract class TileDrawing<L extends TiledRasterLayer>
           final covered = tileStore?.cover.has(z, x % n, y) ?? false;
           if (covered && !failed) waiting++;
         }
+        if (drape && z > standsInFrom) {
+          final up = standsInFrom;
+          final over = heldTiles[tileKey(z - up, (x % n) >> up, y >> up)] ??=
+              RasterTile();
+          over.usedFrame = frameNumber;
+          if (over.image == null) {
+            loadTile(over, z - up, (x % n) >> up, y >> up);
+          }
+        }
         final stand = _standIn(z, x % n, y, ask: tile.missing || failed);
         if (keepsFiner && _finerUnder(z, x % n, y, _finerZooms)) {
           _patch(
@@ -814,6 +823,11 @@ abstract class TileDrawing<L extends TiledRasterLayer>
       }
     }
   }
+
+  /// How many zooms over a tile of raised ground on its way another is asked
+  /// for too, to stand in for it.
+  @protected
+  int get standsInFrom => 99;
 
   /// Whether ground whose own tile is on its way keeps the finer tiles
   /// there, rather than showing one above it, which may be far coarser.

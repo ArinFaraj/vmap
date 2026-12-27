@@ -74,17 +74,10 @@ const float GAUSS_COEF = 0.3989422804014327;
 // metres.
 float lift = 0.0;
 
+#include "heights.glsl"
+
 float ground_at(vec2 p) {
-  float size = dem_info.place.w;
-  vec2 at = dem_info.place.xy + p / 4096.0 * dem_info.place.z;
-  vec2 f = clamp(at - 0.5, vec2(0.0), vec2(size - 1.001));
-  vec2 i = floor(f);
-  vec2 t = f - i;
-  float a = texture(heights, (i + vec2(0.5, 0.5)) / size).r;
-  float b = texture(heights, (i + vec2(1.5, 0.5)) / size).r;
-  float c = texture(heights, (i + vec2(0.5, 1.5)) / size).r;
-  float d = texture(heights, (i + vec2(1.5, 1.5)) / size).r;
-  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y) * dem_info.scale.x - dem_info.scale.z;
+  return height_at(dem_info.place.xy + p / 4096.0 * dem_info.place.z) - dem_info.scale.z;
 }
 
 // MapLibre's projectToSphere, the latitude's sine and cosine from exp alone.
