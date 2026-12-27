@@ -266,14 +266,15 @@ class GpuFrames {
   /// frame to show, and hands the GPU its commands after [before], each
   /// image's after those of the images its pass reads. The pass of the image laid down at style run
   /// [textRun] is held back as [FrameShow.textPass], and goes last, when
-  /// its image is laid down. On the web with [snapshot], each
-  /// image is copied out of its texture when it is first laid down.
+  /// its image is laid down. [over] draws over all of it, the text too. On
+  /// the web with [snapshot], each image is copied out of its texture when it is first laid down.
   void finish(
     FrameLayers layers,
     MapView view,
     List<gpu.CommandBuffer> before,
     GpuHeap heap, {
     required int textRun,
+    void Function(MapPass pass)? over,
     bool snapshot = true,
   }) {
     layers.close();
@@ -290,7 +291,11 @@ class GpuFrames {
       }
       if (!identical(image, last)) image.commands.submit();
     }
-    void send() => submit(last.commands, heap);
+    void send() {
+      over?.call(last.pass);
+      submit(last.commands, heap);
+    }
+
     shown.keep(
       images,
       layers.splits,
