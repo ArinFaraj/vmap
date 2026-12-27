@@ -55,7 +55,11 @@ void main() {
       'coordinates': [-170.0, 80.0],
     }).tile(0, 0, 0);
     expect(
-      sliceLayers(parent, const TileId(0, 0, 0), const TileId(2, 3, 3)),
+      sliceLayers(
+        parent,
+        const TileId(0, 0, 0),
+        const TileId(2, 3, 3),
+      ).expand((layer) => layer.features),
       isEmpty,
     );
   });

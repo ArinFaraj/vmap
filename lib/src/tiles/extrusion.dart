@@ -2,8 +2,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:dart_earcut/dart_earcut.dart';
-
 import 'building_index.dart';
 import 'covered_walls.dart';
 import '../style/expr.dart';
@@ -16,6 +14,7 @@ import 'built_tile.dart';
 import 'gpu_geometry.dart';
 import 'tiles.dart' show TileDraw;
 import '../camera/view.dart';
+import 'triangulate.dart';
 import 'typed_buffer.dart';
 
 /// One tile's buildings of one `fill-extrusion` bucket: their walls, roofs,
@@ -166,7 +165,6 @@ class ExtrusionBuilder {
   final _indices = DoubleBuffer(4096);
   final _info = DoubleBuffer(4096);
   final _ring = DoubleBuffer();
-  late final _ringList = DoubleBufferList(_ring);
   final _normals = DoubleBuffer(4096);
   final _edges = DoubleBuffer(4096);
 
@@ -240,7 +238,10 @@ class ExtrusionBuilder {
         polygonStart = -1;
         return;
       }
-      final tris = Earcut.triangulateRaw(_ringList, holeIndices: holes);
+      final tris = triangulate(
+        Float64List.sublistView(ring.data, 0, ring.length),
+        holes,
+      );
       final at = _roof.length ~/ 2;
       _roof.addBuffer(ring);
       for (final t in tris) {
