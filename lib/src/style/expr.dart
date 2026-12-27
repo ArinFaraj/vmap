@@ -19,6 +19,12 @@ class EvalContext {
   /// What `heatmap-density` and `line-progress` read.
   double progress = 0;
 
+  /// The camera, which the filter of a symbol layer reads: degrees, and how
+  /// far the symbol is from it, 1 at the middle of the screen.
+  double pitch = 0;
+  double bearing = 0;
+  double cameraDistance = 0;
+
   /// What `feature-state` reads: the state the app gave the feature.
   Map<String, Object?> state = const {};
 
@@ -114,6 +120,7 @@ const _operators = {
   'index-of', 'e', 'pi', 'ln2', 'line-progress', 'heatmap-density',
   'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'within', 'distance',
   'accumulated', 'to-rgba', 'hsl', 'hsla', 'split', 'join', 'semiliteral',
+  'pitch', 'bearing', 'distance-from-camera',
   r'$images',
   r'$transition',
 };
@@ -331,11 +338,7 @@ Expr interpolateExpr(
       return a + (b - a) * t;
     }
     if (a is List && b is List && a.length == b.length) {
-      return [
-        for (var k = 0; k < a.length; k++)
-          (asNumber(a[k]) ?? 0) +
-              ((asNumber(b[k]) ?? 0) - (asNumber(a[k]) ?? 0)) * t,
-      ];
+      return [for (var k = 0; k < a.length; k++) _between(a[k], b[k], t)];
     }
     final ca = Rgba.of(a), cb = Rgba.of(b);
     if (ca != null && cb != null) {
@@ -347,6 +350,15 @@ Expr interpolateExpr(
     }
     return a;
   };
+}
+
+Object? _between(Object? a, Object? b, double t) {
+  if (a is List && b is List && a.length == b.length) {
+    return [for (var k = 0; k < a.length; k++) _between(a[k], b[k], t)];
+  }
+  if (a is String && a == b) return a;
+  final from = asNumber(a) ?? 0;
+  return from + ((asNumber(b) ?? 0) - from) * t;
 }
 
 /// The height of the curve through (0,0), the two control points in [p] and

@@ -72,7 +72,8 @@ class VectorLayers {
   };
 
   void _symbol(VectorLayerJson vector) {
-    final VectorLayerJson(:layer, :source, :sourceLayer, :filter) = vector;
+    final VectorLayerJson(:layer, :source, :sourceLayer) = vector;
+    final (filter, cameraFilter) = splitByCamera(vector.filter);
     final paint = layer.paint;
     final layout = layer.layout;
     var field = layout['text-field'];
@@ -94,8 +95,12 @@ class VectorLayers {
     final textUpright = layout['text-rotation-alignment'] == 'viewport';
     final iconUpright = layout['icon-rotation-alignment'] == 'viewport';
     final anchor = layout['text-anchor'];
+    final sided = layout['text-variable-anchor-offset'];
+    final sidesBy = isExpression(sided) && (sided! as List).first != 'literal'
+        ? sided
+        : null;
     final (anchors, anchorOffsets) = anchorOffsetsOf(
-      layout['text-variable-anchor-offset'],
+      sidesBy == null ? sided : null,
       layout['text-variable-anchor'],
     );
     final iconAnchor = layout['icon-anchor'];
@@ -109,6 +114,8 @@ class VectorLayers {
     collectReads(layout['icon-offset'], paintKeys);
     collectReads(layout['text-offset'], paintKeys);
     collectReads(layout['symbol-height-offset'], paintKeys);
+    collectReads(cameraFilter, paintKeys);
+    collectReads(sidesBy, paintKeys);
     for (final key in _layoutByFeature) {
       collectReads(layout[key], paintKeys);
     }
@@ -239,6 +246,8 @@ class VectorLayers {
       },
       anchors: anchors,
       anchorOffsets: anchorOffsets,
+      sidesBy: sidesBy == null ? null : compileExpr(sidesBy),
+      cameraFilter: cameraFilter == null ? null : compileFilter(cameraFilter),
       radialOffset: asNumber(layout['text-radial-offset'])?.toDouble(),
       iconAnchor: iconAnchor is String ? iconAnchor : 'center',
       iconAnchorBy: iconAnchor is List || iconAnchor is Map
