@@ -21,7 +21,22 @@ adb uninstall $app >/dev/null 2>&1
 adb install "$apk" || exit 1
 
 picture() { adb exec-out screencap -p >"$out/$1.png"; }
-value() { adb shell cat $file | python3 -c "import json,sys; print(json.load(sys.stdin)$1)" 2>/dev/null; }
+value() {
+  for _ in 1 2 3 4 5; do
+    adb wait-for-device
+    adb shell cat $file | python3 -c "import json,sys; print(json.load(sys.stdin)$1)" 2>/dev/null && return
+    sleep 3
+  done
+}
+
+give_up() {
+  echo "$1"
+  adb wait-for-device
+  picture given-up
+  adb shell 'uptime; free -m; pidof dev.vmap.phone_test; logcat -d -b crash | tail -30'
+  adb shell logcat -d | grep -iE "flutter|impeller|lowmemorykiller|ANR in|died" | tail -30 | cut -c1-300
+  exit 1
+}
 
 tap() {
   local at
@@ -43,8 +58,6 @@ for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
     sleep 2
   done
   echo "No button $1"
-  picture "no-button"
-  adb shell cat /sdcard/ui.xml | cut -c1-3000
   return 1
 }
 
@@ -53,12 +66,12 @@ open() { adb shell am start -W -n $app/.MainActivity | grep -E "Status|TotalTime
 open
 sleep 5
 picture start
-tap Start || exit 1
+tap Start || give_up "No start"
 sleep 12
 count=22
 for step in $(seq 1 $count); do
   now=$(value '["step"]')
-  [ "$now" = $((step - 1)) ] || { echo "Step $step expected, the app is at $now"; exit 1; }
+  [ "$now" = $((step - 1)) ] || give_up "Step $step expected, the app is at $now"
   case $step in
     2) for x in 900 200; do adb shell input swipe 540 1400 $x 900 80; sleep 2; done ;;
     3)
@@ -87,7 +100,7 @@ for step in $(seq 1 $count); do
   esac
   sleep 5
   picture "$(printf %02d "$step")"
-  tap Fine || exit 1
+  tap Fine || give_up "No answer to step $step"
   sleep 4
 done
 picture result
