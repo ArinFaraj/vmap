@@ -70,6 +70,10 @@ class RasterTile {
   /// The two rows or columns of heights along the top, bottom, left and
   /// right edge, which the tiles around this one shade their own edge with.
   List<Uint8List>? edges;
+
+  /// The last frame that asked for the tile, which waits for others while
+  /// many are loading.
+  int askedFrame = -2;
   bool shading = false;
   bool shadeAgain = false;
 

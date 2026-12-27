@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
+import '../apart.dart';
 import '../camera/globe.dart';
 import '../camera/view.dart';
 import '../moving/map_layer.dart';
@@ -308,6 +309,7 @@ class Drape {
   /// Lets go of the atlas once nothing was laid over the ground for
   /// [_lingers] frames, so a map that went from the globe or from raised
   /// ground to flat ground does not hold it.
+  @apart
   void rest() {
     sending = false;
     if (_pages.isEmpty || ++_unused < _lingers) return;
@@ -394,6 +396,7 @@ class Drape {
   /// Draws the flat layers of every tile of ground under [view] into its
   /// slot, in a command buffer added to [buffers] ahead of the frame's, and
   /// [laid] over them.
+  @apart
   void drawAtlas(
     List<gpu.CommandBuffer> buffers,
     RenderFrame frame, [
@@ -889,6 +892,7 @@ class Drape {
 
   /// Clears the slot the pass is scissored to, colour and stencil: the
   /// page keeps the other slots, so it is not cleared whole.
+  @apart
   void _clearSlot(
     gpu.RenderPass pass,
     Float64List clip,
@@ -926,6 +930,7 @@ class Drape {
 
   /// Lays slot [i] of the layer's page over the same slot of its own at
   /// [opacity], with the ground's pipeline drawing flat.
+  @apart
   void _lay(
     gpu.RenderPass pass,
     int i,
@@ -970,6 +975,7 @@ class Drape {
   /// whose tile spans [span] from [left], [top], under its other layers, as
   /// flat ground with the ground's pipeline, or for slopes the one that
   /// lights them.
+  @apart
   void _drawPictures(
     gpu.RenderPass pass,
     List<RasterPiece> pieces,
@@ -1132,6 +1138,7 @@ class Drape {
   /// [worldLeft], [worldTop] the tile's, as MapLibre's
   /// `background_pattern`: each image its size at the whole [zoom] below,
   /// grown with the map until the next.
+  @apart
   void _drawBackground(
     gpu.RenderPass pass,
     Float64List clip,
@@ -1326,6 +1333,7 @@ class Drape {
 
   /// Draws the raised ground of every tile [drawAtlas] drew, coloured from
   /// its slot, writing depth.
+  @apart
   void drawGround(
     gpu.RenderPass pass,
     Terrain terrain,
@@ -1410,6 +1418,7 @@ class Drape {
   /// the tiles at the top and bottom of the world stretched to the poles,
   /// as MapLibre covers them. Between the flat map and the globe, each
   /// point is drawn that far between where each puts it.
+  @apart
   void drawGlobe(
     gpu.RenderPass pass,
     Globe globe,

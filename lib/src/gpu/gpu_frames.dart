@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../apart.dart';
 import '../camera/view.dart';
 import 'frame_layers.dart';
 import 'frame_show.dart';
@@ -157,6 +158,7 @@ class GpuFrames {
   final FrameShow shown = FrameShow();
 
   /// Makes the textures for a screen [width] by [height], when it changed.
+  @apart
   void size(GpuDevice device, int width, int height) {
     if (width == this.width && height == this.height && _ring.isNotEmpty) {
       return;
@@ -275,6 +277,7 @@ class GpuFrames {
   /// it, so while two frames are still in flight the last image is shown
   /// again and the frame comes back once one finishes. With [planes] the
   /// frame goes to the page's elements.
+  @apart
   bool showAgain(MapView view, int frame, {bool planes = false}) {
     if (!shown.hasFrameFor(planes: planes) ||
         !(_inFlight >= 2 || (debugReuseFrames && frame.isOdd))) {
@@ -287,6 +290,7 @@ class GpuFrames {
   /// The next frame of the ring to draw into, each of its passes made a
   /// [MapPass] by [passOn]: of the frame's tiles, or with `before` of the
   /// tiles it fades from, of which [mix] is how far it has.
+  @apart
   FrameLayers begin({
     required MapPass Function(gpu.RenderPass pass, {required bool before})
     passOn,
@@ -319,6 +323,7 @@ class GpuFrames {
   /// [textRun] is held back as [FrameShow.textPass], and goes last, when
   /// its image is laid down. [over] draws over all of it, the text too. On
   /// the web with [snapshot], each image is copied out of its texture when it is first laid down.
+  @apart
   void finish(
     FrameLayers layers,
     MapView view,
@@ -359,6 +364,7 @@ class GpuFrames {
 
   /// Hands the GPU [commands], a frame's last, counting the frame in
   /// [heap] until the GPU has finished it.
+  @apart
   void submit(gpu.CommandBuffer commands, GpuHeap heap) {
     _inFlight++;
     heap.submitted++;

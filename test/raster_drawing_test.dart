@@ -340,6 +340,56 @@ void main() {
     },
   );
 
+  test('hills are shaded once with all the tiles around them', () async {
+    final server = await _serve(await _png(16, const ui.Color(0xFF800000)));
+    final drawing = _drawing(
+      HillshadeLayer(
+        minZoom: 0,
+        maxZoom: 24,
+        opacity: (_) => 1,
+        tileJsonUrl: null,
+        tiles: 'http://127.0.0.1:${server.port}/{z}/{x}/{y}.png',
+        tileSize: 256,
+        sourceMaxZoom: 4,
+        relief: ReliefPaint(
+          terrarium: true,
+          exaggeration: (_) => 0.5,
+          shadow: (_) => '#000000',
+          highlight: (_) => '#ffffff',
+          direction: 335,
+        ),
+      ),
+      Completer<void>(),
+    ) as ShadedTiles;
+    const side = 1024.0;
+    final view = MapView(
+      centerX: 0.5,
+      centerY: 0.5,
+      zoom: 2,
+      width: side,
+      height: side,
+    );
+    var shown = 0;
+    for (var i = 0; i < 400; i++) {
+      final recorder = ui.PictureRecorder();
+      drawing.paint(
+        ui.Canvas(recorder),
+        EvalContext()..zoom = 3,
+        3,
+        const ui.Offset(512, 512),
+        const ui.Size(side, side),
+        view: view,
+      );
+      recorder.endRecording().dispose();
+      shown = drawing.drawn.length;
+      if (shown >= 16 && drawing.waiting == 0) break;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(drawing.waiting, 0);
+    expect(shown, greaterThanOrEqualTo(16));
+    expect(drawing.shadings, inInclusiveRange(shown, shown * 1.8));
+  });
+
   test('hills of a single pixel are none, and not asked for again', () async {
     final png = await _png(1, const ui.Color(0xFF800000));
     var asked = 0;

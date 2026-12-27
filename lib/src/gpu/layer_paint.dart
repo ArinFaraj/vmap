@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../apart.dart';
 import '../style/expr.dart';
 import '../tiles/gpu_stream.dart';
 import '../style/sprites.dart';
@@ -268,6 +269,7 @@ class LayerPaint {
   /// degrees. [sprites] places patterns, [rampRow] is a gradient line's row
   /// in the line ramps and [dashRow] a dashed line's. A patterned fill's
   /// pattern is [growth] times its size.
+  @apart
   void writeSlot(
     Float32List out,
     int o,
