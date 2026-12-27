@@ -7,7 +7,23 @@ library;
 import 'dart:io';
 
 const _counted = <String, List<(String, List<String>)>>{
+  'texture.dart': [
+    (
+      '  Texture._initialize(',
+      [
+        "_hold(this, '\${width}x\$height \${format.name} x\$sampleCount', "
+            'width * height * sampleCount * layerCount * '
+            'format.bytesPerBlock ~/ (format.blockWidth * format.blockHeight), '
+            'passOnly: storageMode == StorageMode.deviceTransient);',
+      ],
+    ),
+  ],
   'buffer.dart': [
+    ('  DeviceBuffer._initialize(', ["_hold(this, 'buffers', sizeInBytes);"]),
+    (
+      '  DeviceBuffer._initializeWithHostData(',
+      ["_hold(this, 'buffers', sizeInBytes);"],
+    ),
     (
       '  bool overwrite(ByteData sourceBytes',
       ["_n('writes');", "_n('writeBytes', sourceBytes.lengthInBytes);"],
@@ -63,6 +79,21 @@ ${File('$from/lib/gpu.dart').readAsStringSync()}
 final Map<String, int> gpuCounts = {};
 void _n(String what, [int by = 1]) =>
     gpuCounts[what] = (gpuCounts[what] ?? 0) + by;
+
+final List<(WeakReference<Object>, String, int)> _made = [];
+void _hold(Object it, String kind, int bytes, {bool passOnly = false}) => _made
+    .add((WeakReference(it), passOnly ? '\$kind in passes' : kind, bytes));
+
+/// The bytes of what is not collected yet, by kind: what lives only within a
+/// pass, which mobile GPUs keep in tile memory, is named so.
+Map<String, int> gpuHeld() {
+  _made.removeWhere((one) => one.\$1.target == null);
+  final held = <String, int>{};
+  for (final (_, kind, bytes) in _made) {
+    held[kind] = (held[kind] ?? 0) + bytes;
+  }
+  return held;
+}
 ''');
 }
 

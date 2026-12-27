@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show listEquals;
 
+import '../apart.dart';
 import 'label_sprites.dart';
 import 'occlusion.dart' show RoofUnder;
 import 'sdf_text.dart';
@@ -466,6 +467,7 @@ class LabelState {
   /// The size of the text before it is laid out, for placing it until it
   /// is: each line's characters at about half an em, a line wrapped at
   /// [maxWidth] ems.
+  @apart
   (double, double) guessSize(double fontSize, {required double maxWidth}) {
     final ems = vertical ? 1.0 : 0.55;
     var widest = 0.0;

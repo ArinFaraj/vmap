@@ -118,5 +118,13 @@
   "ThingFragment": {
     "type": "fragment",
     "file": "shaders/gpu/thing.frag"
+  },
+  "FogVertex": {
+    "type": "vertex",
+    "file": "shaders/gpu/fog.vert"
+  },
+  "FogFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/fog.frag"
   }
 }

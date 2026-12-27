@@ -47,7 +47,7 @@ void main() {
   test('a fill of few edges has them as quads after its triangles', () {
     final outlined = _round({'fill-color': '#f00'}, 4);
     expect(outlined.outlines, isEmpty);
-    expect(outlined.segments, [0, 2 * 3 + 4 * 6, 0]);
+    expect(outlined.segments, [0, 2 * 3 + 4 * 6, 0, 0]);
     expect(outlined.layerFirst, [0, 2 * 3 + 4 * 6]);
     double code(int vertex) =>
         (outlined.vertices[vertex * 4 + 1] / (1 << 17)).floorToDouble();

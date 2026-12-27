@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import '../apart.dart';
 import 'expr.dart';
 import 'style_model.dart';
 import '../tiles/tessellate.dart';
@@ -71,8 +72,10 @@ class VectorLayers {
     _ => _fill(vector),
   };
 
+  @apart
   void _symbol(VectorLayerJson vector) {
-    final VectorLayerJson(:layer, :source, :sourceLayer, :filter) = vector;
+    final VectorLayerJson(:layer, :source, :sourceLayer) = vector;
+    final (filter, cameraFilter) = splitByCamera(vector.filter);
     final paint = layer.paint;
     final layout = layer.layout;
     var field = layout['text-field'];
@@ -94,8 +97,12 @@ class VectorLayers {
     final textUpright = layout['text-rotation-alignment'] == 'viewport';
     final iconUpright = layout['icon-rotation-alignment'] == 'viewport';
     final anchor = layout['text-anchor'];
+    final sided = layout['text-variable-anchor-offset'];
+    final sidesBy = isExpression(sided) && (sided! as List).first != 'literal'
+        ? sided
+        : null;
     final (anchors, anchorOffsets) = anchorOffsetsOf(
-      layout['text-variable-anchor-offset'],
+      sidesBy == null ? sided : null,
       layout['text-variable-anchor'],
     );
     final iconAnchor = layout['icon-anchor'];
@@ -109,6 +116,8 @@ class VectorLayers {
     collectReads(layout['icon-offset'], paintKeys);
     collectReads(layout['text-offset'], paintKeys);
     collectReads(layout['symbol-height-offset'], paintKeys);
+    collectReads(cameraFilter, paintKeys);
+    collectReads(sidesBy, paintKeys);
     for (final key in _layoutByFeature) {
       collectReads(layout[key], paintKeys);
     }
@@ -239,12 +248,17 @@ class VectorLayers {
       },
       anchors: anchors,
       anchorOffsets: anchorOffsets,
+      sidesBy: sidesBy == null ? null : compileExpr(sidesBy),
+      cameraFilter: cameraFilter == null ? null : compileFilter(cameraFilter),
       radialOffset: asNumber(layout['text-radial-offset'])?.toDouble(),
       iconAnchor: iconAnchor is String ? iconAnchor : 'center',
       iconAnchorBy: iconAnchor is List || iconAnchor is Map
           ? compileExpr(iconAnchor)
           : null,
       iconOffsetX: iconOffset.$1,
+      iconKeepsSize:
+          layout['icon-offset'] != null &&
+          (layout['icon-text-fit'] ?? 'none') == 'none',
       iconOffsetBy: isPair(layout['icon-offset'])
           ? null
           : compileExpr(layout['icon-offset']),
@@ -291,6 +305,7 @@ class VectorLayers {
     shape.write(jsonText(['s', build.signature]));
   }
 
+  @apart
   void _heatmap(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -319,6 +334,7 @@ class VectorLayers {
     );
   }
 
+  @apart
   void _circle(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -361,6 +377,7 @@ class VectorLayers {
     );
   }
 
+  @apart
   void _line(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -460,6 +477,7 @@ class VectorLayers {
     );
   }
 
+  @apart
   void _fill(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -507,6 +525,9 @@ class VectorLayers {
       ),
     );
     if (prefix == 'fill-extrusion') {
+      final ownOpacity = readsAny(opacity);
+      final wallShade =
+          paint['fill-extrusion-ambient-occlusion-wall-intensity'];
       final key = jsonText([
         'extrusion',
         vector.source,
@@ -518,6 +539,7 @@ class VectorLayers {
         paint['fill-extrusion-vertical-gradient'],
         layer.layout['fill-extrusion-rounded-corner-distance'],
         image,
+        ownOpacity ? opacity : null,
       ]);
       final index = _shared(
         key,
@@ -537,10 +559,12 @@ class VectorLayers {
               layer.layout['fill-extrusion-rounded-corner-distance'] ?? 0,
             ),
             pattern: image == null ? null : compileImage(image),
+            opacity: ownOpacity ? compileExpr(opacity) : null,
             readsState: readsState([
               paint['fill-extrusion-height'],
               paint['fill-extrusion-base'],
               if (image == null) color,
+              if (ownOpacity) opacity,
             ]),
           ),
         ),
@@ -552,7 +576,16 @@ class VectorLayers {
           fill: layers.length - 1,
           minZoom: layer.minZoom,
           maxZoom: layer.maxZoom,
-          opacity: compileExpr(opacity),
+          opacity: ownOpacity ? constantExpr(1) : compileExpr(opacity),
+          byFeature: ownOpacity,
+          nearestOnly: ownOpacity || image != null,
+          wallShade: wallShade == null ? null : compileExpr(wallShade),
+          wallShadeReach: wallShade == null
+              ? null
+              : exprOr(
+                  paint['fill-extrusion-ambient-occlusion-wall-radius'],
+                  3,
+                ),
           translate: layer.translate,
           translateOnScreen: layer.translateOnScreen,
         ),
@@ -585,6 +618,7 @@ class VectorLayers {
 
   /// The bucket that builds what [vector] draws, shared with every other
   /// layer that draws the same features the same way.
+  @apart
   int _bucket(
     VectorLayerJson vector,
     BucketKind kind,
@@ -611,6 +645,7 @@ class VectorLayers {
         : null;
     final keys = reads.toList()..sort();
     final sortKey = layer.layout['${layer.type}-sort-key'];
+    final rounded = layer.paint['fill-rounded-corner-distance'];
     final key = jsonText([
       sortKey,
       kind.index,
@@ -629,6 +664,7 @@ class VectorLayers {
       ?capBy,
       ?miter,
       ?round,
+      if (rounded != null) ['rounded', rounded],
     ]);
     return _shared(
       key,
@@ -653,6 +689,7 @@ class VectorLayers {
         roundLimit: round == null ? null : compileExpr(round),
         variantKeys: keys,
         sortKey: sortKey == null ? null : compileExpr(sortKey),
+        roundedCorners: rounded == null ? null : compileExpr(rounded),
       ),
     );
   }
