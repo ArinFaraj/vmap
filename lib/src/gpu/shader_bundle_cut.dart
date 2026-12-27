@@ -16,13 +16,14 @@ const webBundle = 'vmap_web.shaderbundle';
 const metalBundle = 'vmap_metal.shaderbundle';
 const vulkanBundle = 'vmap_vulkan.shaderbundle';
 
+/// Format 3, of Flutter 3.52, adds to 2 what compute shaders alone have.
+const _formats = {2, 3};
+
 /// [bundle] with its shaders in [languages] alone, or [bundle] as it is when
 /// it has a format this package does not know.
 Uint8List cutShaderBundle(Uint8List bundle, Set<ShaderLanguage> languages) {
   final whole = ShaderBundle(bundle);
-  if (whole.formatVersion != ShaderBundleFormatVersion.kVersion.value) {
-    return bundle;
-  }
+  if (!_formats.contains(whole.formatVersion)) return bundle;
   BackendShaderObjectBuilder? kept(ShaderLanguage language, BackendShader? s) =>
       s == null || !languages.contains(language) ? null : _copy(s);
   return ShaderBundleObjectBuilder(
