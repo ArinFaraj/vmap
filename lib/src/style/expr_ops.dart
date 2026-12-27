@@ -267,6 +267,12 @@ Expr compileOp(String op, List<Object?> args) {
       return math1(math.atan);
     case 'zoom':
       return (c) => c.zoom;
+    case 'pitch':
+      return (c) => c.pitch;
+    case 'bearing':
+      return (c) => c.bearing;
+    case 'distance-from-camera':
+      return (c) => c.cameraDistance;
     case 'geometry-type':
       return (c) => c.geometryType;
     case '!':

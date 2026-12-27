@@ -39,10 +39,12 @@ class PointLabels {
   /// The text anchor of the label being placed.
   String _anchor = 'center';
 
+  /// The middle and size on the screen of the box the text of the label
+  /// being placed takes on the ground, away from its point.
+  (double, double, double, double)? _groundPlace;
+
   /// Space between a pin and its name.
   static const double _pinGap = 3;
-
-  /// Clear space around the text an icon is stretched behind.
 
   List<LabelObstacle> _obstacles = const [];
   double _obstacleReach = 0;
@@ -116,7 +118,10 @@ class PointLabels {
           (symbol?.textOnGround ?? false) &&
           (_view.tilted.pitch > 0 || _view.tilted.globe != null)
       ..keepUpright = false;
+    _groundPlace = null;
     if (st.onGround) st.angle = spin - _view.mapTurn;
+    final (sides, offsets) =
+        symbol?.sidesAt(context) ?? (const <String>[], null);
     _view.project(st.worldX, st.worldY);
     final x = _view.x, y = _view.y;
     var boxW = textW, boxH = textH, boxSpin = spin;
@@ -126,7 +131,7 @@ class PointLabels {
         st,
         textW / st.perspective * grow,
         textH / st.perspective * grow,
-        perspective: (symbol?.anchors ?? const []).isEmpty,
+        perspective: sides.isEmpty,
       );
       boxSpin = 0;
       _view.project(st.worldX, st.worldY);
@@ -159,7 +164,7 @@ class PointLabels {
     final radial = symbol?.radialOffset ?? 0;
     final ems = symbol == null
         ? (0.0, 0.0)
-        : symbol.anchors.isEmpty && radial != 0
+        : sides.isEmpty && radial != 0
         ? _fromRadialOffset(_anchor, radial)
         : symbol.textOffset(context);
     var text = _textOffset(symbol, c, fontSize, spot, moved, ems);
@@ -169,7 +174,6 @@ class PointLabels {
     final hasIcon = icon != null || pin != null;
     if (!hasIcon && !c.hasText) return false;
 
-    final sides = symbol?.anchors ?? const <String>[];
     final fitted = pin == null && (symbol?.textFit ?? false);
     final pads = symbol?.iconPaddings;
     // As MapLibre's collisionPadding: a picture fitted by its content
@@ -190,10 +194,9 @@ class PointLabels {
     };
     // As MapLibre's attemptAnchorPlacement: an icon fitted to the text
     // moves with it, and a side where it collides is passed over.
-    final byIcon = st.iconScale / st.perspective;
     bool fittedIconClear(double dx, double dy) {
-      final ix = spot.x + st.iconDx + dx * byIcon;
-      final iy = spot.y + st.iconDy + dy * byIcon;
+      final ix = spot.x + st.iconDx + dx;
+      final iy = spot.y + st.iconDy + dy;
       return !_boxes.hits(
         ix - st.iconW / 2 - (pads?[3] ?? iconPad) - ml,
         iy - st.iconH / 2 - (pads?[0] ?? iconPad) - mt,
@@ -210,6 +213,7 @@ class PointLabels {
             st,
             symbol!,
             sides,
+            offsets,
             fontSize,
             spot,
             moved,
@@ -226,8 +230,8 @@ class PointLabels {
       // Now the text's place is settled, the box fitted about it is kept
       // from the anchor like any icon's.
       st
-        ..iconDx += st.dx * byIcon
-        ..iconDy += st.dy * byIcon;
+        ..iconDx += st.dx
+        ..iconDy += st.dy;
       _keepContentShape(st, icon);
     }
     final ix = spot.x + st.iconDx, iy = spot.y + st.iconDy;
@@ -256,29 +260,23 @@ class PointLabels {
       showIcon = iconFits;
     }
     if ((showText || showIcon) && (hidden?.call(st) ?? false)) return false;
+    final (tx, ty, tw, th) =
+        _groundPlace ??
+        (spot.x + st.dx, spot.y + st.dy, spot.textW, spot.textH);
     final debug = debugBoxes;
     if (debug != null) {
       if (c.hasText) {
-        _debugBox(
-          debug,
-          spot.x + st.dx,
-          spot.y + st.dy,
-          spot.textW,
-          spot.textH,
-          spot.spin,
-          textPad,
-          showText,
-        );
+        _debugBox(debug, tx, ty, tw, th, spot.spin, textPad, showText);
       }
       if (hasIcon) debug.addAll([il, it, ir, ib, showIcon ? 1 : 0]);
     }
     if (!showText && !showIcon) return false;
     if (showText && !(symbol?.textIgnored ?? false)) {
       _boxes.take(
-        spot.x + st.dx,
-        spot.y + st.dy,
-        spot.textW,
-        spot.textH,
+        tx,
+        ty,
+        tw,
+        th,
         spot.spin,
         pad: textPad,
         never:
@@ -436,32 +434,35 @@ class PointLabels {
       at: (st.worldX, st.worldY),
     );
     if (symbol.textFit) {
-      // As MapLibre's fitIconToText: around the text box, padded, moved by
-      // icon-offset, the whole scaled by icon-size about the anchor. Until
+      // As MapLibre's fitIconToText: around the text box, padded, both at
+      // the size they are drawn, moved by icon-offset at icon-size. Until
       // [place] settles the text, iconDx and iconDy are the box's middle
       // from the text's middle.
       final [top, right, bottom, left] = symbol.iconTextFitPadding;
       final fit = symbol.iconTextFit;
+      final away = st.perspective;
       final wide = fit == 'width' || fit == 'both';
       final tall = fit == 'height' || fit == 'both';
-      final across = (wide ? left + right : icon.width) * by;
-      final down = (tall ? top + bottom : icon.height) * by;
+      final across = wide ? (left + right) * away : icon.width * by;
+      final down = tall ? (top + bottom) * away : icon.height * by;
+      final aside = wide ? (right - left) / 2 * away : 0;
+      final below = tall ? (bottom - top) / 2 * away : 0;
       if (st.vertical) {
         // As MapLibre, fitted to the text as it is laid out before the label
         // is turned a quarter, and turned with it.
-        final w = (wide ? spot.textH * size : 0) + across;
-        final h = (tall ? spot.textW * size : 0) + down;
+        final w = (wide ? spot.textH : 0) + across;
+        final h = (tall ? spot.textW : 0) + down;
         st
           ..iconW = h
           ..iconH = w
-          ..iconDx = -(offsetY + (tall ? (bottom - top) / 2 : 0)) * by
-          ..iconDy = (offsetX + (wide ? (right - left) / 2 : 0)) * by;
+          ..iconDx = -(offsetY * by + below)
+          ..iconDy = offsetX * by + aside;
       } else {
         st
-          ..iconW = (wide ? spot.textW * size : 0) + across
-          ..iconH = (tall ? spot.textH * size : 0) + down
-          ..iconDx = (offsetX + (wide ? (right - left) / 2 : 0)) * by
-          ..iconDy = (offsetY + (tall ? (bottom - top) / 2 : 0)) * by;
+          ..iconW = (wide ? spot.textW : 0) + across
+          ..iconH = (tall ? spot.textH : 0) + down
+          ..iconDx = offsetX * by + aside
+          ..iconDy = offsetY * by + below;
       }
     } else {
       st
@@ -581,6 +582,7 @@ class PointLabels {
     LabelState st,
     SymbolLayer symbol,
     List<String> sides,
+    List<(double, double)>? given,
     double fontSize,
     _Spot spot,
     (double, double) moved,
@@ -617,7 +619,6 @@ class PointLabels {
         final groundW = spot.groundW, groundH = spot.groundH;
         final halfW = (groundW ?? spot.textW) / 2 + spot.textPad;
         final halfH = (groundH ?? spot.textH) / 2 + spot.textPad;
-        final given = symbol.anchorOffsets;
         final double lx, ly;
         if (given != null) {
           // As MapLibre's getTextVariableAnchorOffset: the offset as given,
@@ -633,6 +634,7 @@ class PointLabels {
           ly = ay * ((ems.$2 * fontSize).abs() + halfH) - ay * baseline;
         }
         var hits = false;
+        (double, double, double, double)? place;
         if (groundW != null && groundH != null) {
           // Text lying on a tilted map is shifted on the ground and the
           // shift then seen through the tilt, as MapLibre shifts it in tile
@@ -669,6 +671,7 @@ class PointLabels {
             pad: spot.textPad,
             cooperative: spot.cooperative,
           );
+          place = (_view.x + moved.$1, _view.y + moved.$2, bw, bh);
         } else {
           // Text turned with the map is shifted along the map's axes, as
           // MapLibre's collision index shifts it in tile units.
@@ -683,10 +686,41 @@ class PointLabels {
           ..side = at
           ..dx = fx
           ..dy = fy;
+        _groundPlace = place;
+        if (place != null) _shiftOnGround(st, spot, lx, ly, moved);
         return true;
       }
     }
     return false;
+  }
+
+  /// Moves [st]'s text [lx], [ly] flat pixels along the ground from its
+  /// point. As MapLibre draws it, shrunk with its distance, though it is
+  /// weighed without. Text alone is laid about where that leads, and text
+  /// with an icon at the point only moved there on the screen.
+  void _shiftOnGround(
+    LabelState st,
+    _Spot spot,
+    double lx,
+    double ly,
+    (double, double) moved,
+  ) {
+    final by = st.perspective / _view.world;
+    final c = math.cos(st.angle), s = math.sin(st.angle);
+    final wx = st.worldX + (lx * c - ly * s) * by;
+    final wy = st.worldY + (lx * s + ly * c) * by;
+    if (st.icon == null && st.pin == null) {
+      st
+        ..worldX = wx
+        ..worldY = wy
+        ..dx = moved.$1
+        ..dy = moved.$2;
+      return;
+    }
+    _view.project(wx, wy);
+    st
+      ..dx = moved.$1 + _view.x - spot.x
+      ..dy = moved.$2 + _view.y - spot.y;
   }
 
   /// Puts the text where its layer puts it.
