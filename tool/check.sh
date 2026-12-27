@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs what CI's check job runs: formatting, the analyzer, the tests of the
-# package, the flutter_map adapter and the example, the code in the guides, and
-# the publish dry runs.
+# package, the flutter_map adapter and the example, the code in the guides, what
+# `dart fix` makes of old code, and the publish dry runs.
 #
 #     tool/check.sh          everything
 #     tool/check.sh --gpu    also the tests that draw with Flutter GPU (macOS, Linux)
@@ -21,6 +21,7 @@ flutter test
 (cd vmap_scene && flutter test)
 (cd example && flutter test)
 dart run tool/check_guides.dart
+dart run tool/check_fixes.dart
 if [ "${1:-}" = "--gpu" ]; then
   flutter test --enable-impeller --enable-flutter-gpu --tags gpu
   (cd vmap_scene && flutter test --enable-impeller --enable-flutter-gpu --tags gpu)

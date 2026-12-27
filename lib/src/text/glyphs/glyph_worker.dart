@@ -104,6 +104,11 @@ class GlyphRasterWorker {
   /// Hands the rasterizer the glyphs of a style glyph range for [face].
   void addPbf(int face, List<PbfGlyph> glyphs) => _send(_AddPbf(face, glyphs));
 
+  /// Hands the rasterizer a font [GlyphFonts.add] took after the first.
+  void addFont(Uint8List bytes, String family) {
+    if (_started) _send(_AddFont(bytes, family));
+  }
+
   void _send(_Request request) {
     if (_disposed) return;
     final worker = _worker;
@@ -147,6 +152,8 @@ Future<void> glyphWorkerMain(
         for (final g in glyphs) {
           known[g.id] = g;
         }
+      case _AddFont(:final bytes, :final family):
+        rasterizer.fonts.add(bytes, family);
       case _Fields(
         :final id,
         :final face,
@@ -195,6 +202,7 @@ sealed class _Request {
     _Fields.kind => _Fields.fromWire(wire),
     _Forget.kind => _Forget.fromWire(wire),
     _AddPbf.kind => _AddPbf.fromWire(wire),
+    _AddFont.kind => _AddFont.fromWire(wire),
     _ => null,
   };
 }
@@ -291,6 +299,23 @@ final class _AddPbf extends _Request {
 
   @override
   List<Object?> get wire => [kind, face, _glyphsWire(glyphs)];
+}
+
+/// Hands over the font file [bytes] of [family].
+final class _AddFont extends _Request {
+  const _AddFont(this.bytes, this.family);
+
+  _AddFont.fromWire(List<Object?> wire)
+    : bytes = unpackBytes(wire[1]!),
+      family = wire[2]! as String;
+
+  static const kind = 'a';
+
+  final Uint8List bytes;
+  final String family;
+
+  @override
+  List<Object?> get wire => [kind, pack(bytes), family];
 }
 
 List<Object?> _glyphsWire(List<PbfGlyph> glyphs) => [

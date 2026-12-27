@@ -9,6 +9,7 @@ import 'package:vmap/src/camera/view.dart';
 import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
 import 'package:vmap/src/gpu/gpu_shim/gpu.dart' as gpu;
+import 'package:vmap/src/gpu/shader_bundle.dart';
 import 'package:vmap/src/render/map_renderer.dart';
 import 'package:vmap/src/stats.dart';
 import 'package:vmap/src/style/expr.dart';
@@ -75,7 +76,7 @@ class Scene {
 
   static Future<void> setUp() async {
     _shaders = (await gpu.loadShaderLibraryAsync(
-      'packages/vmap/build/shaderbundles/vmap_gpu.shaderbundle',
+      'packages/vmap/build/shaderbundles/$platformBundle',
     ))!;
     VmapModelLayer.shaderBundle = 'build/shaderbundles/vmap_scene.shaderbundle';
   }
