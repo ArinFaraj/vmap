@@ -311,6 +311,26 @@ after this one.
 - Fixed: zooming out over hills could show much coarser shading in place of the
   sharp one already there, ending in a straight edge.
 
+**Styles an app brings**
+
+- Read now: `fill-layer-blend`, `line-layer-blend` and `raster-layer-blend` (on
+  flat ground and Flutter GPU), `fill-rounded-corner-distance`, the light's
+  `ambient-color` and `ambient-intensity`, the darker feet of
+  `fill-extrusion-ambient-occlusion-*`, `interpolate-oklab` and
+  `interpolate-oklch`, colours written as `oklab()`, `oklch()` and
+  `color(display-p3)`, and `pitch`, `bearing` and `distance-from-camera` in the
+  filter of a symbol layer.
+- The sky's fog lies over flat ground and the globe, as it did over terrain.
+- Fill layers fill lines too, as MapLibre does.
+- Buildings of a see-through layer show only their nearest walls when they have
+  a pattern, and take the opacity of their layer.
+- Lines with an offset keep their distance at sharp corners, and a line pattern
+  no longer jumps in length at a whole zoom.
+- Icons fitted to a text follow the text's size, and icons with an offset keep
+  their size on a tilted map.
+- On the globe, heatmaps and circles that lie on the map bend with it. An
+  `image` source at an angle lies on the globe and on raised ground.
+
 **Loading and failures**
 
 - Fixed: Android phones on OpenGL ES whose driver allows a shader no more than

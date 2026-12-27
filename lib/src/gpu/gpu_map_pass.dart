@@ -17,6 +17,7 @@ import 'city_light.dart';
 import 'gpu_buffers.dart';
 import 'gpu_device.dart';
 import 'gpu_shim/gpu.dart' as gpu;
+import 'ground_fog.dart';
 import 'gpu_uniforms.dart' show FillEdges, FrameBlocks;
 
 /// One frame's render pass: the style's runs in order, then the buildings.
@@ -301,8 +302,9 @@ class MapPass {
   void fill(
     gpu.RenderPipeline pipeline,
     gpu.UniformSlot slot,
-    gpu.BufferView values,
-  ) {
+    gpu.BufferView values, {
+    gpu.ColorBlendEquation? blend,
+  }) {
     renderPass
       ..clearBindings()
       ..bindPipeline(pipeline)
@@ -311,7 +313,7 @@ class MapPass {
       ..setDepthCompareOperation(gpu.CompareFunction.always)
       ..setStencilConfig(gpu.StencilConfig())
       ..setColorBlendEnable(true)
-      ..setColorBlendEquation(overBlend)
+      ..setColorBlendEquation(blend ?? overBlend)
       ..bindVertexBuffer(
         gpu.BufferView(
           _device.pipelines.screen,
@@ -320,6 +322,32 @@ class MapPass {
         ),
       )
       ..bindUniform(slot, values)
+      ..draw(6)
+      ..clearBindings();
+    _marked = -1;
+  }
+
+  /// Lays [fog] over the ground drawn so far, behind what stands in front.
+  void layFog(GroundFog fog) {
+    final GpuDevice(pipelines: p, :host) = _device;
+    renderPass
+      ..clearBindings()
+      ..bindPipeline(p.fog)
+      ..setCullMode(gpu.CullMode.none)
+      ..setDepthWriteEnable(false)
+      ..setDepthCompareOperation(
+        globe == null
+            ? gpu.CompareFunction.lessEqual
+            : gpu.CompareFunction.always,
+      )
+      ..setStencilConfig(gpu.StencilConfig())
+      ..setColorBlendEnable(true)
+      ..setColorBlendEquation(overBlend)
+      ..bindVertexBuffer(
+        gpu.BufferView(p.screen, offsetInBytes: 0, lengthInBytes: 48),
+      )
+      ..bindUniform(p.fogPlace, host.emplace(ByteData.sublistView(fog.place)))
+      ..bindUniform(p.fogInfo, host.emplace(ByteData.sublistView(fog.info)))
       ..draw(6)
       ..clearBindings();
     _marked = -1;
@@ -727,7 +755,8 @@ class MapPass {
   /// colour where it is the nearest, each pixel once, so the walls behind
   /// do not show through those in front.
   void drawBuildings(ExtrusionLayer layer, {double opacity = 1}) {
-    if (opacity >= 1) {
+    if (opacity <= 0) return;
+    if (opacity >= 1 && (!layer.nearestOnly || _cityOf(layer) != null)) {
       _drawBuildings(layer, _Walls.whole, 1);
     } else {
       _drawBuildings(layer, _Walls.depth, 1);
@@ -839,6 +868,7 @@ class MapPass {
           renderPass,
           _device.pipelines,
           _device.host,
+          wallShade: _wallShade(layer),
         );
       }
       _drawBuildingsOf(layer, ideal, opacity);
@@ -928,6 +958,9 @@ class MapPass {
     _marked = -1;
   }
 
+  double _wallShade(ExtrusionLayer layer) =>
+      finiteOr(layer.wallShade?.call(_context), 0).clamp(0, 1).toDouble();
+
   void _drawBuildingsOf(
     ExtrusionLayer layer,
     List<TileDraw> tiles,
@@ -942,6 +975,9 @@ class MapPass {
     final eye = view.eye, origin = _frame.origin;
     final reach = _frame.farBuildings?.reach;
     final terrain = _frame.terrain;
+    final shaded = _wallShade(layer) > 0
+        ? finiteOr(layer.wallShadeReach?.call(_context), 3)
+        : 0.0;
     var grounded = false, unpatterned = false;
     for (final d in tiles) {
       final data = _device.drawn(d);
@@ -973,6 +1009,7 @@ class MapPass {
           eyeHeight: eye.height / unit,
           reach: reach == null ? 0 : reach.distance / unit,
           sunk: 1 - (1 - d.sunk) * standing,
+          wallShadeReach: shaded,
         );
       city?.place(d, blocks.building, FrameBlocks.place);
       renderPass.bindUniform(

@@ -86,6 +86,11 @@ class GpuPipelines {
     globeSkyInfo = _globeSkyFragment.getUniformSlot('SkyInfo');
     _airFragment = shader('AirFragment');
     airInfo = _airFragment.getUniformSlot('AirInfo');
+
+    _fogVertex = shader('FogVertex');
+    _fogFragment = shader('FogFragment');
+    fogPlace = _fogVertex.getUniformSlot('FogPlace');
+    fogInfo = _fogFragment.getUniformSlot('FogInfo');
   }
 
   final gpu.ShaderLibrary _library;
@@ -163,7 +168,9 @@ class GpuPipelines {
       _heatFragment,
       _compositeFragment,
       _globeSkyFragment,
-      _airFragment;
+      _airFragment,
+      _fogVertex,
+      _fogFragment;
 
   // Each pipeline is made the first time it is drawn with, as making one
   // compiles its shaders on the thread that asks.
@@ -259,6 +266,9 @@ class GpuPipelines {
   );
   late final gpu.RenderPipeline air = _onPositions(_heatVertex, _airFragment);
 
+  /// The fog of a style's sky over the ground.
+  late final gpu.RenderPipeline fog = _onPositions(_fogVertex, _fogFragment);
+
   /// Makes every pipeline not made yet: each is a late final field, made
   /// the first time it is read. [flatWide] and [hillshade] wait for a style
   /// that needs them, and so do those of [makeLight].
@@ -326,7 +336,9 @@ class GpuPipelines {
       compositeInfo,
       compositeLayer,
       globeSkyInfo,
-      airInfo;
+      airInfo,
+      fogPlace,
+      fogInfo;
 
   /// A tile's square in tile units, two triangles.
   final gpu.DeviceBuffer quad = _triangles(const [
