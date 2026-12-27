@@ -22,8 +22,13 @@ mkdir -p "$out"
 # Without a limit a call waits for ever once the emulator is gone.
 adb() { timeout 90 adb "$@"; }
 
-adb root >/dev/null && adb wait-for-device
-adb shell settings put global hide_error_dialogs 1
+for try in 1 2 3 4 5 6; do
+  adb root >/dev/null 2>&1
+  adb wait-for-device
+  adb shell settings put global hide_error_dialogs 1 &&
+    [ "$(adb shell id -u)" = 0 ] && break
+  sleep 5
+done
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
 sleep 20
 # A phone that has just started is busy for minutes and restarts what it shows.
