@@ -230,7 +230,7 @@ void main() {
   });
 
   test(
-    "the ground's texture is held to the screen's size",
+    "a built in style's ground is held to the screen's size",
     skip: gpuSkip,
     () async {
       final heights = DemTiles()
@@ -258,7 +258,7 @@ void main() {
       const phone = ui.Size(1080, 2000);
       final drape = Drape(device);
       expect(height(drape, ground(phone, 68)), 2048);
-      expect(height(Drape(device), ground(phone, 68, look: false)), 2048);
+      expect(height(Drape(device), ground(phone, 68, look: false)), 4096);
       final small = ground(const ui.Size(200, 200), 0);
       for (var i = 0; i < 480; i++) {
         height(drape, small);
