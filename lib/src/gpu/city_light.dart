@@ -221,7 +221,7 @@ class CityLight {
     final span = 1000 / _world;
     final half =
         math.pow(2, (math.log(span) / math.ln2 * 2).ceil() / 2) as double;
-    double snap(double v, [double step = 0.25]) =>
+    double snap(double v, [double step = 0.5]) =>
         (v / step / half).roundToDouble() * step * half;
     final turn = view.bearing * math.pi / 180;
     final ahead = math.sin(view.pitch * math.pi / 180);

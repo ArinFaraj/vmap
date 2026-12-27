@@ -299,6 +299,7 @@ class GpuFrames {
     required MapPass Function(gpu.RenderPass pass, {required bool before})
     passOn,
     double? mix,
+    double most = double.infinity,
   }) {
     // A frame never laid down, as when painting it threw, still sends the
     // pass it began.
@@ -309,6 +310,7 @@ class GpuFrames {
     return FrameLayers(
       frame,
       mix: mix,
+      most: most,
       passOn: (target, {required before}) {
         final commands = gpu.gpuContext.createCommandBuffer();
         return (
@@ -449,8 +451,22 @@ class _FrameTarget implements FrameTextures {
   final List<FrameTexture> _overlays = [];
   int _nextOverlay = 0, _nextFed = 0, _nextBefore = 0;
 
+  /// Frames in a row that left the last overlay out, and after how many it
+  /// is let go.
+  int _spared = 0;
+  static const _mostSpared = 120;
+
   /// Starts a frame, which takes the textures from the first again.
-  void rewind() => _nextOverlay = _nextFed = _nextBefore = 0;
+  void rewind() {
+    _spared = _nextOverlay < _overlays.length ? _spared + 1 : 0;
+    if (_spared > _mostSpared) {
+      final overlay = _overlays.removeLast();
+      overlay.image?.dispose();
+      gpu.forgetFramebuffers(drop: [overlay.target.texture]);
+      _spared = 0;
+    }
+    _nextOverlay = _nextFed = _nextBefore = 0;
+  }
 
   @override
   PassTarget nextBefore() => _beforeAt(_nextBefore++);
