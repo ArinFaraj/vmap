@@ -266,7 +266,7 @@ after this one.
 - The globe takes 34 MB less for textures while its ground is one colour, and
   up to 67 MB less further in.
 - A moving frame takes fewer draws and uniform writes: a flat Paris in Chrome
-  109 draws instead of 195 (MapLibre GL JS 508), and a tilted New York 262
+  111 draws instead of 195 (MapLibre GL JS 508), and a tilted New York 259
   instead of 441 (1,067).
 - Tiles take about half the GPU memory: buildings 20 bytes a vertex instead of
   52, fills and lines 16 instead of 24, indices 16 bits instead of 32 but in
