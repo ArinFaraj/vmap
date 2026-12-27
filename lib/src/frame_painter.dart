@@ -394,20 +394,19 @@ class FramePainter {
     final b = view.unrolledBounds;
     final globe = view.globe;
     if (globe == null) {
-      if (view.horizonY <= b.top) return;
+      if (view.skyY <= b.top) return;
       _unroll(canvas, view);
       // As MapLibre's sky shader, every pixel whose centre is above the
       // horizon is wholly sky: an edge across a pixel would leave it part
       // see-through, the ground reaching only up to the horizon.
       final dpr = f.camera.devicePixelRatio;
       final bottom = view.roll == 0
-          ? (view.horizonY * dpr).roundToDouble() / dpr
-          : view.horizonY;
+          ? (view.skyY * dpr).roundToDouble() / dpr
+          : view.skyY;
       final area = ui.Rect.fromLTRB(b.left, b.top, b.right, bottom);
       f.known(
         f.planes == null ? null : _plainSky(sky, view, size, area),
-        () =>
-            _backdrop.drawSky(canvas, sky, size, area, horizonY: view.horizonY),
+        () => _backdrop.drawSky(canvas, sky, size, area, horizonY: view.skyY),
       );
       canvas.restore();
       return;
@@ -569,16 +568,7 @@ class FramePainter {
   Object _plainSky(SkyPaint sky, MapView view, ui.Size size, ui.Rect area) {
     final (:top, :low, :band) = _backdrop.skyOf(sky, size);
     final (:x, :y) = view.screenCenter;
-    return (
-      top.toArgb(),
-      low.toArgb(),
-      band,
-      area,
-      view.horizonY,
-      view.roll,
-      x,
-      y,
-    );
+    return (top.toArgb(), low.toArgb(), band, area, view.skyY, view.roll, x, y);
   }
 
   /// What background [layer] looks like where it is plain: its colour, and
