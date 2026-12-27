@@ -59,10 +59,15 @@ class GlyphFonts {
     'ultra',
   };
 
-  static String _family(String name) => [
-    for (final w in name.toLowerCase().split(RegExp(r'[\s_-]+')))
-      if (w.isNotEmpty && !_styleWords.contains(w)) w,
-  ].join();
+  static String _family(String name) =>
+      familyOf(name).toLowerCase().replaceAll(' ', '');
+
+  /// The family a style's font [name] belongs to: Noto Sans for Noto Sans
+  /// Bold.
+  static String familyOf(String name) => [
+    for (final w in name.split(RegExp(r'[\s_-]+')))
+      if (w.isNotEmpty && !_styleWords.contains(w.toLowerCase())) w,
+  ].join(' ');
 
   /// The order to try the faces in for a style's `text-font` [stack]: its
   /// fonts first, in its order, then every other face.
@@ -289,7 +294,7 @@ ShapedText? layoutText(
   double Function(int index)? breakAdvance,
 }) {
   final order = fonts.orderFor(stack);
-  final baseline = mapLibreBreaks ? _rangeBaseline : null;
+  final baseline = mapLibreBreaks ? rangeBaseline : null;
   if (mapLibreBreaks && !singleLine && maxWidth.isFinite) {
     return _layoutLines(
       fonts,
@@ -354,7 +359,7 @@ ShapedText? layoutText(
 /// How far below the middle of its line, in ems, MapLibre sets the baseline
 /// of a glyph from glyph ranges: they place a glyph 17 units of 24 above the
 /// line's y and measure its top from 26 units above the baseline.
-const _rangeBaseline = (26 - 17) / 24;
+const rangeBaseline = (26 - 17) / 24;
 
 /// A line's code points, the levels its paragraph resolved for them, and
 /// that paragraph's embedding level.

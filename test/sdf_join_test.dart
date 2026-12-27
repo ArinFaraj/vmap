@@ -61,7 +61,7 @@ class _Bars implements PbfGlyphs {
         _inkHeight,
         _left,
         _barTop,
-        advance,
+        advance.toDouble(),
       );
     }
   }

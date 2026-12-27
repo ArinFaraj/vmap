@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import '../../platform.dart';
+import 'glyph_ink.dart' show letterField;
 import 'glyph_layout.dart';
 import 'glyph_pbf.dart';
 import 'glyph_raster.dart';
+import 'letter_sheet.dart';
 
 /// A page of glyphs drawn by a [GlyphRasterWorker]: [raster] is ready for
 /// [imageFromRaster], and [cells] says where each glyph is in it.
@@ -99,6 +101,23 @@ class GlyphRasterWorker {
     ),
   );
 
+  /// The distance fields of [letters] drawn with the device's own [font],
+  /// numbered from [first]; null when it cannot draw text.
+  Future<List<PbfGlyph>?> letters(
+    LetterFont font,
+    int first,
+    List<String> letters,
+  ) async {
+    LetterSheet? sheet;
+    if (!lettersInWorker) {
+      sheet = await drawLetters(font, letters);
+      if (sheet == null) return null;
+    }
+    return _Letters.answer(
+      await _ask((id) => _Letters(id, font, first, letters, sheet)),
+    );
+  }
+
   void forget(PageKey key) => _send(_Forget(key));
 
   /// Hands the rasterizer the glyphs of a style glyph range for [face].
@@ -157,6 +176,16 @@ Future<void> glyphWorkerMain(
         send(
           _Fields.reply(id, rasterizer.fields(face, weight, italic, glyphs)),
         );
+      case _Letters(
+        :final id,
+        :final font,
+        :final first,
+        :final letters,
+        :final sheet,
+      ):
+        send(
+          _Letters.reply(id, await _lettersSafely(font, first, letters, sheet)),
+        );
       case _Draw(:final id, :final key, :final ids):
         final r = _drawSafely(rasterizer, key, ids);
         send(
@@ -180,6 +209,25 @@ GlyphRaster _drawSafely(
   }
 }
 
+/// The fields of [letters], from [sheet] when they are drawn already, or null
+/// when they cannot be drawn.
+Future<List<PbfGlyph>?> _lettersSafely(
+  LetterFont font,
+  int first,
+  List<String> letters,
+  LetterSheet? sheet,
+) async {
+  try {
+    final drawn = sheet ?? await drawLetters(font, letters);
+    if (drawn == null) return null;
+    return [
+      for (var i = 0; i < letters.length; i++) letterField(first + i, drawn, i),
+    ];
+  } catch (_) {
+    return null;
+  }
+}
+
 /// What a [GlyphRasterWorker] asks of its worker. A request crosses as
 /// [wire], a list of plain values with its kind first, which its own
 /// `fromWire` reads back; one that is answered carries the number its answer starts with,
@@ -193,6 +241,7 @@ sealed class _Request {
   static _Request? of(List<Object?> wire) => switch (wire[0]) {
     _Draw.kind => _Draw.fromWire(wire),
     _Fields.kind => _Fields.fromWire(wire),
+    _Letters.kind => _Letters.fromWire(wire),
     _Forget.kind => _Forget.fromWire(wire),
     _AddPbf.kind => _AddPbf.fromWire(wire),
     _ => null,
@@ -262,6 +311,63 @@ final class _Fields extends _Request {
       _glyphsOf(reply[1]! as List);
 }
 
+/// Makes the distance fields of [letters], numbered from [first], of the
+/// device's own [font], cut from [sheet] or drawn by the worker.
+final class _Letters extends _Request {
+  const _Letters(this.id, this.font, this.first, this.letters, this.sheet);
+
+  _Letters.fromWire(List<Object?> wire)
+    : id = wire[1]! as int,
+      font = (
+        weight: wire[2]! as int,
+        italic: wire[3] == 1,
+        families: wire[4]! as String,
+        language: wire[5]! as String,
+      ),
+      first = wire[6]! as int,
+      letters = (wire[7]! as List).cast<String>(),
+      sheet = switch (wire[8]) {
+        final Uint8List pixels => LetterSheet(
+          pixels,
+          wire[9]! as int,
+          wire[10]! as Float64List,
+        ),
+        _ => null,
+      };
+
+  static const kind = 'l';
+
+  final int id, first;
+  final LetterFont font;
+  final List<String> letters;
+  final LetterSheet? sheet;
+
+  @override
+  List<Object?> get wire => [
+    kind,
+    id,
+    font.weight,
+    font.italic ? 1 : 0,
+    font.families,
+    font.language,
+    first,
+    letters,
+    sheet?.pixels,
+    sheet?.width,
+    sheet?.cells,
+  ];
+
+  static List<Object?> reply(int id, List<PbfGlyph>? made) => [
+    id,
+    made == null ? null : _glyphsWire(made),
+  ];
+
+  static List<PbfGlyph>? answer(List<Object?> reply) => switch (reply[1]) {
+    final List<Object?> made => _glyphsOf(made),
+    _ => null,
+  };
+}
+
 /// Lets go of the page of the look [key].
 final class _Forget extends _Request {
   const _Forget(this.key);
@@ -295,7 +401,7 @@ final class _AddPbf extends _Request {
 
 List<Object?> _glyphsWire(List<PbfGlyph> glyphs) => [
   for (final g in glyphs)
-    [g.id, g.bitmap, g.width, g.height, g.left, g.top, g.advance],
+    [g.id, g.bitmap, g.width, g.height, g.left, g.top, g.advance, g.scale],
 ];
 
 List<PbfGlyph> _glyphsOf(List<Object?> wire) => [
@@ -307,7 +413,8 @@ List<PbfGlyph> _glyphsOf(List<Object?> wire) => [
       g[3]! as int,
       g[4]! as int,
       g[5]! as int,
-      g[6]! as int,
+      (g[6]! as num).toDouble(),
+      scale: g[7]! as int,
     ),
 ];
 
