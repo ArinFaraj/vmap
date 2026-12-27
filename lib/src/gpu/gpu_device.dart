@@ -61,7 +61,7 @@ class GpuDevice {
 
   /// What a vertex of map.vert and one of city.vert or building.vert hand
   /// on, in bytes, their place with it.
-  static const flatVertexBytes = 148, buildingVertexBytes = 80;
+  static const flatVertexBytes = 116, buildingVertexBytes = 80;
 
   final UniformArena host = UniformArena();
   final FrameBlocks blocks = FrameBlocks();

@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb, visibleForTesting;
 
 import 'gpu_shim/gpu.dart' as gpu;
 
@@ -88,7 +90,7 @@ class UniformArena {
 /// the frame that asks, about a millisecond for every 2 MB on a phone. A
 /// range given back waits until every frame submitted before it has
 /// finished on the GPU, which may still read it, before it is handed out
-/// again. Indices come from slabs of their own: WebGL never lets a buffer
+/// again. A slab that stays empty is let go. Indices come from slabs of their own: WebGL never lets a buffer
 /// that has held indices hold vertices.
 class GpuHeap {
   /// Where WebGL would wait on the GPU to write a range of a buffer frames
@@ -96,11 +98,22 @@ class GpuHeap {
   static const _slabBytes = gpu.geometryInOwnBuffers ? 0 : 4 << 20;
   static const align = 256;
 
-  /// The most it holds; past three quarters, tiles not drawn lately are
-  /// let go. A tile let go is built again when it shows, so this is room
-  /// for a whole tile cache of city tiles, and the cache's tile count is
-  /// what decides which tiles stay.
+  /// The most slabs are added for ahead of need.
   static const capBytes = 256 << 20;
+
+  /// Past the first of these many bytes, tiles out of view give their room
+  /// back until the second are used. One let go is built again when it
+  /// shows. On a desktop this is room for a whole cache of city tiles. A
+  /// phone shares its memory with the system: five screens of New York take
+  /// 160 MB, and the one on screen under 40. There a tile also gives its
+  /// room back after being out of view for the third in frames, half a
+  /// minute at 120 a second.
+  static ({int most, int kept, int? frames}) get idleLimits =>
+      !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS)
+      ? (most: 80 << 20, kept: 56 << 20, frames: 3600)
+      : (most: 192 << 20, kept: 128 << 20, frames: null);
 
   /// Free room kept ahead of what uploads ask for.
   static const _headroom = 4 << 20;
@@ -133,6 +146,69 @@ class GpuHeap {
     }
   }
 
+  Timer? _tidying;
+  static const _tidies = Duration(seconds: 2);
+
+  /// Lets go of the slabs that were empty since the last time, but for the
+  /// room [topUp] keeps ahead.
+  void _tidy() {
+    _tidying = null;
+    _release();
+    var spare = _total - used - _headroom;
+    for (final slabs in [_indexSlabs, _slabs]) {
+      slabs.removeWhere((slab) {
+        if (!slab.empty) return slab.rests = false;
+        if (!slab.rests) {
+          slab.rests = true;
+          return false;
+        }
+        if (spare < _slabBytes) return false;
+        spare -= _slabBytes;
+        return true;
+      });
+    }
+    if (_given.isNotEmpty ||
+        spare >= _slabBytes &&
+            (_slabs.any((s) => s.rests) || _indexSlabs.any((s) => s.rests))) {
+      _tidying = Timer(_tidies, _tidy);
+    }
+  }
+
+  /// Room in slabs that tiles keep from being let go.
+  int get _loose => _total - used - _headroom;
+
+  /// The tiles of [idle] whose going empties slabs that are half free, the
+  /// emptiest first, while more than [_mostLoose] lies free between tiles.
+  Set<TileGpu> scattered(Iterable<TileGpu> idle) {
+    var loose = _loose;
+    if (loose <= _mostLoose) return const {};
+    final of = <_Slab, List<TileGpu>>{};
+    final held = <_Slab, int>{};
+    for (final tile in idle) {
+      for (final range in tile.ranges) {
+        final slab = range._slab;
+        if (slab == null) continue;
+        of.putIfAbsent(slab, () => []).add(tile);
+        held[slab] = (held[slab] ?? 0) + range.size;
+      }
+    }
+    final empties = [
+      for (final slab in of.keys)
+        if (slab.free >= _slabBytes ~/ 2 &&
+            held[slab] == _slabBytes - slab.free)
+          slab,
+    ]..sort((a, b) => b.free - a.free);
+    final going = <TileGpu>{};
+    for (final slab in empties) {
+      if (loose <= _mostLoose) break;
+      loose -= slab.free;
+      going.addAll(of[slab]!);
+    }
+    return going;
+  }
+
+  static const _mostLoose = 16 << 20;
+
   /// [bytes] of room, from the slabs for [indices] or for vertices.
   GpuRange take(int bytes, {bool indices = false}) {
     _release();
@@ -148,7 +224,10 @@ class GpuHeap {
       return GpuRange._(_create(size, indices: indices), 0, size, null);
     }
     final slabs = indices ? _indexSlabs : _slabs;
+    // The fullest with room, so that the others empty and can go.
+    slabs.sort((a, b) => a.free - b.free);
     for (final slab in slabs) {
+      if (slab.free < size) continue;
       final at = slab.take(size);
       if (at >= 0) return GpuRange._(slab.buffer, at, size, slab);
     }
@@ -160,6 +239,7 @@ class GpuHeap {
   void give(GpuRange range) {
     used -= range.size;
     _given.add((range, submitted));
+    if (_slabBytes > 0) _tidying ??= Timer(_tidies, _tidy);
   }
 
   void _release() {
@@ -191,10 +271,8 @@ class GpuHeap {
   /// GPU has finished with every range given back.
   bool shrink() {
     _release();
-    bool empty(_Slab slab) =>
-        slab._free.length == 1 && slab._free.first == (0, _slabBytes);
-    _slabs.removeWhere(empty);
-    _indexSlabs.removeWhere(empty);
+    _slabs.removeWhere((slab) => slab.empty);
+    _indexSlabs.removeWhere((slab) => slab.empty);
     return _given.isEmpty;
   }
 
@@ -206,6 +284,8 @@ class GpuHeap {
   /// what they draw from: Impeller's command buffers hold their buffers,
   /// and WebGL keeps a deleted buffer until the draws sent from it finish.
   void clear() {
+    _tidying?.cancel();
+    _tidying = null;
     for (final (range, _) in _given) {
       if (range._slab == null) gpu.releaseGeometryBuffer(range.buffer);
     }
@@ -228,9 +308,17 @@ class GpuRange {
 
 /// One slab's free ranges, by offset, merged where they touch.
 class _Slab {
-  _Slab(this.buffer, int size) : _free = [(0, size)];
+  _Slab(this.buffer, this._size) : _free = [(0, _size)], free = _size;
 
   final gpu.DeviceBuffer buffer;
+  final int _size;
+
+  /// The bytes free, in one piece or more.
+  int free;
+  bool get empty => free == _size;
+
+  /// Whether it was empty when the heap last looked.
+  bool rests = false;
   final List<(int, int)> _free;
 
   /// The offset of [size] free bytes, taken, or -1.
@@ -243,12 +331,14 @@ class _Slab {
       } else {
         _free[i] = (at + size, room - size);
       }
+      free -= size;
       return at;
     }
     return -1;
   }
 
   void give(int at, int size) {
+    free += size;
     var i = 0;
     while (i < _free.length && _free[i].$1 < at) {
       i++;
@@ -400,6 +490,14 @@ class TileGpu implements RendererTileData {
   /// The buildings ready to be drawn.
   List<BuildingGpu> get buildings =>
       _standing?.done ?? false ? _held : const [];
+
+  /// The room it holds.
+  Iterable<GpuRange> get ranges => [
+    ?_flat.range,
+    ?_flat.indexRange,
+    ?_standing?.range,
+    ?_standing?.indexRange,
+  ];
 
   /// Where the flat layers' vertices start in [buffer].
   int get vertexOffset => _flat.range?.offset ?? 0;
