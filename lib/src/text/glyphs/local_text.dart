@@ -118,12 +118,15 @@ bool _unspaced(int c) =>
 
 /// [word] in the pieces that can be drawn each on its own: a word of a
 /// cursive script whole, any other in its clusters, one that ends in a sign
-/// that stacks the next letter under it together with that.
+/// that stacks the next letter under it together with that. A vowel written
+/// after its letter, as Burmese has, is a cluster of its own and stays with
+/// the letter.
 List<String> lettersOf(String word) {
   if (word.runes.any(_joins)) return [word];
   final out = <String>[];
   for (final cluster in word.characters) {
-    if (out.isNotEmpty && _stacks(out.last.runes.last)) {
+    if (out.isNotEmpty &&
+        (_stacks(out.last.runes.last) || cluster.startsWith(_mark))) {
       out.last += cluster;
     } else {
       out.add(cluster);
@@ -138,8 +141,13 @@ bool _joins(int c) => switch (joiningOf(c)) {
 };
 
 /// A virama, or a Khmer or Burmese sign that stacks the next consonant. The
-/// Tamil one only stands over its own. A joiner after one asks for it.
-bool _stacks(int c) => c == 0x200D || combiningClassOf(c) == 9 && c != 0x0BCD;
+/// Tamil one and the Burmese asat only stand over their own. A joiner after
+/// one asks for it.
+bool _stacks(int c) =>
+    c == 0x200D || combiningClassOf(c) == 9 && c != 0x0BCD && c != 0x103A;
+
+// ignore: valid_regexps
+final _mark = RegExp(r'\p{M}', unicode: true);
 
 // ignore: valid_regexps
 final _emoji = RegExp(r'\p{Emoji_Presentation}|\uFE0F', unicode: true);

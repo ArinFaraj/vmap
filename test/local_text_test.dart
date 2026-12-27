@@ -13,6 +13,7 @@ void main() {
     expect(lettersOf('ភ្នំពេញ'), ['ភ្នំ', 'ពេ', 'ញ']);
     expect(lettersOf('ශ්\u200Dරී'), ['ශ්\u200Dරී']);
     expect(lettersOf('சென்னை'), ['செ', 'ன்', 'னை']);
+    expect(lettersOf('တော်မြန်မာ'), ['တော်', 'မြ', 'န်', 'မာ']);
   });
 
   test('a word of joining letters stays whole', () {
