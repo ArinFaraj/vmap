@@ -83,7 +83,33 @@ showed above this was what vertices hand on, which the limit bounds.
   hand the map to the canvas.
 - All eight kinds of `tool/robust.sh` pass, without a fault. The GPU and unit
   tests pass, and MapLibre's suite in CI gives 1,536 of 1,778.
-- Not run: any of this on Vulkan or on a phone.
+- Not run on a phone.
+
+## On Vulkan with its layers on
+
+`flutter test --enable-impeller` draws on Vulkan, with a software driver built
+into the test shell, so the GPU tests and MapLibre's suite do as well (read,
+`tester_main.cc`). Nothing there says that a call is wrong. `tool/vulkan.sh` runs
+an app through Flutter's embedder library on a Vulkan device of its own, with
+the validation layers on. It is a job in CI.
+
+Measured, all 24 steps of the phone test and two kinds of the crash hunt. Three
+faults were vmap's. The first was in the build the phone had; the other two were
+not looked up there:
+
+- **Two things on one binding.** `light.frag`, the light and shadow on a tilted
+  city's ground, declared a light map it did not read. The shader compiler gives
+  such a sampler binding 0, which is the vertex shader's uniform block. Vulkan
+  leaves that undefined: a driver may read the wrong thing or crash. Whether it
+  did on the phone is not known.
+- **The glyph atlas** was read before anything was written to it, where icons
+  come before the first glyph.
+- **The warm up of the light's pipelines** read two textures never written.
+
+What is still reported is Flutter's, and listed with the reason in
+`tool/vulkan/known.tsv`. One to know of: Impeller writes to a texture without
+waiting for frames that still read it, so new glyphs go into an atlas in use.
+vmap writes only where no glyph in use lies.
 
 ## Left
 

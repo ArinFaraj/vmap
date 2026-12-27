@@ -31,6 +31,7 @@ code. `tool/check.sh` builds it too.
 | make the flutter_map adapter's package as pub.dev takes it | `tool/adapter_package.sh` |
 | run the unit and golden tests | `flutter test` |
 | run the tests that draw with Flutter GPU, on a Mac or Linux | `flutter test --enable-impeller --enable-flutter-gpu --tags gpu` |
+| run the map on Vulkan with its validation layers, on Linux | `tool/vulkan.sh` |
 | draw a map with the example app on a device or desktop | `flutter test integration_test -d <device>`, in `example/`, after the web worker is built |
 | build the web worker | `dart run tool/build_web_worker.dart` |
 | run the example app | `flutter run`, in `example/` |
