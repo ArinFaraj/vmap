@@ -986,6 +986,10 @@ class SdfTextGpu implements SdfText {
 
   final List<_Segment> _segments = [];
 
+  /// The draw calls the text last laid out takes.
+  @visibleForTesting
+  int get draws => _segments.length;
+
   /// Fills [_stream] and the blocks of labels in the order they are drawn,
   /// each layer's icons and then its text, as MapLibre draws a symbol
   /// layer, and [_segments] with the stretches that share a block.
