@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        vmap: [c02ea47, f85850b]
+        vmap: [c02ea47]
         try: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
@@ -33,6 +33,8 @@ jobs:
           ABI=android-x64 LONG=1 phone_test/build.sh "$RUNNER_TEMP/x64"
       - name: Let the emulator use the processor
         run: |
+          sudo apt-get update >/dev/null; sudo apt-get install -y gdb imagemagick >/dev/null
+          gdb --version | head -1
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -51,7 +53,7 @@ jobs:
           script: |
             mkdir -p $RUNNER_TEMP/pictures
             (while sleep 5; do echo "$(date +%T) $(ps -C qemu-system-x86_64-headless,qemu-system-x86_64 -o pid=,stat=,rss=,nlwp= | tr '\n' ' ')"; done > $RUNNER_TEMP/emulator.txt 2>&1 &)
-            TO=2 phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
+            TO=2 CRASH=1 phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
       - name: What is left of the emulator
         if: always()
         run: |
@@ -66,14 +68,12 @@ jobs:
           ls -la /mnt/cores
           for c in /mnt/cores/core.*; do
             [ -s "$c" ] || continue
-            command -v gdb >/dev/null || sudo apt-get install -y gdb >/dev/null 2>&1
             exe=$(find $ANDROID_HOME/emulator -name 'qemu-system-x86_64-headless' | head -1)
-            echo "CORE $c"; timeout 300 gdb -batch -ex bt -ex 'info registers rip' -ex 'thread apply all bt 6' "$exe" "$c" 2>&1 | grep -vE "^\[New LWP|warning" | cut -c1-220 | head -200
+            echo "CORE $c"; timeout 400 gdb -batch -ex 'bt 40' -ex 'info registers' -ex 'x/12i $pc-24' -ex 'p $_siginfo._sifields._sigfault' -ex 'info sharedlibrary' -ex 'thread apply all bt 8' "$exe" "$c" 2>&1 | grep -vE "^\[New LWP|warning" | cut -c1-220 | head -420
           done
       - name: The pictures, small, in the log
         if: always()
         run: |
-          sudo apt-get install -y imagemagick >/dev/null
           cd "$RUNNER_TEMP/pictures" && ls -la
           montage *.png -tile 7x -geometry 270x600+3+3 -quality 60 /tmp/all.jpg
           echo PICTURES-BEGIN; base64 -w 4000 /tmp/all.jpg; echo PICTURES-END

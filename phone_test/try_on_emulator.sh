@@ -6,7 +6,8 @@
 #     phone_test/try_on_emulator.sh app.apk [pictures-folder]
 #
 # FROM=21 starts at step 21 and TO=9 ends after step 9, for when only some steps
-# are to be tried.
+# are to be tried. CRASH=1 then ends the app with a signal, to see what it tells
+# of that.
 #
 # Needs an emulator that lets adb be root, such as one of a google_apis image.
 set -uo pipefail
@@ -162,6 +163,17 @@ if [ "${TO:-$count}" -lt $count ]; then
   echo
   [ -n "$(adb shell pidof $app)" ] || give_up "The app is gone"
   echo "Came through step $TO"
+  if [ -n "${CRASH:-}" ]; then
+    adb shell 'kill -SEGV $(pidof dev.vmap.phone_test)'
+    sleep 12
+    open
+    sleep 6
+    tap "Go on" || give_up "No way to go on after the crash"
+    sleep 6
+    picture crashed
+    echo "What the app tells of a crash:"
+    adb shell cat $file | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["faults"], indent=1))'
+  fi
   exit 0
 fi
 sleep 15
@@ -175,6 +187,6 @@ echo "Finished: $finished, still running: ${running:-no}"
 faults=$(adb shell cat $file | python3 -c '
 import json, re, sys
 print("\n".join(f for f in json.load(sys.stdin)["faults"]
-                if re.search(r"VmapError\((?!tiles)|^(Flutter|Dart|Offline):", f)))')
+                if re.search(r"VmapError\((?!tiles)|(Flutter|Dart|Offline):", f)))')
 [ -z "$faults" ] || give_up "Faults: $faults"
 open

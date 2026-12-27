@@ -20,11 +20,22 @@ Future<void> main() async {
   final record = Record.open(phone.folder);
   final report = FlutterError.onError;
   FlutterError.onError = (details) {
-    record.fault('Flutter: ${details.exceptionAsString()}');
+    record.fault(
+      'Flutter: ${details.exceptionAsString()}',
+      at: CheckPage.when(),
+      where: [
+        if (details.context case final doing?) doing.toDescription(),
+        ...Record.placesOf(details.stack),
+      ],
+    );
     report?.call(details);
   };
   PlatformDispatcher.instance.onError = (error, stack) {
-    record.fault('Dart: $error');
+    record.fault(
+      'Dart: $error',
+      at: CheckPage.when(),
+      where: Record.placesOf(stack),
+    );
     return false;
   };
   runApp(PhoneTest(phone: phone, record: record, ended: ended));
@@ -34,13 +45,13 @@ class PhoneTest extends StatefulWidget {
   const PhoneTest({
     required this.phone,
     required this.record,
-    this.ended,
+    this.ended = const [],
     super.key,
   });
 
   final Phone phone;
   final Record record;
-  final String? ended;
+  final List<List<String>> ended;
 
   @override
   State<PhoneTest> createState() => _PhoneTestState();
@@ -82,6 +93,8 @@ class _PhoneTestState extends State<PhoneTest> {
             '${view.display.refreshRate.round()} Hz',
         'At the start: $_heat',
         if (_appStart case final ms?) 'App open after $ms ms',
+        for (final end in widget.ended.where((e) => e.length > 1).take(3))
+          'Before this run it ended: ${end.join('\n   ')}',
       ])
       ..save();
     setState(() => _running = true);
@@ -89,9 +102,8 @@ class _PhoneTestState extends State<PhoneTest> {
 
   void _resume() {
     if (_record.step < steps.length) {
-      _record.fault(
-        'App ended in step ${_record.step + 1}: ${widget.ended ?? 'unknown'}',
-      );
+      final last = widget.ended.firstOrNull ?? const ['unknown'];
+      _record.fault('App ended: ${last.first}', where: last.skip(1).toList());
     }
     setState(() => _running = true);
   }

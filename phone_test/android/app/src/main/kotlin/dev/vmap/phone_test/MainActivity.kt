@@ -1,6 +1,7 @@
 package dev.vmap.phone_test
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
@@ -14,6 +15,9 @@ import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,6 +48,7 @@ class MainActivity : FlutterActivity() {
                     }.start()
                     "heat" -> result.success(heat())
                     "ended" -> result.success(ended())
+                    "log" -> result.success(log(Process.myPid(), call.arguments as Int))
                     "share" -> {
                         val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                             .putExtra(Intent.EXTRA_TEXT, call.arguments as String)
@@ -99,20 +104,41 @@ class MainActivity : FlutterActivity() {
         )
     }
 
-    private fun ended(): String? {
-        if (Build.VERSION.SDK_INT < 30) return null
-        val last = (getSystemService(ACTIVITY_SERVICE) as ActivityManager)
-            .getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull() ?: return null
-        val reason = when (last.reason) {
-            1 -> "it ended itself"
-            2 -> "signal ${last.status}"
-            3 -> "low memory"
-            4 -> "crash"
-            5 -> "native crash"
-            6 -> "not responding"
-            10, 11 -> "closed by the user"
-            else -> "reason ${last.reason}"
-        }
-        return listOfNotNull(reason, last.description).joinToString(", ")
+    /// The last lines process [pid] of this app logged as a warning or worse.
+    private fun log(pid: Int, lines: Int): List<String> = runCatching {
+        ProcessBuilder("logcat", "-d", "-v", "tag", "--pid=$pid", "*:W").redirectErrorStream(true).start()
+            .inputStream.bufferedReader().readLines()
+            .filterNot { it.startsWith("---") || it.isBlank() }.takeLast(lines).map { it.take(240) }
+    }.getOrDefault(emptyList())
+
+    private fun ended(): List<List<String>> {
+        if (Build.VERSION.SDK_INT < 30) return emptyList()
+        val clock = SimpleDateFormat("d MMM HH:mm:ss", Locale.US)
+        return (getSystemService(ACTIVITY_SERVICE) as ActivityManager)
+            .getHistoricalProcessExitReasons(packageName, 0, 12).map { end ->
+                val reason = when (end.reason) {
+                    1 -> "it ended itself"
+                    2 -> "signal ${end.status}"
+                    3 -> "low memory"
+                    4 -> "crash"
+                    5 -> "native crash"
+                    6 -> "not responding"
+                    10, 11 -> "closed by the user"
+                    else -> "reason ${end.reason}"
+                }
+                val head = listOfNotNull(
+                    "$reason at ${clock.format(Date(end.timestamp))}",
+                    end.description,
+                    "${end.pss / 1024} MB",
+                ).joinToString(", ")
+                listOf(head) + if (end.reason in 3..6) traceOf(end) + log(end.pid, 15) else emptyList()
+            }
     }
+
+    private fun traceOf(end: ApplicationExitInfo): List<String> = runCatching {
+        val trace = end.traceInputStream?.use { it.readBytes() } ?: return emptyList()
+        if (end.reason == 5) Tombstone.read(trace)
+        else trace.decodeToString().lines().dropWhile { !it.startsWith("\"main\"") }.take(16)
+            .map { it.trim().take(200) }
+    }.getOrElse { listOf("The trace can't be read: $it") }
 }

@@ -22,26 +22,66 @@ void main() {
       ..step = 2
       ..facts.add('A phone')
       ..answers[0] = Answer('One', verdict: 'fine', measured: '3 frames')
-      ..answers[1] = Answer('Two', verdict: 'WRONG', note: 'it blinks')
-      ..fault('Dart: broken\nat a line')
-      ..fault('Dart: broken\nat another');
+      ..answers[1] = Answer(
+        'Two',
+        verdict: 'WRONG',
+        note: 'it blinks',
+        canvas: 'from 1.0 s in to the end',
+      )
+      ..fault('Dart: broken\nat a line', at: '1.5 s in', where: ['main'])
+      ..fault('Dart: broken\nat another', at: '3.0 s in')
+      ..step = 3
+      ..fault('Dart: broken');
+    Record.open(folder.path).save();
     final again = Record.open(folder.path);
-    expect(again.step, 2);
+    expect(again.step, 3);
     expect(again.started, isTrue);
     expect(
       again.text(),
       'vmap phone test: 1 fine, 1 wrong, 0 skipped\n'
       'A phone\n'
+      'THE GPU RENDERER GAVE UP in 1 steps, marked CANVAS: what was seen there '
+      'says nothing of the GPU renderer.\n'
       'Frames: median/p99/slowest in ms. Late: longer than the screen waits. '
       'Empty patches and GPU behind: in how many frames.\n'
       '\n'
       '1 One: fine\n'
       '   3 frames\n'
-      '2 Two: WRONG - it blinks\n'
+      '2 Two: WRONG [CANVAS, not the GPU: from 1.0 s in to the end] - it '
+      'blinks\n'
       '\n'
       'Faults told:\n'
-      '2 x Dart: broken',
+      '2 x Step 3: Dart: broken\n'
+      '   1.5 s in to 3.0 s in\n'
+      '   main\n'
+      '1 x Step 4: Dart: broken',
     );
+  });
+
+  test('a fault in every frame keeps its count and the first place', () {
+    final folder = Directory.systemTemp.createTempSync('phone_test');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final record = Record.open(folder.path);
+    for (var i = 0; i < 631; i++) {
+      record.fault('Flutter: -1', at: '$i', where: ['place $i']);
+    }
+    record.save();
+    final fault = Record.open(folder.path).faults.values.single;
+    expect((fault.count, fault.first, fault.last), (631, '0', '630'));
+    expect(fault.where, ['place 0']);
+  });
+
+  test('a stack keeps its top and the first lines of the map', () {
+    final stack = StackTrace.fromString(
+      [
+        for (var i = 0; i < 9; i++) '#$i      a (package:flutter/a.dart:$i)',
+        '#9      paint (package:vmap/src/engine.dart:9)',
+      ].join('\n'),
+    );
+    expect(Record.placesOf(stack), [
+      for (var i = 0; i < 4; i++) '#$i a (package:flutter/a.dart:$i)',
+      '#9 paint (package:vmap/src/engine.dart:9)',
+    ]);
   });
 
   test('a damaged file starts afresh', () {

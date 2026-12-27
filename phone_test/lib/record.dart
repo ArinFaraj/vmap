@@ -1,11 +1,47 @@
 import 'dart:convert';
 import 'dart:io';
 
+/// A fault the map, Flutter or Dart told of: how often, when it came first and
+/// last, and where in the code the first came from.
+class Fault {
+  Fault(this.first, {this.where = const []}) : last = first;
+
+  int count = 1;
+  final String first;
+  String last;
+  final List<String> where;
+
+  Map<String, Object?> toJson() => {
+    'count': count,
+    'first': first,
+    'last': last,
+    'where': where,
+  };
+
+  static Fault of(Map<String, Object?> json) =>
+      Fault(
+          json['first']! as String,
+          where: (json['where']! as List).cast<String>(),
+        )
+        ..count = json['count']! as int
+        ..last = json['last']! as String;
+}
+
 /// What the tester said of a step and what was measured in it.
 class Answer {
-  Answer(this.title, {this.verdict = '', this.note = '', this.measured = ''});
+  Answer(
+    this.title, {
+    this.verdict = '',
+    this.note = '',
+    this.measured = '',
+    this.canvas = '',
+  });
 
   final String title;
+
+  /// When the canvas renderer drew the step or a part of it, or empty when
+  /// the GPU drew all of it.
+  final String canvas;
   final String verdict, note, measured;
 
   Map<String, Object?> toJson() => {
@@ -13,6 +49,7 @@ class Answer {
     'verdict': verdict,
     'note': note,
     'measured': measured,
+    'canvas': canvas,
   };
 
   static Answer of(Map<String, Object?> json) => Answer(
@@ -20,6 +57,7 @@ class Answer {
     verdict: json['verdict']! as String,
     note: json['note']! as String,
     measured: json['measured']! as String,
+    canvas: json['canvas'] as String? ?? '',
   );
 }
 
@@ -32,8 +70,8 @@ class Record {
   final Map<int, Answer> answers = {};
   final List<String> facts = [];
 
-  /// Faults the map, Flutter or Dart told of, each once, with its count.
-  final Map<String, int> faults = {};
+  /// Faults, each once for a step, by that step and what was said.
+  final Map<String, Fault> faults = {};
   int step = 0;
   bool started = false, finished = false;
 
@@ -47,7 +85,10 @@ class Record {
         ),
       );
       record.facts.addAll((json['facts'] as List).cast());
-      record.faults.addAll((json['faults'] as Map).cast());
+      (json['faults'] as Map).forEach(
+        (what, f) =>
+            record.faults[what as String] = Fault.of((f as Map).cast()),
+      );
       record
         ..step = json['step'] as int
         ..started = json['started'] as bool
@@ -65,7 +106,10 @@ class Record {
           '$key': value.toJson(),
       },
       'facts': facts,
-      'faults': faults,
+      'faults': {
+        for (final MapEntry(:key, :value) in faults.entries)
+          key: value.toJson(),
+      },
       'step': step,
       'started': started,
       'finished': finished,
@@ -81,13 +125,42 @@ class Record {
     save();
   }
 
-  void fault(String what) {
+  /// Notes a fault of the step the run is at. [at] says when it came and
+  /// [where] holds what is known of the place. One that comes in every frame
+  /// is written down now and then only, as writing takes time itself. Returns
+  /// the fault when it is new, for more to be added of its place.
+  Fault? fault(String what, {String at = '', List<String> where = const []}) {
     final line = what.split('\n').first;
     final short = line.length > 200 ? '${line.substring(0, 200)}...' : line;
-    if (faults.length < 30 || faults.containsKey(short)) {
-      faults[short] = (faults[short] ?? 0) + 1;
-      save();
+    final key = 'Step ${step + 1}: $short';
+    final known = faults[key];
+    if (known != null) {
+      known
+        ..count += 1
+        ..last = at;
+      if (known.count % 50 == 0) save();
+      return null;
     }
+    if (faults.length >= 40) return null;
+    final fault = faults[key] = Fault(at, where: [...where]);
+    save();
+    return fault;
+  }
+
+  /// The lines of [stack] that say most: the first ones, and the first of the
+  /// map's own code when they are further down.
+  static List<String> placesOf(StackTrace? stack) {
+    if (stack == null) return const [];
+    final lines = [
+      for (final line in '$stack'.trim().split('\n'))
+        if (line.trim() case final l
+            when l.isNotEmpty && l != '<asynchronous suspension>')
+          l.replaceAll(RegExp(r'\s+'), ' '),
+    ];
+    final own = lines
+        .skip(4)
+        .where((l) => l.contains('package:vmap') || l.contains('phone_test'));
+    return [...lines.take(4), ...own.take(6)];
   }
 
   String text() {
@@ -100,17 +173,28 @@ class Record {
       'vmap phone test: ${count('fine')} fine, ${count('WRONG')} wrong, '
           '${count('skipped')} skipped',
       ...facts,
+      if (all.any((a) => a.$2.canvas.isNotEmpty))
+        'THE GPU RENDERER GAVE UP in ${all.where((a) => a.$2.canvas.isNotEmpty).length} '
+            'steps, marked CANVAS: what was seen there says nothing of the GPU '
+            'renderer.',
       'Frames: median/p99/slowest in ms. Late: longer than the screen waits. '
           'Empty patches and GPU behind: in how many frames.',
       '',
       for (final (i, a) in all) ...[
-        '$i ${a.title}: ${a.verdict}${a.note.isEmpty ? '' : ' - ${a.note}'}',
+        '$i ${a.title}: ${a.verdict}'
+            '${a.canvas.isEmpty ? '' : ' [CANVAS, not the GPU: ${a.canvas}]'}'
+            '${a.note.isEmpty ? '' : ' - ${a.note}'}',
         if (a.measured.isNotEmpty) '   ${a.measured}',
       ],
       if (faults.isNotEmpty) ...[
         '',
         'Faults told:',
-        for (final MapEntry(:key, :value) in faults.entries) '$value x $key',
+        for (final MapEntry(:key, value: f) in faults.entries) ...[
+          '${f.count} x $key',
+          if (f.first.isNotEmpty)
+            '   ${f.first == f.last ? f.first : '${f.first} to ${f.last}'}',
+          for (final line in f.where) '   $line',
+        ],
       ],
     ].join('\n');
   }
