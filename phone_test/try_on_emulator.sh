@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Goes through the whole check on a running Android emulator, answering "fine"
+# to every step, and prints the result the app wrote. Shows that the app runs,
+# not that the map is right.
+#
+#     phone_test/try_on_emulator.sh app.apk [pictures-folder]
+#
+# Needs an emulator that lets adb be root, such as one of a google_apis image.
+set -uo pipefail
+
+apk="$1" out="${2:-/tmp/vmap_phone_test/pictures}"
+app=dev.vmap.phone_test
+file=/data/data/$app/files/run.json
+mkdir -p "$out"
+
+adb root >/dev/null && adb wait-for-device
+adb uninstall $app >/dev/null 2>&1
+adb install "$apk" || exit 1
+
+picture() { adb exec-out screencap -p >"$out/$1.png"; }
+value() { adb shell cat $file | python3 -c "import json,sys; print(json.load(sys.stdin)$1)" 2>/dev/null; }
+
+tap() {
+  local at
+  for _ in 1 2 3 4 5; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    at=$(adb shell cat /sdcard/ui.xml | WANTED="$1" python3 -c '
+import os, re, sys
+for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
+    name = re.search(r"(?:text|content-desc)=\"(" + os.environ["WANTED"] + r")[^\"]*\"", node)
+    box = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", node)
+    if name and box and "enabled=\"true\"" in node:
+        a, b, c, d = map(int, box.groups())
+        print((a + c) // 2, (b + d) // 2)
+        break')
+    if [ -n "$at" ]; then
+      adb shell input tap $at
+      return 0
+    fi
+    sleep 2
+  done
+  echo "No button $1"
+  return 1
+}
+
+open() { adb shell am start -W -n $app/.MainActivity | grep -E "Status|TotalTime"; }
+
+open
+sleep 5
+picture start
+tap Start || exit 1
+sleep 12
+count=22
+for step in $(seq 1 $count); do
+  now=$(value '["step"]')
+  [ "$now" = $((step - 1)) ] || { echo "Step $step expected, the app is at $now"; exit 1; }
+  case $step in
+    2) for x in 900 200; do adb shell input swipe 540 1400 $x 900 80; sleep 2; done ;;
+    3)
+      adb shell am force-stop $app
+      open
+      sleep 4
+      picture resumed
+      tap "Go on" || exit 1
+      sleep 6
+      ;;
+    20)
+      tap "Keep the map" || exit 1
+      sleep 25
+      adb shell cmd connectivity airplane-mode enable
+      sleep 10
+      ;;
+    21)
+      adb shell cmd connectivity airplane-mode disable
+      sleep 8
+      adb shell input keyevent HOME
+      sleep 8
+      open
+      sleep 3
+      ;;
+    22) sleep 65 ;;
+  esac
+  sleep 5
+  picture "$(printf %02d "$step")"
+  tap Fine || exit 1
+  sleep 4
+done
+picture result
+adb shell cat $file
+echo
+adb logcat -d | grep -iE "rendering backend|F DEBUG|FATAL|flutter *:" | head -40
+[ "$(value '["finished"]')" = True ] && [ -n "$(adb shell pidof $app)" ]

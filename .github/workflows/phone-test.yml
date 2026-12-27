@@ -1,0 +1,49 @@
+name: Phone test
+
+on:
+  push:
+    branches: [overhaul/5-phone-test]
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build for the emulator and for phones
+        run: |
+          ABI=android-x64 LONG=1 phone_test/build.sh "$RUNNER_TEMP/x64"
+          phone_test/build.sh "$RUNNER_TEMP/arm64"
+      - name: Let the emulator use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: false
+          script: |
+            phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
+            adb uninstall dev.vmap.phone_test
+            adb install $RUNNER_TEMP/arm64/*.apk && adb shell am start -W -n dev.vmap.phone_test/.MainActivity && sleep 20 && adb exec-out screencap -p > $RUNNER_TEMP/pictures/arm64.png
+      - name: The pictures, small, in the log
+        if: always()
+        run: |
+          sudo apt-get install -y imagemagick >/dev/null
+          cd "$RUNNER_TEMP/pictures" && ls -la
+          montage *.png -tile 7x -geometry 270x600+3+3 -quality 60 /tmp/all.jpg
+          echo PICTURES-BEGIN; base64 -w 4000 /tmp/all.jpg; echo PICTURES-END
