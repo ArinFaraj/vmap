@@ -77,11 +77,11 @@ content to the map.
   Flutter GPU in the map's render pass, between style layers, with the camera's
   matrices and the depth buffer, as MapLibre's custom layers do in WebGL.
 - **3D models on the map.** Done, not on pub.dev yet: `vmap_scene` stands glTF
-  models at places, lit and depth tested with the buildings. Next: animations,
-  normal maps, taps.
+  models at places, lit and depth tested with the buildings, and plays their
+  animations. Next: taps, blending animations.
 - **Moving things.** Done: `package:vmap/moving.dart` draws a route with its
   progress and thousands of things that glide between their positions, and the
-  camera follows a place with `controller.follow`. Next: animated models.
+  camera follows a place with `controller.follow`.
 - **Custom shaders** for a style layer or a whole tile, and styling hooks the
   MapLibre spec does not have.
 

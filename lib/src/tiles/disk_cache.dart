@@ -47,16 +47,22 @@ class DiskCache {
     _since += bytes;
     final known = _bytes;
     if (known != null && known + _since <= maxBytes * _full) return;
-    _trimming ??= _trim().whenComplete(() => _trimming = null);
+    _trimming ??= _trim().then((counted) {
+      _trimming = null;
+      if (counted && _since > 0) grew(0);
+    });
   }
 
-  Future<void> _trim() async {
+  Future<bool> _trim() async {
     final counted = _since;
     final directory = this.directory, limit = maxBytes;
     try {
       _bytes = await runAside(() => _count(directory, limit));
       _since -= counted;
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   static int _count(String directory, int limit) {

@@ -338,7 +338,7 @@ their positions. See
 [Routes and moving things](doc/guides/moving.md).
 
 [vmap_scene](vmap_scene), in this repository and not on pub.dev yet, puts glTF
-models on the map.
+models on the map and plays their animations.
 
 ## Rendering options
 
