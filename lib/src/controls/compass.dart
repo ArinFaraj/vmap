@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../access/focus_ring.dart';
+import '../access/words.dart';
 import '../widget/vmap_controller.dart';
 import 'control_look.dart';
 
@@ -25,7 +27,7 @@ class VmapCompass extends StatefulWidget {
     this.look,
     this.alwaysShown = false,
     this.onTap,
-    this.semanticLabel = 'Turn the map north',
+    this.semanticLabel,
     super.key,
   });
 
@@ -43,8 +45,8 @@ class VmapCompass extends StatefulWidget {
   /// What a tap does in place of turning the map north.
   final VoidCallback? onTap;
 
-  /// What screen readers call it.
-  final String semanticLabel;
+  /// What screen readers call it, in place of what [VmapWords] has.
+  final String? semanticLabel;
 
   @override
   State<VmapCompass> createState() => _VmapCompassState();
@@ -106,31 +108,18 @@ class _VmapCompassState extends State<VmapCompass> {
       child: AnimatedOpacity(
         opacity: _shown ? 1 : 0,
         duration: const Duration(milliseconds: 200),
-        child: Semantics(
-          button: true,
-          label: widget.semanticLabel,
+        child: MapButton(
+          label: widget.semanticLabel ?? VmapWords.of(context).turnNorth,
+          enabled: _shown,
+          round: true,
           onTap: _tap,
-          child: FocusableActionDetector(
-            enabled: _shown,
-            mouseCursor: SystemMouseCursors.click,
-            actions: {
-              ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) => _tap(),
-              ),
-            },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              excludeFromSemantics: true,
-              onTap: _tap,
-              child: ControlLookBuilder(
-                controller: widget.controller,
-                look: widget.look,
-                builder: (context, look, _) => RepaintBoundary(
-                  child: CustomPaint(
-                    size: Size.square(widget.size),
-                    painter: _CompassPainter(widget.controller, look),
-                  ),
-                ),
+          child: ControlLookBuilder(
+            controller: widget.controller,
+            look: widget.look,
+            builder: (context, look, _) => RepaintBoundary(
+              child: CustomPaint(
+                size: Size.square(widget.size),
+                painter: _CompassPainter(widget.controller, look),
               ),
             ),
           ),
@@ -185,7 +174,7 @@ class _CompassPainter extends CustomPainter {
       ..close();
     canvas
       ..drawPath(half(1), paint..color = look.north)
-      ..drawPath(half(-0.86), paint..color = look.ink.withValues(alpha: 0.45))
+      ..drawPath(half(-0.86), paint..color = look.ink.withValues(alpha: 0.28))
       ..drawCircle(Offset.zero, r * 0.08, paint..color = look.surface);
   }
 

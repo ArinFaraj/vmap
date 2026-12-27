@@ -338,24 +338,27 @@ void main() {
           onError: errors.add,
         ),
       );
-      const middle = Offset(400, 300);
+      // Within the dot, and on the ring an old place is drawn as.
+      const middle = Offset(400, 300), edge = Offset(405, 300);
       final VmapControlLook(:location, :stale) = VmapControlLook.light;
       positions.add(const VmapPosition(_here));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      expect(await _pixel(tester, middle), location);
+      expect(await _pixel(tester, edge), location);
       await tester.pump(const Duration(seconds: 5));
       await tester.pump();
-      expect(await _pixel(tester, middle), stale);
+      expect(await _pixel(tester, edge), stale);
+      expect(await _pixel(tester, middle), const Color(0xFFFFFFFF));
       positions.add(const VmapPosition(_here));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      expect(await _pixel(tester, middle), location);
+      expect(await _pixel(tester, edge), location);
       positions.addError('denied');
       await tester.pump();
       await tester.pump();
       expect(errors, ['denied']);
-      expect(await _pixel(tester, middle), stale);
+      expect(await _pixel(tester, edge), stale);
+      expect(await _pixel(tester, middle), const Color(0xFFFFFFFF));
     });
 
     testWidgets('takes the map along until it is dragged away', (tester) async {

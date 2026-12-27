@@ -34,6 +34,7 @@ sealed class _Drawn extends VmapData {
     required this.states,
     required this.below,
     required super.images,
+    super.nameOf,
   }) : super.json();
 
   /// The name of its source.
@@ -108,6 +109,12 @@ sealed class _Drawn extends VmapData {
   /// Whether a feature of its own takes a tap.
   bool get _ownTaps;
 
+  @override
+  bool get _taps => _ownTaps;
+
+  @override
+  VmapClusters? get _gathers => clusters;
+
   void _tapped(VmapFeature feature, LatLng point);
 
   bool get _takesTaps =>
@@ -143,6 +150,7 @@ final class _GeoJson extends _Drawn {
     required this.idProperty,
     required this.attribution,
     required this.onFeature,
+    required super.nameOf,
   }) {
     if (_document case final Map<Object?, Object?> map
         when !_types.contains(map['type'])) {
@@ -187,6 +195,7 @@ final class _Items<T> extends _Drawn {
     required this.idOf,
     required this.properties,
     required this.onItem,
+    required this.itemName,
     required super.drawn,
     required super.clusters,
     required super.states,
@@ -207,6 +216,7 @@ final class _Items<T> extends _Drawn {
   final Object? Function(T item)? idOf;
   final Map<String, Object?> Function(T item)? properties;
   final void Function(T item, LatLng point)? onItem;
+  final String? Function(T item)? itemName;
 
   final _Packed _packed = _Packed();
 
@@ -249,16 +259,30 @@ final class _Items<T> extends _Drawn {
     for (final (i, item) in items.indexed) featureStateKey(idOf!(item) ?? i): i,
   };
 
-  @override
-  void _tapped(VmapFeature feature, LatLng point) {
+  int? _at(VmapFeature feature) {
     final at = idOf == null
         ? switch (feature.id) {
             final num id => id.toInt(),
             _ => null,
           }
         : _byId[featureStateKey(feature.id)];
-    if (at != null && at < items.length) onItem?.call(items[at], point);
+    return at != null && at < items.length ? at : null;
   }
+
+  @override
+  void _tapped(VmapFeature feature, LatLng point) {
+    if (_at(feature) case final at?) onItem?.call(items[at], point);
+  }
+
+  @override
+  String? Function(VmapFeature feature)? get nameOf =>
+      itemName == null ? null : _named;
+
+  @override
+  String? _named(VmapFeature feature) => switch (_at(feature)) {
+    final at? => itemName?.call(items[at]),
+    null => null,
+  };
 
   bool _sameItems(_Items<Object?> other) =>
       identical(other._readFrom, _readFrom) &&

@@ -57,6 +57,7 @@ class VmapData {
     this.terrain,
     this.images = const {},
     this.onTap,
+    this.nameOf,
   });
 
   /// The features of [data], a GeoJSON document already decoded or the
@@ -71,6 +72,7 @@ class VmapData {
     VmapClusters? clusters,
     Map<Object, Set<String>> states = const {},
     void Function(VmapFeature feature, LatLng point)? onTap,
+    String? Function(VmapFeature feature)? nameOf,
     String? idProperty,
     String? attribution,
     String? below,
@@ -82,6 +84,7 @@ class VmapData {
     clusters: clusters,
     states: states,
     onFeature: onTap,
+    nameOf: nameOf,
     idProperty: idProperty,
     attribution: attribution,
     below: below,
@@ -94,6 +97,7 @@ class VmapData {
     List<LatLng> places, {
     List<VmapDataLayer> layers = _asLines,
     void Function(LatLng point)? onTap,
+    String? name,
     String? below,
     Map<String, VmapImage> images = const {},
   }) => _Items<List<LatLng>>(
@@ -105,6 +109,7 @@ class VmapData {
     idOf: null,
     properties: null,
     onItem: onTap == null ? null : (_, point) => onTap(point),
+    itemName: name == null ? null : (_) => name,
     drawn: layers,
     clusters: null,
     states: const {},
@@ -122,6 +127,11 @@ class VmapData {
   /// [states] are the ids of items with the names of the states they are in,
   /// which [VmapValue.when] reads. With [clusters], points close together
   /// are one until the map zooms in.
+  ///
+  /// [nameOf] is what an item is called by screen readers, which find each
+  /// item in view by it, as the Tab key does, and can tap it there. Without
+  /// it items that take a tap go by their `name` in [properties], and those
+  /// with none are only found by pointing at the map.
   static VmapData points<T>(
     String id,
     List<T> items, {
@@ -132,6 +142,7 @@ class VmapData {
     VmapClusters? clusters,
     Map<Object, Set<String>> states = const {},
     void Function(T item, LatLng point)? onTap,
+    String? Function(T item)? nameOf,
     String? below,
     Map<String, VmapImage> images = const {},
   }) => _Items<T>(
@@ -142,6 +153,7 @@ class VmapData {
     idOf: idOf,
     properties: properties,
     onItem: onTap,
+    itemName: nameOf,
     drawn: layers,
     clusters: clusters,
     states: states,
@@ -160,6 +172,7 @@ class VmapData {
     List<VmapDataLayer> layers = _asLines,
     Map<Object, Set<String>> states = const {},
     void Function(T item, LatLng point)? onTap,
+    String? Function(T item)? nameOf,
     String? below,
     Map<String, VmapImage> images = const {},
   }) => _Items<T>(
@@ -170,6 +183,7 @@ class VmapData {
     idOf: idOf,
     properties: properties,
     onItem: onTap,
+    itemName: nameOf,
     drawn: layers,
     clusters: null,
     states: states,
@@ -190,6 +204,7 @@ class VmapData {
     List<VmapDataLayer> layers = _asAreas,
     Map<Object, Set<String>> states = const {},
     void Function(T item, LatLng point)? onTap,
+    String? Function(T item)? nameOf,
     String? below,
     Map<String, VmapImage> images = const {},
   }) => _Items<T>(
@@ -207,6 +222,7 @@ class VmapData {
     idOf: idOf,
     properties: properties,
     onItem: onTap,
+    itemName: nameOf,
     drawn: layers,
     clusters: null,
     states: states,
@@ -255,8 +271,18 @@ class VmapData {
 
   /// Called with the topmost feature of [layers] under a tap, and the place
   /// tapped. The map's own `onTap` and `onFeatureTap` do not hear of a tap
-  /// that data takes. Two pieces of data that differ only in this are equal.
+  /// that data takes. Two pieces of data that differ only in this and in
+  /// [nameOf] are equal.
   final void Function(VmapFeature feature, LatLng point)? onTap;
+
+  /// What a feature is called by screen readers and found by with the Tab key.
+  /// Without it, and where it gives null, a feature that takes a tap goes by
+  /// its `name` property.
+  final String? Function(VmapFeature feature)? nameOf;
+
+  bool get _taps => onTap != null;
+  VmapClusters? get _gathers => null;
+  String? _named(VmapFeature feature) => nameOf?.call(feature);
 
   Map<Object, Set<String>> get _states => const {};
   List<(String?, String)> get _problems => const [];
@@ -310,6 +336,31 @@ extension VmapDataDrawing on VmapData {
 
   /// What was asked of it that it cannot do, each with the layer it is of.
   List<(String?, String)> get problems => _problems;
+
+  /// Whether its features are to be found without pointing at them.
+  bool get isFound => _taps || nameOf != null;
+
+  /// What to call [feature], or null when nothing says. A cluster is
+  /// [cluster] and the [number] of its points.
+  String? called(
+    VmapFeature feature, {
+    required String cluster,
+    required String comma,
+    required String Function(String) number,
+  }) {
+    if (feature.properties['cluster'] == true && _gathers != null) {
+      final own = _gathers!.nameOf;
+      return own != null
+          ? own(feature)
+          : '$cluster$comma${number('${feature.properties['point_count']}')}';
+    }
+    final name = _named(feature);
+    if (name != null) return name;
+    return switch (feature.properties['name']) {
+      final String name when _taps && name.isNotEmpty => name,
+      _ => null,
+    };
+  }
 
   /// Whether a tap on [feature] moves the camera to where it comes apart.
   bool zoomsTo(VmapFeature feature) => _zooms(feature);

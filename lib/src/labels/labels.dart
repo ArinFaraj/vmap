@@ -303,6 +303,31 @@ class LabelEngine {
   int get stateCount => _stateCount;
   int _stateCount = 0;
 
+  /// The names of places on the map as last placed, the most important first,
+  /// at most [most] of them: not those along roads, nor of layers [skips]
+  /// says, nor what is no word, as a road's number.
+  List<String> placeNames(int most, {required bool Function(String) skips}) {
+    final placed = [
+      for (final st in _allStates)
+        if (st.candidate case final TileLabel c
+            when st.placed &&
+                st.showText &&
+                c.tile.line == null &&
+                !skips(symbols[c.tile.layer].id))
+          st,
+    ]..sort((a, b) => a.placeOrder.compareTo(b.placeOrder));
+    final names = <String>{};
+    for (final st in placed) {
+      final name = plainText(st.candidate.text).replaceAll(_breaks, ' ').trim();
+      if (_word.hasMatch(name)) names.add(name);
+      if (names.length == most) break;
+    }
+    return [...names];
+  }
+
+  static final _word = RegExp(r'\p{L}{2}', unicode: true);
+  static final _breaks = RegExp(r'\s+');
+
   /// Every map label as last placed, for tools that compare placement with
   /// another renderer: its layer, text, icon, point as fractions of the
   /// world, what of it shows and its size against its image's.
@@ -1724,7 +1749,7 @@ class LabelEngine {
     final double haloWidth;
     final int weight;
     if (symbol == null) {
-      color = text.markerColor?.toARGB32() ?? (dark ? 0xFF58B9F5 : 0xFF0073BF);
+      color = text.markerColor?.toARGB32() ?? (dark ? 0xFF58B9F5 : 0xFF006BB2);
       halo = background;
       haloWidth = 1.5;
       weight = text.markerWeight;
