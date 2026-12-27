@@ -118,7 +118,8 @@ class VmapFleet<T extends Object> extends MapLayer {
   /// A fleet drawn with [icons], under the style layer [before] or over the
   /// buildings and under the labels. [behindBuildings] is how opaque a thing is
   /// where a building hides it: with many of them the buildings are best left
-  /// to hide them.
+  /// to hide them. Buildings of the built in styles that are still low, far
+  /// out or on a map hardly tilted, hide less.
   VmapFleet({
     List<VmapFleetIcon>? icons,
     double behindBuildings = 0,
@@ -396,9 +397,10 @@ class VmapFleet<T extends Object> extends MapLayer {
       ..allChanged = false
       ..changed.clear();
     _ground = _lift(view, terrain);
-    _hidden = frame.buildings && _behind > 0;
+    final behind = frame.behindBuildings(_behind);
+    _hidden = frame.buildings && behind > 0;
     _block
-      ..own[0] = _behind.clamp(0.0, 1.0)
+      ..own[0] = behind
       ..own[1] = perMetreAt(view)
       ..own[2] = terrain?.centre ?? 0
       ..write(
