@@ -696,8 +696,32 @@ void main() {
     ];
     expect(step(camera, nowMs: 1000).rising, isFalse);
     expect(fade.picture, 1);
-    expect(finer.every((t) => t.stoodSinceMs == 650), isTrue);
+    expect(finer.every((t) => t.sunkAt(1000) == 0), isTrue);
   });
+
+  for (final (fades, name) in [(true, 'fading in'), (false, 'at once')]) {
+    test('buildings go on rising in the tiles that come $name', () {
+      const over = TileId(5, 16, 16);
+      final coarse = built(over);
+      final camera = _frame(6.4, x: 16.5 / 32, y: 16.5 / 32);
+      step(camera, nowMs: 1000, fades: fades);
+      coarse.stoodSinceMs = 1000;
+      step(camera, nowMs: 1100, fades: false);
+      final sunk = coarse.sunkAt(1100);
+      expect(sunk, inExclusiveRange(0.5, 1));
+      final finer = [
+        for (final (id, _) in [...source.missing])
+          if (id.overlaps(over)) built(id),
+      ];
+      expect(step(camera, nowMs: 1100, fades: fades).rising, isTrue);
+      final drawn = [
+        for (final d in source.shown.ideal)
+          if (finer.contains(d.tile)) d.sunk,
+      ];
+      expect(drawn, isNotEmpty);
+      expect(drawn, everyElement(sunk));
+    });
+  }
 
   test('the tiles the view will need by the time they come go first', () {
     const here = 6.2;
