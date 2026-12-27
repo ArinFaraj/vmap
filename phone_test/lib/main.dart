@@ -1,0 +1,231 @@
+import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
+
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'check_page.dart';
+import 'phone.dart';
+import 'record.dart';
+import 'steps.dart';
+
+const commit = String.fromEnvironment('COMMIT', defaultValue: 'unknown');
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  final phone = await Phone.read();
+  final ended = await Phone.ended();
+  final record = Record.open(phone.folder);
+  final report = FlutterError.onError;
+  FlutterError.onError = (details) {
+    record.fault('Flutter: ${details.exceptionAsString()}');
+    report?.call(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    record.fault('Dart: $error');
+    return false;
+  };
+  runApp(PhoneTest(phone: phone, record: record, ended: ended));
+}
+
+class PhoneTest extends StatefulWidget {
+  const PhoneTest({
+    required this.phone,
+    required this.record,
+    this.ended,
+    super.key,
+  });
+
+  final Phone phone;
+  final Record record;
+  final String? ended;
+
+  @override
+  State<PhoneTest> createState() => _PhoneTestState();
+}
+
+class _PhoneTestState extends State<PhoneTest> {
+  late final Record _record = widget.record;
+  bool _running = false;
+  Heat? _heat;
+  int? _appStart;
+
+  @override
+  void initState() {
+    super.initState();
+    SchedulerBinding.instance.addPostFrameCallback((_) async {
+      final about = await Phone.read();
+      _appStart = about.about['startedMsAgo'] as int?;
+    });
+    unawaited(_feel());
+  }
+
+  Future<void> _feel() async {
+    final heat = await Phone.heat();
+    if (mounted) setState(() => _heat = heat);
+  }
+
+  Future<void> _start() async {
+    _record.clear();
+    final about = widget.phone.about;
+    final view = View.of(context);
+    final size = view.physicalSize;
+    _record
+      ..started = true
+      ..facts.addAll([
+        'vmap $commit, ${about['model']}, ${about['chip']}, '
+            'Android ${about['android']}',
+        'Flutter draws with ${about['renderer'] ?? 'an unknown renderer'}, '
+            'screen ${size.width.round()} x ${size.height.round()} at '
+            '${view.display.refreshRate.round()} Hz',
+        'At the start: $_heat',
+        if (_appStart case final ms?) 'App open after $ms ms',
+      ])
+      ..save();
+    setState(() => _running = true);
+  }
+
+  void _resume() {
+    if (_record.step < steps.length) {
+      _record.fault(
+        'App ended in step ${_record.step + 1}: ${widget.ended ?? 'unknown'}',
+      );
+    }
+    setState(() => _running = true);
+  }
+
+  Future<void> _finished() async {
+    if (!_record.finished) {
+      _record
+        ..facts.add(
+          'At the end: ${await Phone.heat()}, '
+          '${await Phone.memory()}',
+        )
+        ..finished = true
+        ..save();
+    }
+    if (mounted) setState(() => _running = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'vmap phone test',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(colorSchemeSeed: const Color(0xFF1F6FEB)),
+    home: _running
+        ? CheckPage(
+            phone: widget.phone,
+            record: _record,
+            onDone: () => unawaited(_finished()),
+          )
+        : _record.finished
+        ? ResultPage(record: _record, onAgain: () => setState(_record.clear))
+        : _intro(),
+  );
+
+  Widget _intro() {
+    final cut = _record.started;
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 16,
+              children: [
+                const Text(
+                  'vmap phone test',
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  '${steps.length} short steps, about eight minutes, and a '
+                  'long run of five at the end that you can skip. Each step '
+                  'shows a map and says what to look at. Say Fine or Wrong, '
+                  'and add a word if you like.\n\n'
+                  'The app measures speed, memory and heat meanwhile. It sends '
+                  'them nowhere: at the end you copy or share the result '
+                  'yourself.\n\n'
+                  'Use a good network and unplug the charger.',
+                  style: const TextStyle(fontSize: 16, height: 1.4),
+                ),
+                if (_heat?.saving ?? false)
+                  const Text(
+                    'Power saving is on and makes everything slower. Switch it '
+                    'off first.',
+                    style: TextStyle(color: Color(0xFFB3261E), fontSize: 16),
+                  ),
+                if (cut)
+                  FilledButton(
+                    onPressed: _resume,
+                    child: Text('Go on with step ${_record.step + 1}'),
+                  ),
+                if (cut)
+                  OutlinedButton(
+                    onPressed: _start,
+                    child: const Text('Start again'),
+                  )
+                else
+                  FilledButton(onPressed: _start, child: const Text('Start')),
+                const Text(
+                  'vmap $commit',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.black54),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ResultPage extends StatelessWidget {
+  const ResultPage({required this.record, required this.onAgain, super.key});
+
+  final Record record;
+  final VoidCallback onAgain;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = record.text();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Result')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: SelectableText(text, style: const TextStyle(height: 1.4)),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            spacing: 8,
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => Phone.share(text),
+                  child: const Text('Share'),
+                ),
+              ),
+              Expanded(
+                child: FilledButton.tonal(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: text));
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(const SnackBar(content: Text('Copied')));
+                  },
+                  child: const Text('Copy'),
+                ),
+              ),
+              TextButton(onPressed: onAgain, child: const Text('Again')),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

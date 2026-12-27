@@ -1,0 +1,26 @@
+# Phone test
+
+A guided check of vmap on a real Android phone, for what a software GPU and an
+emulator cannot show. It goes through 22 steps, each with a map and a line on
+what to look at, and takes an answer: fine, wrong, a word.
+
+Meanwhile it measures the time of each frame on Flutter's two threads, frames
+the GPU was late for, patches without a tile, memory, heat, and the time to
+the first picture. The result is one text to copy or share. Nothing is sent
+from the app but the map's own requests for tiles.
+
+```sh
+phone_test/build.sh [out-folder] [key.jks]
+```
+
+builds the checkout it stands in as a release app for arm64 phones. Give it the
+same key each time, as a phone takes an update only then. `ABI=android-x64`
+builds for an emulator, and `LONG=1` makes the long run one minute.
+
+- Frames are timed as Flutter reports them. The raster time is that of the
+  thread and not of the GPU.
+- The app asks for the fastest rate of the screen. The system may give less.
+- A run the app did not survive goes on where it ended, and the result says
+  why Android ended it.
+- The camera moves in steps that play by themselves, also where the system asks
+  for less motion.
