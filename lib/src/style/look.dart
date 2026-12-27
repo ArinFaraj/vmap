@@ -120,6 +120,11 @@ class MapLook {
   /// height as its tile arrives: it comes in over its plan on the ground.
   static double seen(double part) => _ease(const (0, 0.4), part);
 
+  /// How much buildings with [part] of their height hide of what drives
+  /// between them. Low ones look like the ground: cut off at their edges, a
+  /// thing would lie in slivers with nothing in front of it.
+  static double hides(double part) => _ease(const (0.25, 0.85), part);
+
   /// The ground rises as the map tilts over these degrees of pitch: from
   /// above, raised ground looks as shaded flat ground does and costs more.
   final (double, double) hills;
