@@ -72,6 +72,8 @@ class MapPass {
 
   /// A heatmap's ramp row and opacity, as heat.frag takes them.
   static final Float32List _heatValues = Float32List(4);
+  static final Float32List _square = Float32List(12);
+  static final ByteData _squareBytes = ByteData.sublistView(_square);
   static final ByteData _heatBytes = ByteData.sublistView(_heatValues);
 
   /// Per source, the tiles standing in for missing ones and the tiles
@@ -149,21 +151,30 @@ class MapPass {
           depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
         ),
       )
-      ..bindVertexBuffer(
-        gpu.BufferView(
-          _device.pipelines.quad,
-          offsetInBytes: 0,
-          lengthInBytes: 48,
+      ..bindUniform(
+        _device.pipelines.stencilFrame,
+        _device.host.emplace(
+          (_device.blocks..times(_clip, 1, 1, 0, 0, 1)).frameBytes,
         ),
       );
     void square(double left, double top, double size, int reference) {
-      _device.blocks.times(_clip, size / tileExtent, 1, left, top, 1);
+      final right = left + size, bottom = top + size;
+      _square
+        ..[0] = left
+        ..[1] = top
+        ..[2] = right
+        ..[3] = top
+        ..[4] = right
+        ..[5] = bottom
+        ..[6] = left
+        ..[7] = top
+        ..[8] = right
+        ..[9] = bottom
+        ..[10] = left
+        ..[11] = bottom;
       renderPass
         ..setStencilReference(reference)
-        ..bindUniform(
-          _device.pipelines.stencilFrame,
-          _device.host.emplace(_device.blocks.frameBytes),
-        )
+        ..bindVertexBuffer(_device.host.emplace(_squareBytes))
         ..draw(6);
     }
 

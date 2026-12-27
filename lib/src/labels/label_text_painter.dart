@@ -527,11 +527,7 @@ class LabelTextPainter {
     GlyphSprite sprite,
     ui.Canvas canvas,
   ) {
-    final look = sprite.look;
     final em = sprite.fontSize * st.scale;
-    final shaped = sprite.shaped;
-    final g = shaped.glyphs;
-    final scales = shaped.scales, turns = shaped.turns, colors = shaped.colors;
     final layer = switch (st.candidate) {
       TileLabel(:final tile) => tile.layer,
       _ => -1,
@@ -549,6 +545,22 @@ class LabelTextPainter {
         return;
       }
     }
+    _sdfGlyphs(sdf, st, sprite, canvas, em, layer, upright);
+  }
+
+  /// Draws text glyph by glyph, each queued by itself.
+  void _sdfGlyphs(
+    SdfText sdf,
+    LabelState st,
+    GlyphSprite sprite,
+    ui.Canvas canvas,
+    double em,
+    int layer,
+    bool upright,
+  ) {
+    final look = sprite.look, shaped = sprite.shaped;
+    final g = shaped.glyphs;
+    final scales = shaped.scales, turns = shaped.turns, colors = shaped.colors;
     // Text on raised ground softens with its distance, so no two labels
     // look the same.
     SdfLook lookOf(int i, double fontScale, double gammaScale) {
