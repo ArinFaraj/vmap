@@ -5,6 +5,8 @@
 #
 #     phone_test/try_on_emulator.sh app.apk [pictures-folder]
 #
+# FROM=21 starts at step 21, for when only the last steps are to be tried.
+#
 # Needs an emulator that lets adb be root, such as one of a google_apis image.
 set -uo pipefail
 
@@ -71,13 +73,38 @@ for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
 
 open() { adb shell am start -W -n $app/.MainActivity | grep -E "Status|TotalTime"; }
 
+on_top() { adb shell dumpsys activity activities | grep -E "[rR]esumedActivity" | grep -q $app; }
+
+leave() {
+  for _ in 1 2 3 4 5 6; do
+    adb shell input keyevent HOME
+    sleep 5
+    on_top || return 0
+    echo "Still on the screen after Home"
+  done
+  adb shell am start -W -a android.settings.SETTINGS >/dev/null
+  sleep 5
+  ! on_top
+}
+
 open
 sleep 5
 picture start
-tap Start || give_up "No start"
+from="${FROM:-1}"
+if [ "$from" -gt 1 ]; then
+  tap Start || give_up "No start"
+  sleep 12
+  adb shell am force-stop $app
+  adb shell "echo '{\"answers\":{},\"facts\":[],\"faults\":{},\"step\":$((from - 1)),\"started\":true,\"finished\":false}' > $file"
+  open
+  sleep 5
+  tap "Go on" || give_up "No way to go on"
+else
+  tap Start || give_up "No start"
+fi
 sleep 12
 count=24
-for step in $(seq 1 $count); do
+for step in $(seq "$from" $count); do
   now=$(value '["step"]')
   [ "$now" = $((step - 1)) ] || give_up "Step $step expected, the app is at $now"
   case $step in
@@ -99,8 +126,9 @@ for step in $(seq 1 $count); do
     23)
       adb shell cmd connectivity airplane-mode disable
       sleep 8
-      adb shell input keyevent HOME
+      leave || give_up "The app did not leave the screen"
       sleep 8
+      adb shell logcat -d | grep -E "ActivityTaskManager" | tail -8 | cut -c1-220
       open
       sleep 3
       ;;
