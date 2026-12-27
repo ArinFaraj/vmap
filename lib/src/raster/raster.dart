@@ -300,9 +300,64 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
     }
   }
 
-  /// Draws the picture once for every copy of the world in view. Over
-  /// raised ground a north-up picture is draped; one at any other angle
-  /// lies flat under the ground.
+  /// The picture as it lies on the map, in the box round its corners, for a
+  /// picture at an angle on raised ground or the globe: tiles are draped
+  /// there upright.
+  ui.Image? _upright;
+  bool _turning = false;
+  static const _uprightMost = 2048.0;
+
+  late final ui.Rect _box = ui.Rect.fromLTRB(
+    [for (var i = 0; i < 8; i += 2) layer.corners[i]].reduce(math.min),
+    [for (var i = 1; i < 8; i += 2) layer.corners[i]].reduce(math.min),
+    [for (var i = 0; i < 8; i += 2) layer.corners[i]].reduce(math.max),
+    [for (var i = 1; i < 8; i += 2) layer.corners[i]].reduce(math.max),
+  );
+
+  Future<void> _turn(ui.Image image) async {
+    if (_turning || _box.isEmpty) return;
+    _turning = true;
+    final w = image.width.toDouble(), h = image.height.toDouble();
+    final c = layer.corners;
+    double side(int a, int b) => math.sqrt(
+      math.pow(c[a * 2] - c[b * 2], 2) +
+          math.pow(c[a * 2 + 1] - c[b * 2 + 1], 2),
+    );
+    // As fine as the picture is along its shortest side, up to a limit.
+    final fine = [
+      w / side(0, 1),
+      h / side(1, 2),
+      w / side(2, 3),
+      h / side(3, 0),
+    ].where((v) => v.isFinite).fold(0.0, math.max);
+    final scale = math.min(fine, _uprightMost / _box.longestSide);
+    final recorder = ui.PictureRecorder();
+    final quad = warpedQuad(
+      Float64List.fromList([
+        for (var i = 0; i < 8; i += 2) ...[
+          (c[i] - _box.left) * scale,
+          (c[i + 1] - _box.top) * scale,
+        ],
+      ]),
+      w,
+      h,
+    );
+    ui.Canvas(recorder)
+        .drawVertices(quad, ui.BlendMode.srcOver, ui.Paint()..shader = _shader);
+    quad.dispose();
+    final picture = recorder.endRecording();
+    final turned = await picture.toImage(
+      math.max(1, (_box.width * scale).round()),
+      math.max(1, (_box.height * scale).round()),
+    );
+    picture.dispose();
+    if (closed) return turned.dispose();
+    _upright = turned;
+    onLoaded();
+  }
+
+  /// Draws the picture once for every copy of the world in view, or over
+  /// raised ground and the globe hands it on to be draped.
   @override
   void draw(
     ui.Canvas canvas,
@@ -328,16 +383,30 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
         corners[5] == corners[7] &&
         corners[0] == corners[6] &&
         corners[2] == corners[4];
-    if (drape && northUp) {
+    if (drape) {
+      final upright = northUp ? image : _upright;
+      if (upright == null) {
+        unawaited(_turn(image));
+        return;
+      }
+      // A picture turned over keeps its corners' order, which flips it.
+      final box = northUp
+          ? ui.Rect.fromLTRB(corners[0], corners[1], corners[2], corners[5])
+          : _box;
       for (var copy = first; copy <= last; copy++) {
         drawn.add((
-          image: image,
-          source: ui.Rect.fromLTWH(0, 0, w, h),
+          image: upright,
+          source: ui.Rect.fromLTWH(
+            0,
+            0,
+            upright.width.toDouble(),
+            upright.height.toDouble(),
+          ),
           target: ui.Rect.fromLTRB(
-            (corners[0] + copy) * world - origin.dx,
-            corners[1] * world - origin.dy,
-            (corners[2] + copy) * world - origin.dx,
-            corners[5] * world - origin.dy,
+            (box.left + copy) * world - origin.dx,
+            box.top * world - origin.dy,
+            (box.right + copy) * world - origin.dx,
+            box.bottom * world - origin.dy,
           ),
           opacity: layerPaint.color.a,
           filter: layerPaint.colorFilter,
@@ -383,6 +452,7 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
     super.close();
     _shader?.dispose();
     _picture?.dispose();
+    _upright?.dispose();
   }
 }
 
