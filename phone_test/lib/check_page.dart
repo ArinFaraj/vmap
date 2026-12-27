@@ -138,6 +138,7 @@ class _CheckPageState extends State<CheckPage>
 
   /// When this step was first and last seen drawn with the canvas.
   String? _canvasFrom;
+  int _refused = 0;
   bool _canvasNow = false;
 
   void _watchRenderer() {
@@ -183,6 +184,7 @@ class _CheckPageState extends State<CheckPage>
     _taps = 0;
     CheckPage._stepBegan = Timeline.now;
     _canvasFrom = null;
+    _refused = 0;
     _left = _back = _backShown = null;
     _away = null;
     _offline = _Offline.ready;
@@ -267,6 +269,7 @@ class _CheckPageState extends State<CheckPage>
       verdict: verdict,
       note: note,
       canvas: canvas,
+      refused: _refused,
       measured: [
         if (!long) _measuredTo(end),
         memory,
@@ -434,8 +437,15 @@ class _CheckPageState extends State<CheckPage>
         _step.kind == StepKind.offline && _offline == _Offline.showing ||
         !_online;
     if (expected) return;
-    final fault = _record.fault('$error', at: CheckPage.when());
-    if (fault != null && error.kind == VmapErrorKind.gpu) {
+    final gpu = error.kind == VmapErrorKind.gpu;
+    if (gpu && error.willRetry) _refused++;
+    final said = !gpu
+        ? '$error'
+        : error.willRetry
+        ? 'Frame refused, asked again: $error'
+        : 'GPU renderer gave up: $error';
+    final fault = _record.fault(said, at: CheckPage.when());
+    if (fault != null && gpu) {
       unawaited(_addState(fault));
     }
   }

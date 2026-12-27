@@ -35,9 +35,13 @@ class Answer {
     this.note = '',
     this.measured = '',
     this.canvas = '',
+    this.refused = 0,
   });
 
   final String title;
+
+  /// Frames the GPU refused in the step while it went on drawing.
+  final int refused;
 
   /// When the canvas renderer drew the step or a part of it, or empty when
   /// the GPU drew all of it.
@@ -50,6 +54,7 @@ class Answer {
     'note': note,
     'measured': measured,
     'canvas': canvas,
+    'refused': refused,
   };
 
   static Answer of(Map<String, Object?> json) => Answer(
@@ -58,6 +63,7 @@ class Answer {
     note: json['note']! as String,
     measured: json['measured']! as String,
     canvas: json['canvas'] as String? ?? '',
+    refused: json['refused'] as int? ?? 0,
   );
 }
 
@@ -174,6 +180,7 @@ class Record {
     ];
     int count(String verdict) =>
         all.where((a) => a.$2.verdict == verdict).length;
+    final refused = all.where((a) => a.$2.refused > 0);
     return [
       'vmap phone test${short ? ', short tour' : ''}: ${count('fine')} fine, ${count('WRONG')} wrong, '
           '${count('skipped')} skipped',
@@ -182,6 +189,9 @@ class Record {
         'THE GPU RENDERER GAVE UP in ${all.where((a) => a.$2.canvas.isNotEmpty).length} '
             'steps, marked CANVAS: what was seen there says nothing of the GPU '
             'renderer.',
+      if (refused.isNotEmpty)
+        'The GPU refused ${refused.fold(0, (n, a) => n + a.$2.refused)} frames '
+            'in ${refused.length} steps and was asked again.',
       'Frames: median/p99/slowest in ms. Late: longer than the screen waits. '
           'Empty patches and GPU behind: in how many frames.',
       '',
@@ -189,6 +199,7 @@ class Record {
         '$i ${a.title}: ${a.verdict}'
             '${a.canvas.isEmpty ? '' : ' [CANVAS, not the GPU: ${a.canvas}]'}'
             '${a.note.isEmpty ? '' : ' - ${a.note}'}',
+        if (a.refused > 0) '   ${a.refused} frames refused by the GPU',
         if (a.measured.isNotEmpty) '   ${a.measured}',
       ],
       if (faults.isNotEmpty) ...[
