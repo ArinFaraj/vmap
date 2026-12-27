@@ -141,6 +141,7 @@ class VmapEngine extends ChangeNotifier {
                 )
               : null) {
     _labels.clock = _clock;
+    _labels.glyphs.beside = () => _tileWorkers.idlest;
     _labels.stateOf = (source, id) => _states.at(_sources[source].def.name, id);
     if (config.rendering.renderer == VmapRenderer.gpu && _renderer == null) {
       _gpuFailed(_gpuOff);
@@ -256,7 +257,7 @@ class VmapEngine extends ChangeNotifier {
     _network,
     onSprites: (sheet) => _labels.sheet = sheet,
     onChange: () {
-      if (!_disposed) notifyListeners();
+      if (!_disposed) _cameIn();
     },
     onError: (e) => onError?.call(e),
   );
@@ -934,7 +935,8 @@ class VmapEngine extends ChangeNotifier {
     if (_disposed || !_sources.contains(from)) return;
     from.put(LoadedTile(id, built, _sheet!)..usedFrame = _painter.frame);
     from.retries.loaded(id);
-    notifyListeners();
+    _labels.expect(built.labels);
+    _cameIn();
   }
 
   void _onBuildings(TileSource from, TileId id, BuiltTile built) {
@@ -948,8 +950,35 @@ class VmapEngine extends ChangeNotifier {
     final tile = from.tiles[id];
     if (tile == null) return;
     tile.replaceLabels(built.labels);
+    _labels.expect(built.labels);
+    _cameIn();
+  }
+
+  /// Draws what just came. While the first picture is still short of tiles,
+  /// those that come close together are drawn together: each frame takes time
+  /// from the building of the rest.
+  void _cameIn() {
+    final now = _clock.elapsedMilliseconds;
+    final wait = _painter.settled || !_sources.any((s) => s.pool.awaits)
+        ? 0
+        : _drewMs + _togetherMs - now;
+    if (wait > 0) return _drawIn(wait);
+    _drawSoon?.cancel();
+    _drawSoon = null;
+    _drewMs = now;
     notifyListeners();
   }
+
+  void _drawIn(int ms) => _drawSoon ??= Timer(Duration(milliseconds: ms), () {
+    _drawSoon = null;
+    if (_disposed) return;
+    _drewMs = _clock.elapsedMilliseconds;
+    notifyListeners();
+  });
+
+  static const _togetherMs = 80;
+  int _drewMs = -_togetherMs;
+  Timer? _drawSoon;
 
   late final FeatureQueries _queries = FeatureQueries(
     () => _sources,
@@ -1125,6 +1154,7 @@ class VmapEngine extends ChangeNotifier {
     _disposed = true;
     _styleLoad.cancel();
     _frameLater?.cancel();
+    _drawSoon?.cancel();
     for (final s in _sources) {
       s.dispose();
     }
@@ -1154,6 +1184,9 @@ class _Host implements FrameHost {
 
   @override
   void requestFrameLater() => _engine._requestFrameLater();
+
+  @override
+  void requestFrameSoon() => _engine._drawIn(LabelEngine.loadingIntervalMs);
 
   @override
   bool get transitionsRunning => _engine._transitionsRunning();

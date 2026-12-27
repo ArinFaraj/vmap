@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../apart.dart';
 import '../render/map_renderer.dart';
 import '../style/expr.dart';
 import '../style/look.dart';
@@ -91,6 +92,7 @@ class CityLight {
   /// of the first building in view, whose frame would wait for them all.
   /// Where making a pipeline only starts its shaders compiling, as in a
   /// browser, they get [compile] to finish first, so no frame waits.
+  @apart
   void warmUp(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers, {
@@ -188,6 +190,7 @@ class CityLight {
   /// Readies the light for frame [f], drawing the light map into [buffers]
   /// when it has to be made again. True when it is behind the tiles and
   /// waits its turn.
+  @apart
   bool update(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -319,6 +322,7 @@ class CityLight {
     _soft = PassTarget(texture(_softWidth));
   }
 
+  @apart
   void _make(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -394,6 +398,7 @@ class CityLight {
     )
     ..bindTexture(p.softenCast, cast, sampler: _nearest);
 
+  @apart
   void _soften(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -429,6 +434,7 @@ class CityLight {
     }
   }
 
+  @apart
   void _write(
     MapLook look,
     (double, double, double) sun,
@@ -492,6 +498,7 @@ class CityLight {
   }
 
   /// Lays shadows, occlusion and haze over the flat ground drawn in [pass].
+  @apart
   void layGround(GpuDevice device, gpu.RenderPass pass) {
     final p = device.pipelines;
     pass

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import '../apart.dart';
 import '../camera/globe.dart';
 import '../camera/mercator.dart';
 import '../camera/view.dart';
@@ -447,6 +448,7 @@ class LayerSlots {
       _arena.emplace(filled, boundBytes: slotBytes.lengthInBytes);
 
   /// Begins frame [f], forgetting the paint kept when it no longer holds.
+  @apart
   void begin(RenderFrame f) {
     final sheet = f.sheet;
     if (!identical(sheet, _turnsOf)) {

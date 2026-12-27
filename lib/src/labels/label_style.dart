@@ -2,6 +2,7 @@ import 'dart:collection' show MapBase;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import '../apart.dart';
 import '../style/format.dart';
 import '../style/expr.dart';
 import '../style/sprites.dart';
@@ -224,6 +225,7 @@ class LabelStyle {
 
   /// The key [st]'s text sprite is kept under: its candidate's, and with
   /// `text-justify: auto` the side its lines are flush on.
+  @apart
   String spriteKey(LabelState st) {
     final c = st.candidate;
     final symbol = symbolOf(c);
