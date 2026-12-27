@@ -155,14 +155,16 @@ class LabelStyle {
       _inks.clear();
       _inksZoom = styleZoom;
     }
-    return _inks[symbol] ??= () {
-      final zoom = context.zoom;
-      bound(c, styleZoom);
-      final (color, halo, width) = ink(symbol);
-      final blur = haloBlur(symbol);
-      context.zoom = zoom;
-      return (color, halo, width, blur);
-    }();
+    return _inks[symbol] ??= _inkAt(c, symbol, styleZoom);
+  }
+
+  TextInk _inkAt(TileLabel c, SymbolLayer symbol, double styleZoom) {
+    final zoom = context.zoom;
+    bound(c, styleZoom);
+    final (color, halo, width) = ink(symbol);
+    final blur = haloBlur(symbol);
+    context.zoom = zoom;
+    return (color, halo, width, blur);
   }
 
   double haloBlur(SymbolLayer symbol) =>
