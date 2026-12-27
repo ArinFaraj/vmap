@@ -36,6 +36,11 @@ class CityLight {
   double _nearX = 0, _nearY = 0, _farX = 0, _farY = 0, _half = 0;
   Object? _place0;
   Set<LoadedTile> _held = const {};
+
+  /// The tiles of [_held] whose buildings were still rising as it was made,
+  /// and how much of their shade waits for them.
+  Set<LoadedTile> _rising = const {};
+  double _waits = 0;
   final Stopwatch _clock = Stopwatch();
   bool _mapped = false;
 
@@ -234,10 +239,16 @@ class CityLight {
     if (_mapped) {
       final place = Object.hash(_half, _nearX, _nearY, _farX, _farY, sun);
       final held = {for (final d in tiles) d.tile};
+      final rising = {
+        for (final d in tiles)
+          if (d.sunk > 0) d.tile,
+      };
       if (place != _place0 ||
-          (!_held.containsAll(held) && _clock.elapsedMilliseconds > 250)) {
+          ((!_held.containsAll(held) || !_rising.containsAll(rising)) &&
+              _clock.elapsedMilliseconds > 250)) {
         _place0 = place;
         _held = held;
+        _rising = rising;
         _clock
           ..reset()
           ..start();
@@ -247,6 +258,15 @@ class CityLight {
         }
         made++;
         _make(device, buffers, layers, tiles, sun);
+      }
+    }
+    // The light map holds the buildings at their full height, so the shade of
+    // those that rise comes in as they near it.
+    _waits = 0;
+    if (_mapped && _rising.isNotEmpty) {
+      for (final d in tiles) {
+        if (d.sunk == 0 || !_rising.contains(d.tile)) continue;
+        _waits = math.max(_waits, 1 - (1 - d.sunk) * (1 - d.sunk));
       }
     }
     _write(look, sun, f, clip);
@@ -264,7 +284,7 @@ class CityLight {
     if (_cast == null) return;
     _cast = _soft = null;
     _place0 = null;
-    _held = const {};
+    _held = _rising = const {};
   }
 
   /// Whether the light map's textures are there.
@@ -339,7 +359,7 @@ class CityLight {
           ..[3] = _perMetre / _world / span
           ..[4] = low ? 0 : sun.$1 / sun.$3
           ..[5] = low ? 0 : sun.$2 / sun.$3
-          ..[6] = 0
+          ..[6] = d.sunk > 0 ? 1 : 0
           ..[7] = 0;
         pass.bindUniform(p.castInfo, host.emplace(_infoBytes));
         final data = device.drawn(d)!;
@@ -389,7 +409,11 @@ class CityLight {
       final span = far ? _half * _farther : _half;
       final x = far ? quarter : 0, y = low ? quarter : 0;
       _info
-        ..[0] = low ? 1 : 0
+        ..[0] = !low
+            ? 0
+            : _rising.isEmpty
+            ? 1
+            : 2
         ..[1] = _perMetre / _world / span * (width / 4)
         ..[2] = width.toDouble()
         ..[3] = 0.045 / sun.$3
@@ -415,14 +439,12 @@ class CityLight {
     final haze = Rgba.of(f.sheet.sky!.fogColor(f.context)) ?? look.shade;
     final metre = _perMetre / _world / _half;
     final hazy = _hazy = ((view.pitch - 20) / 25).clamp(0.0, 1.0);
-    // The light map holds the buildings at their full height, so its
-    // shadows come in as they near it.
     final risen = f.standing * f.standing;
     _look.setAll(0, [
       sun.$1, sun.$2, sun.$3, look.shadow * risen, //
       ...look.sun, metre,
       ...look.sky, look.occlusion * risen,
-      ...look.bounce, 0,
+      ...look.bounce, _waits,
       haze.r, haze.g, haze.b, look.haze * hazy,
       look.hazeFrom, look.hazeTo, 1 / 900,
       (f.farBuildings?.reach.distance ?? 0) / view.cameraToCenterDistance,
