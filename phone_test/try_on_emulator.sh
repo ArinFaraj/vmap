@@ -6,7 +6,9 @@
 #     phone_test/try_on_emulator.sh app.apk [pictures-folder]
 #
 # FROM=21 starts at step 21 and TO=9 ends after step 9, for when only some steps
-# are to be tried. CRASH=1 then ends the app with a signal, to see what it tells
+# are to be tried. TOUR=short goes through the short tour. OLD=old.apk installs
+# that build first, ends it with a signal, installs the new one over it and looks
+# for that end in the result; both need the same key. CRASH=1 then ends the app with a signal, to see what it tells
 # of that.
 #
 # Needs an emulator that lets adb be root, such as one of a google_apis image.
@@ -32,7 +34,11 @@ for _ in $(seq 1 18); do
 done
 echo "Load before the check: $load"
 adb uninstall $app >/dev/null 2>&1
-adb install "$apk" || exit 1
+if [ -n "${OLD:-}" ]; then
+  adb install "$OLD" || exit 1
+else
+  adb install "$apk" || exit 1
+fi
 
 picture() { adb exec-out screencap -p >"$out/$1.png"; }
 value() {
@@ -105,29 +111,42 @@ leave() {
   ! on_top
 }
 
+crash() {
+  adb shell 'kill -SEGV $(pidof dev.vmap.phone_test)'
+  sleep 12
+}
+
 open
 sleep 5
+if [ -n "${OLD:-}" ]; then
+  tap Start || tap "Full tour" || give_up "The old build does not start"
+  sleep 12
+  crash
+  adb install -r "$apk" || give_up "The new build does not go over the old one"
+  open
+  sleep 6
+fi
 picture start
+[ "${TOUR:-full}" = short ] && begin="Short tour" count=11 || begin="Full tour" count=25
 from="${FROM:-1}"
 if [ "$from" -gt 1 ]; then
-  tap Start || give_up "No start"
+  tap "$begin" || give_up "No start"
   sleep 12
   adb shell am force-stop $app
-  adb shell "echo '{\"answers\":{},\"facts\":[],\"faults\":{},\"step\":$((from - 1)),\"started\":true,\"finished\":false}' > $file"
+  adb shell "echo '{\"answers\":{},\"facts\":[],\"faults\":{},\"step\":$((from - 1)),\"started\":true,\"finished\":false,\"short\":false}' > $file"
   open
   sleep 5
   tap "Go on" || give_up "No way to go on"
 else
-  tap Start || give_up "No start"
+  tap "$begin" || give_up "No start"
 fi
 sleep 12
-count=25
 for step in $(seq "$from" "${TO:-$count}"); do
   now=$(value '["step"]')
   [ "$now" = $((step - 1)) ] || give_up "Step $step expected, the app is at $now"
-  case $step in
-    2) for x in 900 200; do adb shell input swipe 540 1400 $x 900 80; sleep 2; done ;;
-    3)
+  case ${TOUR:-full}-$step in
+    full-2) for x in 900 200; do adb shell input swipe 540 1400 $x 900 80; sleep 2; done ;;
+    full-3)
       adb shell am force-stop $app
       open
       sleep 4
@@ -135,13 +154,13 @@ for step in $(seq "$from" "${TO:-$count}"); do
       tap "Go on" || exit 1
       sleep 6
       ;;
-    23)
+    full-23)
       tap "Keep the map" || exit 1
       sleep 25
       adb shell cmd connectivity airplane-mode enable
       sleep 10
       ;;
-    24)
+    full-24)
       adb shell cmd connectivity airplane-mode disable
       sleep 8
       leave || give_up "The app did not leave the screen"
@@ -151,8 +170,8 @@ for step in $(seq "$from" "${TO:-$count}"); do
       open
       sleep 3
       ;;
-    6 | 9 | 17 | 19 | 21 | 22) sleep 25 ;;
-    25) sleep 65 ;;
+    full-6 | full-9 | full-17 | full-19 | full-21 | full-22 | short-*) sleep 25 ;;
+    full-25) sleep 65 ;;
   esac
   sleep 5
   picture "$(printf %02d "$step")"
@@ -165,8 +184,7 @@ if [ "${TO:-$count}" -lt $count ]; then
   [ -n "$(adb shell pidof $app)" ] || give_up "The app is gone"
   echo "Came through step $TO"
   if [ -n "${CRASH:-}" ]; then
-    adb shell 'kill -SEGV $(pidof dev.vmap.phone_test)'
-    sleep 12
+    crash
     open
     sleep 6
     tap "Go on" || give_up "No way to go on after the crash"
@@ -190,4 +208,11 @@ import json, re, sys
 print("\n".join(f for f in json.load(sys.stdin)["faults"]
                 if re.search(r"VmapError\((?!tiles)|(Flutter|Dart|Offline):", f)))')
 [ -z "$faults" ] || give_up "Faults: $faults"
+if [ -n "${OLD:-}" ]; then
+  adb shell cat $file | python3 -c '
+import json, sys
+told = [f for f in json.load(sys.stdin)["facts"] if f.startswith("Before this run it ended: native crash")]
+print("\n".join(told))
+sys.exit(not any("SIGSEGV" in f and "#0 " in f for f in told))' || give_up "The crash of the old build is not told"
+fi
 open

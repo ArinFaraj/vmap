@@ -75,6 +75,9 @@ class Record {
   int step = 0;
   bool started = false, finished = false;
 
+  /// Whether the run is the short tour.
+  bool short = false;
+
   static Record open(String folder) {
     final record = Record(File('$folder/run.json'));
     try {
@@ -92,7 +95,8 @@ class Record {
       record
         ..step = json['step'] as int
         ..started = json['started'] as bool
-        ..finished = json['finished'] as bool;
+        ..finished = json['finished'] as bool
+        ..short = json['short'] as bool;
     } on Object {
       return Record(record._file);
     }
@@ -113,6 +117,7 @@ class Record {
       'step': step,
       'started': started,
       'finished': finished,
+      'short': short,
     }),
   );
 
@@ -121,7 +126,7 @@ class Record {
     facts.clear();
     faults.clear();
     step = 0;
-    started = finished = false;
+    started = finished = short = false;
     save();
   }
 
@@ -170,7 +175,7 @@ class Record {
     int count(String verdict) =>
         all.where((a) => a.$2.verdict == verdict).length;
     return [
-      'vmap phone test: ${count('fine')} fine, ${count('WRONG')} wrong, '
+      'vmap phone test${short ? ', short tour' : ''}: ${count('fine')} fine, ${count('WRONG')} wrong, '
           '${count('skipped')} skipped',
       ...facts,
       if (all.any((a) => a.$2.canvas.isNotEmpty))

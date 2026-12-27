@@ -83,7 +83,8 @@ Future<void> _long(Director d) async {
   }
 }
 
-final steps = <CheckStep>[
+/// Every step, about eight minutes and a long run.
+final fullTour = <CheckStep>[
   const CheckStep(
     'First picture',
     'Look at the names. Kurdish and Arabic letters should be joined and easy '
@@ -293,4 +294,22 @@ final steps = <CheckStep>[
     play: _long,
     kind: StepKind.long,
   ),
+];
+
+/// What went wrong on a phone before, in about three minutes.
+final shortTour = [
+  for (final title in const [
+    'Tilt',
+    'New York by day',
+    'Dive to Erbil',
+    'Hills going flat',
+    'Outlines of names',
+    'A route',
+    'A thousand moving things',
+    '3D cars',
+    'A crowd of people',
+    'Quick pinch',
+    'Globe',
+  ])
+    fullTour.firstWhere((step) => step.title == title),
 ];

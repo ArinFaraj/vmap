@@ -73,13 +73,26 @@ class _PhoneTestState extends State<PhoneTest> {
     unawaited(_feel());
   }
 
+  /// The ends of the app before this run that Android kept more of than a
+  /// line, native crashes first. They stay when a newer build is installed.
+  Iterable<List<String>> get _crashes {
+    final told = widget.ended.where((end) => end.length > 1);
+    bool native(List<String> end) => end.first.startsWith('native crash');
+    return told
+        .where(native)
+        .followedBy(told.where((end) => !native(end)))
+        .take(3);
+  }
+
   Future<void> _feel() async {
     final heat = await Phone.heat();
     if (mounted) setState(() => _heat = heat);
   }
 
-  Future<void> _start() async {
-    _record.clear();
+  Future<void> _start({required bool short}) async {
+    _record
+      ..clear()
+      ..short = short;
     final about = widget.phone.about;
     final view = View.of(context);
     final size = view.physicalSize;
@@ -93,7 +106,7 @@ class _PhoneTestState extends State<PhoneTest> {
             '${view.display.refreshRate.round()} Hz',
         'At the start: $_heat',
         if (_appStart case final ms?) 'App open after $ms ms',
-        for (final end in widget.ended.where((e) => e.length > 1).take(3))
+        for (final end in _crashes)
           'Before this run it ended: ${end.join('\n   ')}',
       ])
       ..save();
@@ -101,7 +114,7 @@ class _PhoneTestState extends State<PhoneTest> {
   }
 
   void _resume() {
-    if (_record.step < steps.length) {
+    if (_record.step < (_record.short ? shortTour : fullTour).length) {
       final last = widget.ended.firstOrNull ?? const ['unknown'];
       _record.fault('App ended: ${last.first}', where: last.skip(1).toList());
     }
@@ -153,10 +166,11 @@ class _PhoneTestState extends State<PhoneTest> {
                   style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600),
                 ),
                 Text(
-                  '${steps.length} short steps, about eight minutes, and a '
-                  'long run of five at the end that you can skip. Each step '
-                  'shows a map and says what to look at. Say Fine or Wrong, '
-                  'and add a word if you like.\n\n'
+                  'The short tour has ${shortTour.length} steps, about three '
+                  'minutes. The full one has ${fullTour.length}, about eight '
+                  'minutes, and a long run of five that you can skip. Each '
+                  'step shows a map and says what to look at. Say Fine or '
+                  'Wrong, and add a word if you like.\n\n'
                   'The app measures speed, memory and heat meanwhile. It sends '
                   'them nowhere: at the end you copy or share the result '
                   'yourself.\n\n'
@@ -176,11 +190,18 @@ class _PhoneTestState extends State<PhoneTest> {
                   ),
                 if (cut)
                   OutlinedButton(
-                    onPressed: _start,
-                    child: const Text('Start again'),
+                    onPressed: () => _start(short: true),
+                    child: const Text('Short tour from the start'),
                   )
                 else
-                  FilledButton(onPressed: _start, child: const Text('Start')),
+                  FilledButton(
+                    onPressed: () => _start(short: true),
+                    child: const Text('Short tour'),
+                  ),
+                OutlinedButton(
+                  onPressed: () => _start(short: false),
+                  child: Text(cut ? 'Full tour from the start' : 'Full tour'),
+                ),
                 const Text(
                   'vmap $commit',
                   textAlign: TextAlign.center,
