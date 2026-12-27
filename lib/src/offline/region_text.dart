@@ -1,3 +1,4 @@
+import '../data/packed.dart';
 import '../style/expr.dart';
 import '../style/format.dart';
 import '../style/style_model.dart';
@@ -63,10 +64,17 @@ class RegionText {
     }
   }
 
-  /// Reads the features of the GeoJSON [data] of [source].
+  /// Reads the features of the [data] of [source], GeoJSON or packed.
   void addGeoJson(int source, Object? data, int to) {
     final symbols = _symbols[source]?[''];
     if (symbols == null || data is! Map) return;
+    if (data['type'] == packedType) {
+      final packed = PackedFeatures(data);
+      for (var i = 0; i < packed.length; i++) {
+        _feature(symbols, packed.properties(i), packed.kind, 0, to);
+      }
+      return;
+    }
     final features = data['type'] == 'FeatureCollection'
         ? data['features']
         : [data];

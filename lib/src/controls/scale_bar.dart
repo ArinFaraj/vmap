@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../camera/map_camera.dart';
+import '../terrain/terrain.dart' show earthCircumference;
 import '../widget/vmap_controller.dart';
 import 'control_look.dart';
 
@@ -53,7 +54,7 @@ class VmapScaleBar extends StatelessWidget {
     VmapUnits units = VmapUnits.metric,
   ]) {
     final across =
-        _earth *
+        earthCircumference *
         math.cos(camera.center.latitude * math.pi / 180).abs() /
         (512 * math.pow(2, camera.zoom)) *
         maxWidth;
@@ -67,8 +68,6 @@ class VmapScaleBar extends StatelessWidget {
     final value = _round(most);
     return (value: value, unit: unit, width: maxWidth * value / most);
   }
-
-  static const _earth = 40075016.68557849;
 
   /// The largest of 1, 2, 3 and 5 times a power of ten that is no more than
   /// [most].

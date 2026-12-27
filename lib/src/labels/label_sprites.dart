@@ -480,8 +480,10 @@ class LabelSprites {
     final store = _glyphs.ranges;
     if (store == null) return false;
     if (_glyphs.fonts == null && !_glyphs.fontsComing) return false;
-    if (shaped != null || fontStack.isEmpty) return true;
+    if (shaped != null) return true;
     final plain = plainText(text);
+    if (fontStack.isEmpty || needsFontShaping(plain)) _glyphs.waitsForFonts();
+    if (fontStack.isEmpty) return true;
     final face = store.face(fontStack);
     if (needsFontShaping(plain)) {
       store.ready(face, _formsText(joinedForms(plain.runes.toList())));
@@ -631,7 +633,7 @@ class LabelSprites {
     required int pass,
     ShapedText? shaped,
   }) {
-    final fonts = _glyphs.fonts;
+    var fonts = _glyphs.fonts;
     if (fonts == null && _glyphs.fontsComing) return null;
     final store = look.fontStack.isEmpty ? null : _glyphs.ranges;
     final format = look.format;
@@ -684,6 +686,8 @@ class LabelSprites {
             );
       if (laid != null) return _keep(key, _glyphSprite(laid, look, pass, true));
     }
+    if (_glyphs.waitsForFonts()) return null;
+    if (fonts?.length == 0) fonts = null;
     // A label the fonts shape for a style with glyph ranges breaks where
     // MapLibre breaks it, as wide as the ranges' joined letters, or as
     // wide as the fonts set it when the ranges have none of them.

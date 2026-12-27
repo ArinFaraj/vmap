@@ -13,17 +13,28 @@ class GlyphFonts {
   /// [faces] in the order they are tried when a label's style names none
   /// of them, each with its family in [families].
   GlyphFonts(List<Uint8List> faces, {List<String>? families})
-    : faceBytes = faces,
-      familyNames = families,
-      _faces = [for (final bytes in faces) Font.parse(bytes)],
-      _families = [
+    : faceBytes = [...faces],
+      familyNames = [
         for (var i = 0; i < faces.length; i++)
-          _family(families != null && i < families.length ? families[i] : ''),
-      ];
+          families != null && i < families.length ? families[i] : '',
+      ],
+      _faces = [for (final bytes in faces) Font.parse(bytes)],
+      _families = [] {
+    _families.addAll(familyNames.map(_family));
+  }
+
+  /// Takes one more font, tried after the ones before.
+  void add(Uint8List bytes, String family) {
+    _faces.add(Font.parse(bytes));
+    faceBytes.add(bytes);
+    familyNames.add(family);
+    _families.add(_family(family));
+    _orders.clear();
+  }
 
   /// What the fonts were made from, for another isolate to make them again.
   final List<Uint8List> faceBytes;
-  final List<String>? familyNames;
+  final List<String> familyNames;
 
   final List<Font> _faces;
   final List<String> _families;

@@ -337,6 +337,9 @@ with its progress, and `VmapFleet` thousands of vehicles that glide between
 their positions. See
 [Routes and moving things](doc/guides/moving.md).
 
+[vmap_scene](vmap_scene), in this repository and not on pub.dev yet, puts glTF
+models on the map.
+
 ## Rendering options
 
 ```dart
@@ -506,12 +509,13 @@ ranges cannot shape, such as the Kurdish letters ڵ and ێ.
 `VmapRenderOptions(glyphs: VmapGlyphs.fonts)` draws every label from fonts.
 
 vmap ships Vazirmatn and Noto Sans Syriac Eastern (300 KB together), so
-Arabic script and Syriac work with no setup. Text drawn from fonts goes
-through vmap's own OpenType shaper, written in Dart and tested against
-HarfBuzz glyph for glyph: joining forms, ligatures, kerning, mark placement,
-variable weights, and right-to-left text in the Unicode bidirectional
-order. Fonts need TrueType outlines (`.ttf`). Indic and Southeast Asian
-scripts, which need their letters reordered, are planned.
+Arabic script and Syriac work with no setup. They are loaded once a name needs
+them, so a page whose names the style's glyphs can write never downloads them.
+Text drawn from fonts goes through vmap's own OpenType shaper, written in Dart
+and tested against HarfBuzz glyph for glyph: joining forms, ligatures, kerning,
+mark placement, variable weights, and right-to-left text in the Unicode
+bidirectional order. Fonts need TrueType outlines (`.ttf`). Indic and Southeast
+Asian scripts, which need their letters reordered, are planned.
 
 `labels: VmapLabelOptions(...)` hides every label, keeps road names off
 bends, or lets the labels of different sources overlap. Labels grow with the
@@ -643,6 +647,25 @@ on another view or style it loads as it does without the script. Its workers
 run while Flutter starts, so on a device with few cores it can cost time:
 measure your page with and without it.
 
+The browser learns of Flutter's own files one after another. Named in the
+page's `<head>` they load at once, which shows the map about 45 ms sooner where
+an answer takes 40 ms:
+
+```html
+<link rel="preload" as="fetch" crossorigin href="main.dart.wasm">
+<link rel="preload" as="fetch" crossorigin href="canvaskit/skwasm.wasm">
+<link rel="modulepreload" href="main.dart.mjs">
+```
+
+A browser that gets the JavaScript build loads them for nothing, so leave them
+out where many visitors use one.
+
+In Chrome a map that nothing follows, neither markers nor a widget that asks
+where a place is, moves without a frame of Flutter's and shows its canvas in
+the page as it is. That is the cheapest map there is. Every layer of widgets
+over a map costs a canvas of the page's size, 16 MB at 2560 by 1600 pixels, so
+one row of buttons costs as much as one button.
+
 ## flutter_map
 
 Apps already on [flutter_map](https://pub.dev/packages/flutter_map) can
@@ -694,8 +717,8 @@ sources.
 vmap is in its 0.x versions, so the API can still change between minor
 versions. The [changelog](CHANGELOG.md) says what changed in each.
 
-Next, in order: every platform run on real devices, 3D models placed on
-the map, and the MapLibre render tests that still fail.
+Next, in order: every platform run on real devices, and the MapLibre render
+tests that still fail.
 The [roadmap](ROADMAP.md) has each step and the decisions behind them.
 
 ## Working on vmap
@@ -710,7 +733,8 @@ issues to the private report [SECURITY.md](SECURITY.md) describes.
 [MIT](LICENSE). vmap bundles Vazirmatn and Noto Sans Syriac Eastern under
 the SIL Open Font License, its Unicode tables come from the Unicode
 Character Database (Unicode License V3), and its WebGL2 backend comes from
-[flutter_scene](https://pub.dev/packages/flutter_scene) (MIT). Their
+[flutter_scene](https://pub.dev/packages/flutter_scene) (MIT). Text shaping,
+the globe and some shaders follow MapLibre GL JS (BSD-3-Clause). Their
 notices are in [NOTICES](NOTICES), which Flutter adds to the license page
 of every app that uses vmap. Map data in the pictures is from
 OpenStreetMap, through OpenFreeMap's tiles.

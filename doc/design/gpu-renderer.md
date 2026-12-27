@@ -186,8 +186,11 @@ map to the canvas from the next frame on, and the app's `onError` hears a
 
 `gpu_shim/` is `package:flutter_gpu` on every platform: Flutter GPU itself
 on native, and on the web a WebGL2 implementation of the same API reading
-the same shader bundle, copied from flutter_scene (see its README for what
-was changed). The differences the renderer knows about are few: each tile
+the same kind of shader bundle, copied from flutter_scene (see its README for
+what was changed). The compiler writes every shader for Metal on iOS and on
+macOS, OpenGL ES, desktop OpenGL and Vulkan. The build hook cuts that into three
+files and `pubspec.yaml` gives each platform its own: Metal, Vulkan with OpenGL
+ES, and OpenGL ES alone for the web. The differences the renderer knows about are few: each tile
 has buffers of its own there, uniform blocks are small, and a frame's
 images go to the page as elements instead of through Flutter's canvas.
 

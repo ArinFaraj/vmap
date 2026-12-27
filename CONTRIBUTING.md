@@ -27,6 +27,7 @@ code. `tool/check.sh` builds it too.
 | --- | --- |
 | run what CI checks: formatting, the analyzer, every package's tests and the publish dry run | `tool/check.sh`, with `--gpu` on a Mac or Linux for the Flutter GPU tests too |
 | compile and run the code in the guides and READMEs, and follow their links | `dart run tool/check_guides.dart` |
+| check what `dart fix` makes of code written for old names, after a change to `lib/fix_data.yaml` | `dart run tool/check_fixes.dart`, with `--write` to take its result |
 | make the flutter_map adapter's package as pub.dev takes it | `tool/adapter_package.sh` |
 | run the unit and golden tests | `flutter test` |
 | run the tests that draw with Flutter GPU, on a Mac or Linux | `flutter test --enable-impeller --enable-flutter-gpu --tags gpu` |

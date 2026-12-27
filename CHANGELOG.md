@@ -199,6 +199,28 @@ after this one.
 - `vmap_start.js`, an optional script for the page, has the first view's tiles
   built while Flutter loads. With it the same picture takes 349 ms in Chrome,
   483 in Firefox and 481 in WebKit. See the README.
+- A moving map in Chrome takes about a third of the processor time: 3 ms a
+  frame over all threads in a flat Zurich instead of 10.5, and 4.5 in a tilted
+  New York instead of 11.7 (MapLibre GL JS 6.7 and 8.9; Linux, software GPU). A
+  map without markers or other widgets that follow it draws between Flutter's
+  frames, in flights, flings and wheel zooms too, and the page shows its canvas
+  with no copy.
+- A page with a map takes about 20 MB less memory in Chrome at 2560 by 1600
+  pixels: 110 MB in a flat Zurich instead of 132 (MapLibre GL JS 65). Flutter
+  without a map takes 56.
+- The sky and the air around the globe are drawn on the GPU with the map, not on
+  a canvas of their own.
+- The sprites and the shaders are asked for before Flutter starts by
+  `vmap_start.js`, and a style's sprite picture beside its index. With an answer
+  taking 40 ms, a flat Zurich shows 110 ms sooner with the script.
+- A page downloads about 280 KB less, compressed, before the first picture. It
+  gets its own shaders alone, 212 KB instead of 1,054 (40 KB compressed instead
+  of 152), and vmap's own fonts (172 KB compressed) only once a name needs them,
+  such as one in Kurdish. A flat Zurich shows after 3.9 seconds instead of 4.1 at
+  20 Mbit/s. An app for iOS or macOS carries the Metal shaders alone, one for
+  Android, Linux or Windows those for Vulkan and OpenGL ES.
+- Fixed: where Flutter takes a second over a frame, a map whose hills went flat
+  could be empty for a frame.
 - `onIdle` waits for sprites, glyphs and late names, so it is called later than
   before.
 - A map comes back when the browser takes its WebGL context away, as phones do
@@ -227,6 +249,8 @@ after this one.
 - Tiles cut from a deeper zoom's ancestor are cut 2.6 times as fast.
 
 - When memory is short, pictures and heights off the screen are let go too.
+- The shaders of an app take 45 KB compressed on iOS and macOS, 115 on Android,
+  Linux and Windows and 40 in a page, from 58 on each.
 - Fixed: a flat map could go on drawing frames after the globe or raised ground.
 - Fixed: patterns could stay missing on the globe and on raised ground.
 
@@ -255,6 +279,7 @@ after this one.
 - GeoJSON named by an address reports a failed download, or an answer that is
   not GeoJSON, like any other source, and is asked for again.
 - A style that could not be loaded is asked for again until it loads.
+- Fixed: `reload()` and `clearCache()` kept the old heights of raised ground.
 - Fixed: a request that hung while connecting, as behind a silent proxy, never
   timed out and kept its place in the queue.
 - Fixed: a region downloaded from a vector PMTiles archive was blank without a
@@ -274,6 +299,8 @@ after this one.
 - `Vmap` works without a `Directionality` around it.
 - A disposed map leaves no timer behind, so widget tests holding one pass.
 - The render tests followed are those of MapLibre GL JS 6.23.1.
+- The license page names MapLibre GL JS, whose text shaping, globe and some of
+  whose shaders vmap follows.
 
 ## 0.31.2
 

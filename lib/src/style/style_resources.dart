@@ -50,6 +50,10 @@ class StyleResources {
   int _spritesLoading = 0;
   bool _closed = false;
 
+  /// Whether the style has no glyphs of its own, so its labels are drawn
+  /// from the fonts.
+  bool _drawsFonts = false;
+
   /// The fonts' bytes and families, sent to the tile workers so they
   /// shape labels; null when the workers do not shape.
   List<Uint8List>? fontBytes;
@@ -60,30 +64,27 @@ class StyleResources {
   /// Sprite sheets and glyph ranges asked for and not yet answered.
   int get loading =>
       _spritesLoading +
-      (_labels.glyphs.fontsComing ? 1 : 0) +
+      (_labels.glyphs.fontsPending ? 1 : 0) +
       _labels.glyphs.rangesPending;
 
   /// Loads [given] and vmap's own fonts for labels. The tile workers shape
-  /// with them unless [shapeInWorkers] is false.
+  /// with them unless [shapeInWorkers] is false: then labels are written with
+  /// the style's glyph ranges, and with no font [given] vmap's own wait for the
+  /// first label the ranges cannot write.
   Future<void> loadFonts(
     List<VmapFont> given, {
     required bool shapeInWorkers,
   }) async {
+    if (given.isEmpty && !shapeInWorkers) {
+      _labels.useGlyphs(GlyphFonts(const []));
+      _labels.glyphs.leaveFonts(_loadLeftFonts, () {
+        if (!_closed) onChange();
+      });
+      return;
+    }
     _labels.glyphs.fontsComing = true;
     try {
-      // Awaited one after the other: flutter_test answers an asset with a
-      // SynchronousFuture, and Future.wait of those completes empty.
-      final loads = [
-        for (final font in const [defaultGlyphFont, syriacGlyphFont])
-          rootBundle.load(font)..ignore(),
-      ];
-      final vazirmatn = await loads[0];
-      final syriac = await loads[1];
-      final all = [
-        ...given,
-        VmapFont('Vazirmatn', vazirmatn.buffer.asUint8List()),
-        VmapFont('Noto Sans Syriac Eastern', syriac.buffer.asUint8List()),
-      ];
+      final all = [...given, ...await _ownFonts()];
       if (_closed) return;
       final faces = [for (final f in all) f.bytes];
       final names = [for (final f in all) f.family];
@@ -91,6 +92,7 @@ class StyleResources {
       families = names;
       _labels.glyphs.fontsComing = false;
       _labels.useGlyphs(GlyphFonts(faces, families: names));
+      if (_drawsFonts) _labels.glyphs.pages?.start();
       onChange();
     } catch (e) {
       _labels.glyphs.fontsComing = false;
@@ -99,9 +101,41 @@ class StyleResources {
     }
   }
 
+  static Future<List<VmapFont>> _ownFonts() async {
+    // Awaited one after the other: flutter_test answers an asset with a
+    // SynchronousFuture, and Future.wait of those completes empty.
+    final loads = [
+      for (final font in const [defaultGlyphFont, syriacGlyphFont])
+        rootBundle.load(font)..ignore(),
+    ];
+    final vazirmatn = await loads[0];
+    final syriac = await loads[1];
+    return [
+      VmapFont('Vazirmatn', vazirmatn.buffer.asUint8List()),
+      VmapFont('Noto Sans Syriac Eastern', syriac.buffer.asUint8List()),
+    ];
+  }
+
+  Future<void> _loadLeftFonts() async {
+    try {
+      final own = await _ownFonts();
+      if (_closed) return;
+      for (final font in own) {
+        _labels.glyphs.pages?.addFont(font.bytes, font.family);
+      }
+    } catch (e) {
+      onError(VmapError(VmapErrorKind.fonts, e));
+    }
+  }
+
   /// Draws labels from the glyph ranges at [url], kept in the cache
   /// directory when there is one, or from font files when it is null.
   void useGlyphRanges(String? url) {
+    _drawsFonts = url == null;
+    if (_drawsFonts) {
+      _labels.glyphs.waitsForFonts();
+      _labels.glyphs.pages?.start();
+    }
     final directory = _config.cacheDirectory;
     shared.kept = url == null || directory == null
         ? null
