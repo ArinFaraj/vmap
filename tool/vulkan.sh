@@ -63,7 +63,9 @@ try() {
     echo "FAIL  $kind: did not draw on Vulkan with its layers on, see $log"
     return 1
   elif [ $status != 0 ] || ! grep -q '^done' "$log"; then
-    echo "FAIL  $kind: ended with $status, see $log"
+    echo "FAIL  $kind: ended with $status, in full in $log"
+    grep -A12 '^FAULT' "$log" | head -60 || true
+    tail -5 "$log"
     return 1
   elif [ -n "$new" ]; then
     echo "FAIL  $kind: Vulkan's layers report, in full in $log"
