@@ -249,7 +249,7 @@ after this one.
 - Tiles cut from a deeper zoom's ancestor are cut 2.6 times as fast.
 
 - When memory is short, pictures and heights off the screen are let go too.
-- The shaders every map loads are 140 KB compressed, from 58.
+- The shaders every map loads are 151 KB compressed, from 58.
 - Fixed: a flat map could go on drawing frames after the globe or raised ground.
 - Fixed: patterns could stay missing on the globe and on raised ground.
 
