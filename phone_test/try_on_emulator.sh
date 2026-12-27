@@ -19,6 +19,13 @@ adb root >/dev/null && adb wait-for-device
 adb shell settings put global hide_error_dialogs 1
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
 sleep 20
+# A phone that has just started is busy for minutes and restarts what it shows.
+for _ in $(seq 1 18); do
+  load=$(adb shell cat /proc/loadavg | cut -d. -f1)
+  [ "${load:-9}" -lt 4 ] && break
+  sleep 10
+done
+echo "Load before the check: $load"
 adb uninstall $app >/dev/null 2>&1
 adb install "$apk" || exit 1
 
@@ -36,6 +43,7 @@ give_up() {
   adb wait-for-device
   picture given-up
   adb shell 'uptime; free -m; pidof dev.vmap.phone_test; logcat -d -b crash | tail -30'
+  adb shell logcat -d -b events | grep -E "relaunch|configuration_changed|wm_destroy|am_proc_died.*vmap" | tail -15
   adb shell logcat -d | grep -iE "flutter|impeller|lowmemorykiller|ANR in|died" | tail -30 | cut -c1-300
   exit 1
 }
