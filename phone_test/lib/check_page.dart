@@ -47,6 +47,7 @@ enum _Offline { ready, loading, waiting, showing }
 class _CheckPageState extends State<CheckPage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final Record _record = widget.record;
+  late final steps = _record.short ? shortTour : fullTour;
   late int _at = math.min(_record.step, steps.length - 1);
   CheckStep get _step => steps[_at];
 

@@ -11,8 +11,14 @@ jobs:
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        try: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -22,8 +28,10 @@ jobs:
           java-version: 17
       - name: Build for the emulator and for phones
         run: |
-          ABI=android-x64 LONG=1 phone_test/build.sh "$RUNNER_TEMP/x64"
-          phone_test/build.sh "$RUNNER_TEMP/arm64"
+          key="$RUNNER_TEMP/key.jks"
+          ABI=android-x64 LONG=1 phone_test/build.sh "$RUNNER_TEMP/x64" "$key"
+          git worktree add ../old 9c9f18f
+          ABI=android-x64 LONG=1 ../old/phone_test/build.sh "$RUNNER_TEMP/old" "$key"
       - name: Let the emulator use the processor
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -40,8 +48,7 @@ jobs:
           disable-animations: false
           script: |
             mkdir -p $RUNNER_TEMP/pictures
-            adb install $RUNNER_TEMP/arm64/*.apk; adb shell am start -W -n dev.vmap.phone_test/.MainActivity; sleep 30; adb exec-out screencap -p > $RUNNER_TEMP/pictures/arm64.png; adb shell pidof dev.vmap.phone_test || true
-            phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
+            TOUR=short OLD=$(ls $RUNNER_TEMP/old/*.apk) phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
       - name: The pictures, small, in the log
         if: always()
         run: |

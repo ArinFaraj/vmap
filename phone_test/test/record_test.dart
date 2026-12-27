@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phone_test/measure.dart';
 import 'package:phone_test/record.dart';
+import 'package:phone_test/steps.dart';
 
 void main() {
   test('frames are told by median, 99th percentile, slowest and late', () {
@@ -82,6 +83,30 @@ void main() {
       for (var i = 0; i < 4; i++) '#$i a (package:flutter/a.dart:$i)',
       '#9 paint (package:vmap/src/engine.dart:9)',
     ]);
+  });
+
+  test('a short run stays one, and its steps are of the full tour', () {
+    final folder = Directory.systemTemp.createTempSync('phone_test');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    Record.open(folder.path)
+      ..short = true
+      ..save();
+    final again = Record.open(folder.path);
+    expect(again.short, isTrue);
+    expect(again.text(), startsWith('vmap phone test, short tour: 0 fine'));
+    expect(shortTour, hasLength(11));
+    expect(fullTour, containsAll(shortTour));
+  });
+
+  test('a run that an older build left starts afresh', () {
+    final folder = Directory.systemTemp.createTempSync('phone_test');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    File('${folder.path}/run.json').writeAsStringSync(
+      '{"answers":{},"facts":[],"faults":{"App ended in step 1: crash":1},'
+      '"step":4,"started":true,"finished":false}',
+    );
+    final record = Record.open(folder.path);
+    expect((record.step, record.started), (0, false));
   });
 
   test('a damaged file starts afresh', () {
