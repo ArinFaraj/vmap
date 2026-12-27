@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -288,22 +289,39 @@ class GpuMap extends MapRenderer {
   bool _upload(bool Function() send) =>
       _guard(false, () => traced('vmap.gpu.upload', send));
 
-  /// Frames a tile goes undrawn before [_trim] may take its memory: ten
+  /// Frames a tile goes undrawn before [_trim] may take its memory: two
   /// seconds at 120 frames a second.
-  static const _idleFrames = 1200;
+  static const _idleFrames = 240;
 
-  /// Past three quarters of the heap's cap, lets the tiles drawn longest
-  /// ago, and not lately, give their memory back; such a tile is fetched
-  /// again if it shows again, a tile standing in meanwhile.
+  /// Past [GpuHeap.idleLimits], lets the tiles drawn longest ago, and not
+  /// lately, give their memory back; such a tile is fetched again if it
+  /// shows again, a tile standing in meanwhile. One the view asks for keeps
+  /// it, drawn or not. Tiles that alone hold a mostly free slab go too.
   @apart
   void _trim() {
-    if (_heap.used <= GpuHeap.capBytes * 3 ~/ 4) return;
+    final (:most, :kept, :frames) = GpuHeap.idleLimits;
+    final over = _heap.used > most;
+    if (!over && _frame % _idleFrames != 0) return;
+    final asked = _heap.tiles.fold(0, (a, b) => math.max(a, b.tile.usedFrame));
     final idle = [
       for (final data in _heap.tiles)
-        if (_frame - data.drawnFrame > _idleFrames && !data.tile.standsIn) data,
+        if (_frame - data.drawnFrame > _idleFrames &&
+            data.tile.usedFrame < asked &&
+            !data.tile.standsIn)
+          data,
     ]..sort((a, b) => a.drawnFrame - b.drawnFrame);
+    if (!over) {
+      for (final data in {
+        ..._heap.scattered(idle),
+        if (frames != null)
+          ...idle.where((data) => _frame - data.drawnFrame > frames),
+      }) {
+        data.tile.releaseRenderer();
+      }
+      return;
+    }
     for (final data in idle) {
-      if (_heap.used <= GpuHeap.capBytes ~/ 2) break;
+      if (_heap.used <= kept) break;
       data.tile.releaseRenderer();
     }
   }

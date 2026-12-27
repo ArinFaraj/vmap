@@ -53,12 +53,18 @@ in vec4 words;
 // A line's offset, or a dashed gradient line's share.
 in float extra;
 #endif
+// A phone's GPU keeps all of these for every vertex of a pass, so kinds that
+// need different things share a place.
 out vec4 v_color;
 out vec3 v_dash;
-out vec4 v_dash_before;
+// A pattern's place, a circle's radii and ring, or the dashes a dashed line
+// fades from.
 out vec4 v_pattern;
+// z is what to draw: 0 a colour, 1 to 3 as set below, 4 a heatmap's point
+// and 5 a circle.
 out vec3 v_uv;
-out vec4 v_circle;
+// A line's edge and what fades it. For a circle v_edge.xy is the corner,
+// v_line.x its blur and v_line.y a device pixel.
 out vec3 v_edge;
 out vec2 v_line;
 // Where the vertex lies in its tile, and 1 where the fragment shader cuts
@@ -380,16 +386,18 @@ void main() {
   } else if (v_uv.z > 1.1 && v_uv.z < 1.5) {
     v_dash = unpack_rgb(color.b);
   }
+  if (dashed) {
+    v_pattern = vec4(0.0, 0.0, 0.0, 1.0);
+  }
   // A dashed line cross-fading from the zoom level before, as MapLibre's
   // line_sdf: q.w is one more than that level's ramp row times 4096, plus
   // its repeat over this one's in 256ths; outline_info.y is how far this
   // level's dashes show and outline_info.z the ramp's rows.
-  v_dash_before = vec4(0.0, 0.0, 0.0, 1.0);
   if (dashed && q.w > 0.5 && frame_info.outline_info.y < 1.0) {
     vec2 before = halves(q.w, 4096.0);
     float before_row = before.y;
     float before_repeat = p.w * before.x / 256.0;
-    v_dash_before = vec4(
+    v_pattern = vec4(
       along / before_repeat,
       (before_row - 0.5) / frame_info.outline_info.z,
       before_repeat / line_pixel,
@@ -398,11 +406,14 @@ void main() {
   if (fill_edge) {
     v_color = vec4(unpack_rgb(p.z) * p.w, p.w) * frame_info.outline_info.w;
   }
-  // v_circle.z: one for a circle, plus its blur.
-  v_circle = vec4(corner, circle ? 1.0 + along : 0.0, 1.0 / max(frame_info.fade.y, 1e-6));
+  if (circle) {
+    v_uv = vec3(0.0, 0.0, 5.0);
+    v_edge = vec3(corner, 0.0);
+    v_line = vec2(along, 1.0 / max(frame_info.fade.y, 1e-6));
+  }
   v_clip = vec3(pos.x, at_pole(pos) ? clamp(pos.y, 0.0, 4096.0) : pos.y, globe && !circle && !heat ? 1.0 : 0.0);
   if (heat) {
-    v_circle = vec4(corner * heat_reach, 0.0, 0.0);
+    v_edge = vec3(corner * heat_reach, 0.0);
     v_uv = vec3(0.0, 0.0, 4.0);
   }
   bool turned = heat || (circle && !on_screen);

@@ -356,6 +356,9 @@ after this one.
 - Fixed: on Vulkan each height tile, picture tile and sprite sheet made Flutter
   wait for the whole GPU while the map drew, which could crash the app.
 - Buildings that come in over a dense city hand the GPU half as much in a pass.
+- The room tiles take on the GPU is given back once they go. It stayed at the
+  most it ever was, 190 MB after a look at New York and 90 to 130 now. Phones
+  keep fewer tiles that are out of view.
 - Icons, dashes, names, models, routes and fleets come back after a phone's GPU
   refused them memory once.
 - Fixed: a globe far out could throw at every frame. Where the canvas draws the

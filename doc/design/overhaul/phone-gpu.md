@@ -126,6 +126,13 @@ setting it off:
   crash would all fit what the phone showed; judged, this is the likeliest
   cause of the native crash.
 - An app that reads a decoded image itself still sets it off.
+- The phone's record of the crash came later: a forbidden access to memory on
+  the driver's own thread for finished work (`mali-event-hand`), with no frame
+  of Flutter's. That fits the call above, which has the driver clear its list of
+  work from one thread while another adds to it. It came in a scene that reads
+  a sprite sheet as it opens, 22 frames behind, and no refused submit was told
+  of there. Judged: the wait stays the likeliest cause. Work the driver gave up
+  on would look the same.
 
 What is still reported is Flutter's, and listed with the reason in
 `tool/vulkan/known.tsv`. One to know of: Impeller writes to a texture without
