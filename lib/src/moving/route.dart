@@ -233,7 +233,7 @@ class VmapRoute extends MapLayer implements LaidLayer {
   gpu.DeviceBuffer? _points;
   bool _behind = false;
 
-  void _writeLook() {
+  void _writeLook(double behind) {
     final look = _look;
     final half = look.width / 2;
     void color(int at, ui.Color c) =>
@@ -246,7 +246,7 @@ class VmapRoute extends MapLayer implements LaidLayer {
       ..[16] = half
       ..[17] = _bordered ? half + look.borderWidth : 0
       ..[18] = _shown
-      ..[19] = look.behindBuildings.clamp(0.0, 1.0)
+      ..[19] = behind
       ..[20] = _gone ? 1 : 0;
   }
 
@@ -270,9 +270,10 @@ class VmapRoute extends MapLayer implements LaidLayer {
     final level = _levelAt(view.zoom);
     final records = level.records!;
     _points = level.points();
-    _writeLook();
+    final behind = frame.behindBuildings(_look.behindBuildings);
+    _writeLook(behind);
     _block.write(view, frame.origin, frame.clip, 1 / frame.pixelRatio);
-    _behind = frame.buildings && _look.behindBuildings > 0;
+    _behind = frame.buildings && behind > 0;
     void add(int world, List<(int, int)> runs) {
       if (runs.isEmpty) return;
       _block.world(view, world);
@@ -398,7 +399,7 @@ class VmapRoute extends MapLayer implements LaidLayer {
     final (world, runs) = _seenOn(records, ground);
     if (runs.isEmpty) return;
     _points = _levelAt(-math.log(ground.width) / math.ln2 + 1).points();
-    _writeLook();
+    _writeLook(_look.behindBuildings.clamp(0.0, 1.0));
     _block
       ..write(view, origin, clip, pixel, flat: true)
       ..world(view, world);

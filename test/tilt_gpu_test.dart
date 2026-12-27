@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/engine.dart' show VmapEngineClock;
 import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
+import 'package:vmap/moving.dart';
 import 'package:vmap/vmap.dart';
 
 import 'support/gpu.dart';
@@ -79,12 +80,13 @@ Map<String, Object?> _style() => {
 };
 
 /// A frame's mean colour, and the shares of its pixels that are darker than a
-/// plan and that have some of a plan's red.
-typedef _Look = ({List<double> mean, double black, double plan});
+/// plan and that have some of a plan's red or
+/// are the blue of a thing.
+typedef _Look = ({List<double> mean, double black, double plan, double blue});
 
 _Look _look(ByteData pixels) {
   final sums = [0.0, 0.0, 0.0];
-  var black = 0, plan = 0;
+  var black = 0, plan = 0, blue = 0;
   final n = pixels.lengthInBytes ~/ 4;
   for (var i = 0; i < n; i++) {
     var all = 0;
@@ -95,11 +97,13 @@ _Look _look(ByteData pixels) {
     }
     if (all < 170) black++;
     if (pixels.getUint8(i * 4) - pixels.getUint8(i * 4 + 2) > 12) plan++;
+    if (pixels.getUint8(i * 4 + 2) - pixels.getUint8(i * 4) > 100) blue++;
   }
   return (
     mean: [for (final s in sums) s / n],
     black: black / n,
     plan: plan / n,
+    blue: blue / n,
   );
 }
 
@@ -237,6 +241,43 @@ void main() {
       expect(looks.last.plan, lessThan(0.001));
       expect(map.engine.stats.busy, isFalse);
       expect(tester.binding.hasScheduledFrame, isFalse);
+      await map.close();
+    },
+  );
+
+  testWidgets(
+    'things of the app are whole over low buildings and hidden by high ones',
+    skip: !hasGpu,
+    (tester) async {
+      final map = await _Map.open(tester, _at(50, zoom: 14.5));
+      Future<double> blue(VmapFleet<int> fleet, double zoom) async {
+        for (var column = -4; column < 4; column++) {
+          fleet.move(
+            column,
+            LatLng(
+              _middle.latitude + 0.4 * 2e-4,
+              _middle.longitude + (column + 0.4) * 2.5e-4,
+            ),
+            color: const Color(0xFF0000FF),
+          );
+        }
+        map.engine.customLayers = [fleet];
+        map.controller.camera = _at(50, zoom: zoom);
+        for (var i = 0; i < 60; i++) {
+          await map.frame();
+        }
+        return (await map.frame()).blue;
+      }
+
+      for (final (zoom, least, most) in const [
+        (14.5, 0.98, 1.0),
+        (17.0, 0.0, 0.5),
+      ]) {
+        final whole = await blue(VmapFleet(behindBuildings: 1), zoom);
+        final seen = await blue(VmapFleet(), zoom);
+        expect(whole, greaterThan(0.001));
+        expect(seen / whole, inInclusiveRange(least, most), reason: '$zoom');
+      }
       await map.close();
     },
   );
