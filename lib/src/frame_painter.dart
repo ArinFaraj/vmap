@@ -275,7 +275,8 @@ class FramePainter {
       final (view: raised, :easing) = _ground.raise(
         view,
         rise: sheet.look?.raised(view.pitch) ?? 1,
-        ease: _settled,
+        ease: _shown,
+        dt: dt,
       );
       if (easing) {
         waiting = true;
@@ -777,6 +778,7 @@ class FramePainter {
       loading += s.unlabelled + s.standIns.length;
       unpack = math.max(unpack, s.pool.takeMaxUnpackMicros());
     }
+    if (ideal + fallback > 0) _shown = true;
     final timings = _stats.timings
       ..frame(
         paint: finished - now,
@@ -855,6 +857,9 @@ class FramePainter {
   /// Whether the map has shown a whole picture. Before that nothing fades
   /// and a frame prepares more, as there is no picture to keep smooth.
   bool _settled = false;
+
+  /// Whether the map has shown any of its tiles.
+  bool _shown = false;
 
   static const int _firstMicros = 12000;
 
