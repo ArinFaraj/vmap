@@ -643,6 +643,25 @@ on another view or style it loads as it does without the script. Its workers
 run while Flutter starts, so on a device with few cores it can cost time:
 measure your page with and without it.
 
+The browser learns of Flutter's own files one after another. Named in the
+page's `<head>` they load at once, which shows the map about 45 ms sooner where
+an answer takes 40 ms:
+
+```html
+<link rel="preload" as="fetch" crossorigin href="main.dart.wasm">
+<link rel="preload" as="fetch" crossorigin href="canvaskit/skwasm.wasm">
+<link rel="modulepreload" href="main.dart.mjs">
+```
+
+A browser that gets the JavaScript build loads them for nothing, so leave them
+out where many visitors use one.
+
+In Chrome a map that nothing follows, neither markers nor a widget that asks
+where a place is, moves without a frame of Flutter's and shows its canvas in
+the page as it is. That is the cheapest map there is. Every layer of widgets
+over a map costs a canvas of the page's size, 16 MB at 2560 by 1600 pixels, so
+one row of buttons costs as much as one button.
+
 ## flutter_map
 
 Apps already on [flutter_map](https://pub.dev/packages/flutter_map) can

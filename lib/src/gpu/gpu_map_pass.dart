@@ -285,6 +285,35 @@ class MapPass {
     _marked = -1;
   }
 
+  /// Fills the screen by [pipeline] from its one block of uniforms, [values]
+  /// in [slot].
+  void fill(
+    gpu.RenderPipeline pipeline,
+    gpu.UniformSlot slot,
+    gpu.BufferView values,
+  ) {
+    renderPass
+      ..clearBindings()
+      ..bindPipeline(pipeline)
+      ..setCullMode(gpu.CullMode.none)
+      ..setDepthWriteEnable(false)
+      ..setDepthCompareOperation(gpu.CompareFunction.always)
+      ..setStencilConfig(gpu.StencilConfig())
+      ..setColorBlendEnable(true)
+      ..setColorBlendEquation(overBlend)
+      ..bindVertexBuffer(
+        gpu.BufferView(
+          _device.pipelines.screen,
+          offsetInBytes: 0,
+          lengthInBytes: 48,
+        ),
+      )
+      ..bindUniform(slot, values)
+      ..draw(6)
+      ..clearBindings();
+    _marked = -1;
+  }
+
   /// Whether a tile in view has anything of [run]'s layers to draw.
   bool holds(StyleRun run) {
     final source = run.source;

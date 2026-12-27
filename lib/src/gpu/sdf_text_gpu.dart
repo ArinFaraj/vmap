@@ -830,8 +830,12 @@ class SdfTextGpu implements SdfText {
   ui.Canvas end(ui.Canvas canvas, {bool drawnBelow = false}) =>
       _guard(canvas, () => _end(canvas, drawnBelow));
 
+  @override
+  bool apart = false;
+
   ui.Canvas _end(ui.Canvas canvas, bool drawnBelow) {
     final goes = _goes(drawnBelow);
+    apart = goes != _TextGoes.nowhere && goes != _TextGoes.intoMap;
     if (goes == _TextGoes.nowhere || goes == _TextGoes.intoMap) {
       if (_targets.isNotEmpty) _letGo ??= Timer(_lingers, _dropTargets);
     } else {

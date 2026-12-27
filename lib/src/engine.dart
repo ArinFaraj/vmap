@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 
 import 'camera/camera.dart';
@@ -12,6 +11,7 @@ import 'errors.dart';
 import 'frame_painter.dart';
 import 'render/custom_layer.dart';
 import 'render/frame_planes.dart';
+import 'render/page_frames.dart';
 import 'gpu/gpu_map.dart';
 import 'camera/bounds.dart';
 import 'camera/forecast.dart';
@@ -993,11 +993,13 @@ class VmapEngine extends ChangeNotifier {
   void _requestFrame() {
     if (_framePending || _disposed) return;
     _framePending = true;
-    SchedulerBinding.instance.scheduleFrameCallback((_) {
+    _frames.next(() {
       _framePending = false;
       if (!_disposed) notifyListeners();
     });
   }
+
+  final MapFrames _frames = MapFrames();
 
   /// Draws one frame of the map, [size] logical pixels, as [camera] sees
   /// it. This is what a widget hosting the engine calls from its painter:
@@ -1209,6 +1211,9 @@ extension VmapEngineGround on VmapEngine {
 
 /// Drawing a frame as planes, for the `Vmap` widget on the web.
 extension VmapEnginePlanes on VmapEngine {
+  /// The frames the map moves in.
+  MapFrames get frames => _frames;
+
   /// Draws one frame as [paint] does, into [planes]: the canvas's pictures
   /// with the GPU's images handed over between them as page elements.
   void paintPlanes(

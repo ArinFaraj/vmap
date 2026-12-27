@@ -220,6 +220,9 @@ class GlyphPages {
   bool _nearFound = false;
   final List<GlyphPage?> _near = List.filled(8, null);
 
+  /// Starts what draws glyphs before the first are asked for.
+  void start() => _worker.start();
+
   /// Hands the rasterizer the glyphs of a style glyph range.
   void addPbf(int face, List<PbfGlyph> glyphs) => _worker.addPbf(face, glyphs);
 

@@ -63,6 +63,16 @@ class Backdrop {
     _paint.shader = null;
   }
 
+  /// What [layer] looks like without a pattern, the same whenever this is:
+  /// null when it has one, and so moves with the map.
+  Object? plainLook(BackgroundLayer layer) {
+    if (_context.zoom < layer.minZoom || _context.zoom >= layer.maxZoom) {
+      return 0;
+    }
+    if (layer.pattern?.call(_context) is String) return null;
+    return layer.colorAt(_context)?.toArgb() ?? 0;
+  }
+
   /// The sprite image [name] repeated over the whole view at style zoom
   /// [zoom], held to the world pixel at [origin] so it moves with the map.
   /// Null while the sprite sheet has not loaded or has no such image.
@@ -91,6 +101,20 @@ class Backdrop {
     return shader;
   }
 
+  /// The colours of [sky] and how far above the horizon the lower one
+  /// reaches, on a screen of [size].
+  ({Rgba top, Rgba low, double band}) skyOf(SkyPaint sky, ui.Size size) {
+    final top = Rgba.of(sky.skyColor(_context)) ?? Rgba.transparent;
+    return (
+      top: top,
+      low: Rgba.of(sky.horizonColor(_context)) ?? top,
+      band:
+          (asNumber(sky.skyHorizonBlend(_context)) ?? 0).clamp(0.0, 1.0) *
+          size.height /
+          2,
+    );
+  }
+
   /// Fills [area], the screen above the horizon at [horizonY], by default
   /// its bottom, with [sky], as MapLibre's sky shader does: its sky colour,
   /// turning towards its horizon colour over the blend's share of half the
@@ -103,12 +127,7 @@ class Backdrop {
     double? horizonY,
   }) {
     horizonY ??= area.bottom;
-    final top = Rgba.of(sky.skyColor(_context)) ?? Rgba.transparent;
-    final low = Rgba.of(sky.horizonColor(_context)) ?? top;
-    final band =
-        (asNumber(sky.skyHorizonBlend(_context)) ?? 0).clamp(0.0, 1.0) *
-        size.height /
-        2;
+    final (:top, :low, :band) = skyOf(sky, size);
     if (band <= 0) {
       canvas.drawRect(area, _paint..color = ui.Color(top.toArgb()));
       return;

@@ -12,6 +12,7 @@ import '../camera/view.dart';
 import '../stats.dart';
 import 'custom_layer.dart';
 import 'frame_planes.dart';
+import 'globe_air.dart';
 import 'zoom_history.dart';
 
 /// One tile of a raster layer as drawn this frame: [source] of [image]
@@ -58,7 +59,17 @@ class RenderFrame {
     this.labelsVisible = true,
     this.standing = 1,
     this.custom = const [],
+    this.air,
+    this.oneImage = false,
   });
+
+  /// Whether nothing the canvas draws lies between the renderer's layers, or
+  /// under its text, so the whole frame is one image.
+  final bool oneImage;
+
+  /// The sky around the globe and the air over it, null for a flat map or a
+  /// style with no sky.
+  final GlobeAir? air;
 
   /// The app's own layers, in the order they are drawn.
   final List<VmapCustomLayer> custom;
