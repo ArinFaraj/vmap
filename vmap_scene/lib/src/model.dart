@@ -19,6 +19,7 @@ class VmapModel {
     String? package,
     AssetBundle? bundle,
     this.maxTextureSize = 1024,
+    this.animations,
   }) : name = asset,
        _read = (() => _load(bundle, _key(asset, package))),
        _resolve = ((uri) =>
@@ -32,6 +33,7 @@ class VmapModel {
     Future<Uint8List> Function(String uri)? resolve,
     this.name = 'model',
     this.maxTextureSize = 1024,
+    this.animations,
   }) : _resolve =
            resolve ??
            ((uri) => throw FormatException('no way was given to fetch $uri'));
@@ -41,6 +43,10 @@ class VmapModel {
   /// The most pixels a texture is wide or high. A larger one is made smaller
   /// as it is read: a car on a map is seldom larger than that on the screen.
   final int maxTextureSize;
+
+  /// The names of the animations to read. All of them where this is null; with
+  /// an empty set the model is drawn as one that has none, a little cheaper.
+  final Set<String>? animations;
 
   final Future<Uint8List> Function() _read;
   final Future<Uint8List> Function(String uri) _resolve;
@@ -75,11 +81,12 @@ typedef Pixels = ({int width, int height, List<Uint8List> levels});
 Future<(Model, List<Pixels>)> readModel(VmapModel model) async {
   try {
     final file = await openGltf(await model._read(), model._resolve);
-    final built = await compute(GltfFile.build, file);
+    final built = await compute(_build, (file, model.animations));
     return (
       built,
       await Future.wait([
-        for (final image in built.images) _pixels(image, model.maxTextureSize),
+        for (final picture in built.pictures)
+          _shaded(picture, model.maxTextureSize),
       ]),
     );
   } catch (error) {
@@ -87,11 +94,36 @@ Future<(Model, List<Pixels>)> readModel(VmapModel model) async {
   }
 }
 
-Future<Pixels> _pixels(Uint8List file, int most) async {
+Model _build((GltfFile, Set<String>?) from) =>
+    GltfFile.build(from.$1, clips: from.$2);
+
+Future<Pixels> _shaded(ModelPicture picture, int most) async {
+  final (:file, :shade) = picture;
+  final (pixels, width, height) = await _pixels(file ?? shade!, most);
+  if (shade != null) {
+    final (shades, _, _) = file == null
+        ? (pixels, width, height)
+        : await _pixels(shade, most, size: (width, height));
+    for (var i = 0; i < pixels.length; i += 4) {
+      pixels[i] = shades[i];
+      if (file == null) pixels[i + 1] = pixels[i + 2] = 255;
+    }
+  }
+  return (width: width, height: height, levels: smaller(pixels, width, height));
+}
+
+Future<(Uint8List, int, int)> _pixels(
+  Uint8List file,
+  int most, {
+  (int, int)? size,
+}) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(file);
   final codec = await ui.instantiateImageCodecWithSize(
     buffer,
     getTargetSize: (width, height) {
+      if (size case (final width, final height)) {
+        return ui.TargetImageSize(width: width, height: height);
+      }
       final scale = math.min(1, most / math.max(width, height));
       return ui.TargetImageSize(
         width: math.max(1, (width * scale).round()),
@@ -106,11 +138,7 @@ Future<Pixels> _pixels(Uint8List file, int most) async {
   );
   final width = image.width, height = image.height;
   image.dispose();
-  return (
-    width: width,
-    height: height,
-    levels: smaller(Uint8List.sublistView(bytes!), width, height),
-  );
+  return (Uint8List.sublistView(bytes!), width, height);
 }
 
 /// [pixels] and each half of it down to a side of one.
