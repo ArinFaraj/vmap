@@ -32,6 +32,7 @@ code. `tool/check.sh` builds it too.
 | run the unit and golden tests | `flutter test` |
 | run the tests that draw with Flutter GPU, on a Mac or Linux | `flutter test --enable-impeller --enable-flutter-gpu --tags gpu` |
 | run the map on Vulkan with its validation layers, on Linux | `tool/vulkan.sh` |
+| save the built in style's pictures anew, after a change of its look | `flutter test --enable-impeller --enable-flutter-gpu --update-goldens test/own_style_gpu_test.dart` |
 | draw a map with the example app on a device or desktop | `flutter test integration_test -d <device>`, in `example/`, after the web worker is built |
 | build the web worker | `dart run tool/build_web_worker.dart` |
 | run the example app | `flutter run`, in `example/` |
