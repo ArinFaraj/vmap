@@ -348,6 +348,8 @@ after this one.
 - A frame the GPU refuses no longer hands the map to the canvas for good. The
   frame before it stays, the GPU is asked again, and `onError` hears a `gpu`
   error with `willRetry`. The canvas takes over after six within a minute.
+- Fixed: on Vulkan the light on a tilted city's ground put two things on one
+  binding, which a driver may crash on.
 - Fixed: a globe far out could throw at every frame. Where the canvas draws the
   map it draws a globe style flat.
 - Where the canvas draws the map, buildings no longer vanish near the edge of the

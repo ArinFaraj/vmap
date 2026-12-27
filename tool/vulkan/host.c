@@ -1,0 +1,453 @@
+// Runs a debug Flutter bundle on Vulkan without a window, with the validation
+// layers on. Prints each kind of message once in full. tool/vulkan.sh builds and starts it.
+//
+//     host BUNDLE [WIDTH HEIGHT PIXEL_RATIO]
+//
+// SYNC=off leaves synchronization out, VALIDATION=off the layers. SHOT=file
+// writes the last frame there as a PPM. LIMIT is the most seconds to run.
+
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <vulkan/vulkan.h>
+
+#include "flutter_embedder.h"
+
+FlutterEngineResult __FlutterEngineFlushPendingTasksNow(void);
+
+#define CHECK(call)                                        \
+  do {                                                     \
+    int result = (int)(call);                              \
+    if (result != 0) {                                     \
+      fprintf(stderr, "HOST %s gave %d\n", #call, result); \
+      exit(3);                                             \
+    }                                                      \
+  } while (0)
+
+enum { kImages = 3, kKinds = 256 };
+
+static VkInstance instance;
+static VkPhysicalDevice gpu;
+static VkDevice device;
+static VkQueue queue;
+static uint32_t family;
+static VkPhysicalDeviceMemoryProperties memory;
+static VkImage images[kImages];
+static uint32_t width = 1080, height = 2400;
+static uint64_t frames;
+static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t kinds_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static char kinds[kKinds][512];
+static int kind_count;
+
+// Sizes and formats of the images made, to say which one a message is about.
+static struct {
+  VkImage image;
+  char about[96];
+} made[65536];
+
+static size_t Slot(VkImage image) {
+  size_t slot = ((uint64_t)image * 0x9e3779b97f4a7c15u) >> 48;
+  while (made[slot].image && made[slot].image != image) {
+    slot = (slot + 1) & 65535;
+  }
+  return slot;
+}
+
+static int off(const char* name) {
+  const char* value = getenv(name);
+  return value && !strcmp(value, "off");
+}
+
+static VKAPI_ATTR VkBool32 VKAPI_CALL
+Told(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+     VkDebugUtilsMessageTypeFlagsEXT type,
+     const VkDebugUtilsMessengerCallbackDataEXT* data, void* user) {
+  const char* id = data->pMessageIdName ? data->pMessageIdName : "none";
+  char name[512];
+  size_t length = snprintf(
+      name, sizeof name, "%s %s",
+      severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ? "ERROR"
+                                                                : "WARNING",
+      id);
+  pthread_mutex_lock(&kinds_lock);
+  const char* at = data->pMessage;
+  VkImage last = VK_NULL_HANDLE;
+  while ((at = strstr(at, "VkImage 0x"))) {
+    at += strlen("VkImage ");
+    VkImage image = (VkImage)strtoull(at, NULL, 16);
+    size_t slot = Slot(image);
+    if (image != last && made[slot].image && length + 100 < sizeof name) {
+      length += snprintf(name + length, sizeof name - length, " [%s]",
+                         made[slot].about);
+    }
+    last = image;
+  }
+  int kind = 0;
+  while (kind < kind_count && strcmp(kinds[kind], name)) kind++;
+  if (kind == kind_count && kind < kKinds) {
+    strcpy(kinds[kind_count++], name);
+    printf("VULKAN %s\n  frame %lu: %s\n", name, (unsigned long)frames,
+           data->pMessage);
+    fflush(stdout);
+  }
+  pthread_mutex_unlock(&kinds_lock);
+  return VK_FALSE;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL
+MakeImage(VkDevice of, const VkImageCreateInfo* info,
+          const VkAllocationCallbacks* calls, VkImage* image) {
+  VkResult result = vkCreateImage(of, info, calls, image);
+  if (result == VK_SUCCESS) {
+    pthread_mutex_lock(&kinds_lock);
+    size_t slot = Slot(*image);
+    made[slot].image = *image;
+    snprintf(made[slot].about, sizeof made[slot].about,
+             "%ux%u levels %u samples %d format %d usage 0x%x",
+             info->extent.width, info->extent.height, info->mipLevels,
+             info->samples, info->format, info->usage);
+    pthread_mutex_unlock(&kinds_lock);
+  }
+  return result;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL Submit(VkQueue q, uint32_t count,
+                                             const VkSubmitInfo* infos,
+                                             VkFence fence) {
+  pthread_mutex_lock(&queue_lock);
+  VkResult result = vkQueueSubmit(q, count, infos, fence);
+  pthread_mutex_unlock(&queue_lock);
+  return result;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL WaitIdle(VkQueue q) {
+  pthread_mutex_lock(&queue_lock);
+  VkResult result = vkQueueWaitIdle(q);
+  pthread_mutex_unlock(&queue_lock);
+  return result;
+}
+
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL DeviceProc(VkDevice of,
+                                                          const char* name) {
+  if (!strcmp(name, "vkQueueSubmit")) return (PFN_vkVoidFunction)Submit;
+  if (!strcmp(name, "vkQueueWaitIdle")) return (PFN_vkVoidFunction)WaitIdle;
+  if (!strcmp(name, "vkCreateImage")) return (PFN_vkVoidFunction)MakeImage;
+  return vkGetDeviceProcAddr(of, name);
+}
+
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL InstanceProc(VkInstance of,
+                                                            const char* name) {
+  if (!strcmp(name, "vkGetDeviceProcAddr")) {
+    return (PFN_vkVoidFunction)DeviceProc;
+  }
+  if (!strcmp(name, "vkQueueSubmit") || !strcmp(name, "vkQueueWaitIdle") ||
+      !strcmp(name, "vkCreateImage")) {
+    return DeviceProc(device, name);
+  }
+  return vkGetInstanceProcAddr(of, name);
+}
+
+// Flutter asks for vkGetInstanceProcAddr alone, and that one for the rest.
+static void* Proc(void* user, FlutterVulkanInstanceHandle of,
+                  const char* name) {
+  if (!strcmp(name, "vkGetInstanceProcAddr")) return (void*)InstanceProc;
+  return (void*)InstanceProc((VkInstance)of, name);
+}
+
+static VkDeviceMemory Allocate(VkMemoryRequirements need,
+                               VkMemoryPropertyFlags flags) {
+  for (uint32_t i = 0; i < memory.memoryTypeCount; i++) {
+    if ((need.memoryTypeBits & (1u << i)) &&
+        (memory.memoryTypes[i].propertyFlags & flags) == flags) {
+      VkMemoryAllocateInfo info = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+      info.allocationSize = need.size;
+      info.memoryTypeIndex = i;
+      VkDeviceMemory held;
+      CHECK(vkAllocateMemory(device, &info, NULL, &held));
+      return held;
+    }
+  }
+  fprintf(stderr, "HOST no memory of the kind asked for\n");
+  exit(3);
+}
+
+static FlutterVulkanImage Next(void* user, const FlutterFrameInfo* info) {
+  FlutterVulkanImage image = {sizeof image};
+  image.image = (uint64_t)images[frames % kImages];
+  image.format = VK_FORMAT_R8G8B8A8_UNORM;
+  return image;
+}
+
+static void Save(VkImage image, const char* path) {
+  VkBufferCreateInfo buffer_info = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+  buffer_info.size = (VkDeviceSize)width * height * 4;
+  buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+  VkBuffer buffer;
+  CHECK(vkCreateBuffer(device, &buffer_info, NULL, &buffer));
+  VkMemoryRequirements need;
+  vkGetBufferMemoryRequirements(device, buffer, &need);
+  VkDeviceMemory held = Allocate(need, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                           VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+  CHECK(vkBindBufferMemory(device, buffer, held, 0));
+  VkCommandPoolCreateInfo pool_info = {
+      VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+  pool_info.queueFamilyIndex = family;
+  VkCommandPool pool;
+  CHECK(vkCreateCommandPool(device, &pool_info, NULL, &pool));
+  VkCommandBufferAllocateInfo commands_info = {
+      VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+  commands_info.commandPool = pool;
+  commands_info.commandBufferCount = 1;
+  VkCommandBuffer commands;
+  CHECK(vkAllocateCommandBuffers(device, &commands_info, &commands));
+  VkCommandBufferBeginInfo begin = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+  CHECK(vkBeginCommandBuffer(commands, &begin));
+  VkImageMemoryBarrier barrier = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+  barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+  barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+  barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.image = image;
+  barrier.subresourceRange =
+      (VkImageSubresourceRange){VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+  vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                       VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1,
+                       &barrier);
+  VkBufferImageCopy copy = {0};
+  copy.imageSubresource =
+      (VkImageSubresourceLayers){VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+  copy.imageExtent = (VkExtent3D){width, height, 1};
+  vkCmdCopyImageToBuffer(commands, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                         buffer, 1, &copy);
+  CHECK(vkEndCommandBuffer(commands));
+  VkSubmitInfo submit = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
+  submit.commandBufferCount = 1;
+  submit.pCommandBuffers = &commands;
+  CHECK(Submit(queue, 1, &submit, VK_NULL_HANDLE));
+  CHECK(WaitIdle(queue));
+  unsigned char* bytes;
+  CHECK(vkMapMemory(device, held, 0, VK_WHOLE_SIZE, 0, (void**)&bytes));
+  char next[1024];
+  snprintf(next, sizeof next, "%s.next", path);
+  FILE* file = fopen(next, "wb");
+  if (file) {
+    fprintf(file, "P6 %u %u 255\n", width, height);
+    for (size_t i = 0; i < (size_t)width * height; i++) {
+      fwrite(bytes + i * 4, 1, 3, file);
+    }
+    fclose(file);
+    rename(next, path);
+  }
+  vkDestroyBuffer(device, buffer, NULL);
+  vkFreeMemory(device, held, NULL);
+  vkDestroyCommandPool(device, pool, NULL);
+}
+
+static bool Present(void* user, const FlutterVulkanImage* image) {
+  static time_t saved;
+  frames++;
+  const char* shot = getenv("SHOT");
+  if (shot && time(NULL) - saved >= 2) {
+    Save((VkImage)image->image, shot);
+    saved = time(NULL);
+  }
+  return true;
+}
+
+static void Log(const char* tag, const char* message, void* user) {
+  printf("%s\n", message);
+  fflush(stdout);
+}
+
+static FlutterEngine engine;
+
+static void Answer(const FlutterPlatformMessage* message, void* user) {
+  if (message->response_handle) {
+    FlutterEngineSendPlatformMessageResponse(engine, message->response_handle,
+                                             NULL, 0);
+  }
+}
+
+static void Open(void) {
+  VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO};
+  app.apiVersion = VK_API_VERSION_1_1;
+  VkValidationFeatureEnableEXT sync =
+      VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
+  VkValidationFeaturesEXT features = {VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT};
+  features.enabledValidationFeatureCount = off("SYNC") ? 0 : 1;
+  features.pEnabledValidationFeatures = &sync;
+  VkDebugUtilsMessengerCreateInfoEXT told = {
+      VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
+  told.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+                         VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+  told.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
+                     VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
+  told.pfnUserCallback = Told;
+  const char* layer = "VK_LAYER_KHRONOS_validation";
+  const char* extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME,
+                              "VK_KHR_xcb_surface",
+                              VK_EXT_DEBUG_UTILS_EXTENSION_NAME};
+  int validate = !off("VALIDATION");
+  VkInstanceCreateInfo info = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+  info.pNext = validate ? &features : NULL;
+  info.pApplicationInfo = &app;
+  info.enabledLayerCount = validate;
+  info.ppEnabledLayerNames = &layer;
+  info.enabledExtensionCount = 3;
+  info.ppEnabledExtensionNames = extensions;
+  CHECK(vkCreateInstance(&info, NULL, &instance));
+  if (validate) {
+    PFN_vkCreateDebugUtilsMessengerEXT create =
+        (PFN_vkCreateDebugUtilsMessengerEXT)vkGetInstanceProcAddr(
+            instance, "vkCreateDebugUtilsMessengerEXT");
+    VkDebugUtilsMessengerEXT messenger;
+    CHECK(create(instance, &told, NULL, &messenger));
+  }
+
+  uint32_t count = 1;
+  vkEnumeratePhysicalDevices(instance, &count, &gpu);
+  if (count == 0) {
+    fprintf(stderr, "HOST no Vulkan driver\n");
+    exit(3);
+  }
+  VkPhysicalDeviceProperties about;
+  vkGetPhysicalDeviceProperties(gpu, &about);
+  printf("HOST %s, validation %s\n", about.deviceName, validate ? "on" : "off");
+  vkGetPhysicalDeviceMemoryProperties(gpu, &memory);
+
+  uint32_t families = 16;
+  VkQueueFamilyProperties family_list[16];
+  vkGetPhysicalDeviceQueueFamilyProperties(gpu, &families, family_list);
+  while (family < families &&
+         !(family_list[family].queueFlags & VK_QUEUE_GRAPHICS_BIT)) {
+    family++;
+  }
+  float priority = 1;
+  VkDeviceQueueCreateInfo queue_info = {
+      VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+  queue_info.queueFamilyIndex = family;
+  queue_info.queueCount = 1;
+  queue_info.pQueuePriorities = &priority;
+
+  // What Impeller asks for when it makes the device itself.
+  VkPhysicalDevice16BitStorageFeatures has16 = {
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES};
+  VkPhysicalDeviceFeatures2 has = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+                                   &has16};
+  vkGetPhysicalDeviceFeatures2(gpu, &has);
+  VkPhysicalDevice16BitStorageFeatures want16 = {
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES};
+  want16.uniformAndStorageBuffer16BitAccess =
+      has16.uniformAndStorageBuffer16BitAccess;
+  VkPhysicalDeviceFeatures2 want = {
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &want16};
+  want.features.fillModeNonSolid = has.features.fillModeNonSolid;
+  want.features.samplerAnisotropy = has.features.samplerAnisotropy;
+  want.features.textureCompressionETC2 = has.features.textureCompressionETC2;
+  want.features.textureCompressionASTC_LDR =
+      has.features.textureCompressionASTC_LDR;
+  want.features.textureCompressionBC = has.features.textureCompressionBC;
+
+  const char* device_extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+  VkDeviceCreateInfo device_info = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+                                    &want};
+  device_info.queueCreateInfoCount = 1;
+  device_info.pQueueCreateInfos = &queue_info;
+  device_info.enabledExtensionCount = 1;
+  device_info.ppEnabledExtensionNames = device_extensions;
+  CHECK(vkCreateDevice(gpu, &device_info, NULL, &device));
+  vkGetDeviceQueue(device, family, 0, &queue);
+
+  for (int i = 0; i < kImages; i++) {
+    VkImageCreateInfo image = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    image.imageType = VK_IMAGE_TYPE_2D;
+    image.format = VK_FORMAT_R8G8B8A8_UNORM;
+    image.extent = (VkExtent3D){width, height, 1};
+    image.mipLevels = 1;
+    image.arrayLayers = 1;
+    image.samples = VK_SAMPLE_COUNT_1_BIT;
+    image.tiling = VK_IMAGE_TILING_OPTIMAL;
+    image.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                  VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
+                  VK_IMAGE_USAGE_SAMPLED_BIT |
+                  VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                  VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    CHECK(vkCreateImage(device, &image, NULL, &images[i]));
+    VkMemoryRequirements need;
+    vkGetImageMemoryRequirements(device, images[i], &need);
+    CHECK(vkBindImageMemory(device, images[i],
+                            Allocate(need, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT),
+                            0));
+  }
+}
+
+int main(int argc, char** argv) {
+  if (argc < 2) {
+    fprintf(stderr, "host BUNDLE [WIDTH HEIGHT PIXEL_RATIO]\n");
+    return 2;
+  }
+  double ratio = 3;
+  if (argc >= 5) {
+    width = (uint32_t)atoi(argv[2]);
+    height = (uint32_t)atoi(argv[3]);
+    ratio = atof(argv[4]);
+  }
+  Open();
+
+  char assets[1024], icu[1024];
+  snprintf(assets, sizeof assets, "%s/data/flutter_assets", argv[1]);
+  snprintf(icu, sizeof icu, "%s/data/icudtl.dat", argv[1]);
+  const char* device_extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+  const char* instance_extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME,
+                                       "VK_KHR_xcb_surface"};
+  FlutterRendererConfig renderer = {kVulkan};
+  renderer.vulkan.struct_size = sizeof renderer.vulkan;
+  renderer.vulkan.version = VK_API_VERSION_1_1;
+  renderer.vulkan.instance = instance;
+  renderer.vulkan.physical_device = gpu;
+  renderer.vulkan.device = device;
+  renderer.vulkan.queue_family_index = family;
+  renderer.vulkan.queue = queue;
+  renderer.vulkan.enabled_instance_extension_count = 2;
+  renderer.vulkan.enabled_instance_extensions = instance_extensions;
+  renderer.vulkan.enabled_device_extension_count = 1;
+  renderer.vulkan.enabled_device_extensions = device_extensions;
+  renderer.vulkan.get_instance_proc_address_callback = Proc;
+  renderer.vulkan.get_next_image_callback = Next;
+  renderer.vulkan.present_image_callback = Present;
+
+  const char* switches[] = {"host", "--enable-impeller", "--enable-flutter-gpu"};
+  FlutterProjectArgs project = {sizeof project};
+  project.assets_path = assets;
+  project.icu_data_path = icu;
+  project.command_line_argc = 3;
+  project.command_line_argv = switches;
+  project.log_message_callback = Log;
+  project.platform_message_callback = Answer;
+  CHECK(FlutterEngineRun(FLUTTER_ENGINE_VERSION, &renderer, &project, NULL,
+                         &engine));
+
+  FlutterWindowMetricsEvent size = {sizeof size};
+  size.width = width;
+  size.height = height;
+  size.pixel_ratio = ratio;
+  CHECK(FlutterEngineSendWindowMetricsEvent(engine, &size));
+
+  const char* limit = getenv("LIMIT");
+  time_t end = time(NULL) + (limit ? atoi(limit) : 600);
+  while (time(NULL) < end) {
+    __FlutterEngineFlushPendingTasksNow();
+    usleep(1000);
+  }
+  printf("HOST out of time\n");
+  fflush(stdout);
+  _exit(4);
+}
