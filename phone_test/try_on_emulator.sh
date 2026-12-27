@@ -96,6 +96,7 @@ for step in $(seq 1 $count); do
       open
       sleep 3
       ;;
+    6 | 17 | 19 | 20) sleep 25 ;;
     23) sleep 65 ;;
   esac
   sleep 5
@@ -111,4 +112,9 @@ adb logcat -d | grep -iE "rendering backend|F DEBUG|FATAL|flutter *:" | head -40
 finished=$(value '["finished"]') running=$(adb shell pidof $app)
 echo "Finished: $finished, still running: ${running:-no}"
 [ "$finished" = True ] && [ -n "$running" ] || give_up "The end is not as it should be"
+faults=$(adb shell cat $file | python3 -c '
+import json, re, sys
+print("\n".join(f for f in json.load(sys.stdin)["faults"]
+                if re.search(r"VmapError\((?!tiles)|^(Flutter|Dart|Offline):", f)))')
+[ -z "$faults" ] || give_up "Faults: $faults"
 open
