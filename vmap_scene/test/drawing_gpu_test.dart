@@ -117,6 +117,15 @@ Future<String> _png() async {
   return base64Encode(Uint8List.sublistView(png!));
 }
 
+/// One colour all over.
+Future<String> _plain(ui.Color color) async {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawColor(color, ui.BlendMode.src);
+  final image = await recorder.endRecording().toImage(4, 4);
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  return base64Encode(Uint8List.sublistView(png!));
+}
+
 void main() {
   setUpAll(() async {
     if (_skip == false) await Scene.setUp();
@@ -291,6 +300,153 @@ void main() {
     expect(high, greaterThan(150));
     expect(low, lessThan(high - 40));
     expect(b, greaterThan(r + 50));
+  });
+
+  test(
+    'a part is where its animation has it, and its shadow under it',
+    skip: _skip,
+    () async {
+      final scene = Scene(
+        pitch: 0,
+        zoom: 21,
+        block: const [0, 0, 1, 0, 1, 1],
+        light: {
+          'anchor': 'map',
+          'position': [1, 90, 45],
+          'color': 'white',
+        },
+      );
+      addTearDown(scene.dispose);
+      final layer = VmapModelLayer(
+        _model(
+          animate(
+            _tile({
+              'extensions': {'KHR_materials_unlit': <String, Object?>{}},
+              'pbrMetallicRoughness': {
+                'baseColorFactor': [1, 0, 0, 1],
+              },
+            }),
+            name: 'Slide',
+            times: [0, 1],
+            values: [0, 0, 0, 0, 0, 4],
+          ),
+        ),
+      );
+      final metre = 1 / (unitMetres * 4096 / (512 * 32));
+      // Two metres up, to the north, with the sun in the east.
+      for (final (phase, ahead) in const [(0.0, 0), (0.505, 2.02), (1.0, 4)]) {
+        layer.places = [
+          VmapModelPlace(
+            placeAt(2048, 2048),
+            height: 2,
+            animation: VmapModelAnimation.at(phase),
+          ),
+        ];
+        final pixels = await scene.paint([layer], save: 'slide-$phase');
+        expect(scene.errors, isEmpty);
+        for (final at in [0, 2.02, 4]) {
+          final y = 150 - at * metre;
+          final here = (at - ahead).abs() < 0.5;
+          expect(
+            _at(pixels, scene, 200, y),
+            here ? (255, 0, 0) : (200, 216, 192),
+            reason: 'at $at, $phase',
+          );
+          final (r, _, _) = _at(pixels, scene, 200 - 2 * metre, y);
+          expect(
+            r,
+            here ? lessThan(160) : 200,
+            reason: 'its shadow at $at, $phase',
+          );
+        }
+      }
+      expect(layer.animations, ['Slide']);
+      layer.places = [
+        VmapModelPlace(
+          placeAt(2048, 2048),
+          animation: const VmapModelAnimation(name: 'Fly'),
+        ),
+      ];
+      await scene.paint([layer]);
+      expect(
+        '${scene.errors.single}',
+        allOf(contains('no animation Fly'), contains('Slide')),
+      );
+    },
+  );
+
+  test('a normal map tilts the light', skip: _skip, () async {
+    final scene = Scene(
+      pitch: 0,
+      zoom: 22,
+      block: const [0, 0, 1, 0, 1, 1],
+      light: {
+        'anchor': 'map',
+        'position': [1, 90, 45],
+        'intensity': 0.9,
+      },
+    );
+    addTearDown(scene.dispose);
+    Future<int> bright(ui.Color bump, {double scale = 1}) async {
+      final json = _tile({
+        'pbrMetallicRoughness': {
+          'baseColorFactor': [0.5, 0.5, 0.5, 1],
+          'metallicFactor': 0,
+        },
+        'normalTexture': {'index': 0, 'scale': scale},
+      }, png: await _plain(bump));
+      final pixels = await scene.paint([
+        VmapModelLayer(
+          _model(json),
+          shadows: false,
+          places: [VmapModelPlace(placeAt(2048, 2048))],
+        ),
+      ]);
+      expect(scene.errors, isEmpty);
+      return _at(pixels, scene, 200, 150).$1;
+    }
+
+    const flat = ui.Color(0xFF8080FF);
+    // The texture runs to the east as its red does, and green is its top.
+    const east = ui.Color(0xFFDA80DA), west = ui.Color(0xFF2580DA);
+    const north = ui.Color(0xFF80DADA), south = ui.Color(0xFF8025DA);
+    final level = await bright(flat);
+    expect(await bright(east), greaterThan(level + 15));
+    expect(await bright(west), lessThan(level - 30));
+    expect(await bright(north), closeTo(await bright(south), 2));
+    expect(await bright(west, scale: 0), closeTo(level, 2));
+  });
+
+  test('glass shows the ground through it', skip: _skip, () async {
+    final scene = Scene(pitch: 0, zoom: 22, block: const [0, 0, 1, 0, 1, 1]);
+    addTearDown(scene.dispose);
+    Future<Rgb> through(List<double> color) async => _at(
+      await scene.paint([
+        VmapModelLayer(
+          _model(
+            _tile({
+              'pbrMetallicRoughness': {
+                'baseColorFactor': color,
+                'metallicFactor': 0,
+                'roughnessFactor': 0,
+              },
+              'extensions': {
+                'KHR_materials_transmission': {'transmissionFactor': 1},
+              },
+            }),
+          ),
+          shadows: false,
+          places: [VmapModelPlace(placeAt(2048, 2048))],
+        ),
+      ]),
+      scene,
+      200,
+      150,
+    );
+    final (r, g, b) = await through([1, 1, 1, 1]);
+    expect([r, g, b], [closeTo(200, 16), closeTo(216, 16), closeTo(192, 16)]);
+    final (dark, _, _) = await through([0.02, 0.02, 0.02, 1]);
+    expect(dark, lessThan(90));
   });
 
   test('a hundred cars are all there', skip: _skip, () async {
