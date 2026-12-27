@@ -155,6 +155,14 @@ them Flutter's. What fades at that moment moves it by up to 60 MB.
   for a whole pass. Kinds that never meet share a place. The estimate behind the
   limit of a pass follows: 116 bytes, not 148.
 
+**After the map is closed** nothing of it stays on the GPU: 96 MB of blocks are
+left, Flutter's own, 80 of them samples and depth. Dart holds no object of the
+map after a collection. The process still has 230 MB more than before the first
+map in a debug build. That is not vmap's to give back: the allocator of the
+system and Dart's heap keep room they once had, and closing a map 0 or 40 seconds
+ago makes no difference. An app that keeps its engine after the map is gone also
+kept the last frame's image and samples; now about 2 MB of small images stay.
+
 What a phone adds, judged from two runs on an Arm GPU with Vulkan:
 
 - An app just started, with its first map, reported 107 MB for graphics. The
