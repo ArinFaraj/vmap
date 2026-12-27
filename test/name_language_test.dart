@@ -58,7 +58,7 @@ String _text(VmapStyle style, String id, Map<String, Object?> tags) {
 }
 
 /// Draws [engine] until every tile and name is in, and tells the names.
-Future<List<String>> _names(VmapEngine engine) async {
+Future<List<String>> _names(VmapEngine engine, {bool open = false}) async {
   final clock = Stopwatch()..start();
   Future<void> frame() async {
     final recorder = ui.PictureRecorder();
@@ -69,6 +69,7 @@ Future<List<String>> _names(VmapEngine engine) async {
       devicePixelRatio: 1,
     );
     recorder.endRecording().dispose();
+    if (open) expect(engine.stats.tilesDrawn, greaterThan(0));
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
 
@@ -131,6 +132,46 @@ void main() {
     const asked = VmapStyle.builtIn(languages: ['de']);
     expect(_text(asked, 'sea', sea), 'Nordsee');
     expect(_text(asked, 'sea', north), 'North Sea');
+  });
+
+  test('only the sources whose names change are built again', () {
+    StyleSheet sheet(List<String> languages, {bool more = false}) =>
+        StyleSheet.compile({
+          'version': 8,
+          'sources': {
+            for (final source in ['app', 'map'])
+              source: {
+                'type': 'vector',
+                'tiles': ['http://127.0.0.1:9/$source/{z}/{x}/{y}'],
+              },
+          },
+          'layers': [
+            for (final (id, source, field) in [
+              ('own', 'app', ['get', 'title']),
+              (
+                'city',
+                'map',
+                [
+                  'coalesce',
+                  for (final l in languages) ['get', 'name:$l'],
+                ],
+              ),
+              if (more) ('town', 'map', ['get', 'name']),
+            ])
+              {
+                'id': id,
+                'type': 'symbol',
+                'source': source,
+                'source-layer': 'place',
+                'layout': {'text-field': field},
+              },
+          ],
+        });
+    final english = sheet(['en']);
+    expect(english.sources.map((s) => s.name), ['app', 'map']);
+    expect(sheet(['ar']).renamedFrom(english), {1});
+    expect(sheet(['en']).renamedFrom(english), isEmpty);
+    expect(sheet(['ar'], more: true).renamedFrom(english), isNull);
   });
 
   test('Sorani is the Kurdish written in the Arabic script', () {
@@ -283,7 +324,7 @@ void main() {
       ]) {
         engine.locale = locale;
         await Future<void>.delayed(Duration.zero);
-        expect(await _names(engine), [name], reason: '$locale');
+        expect(await _names(engine, open: true), [name], reason: '$locale');
       }
       engine.style = style.copyWith(languages: ['en']);
       await Future<void>.delayed(Duration.zero);
