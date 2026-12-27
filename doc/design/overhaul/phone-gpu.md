@@ -57,7 +57,9 @@ At the bytes above, hills took 500 to 616 MB in one pass and now take at most
   buildings go into one of their own, and the ground's slots into several
   passes; slots that something else can stand in for wait a frame. The limit
   is about half of Arm's, as the count goes by averages. What shares its depth
-  with the ground is not split.
+  with the ground is not split. Buildings on their way in were drawn twice all
+  the same, 263 MB over Paris; they are drawn once there now, 132 MB
+  ([review-2.md](review-2.md)).
 - **Large layers hidden at the zoom are left out** of the draws.
 - **Tiles do not fade** where one picture takes more than the limit or the GPU
   was found too slow, as a fade draws the map twice.
@@ -105,7 +107,7 @@ faults were vmap's, and all three were in the build the phone had:
   come before the first glyph.
 - **The warm up of the light's pipelines** read two textures never written.
 
-The app also crashed in 5 of 24 runs there. Flutter was to blame, and vmap for
+The app also crashed in 6 of 27 runs there. Flutter was to blame, and vmap for
 setting it off:
 
 - To read the pixels of a decoded image (`Image.toByteData`) Impeller makes

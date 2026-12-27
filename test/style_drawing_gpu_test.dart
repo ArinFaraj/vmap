@@ -257,6 +257,43 @@ void main() {
       expect(_at(picture, 64, 64), _near([131, 66, 0, 255]));
     });
 
+    test('look the same drawn once where twice is a lot', () async {
+      final layers = [
+        {
+          'type': 'fill',
+          'paint': {'fill-color': '#3080c0'},
+        },
+        building(const {
+          'fill-extrusion-height': 300,
+          'fill-extrusion-opacity': 0.6,
+        }),
+      ];
+      const apart = [
+        [300, 300, 1700, 300, 1700, 3600, 300, 3600],
+        [2100, 300, 3700, 300, 3700, 3600, 2100, 3600],
+      ];
+      late double most, least;
+      final twice = await _picture(
+        layers,
+        areas: apart,
+        pitch: 50,
+        drawn: (map) => most = map.debugMostBytes,
+      );
+      final once = await _picture(
+        layers,
+        areas: apart,
+        pitch: 50,
+        passBytes: 6000,
+        drawn: (map) => least = map.debugMostBytes,
+      );
+      expect(most, greaterThan(6000));
+      expect(least, lessThan(6000));
+      expect(twice.toSet().length, greaterThan(3));
+      for (var i = 0; i < twice.length; i++) {
+        expect(once[i], closeTo(twice[i], 2), reason: 'byte $i');
+      }
+    });
+
     test('may each have an opacity, and none is drawn at 0', () async {
       final picture = await _picture(
         [

@@ -144,8 +144,8 @@ class MapPass {
     return indices * stream.verticesPerIndex * GpuDevice.flatVertexBytes;
   }
 
-  /// About what drawing [layer]'s buildings would add to [bytes].
-  double bytesOfBuildings(ExtrusionLayer layer, double opacity) {
+  /// About what drawing [layer]'s buildings once would add to [bytes].
+  double bytesOfBuildings(ExtrusionLayer layer) {
     var vertices = 0;
     for (final sources in [_ideal, _fallback, ?_far]) {
       for (final d in sources.expand((tiles) => tiles)) {
@@ -155,8 +155,7 @@ class MapPass {
         }
       }
     }
-    final times = _drawsTwice(layer, opacity) ? 2 : 1;
-    return times * vertices * GpuDevice.buildingVertexBytes.toDouble();
+    return vertices * GpuDevice.buildingVertexBytes.toDouble();
   }
 
   /// Draws add up, as a heatmap's density does.
@@ -855,10 +854,16 @@ class MapPass {
   /// after the flat layers. Below 1 they are drawn as
   /// MapLibre draws them, in this pass: their depth alone first, then their
   /// colour where it is the nearest, each pixel once, so the walls behind
-  /// do not show through those in front.
-  void drawBuildings(ExtrusionLayer layer, {double opacity = 1}) {
+  /// do not show through those in front. With [whole] none of them shows only
+  /// in part, so that they are drawn once.
+  void drawBuildings(
+    ExtrusionLayer layer, {
+    double opacity = 1,
+    bool whole = false,
+  }) {
     if (opacity <= 0) return;
-    if (!_drawsTwice(layer, opacity)) {
+    _whole = whole;
+    if (!drawsTwice(layer, opacity, whole: whole)) {
       _drawBuildings(layer, _Walls.whole, 1);
     } else {
       _drawBuildings(layer, _Walls.depth, 1);
@@ -868,20 +873,30 @@ class MapPass {
     renderPass.setCullMode(gpu.CullMode.none);
   }
 
-  bool _drawsTwice(ExtrusionLayer layer, double opacity) =>
+  bool _whole = false;
+
+  /// Whether [drawBuildings] draws [layer]'s twice.
+  bool drawsTwice(
+    ExtrusionLayer layer,
+    double opacity, {
+    required bool whole,
+  }) =>
       opacity < 1 ||
-      _comesIn(layer) ||
+      (!whole && _comesIn(layer)) ||
       (layer.nearestOnly && _cityOf(layer) == null);
 
   /// How much of themselves the buildings of [layer] in [d] show.
   double _seen(ExtrusionLayer layer, TileDraw d) =>
-      _frame.looksAfter(layer) ? MapLook.seen(1 - d.sunk) * _frame.shown : 1;
+      !_whole && _frame.looksAfter(layer)
+      ? MapLook.seen(1 - d.sunk) * _frame.shown
+      : 1;
 
   /// Whether some of [layer]'s buildings show only in part.
   bool _comesIn(ExtrusionLayer layer) {
     if (!_frame.looksAfter(layer)) return false;
+    if (_frame.shown < 1) return true;
     bool part(List<TileDraw> tiles) =>
-        tiles.any((d) => _stands(layer, d) && _seen(layer, d) < 1);
+        tiles.any((d) => _stands(layer, d) && MapLook.seen(1 - d.sunk) < 1);
     return _ideal.any(part) ||
         _fallback.any(part) ||
         (_far?.any(part) ?? false);
