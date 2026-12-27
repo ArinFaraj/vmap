@@ -37,6 +37,29 @@ class SdfTextGpu implements SdfText {
   final SdfAtlas _atlas = SdfAtlas();
   gpu.Texture? _atlasTexture;
 
+  /// How often the atlas was emptied, and how many frames ago it was last.
+  int _atlasNumber = 0, _sinceEmptied = 0;
+
+  /// Frames a full atlas that cannot grow is kept before it is filled anew
+  /// with what the screen shows then.
+  static const _keptFull = 600;
+
+  bool get _emptiesNext =>
+      _atlas.full &&
+      (_atlas.height < SdfAtlas.side || _sinceEmptied > _keptFull);
+
+  /// Makes room in a full atlas, before anything of the frame is placed. The
+  /// GPU may still be drawing from the old texture.
+  void _makeRoom() {
+    _sinceEmptied++;
+    if (!_emptiesNext || _atlasTexture == null) return;
+    _atlas.empty();
+    _atlasTexture = _atlas.createTexture();
+    _atlasNumber++;
+    _sinceEmptied = 0;
+    _laid = false;
+  }
+
   PbfGlyphs? _glyphs;
 
   ui.Size _size = ui.Size.zero;
@@ -175,6 +198,7 @@ class SdfTextGpu implements SdfText {
     _size = size;
     _dpr = devicePixelRatio;
     _glyphs = glyphs;
+    _makeRoom();
     _count = 0;
     _again = _unlike = false;
     _old = null;
@@ -331,11 +355,14 @@ class SdfTextGpu implements SdfText {
     int th,
     double x,
     double y,
-    double angle,
-  ) {
+    double angle, {
+    bool fine = false,
+  }) {
     final o = n * SdfWords.floats;
     if (_unlike) return true;
-    if (!SdfWords.pack(_singles, o, tx, ty, tw, th, x, y, angle)) return false;
+    if (!SdfWords.pack(_singles, o, tx, ty, tw, th, x, y, angle, fine: fine)) {
+      return false;
+    }
     if (_again) _stream.replaceOne(_startOf[n], _singles, o, _entryOf[n]);
     return true;
   }
@@ -709,6 +736,7 @@ class SdfTextGpu implements SdfText {
       0,
       0,
       0,
+      fine: g.scale == 2,
     )) {
       _drop();
     }
@@ -772,7 +800,7 @@ class SdfTextGpu implements SdfText {
     ..[9] = linear ? 1 : 0;
 
   @override
-  bool get loading => _device.sprites.loading;
+  bool get loading => _device.sprites.loading || _emptiesNext;
 
   /// Where text drawn apart from the map goes on the web, as a page
   /// element of its own; null to lay it on the canvas.
@@ -1077,7 +1105,7 @@ class SdfTextGpu implements SdfText {
       ..[1] = _size.height
       ..[2] = _dpr
       ..[4] = SdfAtlas.side.toDouble()
-      ..[5] = SdfAtlas.side.toDouble()
+      ..[5] = _atlas.height.toDouble()
       ..[6] = (sheetImage?.width ?? 1).toDouble()
       ..[7] = (sheetImage?.height ?? 1).toDouble();
     final ground = host.emplace(_groundBytes);
@@ -1397,19 +1425,23 @@ enum _TextGoes {
 
 /// Glyphs packed as [SdfWords], as [SdfTextGpu] queues them.
 class _KeptGlyphs implements KeptText {
-  _KeptGlyphs(this.by, int glyphs)
-    : _words = Float32List(glyphs * SdfWords.floats);
+  _KeptGlyphs(this._by, int glyphs)
+    : _words = Float32List(glyphs * SdfWords.floats),
+      _atlasNumber = _by._atlasNumber;
 
   @override
-  final SdfTextGpu by;
+  SdfText? get by => _atlasNumber == _by._atlasNumber ? _by : null;
+
+  final SdfTextGpu _by;
+  final int _atlasNumber;
   final Float32List _words;
   int _count = 0;
 
   @override
   bool add(int face, int codePoint, double x, double y, double angle) {
-    final g = by._glyphs?.glyph(face, codePoint);
+    final g = _by._glyphs?.glyph(face, codePoint);
     if (g == null) return false;
-    final corner = by._atlas.corner(face, codePoint, g);
+    final corner = _by._atlas.corner(face, codePoint, g);
     if (corner < 0) return g.bitmap.isEmpty;
     final u = SdfTextGpu._quadLeft(g), v = SdfTextGpu._quadTop(g);
     var cx = x + u, cy = y + v;
@@ -1428,6 +1460,7 @@ class _KeptGlyphs implements KeptText {
       cx,
       cy,
       angle,
+      fine: g.scale == 2,
     )) {
       return false;
     }

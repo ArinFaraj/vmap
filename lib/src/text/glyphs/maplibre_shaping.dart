@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../bidi.dart';
-import '../unicode.dart' show mirrorOf;
+import '../unicode.dart' show isNonspacingMark, mirrorOf;
 import 'glyph_layout.dart';
 import '../../style/format.dart';
 import 'glyph_pbf.dart';
@@ -12,6 +12,13 @@ import 'glyph_pbf.dart';
 /// null for the label's own, and how a smaller run sits on its line, 0 at
 /// the top, 0.5 in the middle and 1, MapLibre's default, at the bottom.
 typedef RangeSection = ({int face, double scale, int? color, double align});
+
+/// A letter the glyph ranges lack: one character, a cluster of them or a
+/// word, drawn with the map's own fonts or the device's.
+typedef OwnLetter = ({String text, bool ofFonts});
+
+/// Where such a letter is drawn from, and its advance in glyph pixels.
+typedef OwnGlyph = ({int face, int id, double advance});
 
 /// Lays [text] out with the glyphs [glyphOf] finds, as MapLibre's
 /// `shaping.ts` does for glyph range fonts: each glyph placed by its
@@ -34,6 +41,9 @@ typedef RangeSection = ({int face, double scale, int? color, double align});
 /// [alongLine] it is one line laid along a road, its upright glyphs turned
 /// a quarter back so they stand where the road runs down the screen, as
 /// MapLibre writes a line label vertically.
+///
+/// [own] has a letter for each character of [text] that stands for one the
+/// ranges lack, the marks of sections not counted, and [ownGlyph] finds it.
 ShapedText? layoutRanges(
   PbfGlyph? Function(int face, int codePoint) glyphOf,
   int face,
@@ -47,6 +57,8 @@ ShapedText? layoutRanges(
   double textSize = 16,
   bool vertical = false,
   bool alongLine = false,
+  List<OwnLetter?>? own,
+  OwnGlyph? Function(OwnLetter letter)? ownGlyph,
 }) {
   const em = GlyphPbf.em;
   if (vertical) {
@@ -80,11 +92,28 @@ ShapedText? layoutRanges(
   final perImagePixel = em / textSize;
   (double, double)? imageAt(int i) =>
       codes[i] == formatImage ? imageSize?.call(runOf[i]) : null;
+
+  /// The glyph of character [i], drawn as [c]: that or its mirror image.
+  OwnGlyph? glyphAt(int i, int c) {
+    if (own?[i] case final letter?) {
+      final alone =
+          letter.text.length == (letter.text.runes.first >> 16 == 0 ? 1 : 2);
+      return ownGlyph!(
+        alone
+            ? (text: String.fromCharCode(c), ofFonts: letter.ofFonts)
+            : letter,
+      );
+    }
+    final face = faceOf(runOf[i]);
+    final g = glyphOf(face, c);
+    return g == null ? null : (face: face, id: c, advance: g.advance);
+  }
+
   double advanceAt(int i) {
     if (imageAt(i) case (final w, _)) {
       return w * scaleOf(runOf[i]) * perImagePixel;
     }
-    final g = glyphOf(faceOf(runOf[i]), codes[i]);
+    final g = glyphAt(i, codes[i]);
     return g == null ? 0 : g.advance * scaleOf(runOf[i]);
   }
 
@@ -191,13 +220,13 @@ ShapedText? layoutRanges(
         x += w * s + spacing;
         continue;
       }
-      final g = glyphOf(faceOf(r), c);
+      final g = glyphAt(i, c);
       if (g == null) continue;
       final scale = scaleOf(r);
       final lift = (content - scale * em) * (uprightAt(i) ? 1 : align);
       glyphs.addAll([
-        faceOf(r).toDouble(),
-        c.toDouble(),
+        g.face.toDouble(),
+        g.id.toDouble(),
         x,
         y + shapingOffset + lift,
         g.advance * scale,
@@ -252,6 +281,7 @@ ShapedText? layoutRanges(
       out[i + 3] += out[i + 4] / 2 - shapingOffset / em;
       out[i + 4] += 14 / em;
     }
+    _toBaseline(out, scales, turns);
     return ShapedText(
       Float32List.fromList(out),
       maxLength / em,
@@ -281,6 +311,7 @@ ShapedText? layoutRanges(
       out[i + 2] = (y - yy + shapingOffset - half) / em;
       out[i + 3] = (x - 7) / em;
     }
+    _toBaseline(out, scales, turns);
     return ShapedText(
       Float32List.fromList(out),
       y / em,
@@ -291,6 +322,7 @@ ShapedText? layoutRanges(
       turns,
     );
   }
+  _toBaseline(out, scales, null);
   return ShapedText(
     Float32List.fromList(out),
     maxLength / em,
@@ -299,6 +331,23 @@ ShapedText? layoutRanges(
     sections == null ? null : Float32List.fromList(scales),
     sections == null ? null : Int32List.fromList(colors),
   );
+}
+
+/// Moves the glyphs of font files in [out] onto the baseline: a glyph range
+/// measures its glyphs from 26 pixels above it.
+void _toBaseline(List<double> out, List<double> scales, Uint8List? turns) {
+  for (var i = 0; i < out.length; i += 5) {
+    if (out[i] < 0 || out[i] >= GlyphPbf.firstFace) continue;
+    final down = 26 / GlyphPbf.em * scales[i ~/ 5];
+    switch (turns?[i ~/ 5]) {
+      case 1:
+        out[i + 2] -= down;
+      case 3:
+        out[i + 2] += down;
+      default:
+        out[i + 3] += down;
+    }
+  }
 }
 
 const _breakAfter = {
@@ -638,6 +687,16 @@ bool _breaksAfterIdeograph(int c) =>
     (c >= 0xFE10 && c <= 0xFE1F) ||
     (c >= 0xFE30 && c <= 0xFE4F) ||
     (c >= 0xFF00 && c <= 0xFFEF);
+
+/// Whether [c] makes the letters around it change or stands on one, which a
+/// glyph a character cannot show: the scripts of India, Thailand, Laos, Tibet,
+/// Burma and Cambodia, and combining marks but the Arabic ones. MapLibre draws
+/// these with local fonts and not from glyph ranges.
+bool shapedByFont(int c) =>
+    c >= 0x0300 &&
+    ((c >= 0x0900 && c <= 0x109F) ||
+        (c >= 0x1780 && c <= 0x17FF) ||
+        (isNonspacingMark(c) && !(c >= 0x0600 && c <= 0x08FF)));
 
 /// Scripts MapLibre shapes a word at a time, which vertical text lays on
 /// their side (`charInComplexShapingScript`).

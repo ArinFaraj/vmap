@@ -21,6 +21,7 @@ import 'tile_builder.dart';
 import 'tile_id.dart';
 import 'tile_slice.dart';
 import 'tile_store.dart';
+import 'turn.dart';
 
 /// What a tile worker runs: it builds the tiles its sources are asked for
 /// and answers lookups in them. [init] and every plain message are the
@@ -89,8 +90,7 @@ class _Shared {
 
   /// Completes when the next tile may be built: one a turn, so messages
   /// that arrived meanwhile are taken in before the next.
-  Future<void> turn() =>
-      _turn = _turn.then((_) => Future.delayed(Duration.zero));
+  Future<void> turn() => _turn = _turn.then((_) => nextTurn());
 }
 
 /// A style as its sources share it.
@@ -233,6 +233,7 @@ class _Session {
       grew: (bytes) => _answer(TileKept(bytes)),
     );
     _recent.clear();
+    _cutters.clear();
     if (!_storeReady.isCompleted) _storeReady.complete();
   }
 
@@ -286,6 +287,26 @@ class _Session {
     }
   }
 
+  /// The tiles others are being cut from, while any are being built.
+  final Map<int, TileCutter> _cutters = {};
+  static const _mostCutters = 4;
+
+  Future<List<TileLayer>> _cutTile(TileId from, TileId to, int? job) async {
+    final key = tileKey(from.z, from.x, from.y);
+    var kept = _cutters.remove(key);
+    if (kept == null) {
+      final layers = await _layersOf(from, job);
+      kept = _cutters.remove(key) ?? TileCutter(layers, from);
+    } else if (job != null && _cancelled.contains(job)) {
+      throw const Cancelled();
+    }
+    if (_building.isNotEmpty) {
+      _cutters[key] = kept;
+      if (_cutters.length > _mostCutters) _cutters.remove(_cutters.keys.first);
+    }
+    return kept.cut(to);
+  }
+
   // The source's deepest zoom, as the pool last told it.
   late int _dataMaxZoom = _def.maxZoom ?? _def.defaultMaxZoom;
 
@@ -294,7 +315,7 @@ class _Session {
     if (id.z > _dataMaxZoom) {
       final d = id.z - _dataMaxZoom;
       final from = TileId(_dataMaxZoom, id.x >> d, id.y >> d);
-      return sliceLayers(await _layersOf(from, job), from, id);
+      return _cutTile(from, id, job);
     }
     final def = _def;
     Iterable<TileLayer>? decoded(Uint8List bytes) {
@@ -421,6 +442,7 @@ class _Session {
           );
         } finally {
           _building.remove(job);
+          if (_building.isEmpty) _cutters.clear();
           _cancelled.remove(job);
         }
       case final FindInTile find:

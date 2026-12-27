@@ -1,9 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:dart_earcut/dart_earcut.dart';
-
 import 'built_tile.dart' show tileExtent;
+import 'triangulate.dart';
 import 'typed_buffer.dart';
 
 /// The canvas takes 16 bit indices, so a polygon of more points is left out.
@@ -206,7 +205,7 @@ class FillMesher {
       count = flat.length ~/ 2;
       if (count < 3 || count > _maxVertices) return;
     }
-    final triangles = Earcut.triangulateRaw(flat, holeIndices: holeStarts);
+    final triangles = triangulate(flat, holeStarts);
     if (triangles.isEmpty) return;
     final poles = north || south
         ? _poleEdges(flat, triangles)
@@ -369,7 +368,7 @@ class LineMesher {
   static const double _offsetFallbackStart = 3;
   static const double _offsetFallbackEnd = 8;
 
-  Float64List _pts = Float64List(512);
+  static Float64List _pts = Float64List(512);
 
   void addLine(
     Float64List coords,
@@ -473,7 +472,9 @@ class LineMesher {
       cx = pts[last * 2 - 2];
       cy = pts[last * 2 - 1];
       hasCurrent = true;
-      (nnx, nny) = _normal(cx, cy, pts[0], pts[1]);
+      _normal(cx, cy, pts[0], pts[1]);
+      nnx = _nx;
+      nny = _ny;
       hasNext = true;
     }
 
@@ -494,7 +495,9 @@ class LineMesher {
       cy = pts[i * 2 + 1];
       hasCurrent = true;
       if (hasFollowing) {
-        (nnx, nny) = _normal(cx, cy, fx, fy);
+        _normal(cx, cy, fx, fy);
+        nnx = _nx;
+        nny = _ny;
       } else {
         nnx = pnx;
         nny = pny;
@@ -642,13 +645,13 @@ class LineMesher {
             _pair(cx, cy, pnx, pny, 0, 0, ox, oy);
             _ox = ox;
             _oy = oy;
-            _fan(cx, cy, pnx, pny, math.pi, -1);
+            _fan(cx, cy, pnx, pny, _backwards);
           }
           if (hasFollowing) {
             final (ox, oy) = _eased(ojx, ojy, nnx, nny, fallback);
             _ox = ox;
             _oy = oy;
-            _fan(cx, cy, nnx, nny, math.pi, 1);
+            _fan(cx, cy, nnx, nny, _forwards);
             _e1 = _e2 = -1;
             _pair(cx, cy, nnx, nny, 0, 0, ox, oy);
           }
@@ -671,11 +674,15 @@ class LineMesher {
     }
   }
 
-  static (double, double) _normal(double ax, double ay, double bx, double by) {
+  /// The normal [_normal] found last.
+  double _nx = 0, _ny = 0;
+
+  void _normal(double ax, double ay, double bx, double by) {
     final dx = bx - ax;
     final dy = by - ay;
     final l = math.sqrt(dx * dx + dy * dy);
-    return (-dy / l, dx / l);
+    _nx = -dy / l;
+    _ny = dx / l;
   }
 
   static double _dist(double ax, double ay, double bx, double by) {
@@ -749,33 +756,36 @@ class LineMesher {
     _strip(_vertex(x, y, -nx + ny * endRight, -ny - nx * endRight, 1), true);
   }
 
+  /// The cosine and sine of each turn of a half circle's fan and how it
+  /// ends, turning one way and the other.
+  static final Float64List _forwards = _turns(1), _backwards = _turns(-1);
+
+  static Float64List _turns(int direction) {
+    final steps = (math.pi / _arcStep).ceil();
+    final step = math.pi / steps * direction;
+    final reach = 1 / math.cos(step / 2);
+    return Float64List.fromList([
+      for (var j = 0; j < steps; j++) ...[
+        math.cos(step * (j + 0.5)) * reach,
+        math.sin(step * (j + 0.5)) * reach,
+      ],
+      math.cos(math.pi * direction),
+      math.sin(math.pi * direction),
+    ]);
+  }
+
   /// A round fan around ([cx], [cy]) from the offset ([ex], [ey]) through
-  /// [angle] radians, turning in [direction]: the polygon around the arc, so
-  /// the GPU can cut the true arc out of it.
-  void _fan(
-    double cx,
-    double cy,
-    double ex,
-    double ey,
-    double angle,
-    int direction,
-  ) {
+  /// the [turns] of half a circle: the polygon around the arc, so the GPU can
+  /// cut the true arc out of it.
+  void _fan(double cx, double cy, double ex, double ey, Float64List turns) {
     final across = edged ? 0.0 : 0.5;
     final v = _vertex(cx, cy, 0, 0, 0.5, edgeRound);
-    final steps = math.max(1, (angle / _arcStep).ceil());
-    final step = angle / steps * direction;
-    final reach = 1 / math.cos(step / 2);
     _vertex(cx, cy, ex, ey, across, edgeRound);
-    for (var j = 0; j < steps; j++) {
-      final a = step * (j + 0.5);
-      final c = math.cos(a) * reach;
-      final s = math.sin(a) * reach;
+    for (var j = 0; j < turns.length; j += 2) {
+      final c = turns[j], s = turns[j + 1];
       _vertex(cx, cy, ex * c - ey * s, ex * s + ey * c, across, edgeRound);
     }
-    final c = math.cos(angle * direction);
-    final s = math.sin(angle * direction);
-    _vertex(cx, cy, ex * c - ey * s, ex * s + ey * c, across, edgeRound);
-    for (var j = 0; j <= steps; j++) {
+    for (var j = 0; j < turns.length ~/ 2; j++) {
       _sink.triangle(v, v + 1 + j, v + 2 + j);
     }
   }

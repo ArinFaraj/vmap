@@ -510,6 +510,7 @@ class LabelEngine {
     // the unturned screen of a projected view.
     final fieldGlyphs = glyphs.fields;
     final sdfText = _view.sdf = fieldGlyphs != null ? sdf : null;
+    _sprites.drawsFields = sdfText != null;
     sdfText?.begin(size, camera.devicePixelRatio, fieldGlyphs!, view);
     final tilt = Object.hash(view.pitch, view.bearing, view.roll).toDouble();
     if (_zooming && !zooming) _placeAgain = true;
