@@ -9,6 +9,9 @@ abstract final class SdfWords {
   static const floats = 4;
   static const bytes = floats * 4;
 
+  /// Added to the first number of a glyph whose halo is drawn, not its ink.
+  static const halo = 8388608.0;
+
   /// How far from its label's middle a glyph can lie, in glyph pixels.
   static const reach = 2047.0;
 

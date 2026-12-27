@@ -176,6 +176,41 @@ class BuildingIndex {
     if (maxX < 0 || maxY < 0 || minX >= tileExtent || minY >= tileExtent) {
       return false;
     }
+    final all = _reach;
+    if (maxX < all.left ||
+        maxY < all.top ||
+        minX > all.right ||
+        minY > all.bottom) {
+      return false;
+    }
+    return _crosses(
+      walls,
+      info,
+      ax,
+      ay,
+      bx,
+      by,
+      standing,
+      slope,
+      scale,
+      perMetre,
+    );
+  }
+
+  bool _crosses(
+    Float32List walls,
+    Float32List info,
+    double ax,
+    double ay,
+    double bx,
+    double by,
+    double standing,
+    double slope,
+    double scale,
+    double perMetre,
+  ) {
+    final minX = math.min(ax, bx), maxX = math.max(ax, bx);
+    final minY = math.min(ay, by), maxY = math.max(ay, by);
     _stamp++;
     final ex = bx - ax, ey = by - ay;
     final length = math.sqrt(ex * ex + ey * ey);
@@ -196,13 +231,7 @@ class BuildingIndex {
     double lineAt(double along) => standing + along / scale * slope;
 
     final all = _reach;
-    if (maxX < all.left ||
-        maxY < all.top ||
-        minX > all.right ||
-        minY > all.bottom ||
-        misses(all.left, all.top, all.right, all.bottom)) {
-      return false;
-    }
+    if (misses(all.left, all.top, all.right, all.bottom)) return false;
     final runs = _runs ??= _boundsOf(walls, _run);
     final blocks = _blocks ??= _boundsOf(walls, _block);
     // Whether the line passes the box at [i], or stands above [height] there.

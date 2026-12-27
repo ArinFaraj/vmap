@@ -19,7 +19,7 @@ in vec4 v_params;
 // texels: clear past it, as MapLibre pads its icons.
 in vec4 v_clip;
 // x: 0 a glyph, 1 a distance field icon, 2 any other icon; y: 1 sampled
-// between texels.
+// between texels; z: 1 for a halo, 0 for ink.
 in vec4 v_kind;
 
 out vec4 frag_color;
@@ -48,7 +48,7 @@ vec4 sheet(vec2 p) {
 
 // MapLibre's symbol_sdf and symbol_icon fragment shaders. sdf.vert keeps
 // quads with no halo, and icons that are not distance fields, out of the
-// halo pass.
+// halos.
 void main() {
   if (v_kind.x > 1.5) {
     frag_color = sheet(v_uv) * v_ink.a;
@@ -61,7 +61,7 @@ void main() {
   float dist = v_kind.x > 0.5
     ? sheet(v_uv).a
     : dot(texture(glyphs, v_uv), sdf_frame.distance_in);
-  if (sdf_frame.screen.w < 1.5) {
+  if (v_kind.z > 0.5) {
     float gamma_halo = (v_params.y * 1.19 / SDF_PX + EDGE_GAMMA) / font_scale;
     float inner_edge_halo = inner_edge + gamma_halo * gamma_scale;
     float gamma_scaled_halo = gamma_halo * gamma_scale;

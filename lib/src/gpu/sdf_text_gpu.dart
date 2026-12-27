@@ -342,7 +342,11 @@ class SdfTextGpu implements SdfText {
       return false;
     }
     _texts[n] = text;
-    _stream.replace(_runOf[n], text, text._words, text._count, _entryOf[n]);
+    final entry = _entryOf[n], halo = _haloRunOf[n];
+    _stream.replace(_runOf[n], text, text._words, text._count, entry);
+    if (halo >= 0) {
+      _stream.replace(halo, text, text._words, text._count, entry, halo: true);
+    }
     return true;
   }
 
@@ -363,7 +367,13 @@ class SdfTextGpu implements SdfText {
     if (!SdfWords.pack(_singles, o, tx, ty, tw, th, x, y, angle, fine: fine)) {
       return false;
     }
-    if (_again) _stream.replaceOne(_startOf[n], _singles, o, _entryOf[n]);
+    if (_again) {
+      final entry = _entryOf[n];
+      _stream.replaceOne(_startOf[n], _singles, o, entry);
+      if (_haloRunOf[n] >= 0) {
+        _stream.replaceOne(_haloStartOf[n], _singles, o, entry, halo: true);
+      }
+    }
     return true;
   }
 
@@ -388,9 +398,11 @@ class SdfTextGpu implements SdfText {
   gpu.Texture? _laidSheet;
 
   /// Each label's block and entry there, its place among the stream's labels
-  /// and the first of its glyphs there, and whether it is on the ground.
+  /// and the first of its glyphs there, the same of its halo, whose place is
+  /// -1 without one, and whether it is on the ground.
   Int32List _blockOf = Int32List(256), _entryOf = Int32List(256);
   Int32List _runOf = Int32List(256), _startOf = Int32List(256);
+  Int32List _haloRunOf = Int32List(256), _haloStartOf = Int32List(256);
   Uint8List _follows = Uint8List(256);
 
   @override
@@ -679,6 +691,8 @@ class SdfTextGpu implements SdfText {
     _entryOf = Int32List(more)..setRange(0, n, _entryOf);
     _runOf = Int32List(more)..setRange(0, n, _runOf);
     _startOf = Int32List(more)..setRange(0, n, _startOf);
+    _haloRunOf = Int32List(more)..setRange(0, n, _haloRunOf);
+    _haloStartOf = Int32List(more)..setRange(0, n, _haloStartOf);
     _follows = Uint8List(more)..setRange(0, n, _follows);
     _singles = Float32List(more * SdfWords.floats)
       ..setRange(0, n * SdfWords.floats, _singles);
@@ -972,6 +986,10 @@ class SdfTextGpu implements SdfText {
 
   final List<_Segment> _segments = [];
 
+  /// The draw calls the text last laid out takes.
+  @visibleForTesting
+  int get draws => _segments.length;
+
   /// Fills [_stream] and the blocks of labels in the order they are drawn,
   /// each layer's icons and then its text, as MapLibre draws a symbol
   /// layer, and [_segments] with the stretches that share a block.
@@ -980,14 +998,13 @@ class SdfTextGpu implements SdfText {
     _stream.begin();
     _filling = -1;
     _nextBlock();
-    var run = 0;
     for (var from = 0; from < _count;) {
       var to = from + 1, icons = _icons[from] == 1 ? 1 : 0;
       while (to < _count && _layers[to] == _layers[from]) {
         icons += _icons[to++];
       }
-      if (icons > 0) _layRun(run++, from, to, 1);
-      if (icons < to - from) run = _layText(run, from, to);
+      if (icons > 0) _layRun(from, to, 1);
+      if (icons < to - from) _layText(from, to);
       from = to;
     }
     _texts.fillRange(_count, _texts.length, null);
@@ -1010,60 +1027,66 @@ class SdfTextGpu implements SdfText {
   }
 
   /// Lays the text of labels [from] to [to], one layer's, in a run for each
-  /// of its groups whose halos must cover the group before, and returns the
-  /// next run.
-  int _layText(int run, int from, int to) {
+  /// of its groups whose halos must cover the group before.
+  void _layText(int from, int to) {
     var start = from, first = -1;
     for (var n = from; n < to; n++) {
       if (_icons[n] == 1) continue;
       if (first < 0) {
         first = n;
       } else if (_groups[n] != _groups[first] && _looks[n]!.halo != null) {
-        _layRun(run++, start, n, 0);
+        _layRun(start, n, 0);
         start = first = n;
       }
     }
-    _layRun(run++, start, to, 0);
-    return run;
+    _layRun(start, to, 0);
   }
 
-  void _layRun(int run, int from, int to, int icons) {
-    var start = _stream.count;
-    var halo = false;
-    void end() {
-      if (_stream.count > start) {
-        _segments.add(
-          _Segment(run, start, _stream.count, halo, _blocks[_filling]),
-        );
-        start = _stream.count;
-        halo = false;
-      }
-    }
-
+  /// Lays the icons or the text of labels [from] to [to]: the halos of all of
+  /// them, then their ink. A glyph with a halo is in the stream twice, so runs
+  /// that share a block are one draw.
+  void _layRun(int from, int to, int icons) {
+    var halos = false;
     for (var n = from; n < to; n++) {
       if (_icons[n] != icons) continue;
       final look = _looks[n]!;
-      if (!_blocks[_filling].data.fits(look)) {
-        end();
-        _nextBlock();
-      }
-      final entry = _blocks[_filling].data.add(_places, n * 8, look);
+      if (!_blocks[_filling].data.fits(look)) _nextBlock();
+      _entryOf[n] = _blocks[_filling].data.add(_places, n * 8, look);
       _blockOf[n] = _filling;
-      _entryOf[n] = entry;
-      _startOf[n] = _stream.count;
-      _runOf[n] = _stream.labels;
-      halo = halo || look.halo != null;
-      final text = _texts[n];
-      if (text == null) {
-        _stream.addOne(_singles, n * SdfWords.floats, entry);
-      } else {
-        _stream.add(text, text._words, text._count, entry);
+      _haloRunOf[n] = -1;
+      halos = halos || look.halo != null;
+    }
+    if (halos) {
+      for (var n = from; n < to; n++) {
+        if (_icons[n] != icons || _looks[n]!.halo == null) continue;
+        _haloStartOf[n] = _stream.count;
+        _haloRunOf[n] = _stream.labels;
+        _layGlyphs(n, halo: true);
       }
     }
-    end();
+    for (var n = from; n < to; n++) {
+      if (_icons[n] != icons) continue;
+      _startOf[n] = _stream.count;
+      _runOf[n] = _stream.labels;
+      _layGlyphs(n);
+    }
   }
 
-  /// Draws the labels queued in [pass]: each run's halos, then its ink.
+  void _layGlyphs(int n, {bool halo = false}) {
+    final block = _blocks[_blockOf[n]], entry = _entryOf[n];
+    if (_segments.isEmpty || !identical(_segments.last.block, block)) {
+      _segments.add(_Segment(_stream.count, block));
+    }
+    final text = _texts[n];
+    if (text == null) {
+      _stream.addOne(_singles, n * SdfWords.floats, entry, halo: halo);
+    } else {
+      _stream.add(text, text._words, text._count, entry, halo: halo);
+    }
+    _segments.last.to = _stream.count;
+  }
+
+  /// Draws the labels queued in [pass].
   void _draw(gpu.RenderPass pass) {
     final atlas = _atlasTexture!;
     _atlas.send(atlas);
@@ -1108,20 +1131,17 @@ class SdfTextGpu implements SdfText {
       ..[5] = _atlas.height.toDouble()
       ..[6] = (sheetImage?.width ?? 1).toDouble()
       ..[7] = (sheetImage?.height ?? 1).toDouble();
-    final ground = host.emplace(_groundBytes);
-    _frameInfo[3] = 1;
-    final halos = host.emplace(_frameBytes);
-    _frameInfo[3] = 2;
-    final inks = host.emplace(_frameBytes);
+    final frame = host.emplace(_frameBytes);
     pass
-      ..bindUniform(_groundSlot!, ground)
+      ..bindUniform(_groundSlot!, host.emplace(_groundBytes))
+      ..bindUniform(_frameSlot!, frame)
+      ..bindUniform(_fragmentFrameSlot!, frame)
       ..bindVertexBuffer(
         gpu.BufferView(_corners!, offsetInBytes: 0, lengthInBytes: 48),
       );
-    void draw(_Segment s, gpu.BufferView frame) {
+    for (final s in _segments) {
+      if (s.to == s.from) continue;
       pass
-        ..bindUniform(_frameSlot!, frame)
-        ..bindUniform(_fragmentFrameSlot!, frame)
         ..bindUniform(_labelSlot!, s.block.send())
         ..bindVertexBuffer(
           gpu.BufferView(
@@ -1132,21 +1152,6 @@ class SdfTextGpu implements SdfText {
           slot: 1,
         )
         ..draw(6, instanceCount: s.to - s.from);
-    }
-
-    for (var from = 0; from < _segments.length;) {
-      var to = from + 1;
-      while (to < _segments.length &&
-          _segments[to].run == _segments[from].run) {
-        to++;
-      }
-      for (var i = from; i < to; i++) {
-        if (_segments[i].halo) draw(_segments[i], halos);
-      }
-      for (var i = from; i < to; i++) {
-        draw(_segments[i], inks);
-      }
-      from = to;
     }
   }
 }
@@ -1183,15 +1188,13 @@ class _Queued {
   final Float32List places, singles;
 }
 
-/// Glyphs [from] to [to] of the stream, drawn at once: part of [run], one
-/// layer's icons or its text, whose labels are in one block.
+/// Glyphs [from] to [to] of the stream, drawn at once: those next to each
+/// other whose labels are in one block.
 class _Segment {
-  _Segment(this.run, this.from, this.to, this.halo, this.block);
+  _Segment(this.from, this.block) : to = from;
 
-  final int run, from, to;
-
-  /// Whether any of them has a halo.
-  final bool halo;
+  final int from;
+  int to;
   final _KeptBlock block;
 }
 
@@ -1231,7 +1234,7 @@ class SdfGlyphStream {
   int count = 0;
 
   /// What the last frame laid down: each label's glyphs, where they start
-  /// and the entry they name.
+  /// and the entry they name, below 0 for their halos.
   final List<Object?> _of = [];
   final List<int> _at = [], _entry = [];
   int _label = 0;
@@ -1300,39 +1303,51 @@ class SdfGlyphStream {
     }
   }
 
-  /// Adds the [glyphs] glyphs of [text], packed in [words], for the label
-  /// at [entry].
-  void add(Object text, Float32List words, int glyphs, int entry) {
-    _reserve(glyphs);
-    final same = _same(text, entry);
-    final o = count * _floats, length = glyphs * _floats;
-    count += glyphs;
-    if (same) return;
+  void _copy(int o, int length, Float32List words, int entry, bool halo) {
     _words.setRange(o, o + length, words);
-    final named = entry * 65536.0;
-    for (var i = o + 1; i < o + length; i += _floats) {
-      _words[i] += named;
+    final named = entry * 65536.0, drawn = halo ? SdfWords.halo : 0.0;
+    for (var i = o; i < o + length; i += _floats) {
+      _words[i] += drawn;
+      _words[i + 1] += named;
     }
     _changed(o, o + length);
   }
 
-  /// Adds the one glyph packed at [from] of [words].
-  void addOne(Float32List words, int from, int entry) {
-    _reserve(1);
-    _same(null, entry);
-    _write(count++ * _floats, words, from, entry);
+  /// Adds the [glyphs] glyphs of [text], packed in [words], for the label
+  /// at [entry], or with [halo] their halos.
+  void add(
+    Object text,
+    Float32List words,
+    int glyphs,
+    int entry, {
+    bool halo = false,
+  }) {
+    _reserve(glyphs);
+    final same = _same(text, halo ? -1 - entry : entry);
+    final o = count * _floats, length = glyphs * _floats;
+    count += glyphs;
+    if (same) return;
+    _copy(o, length, words, entry, halo);
   }
 
-  void _write(int o, Float32List words, int from, int entry) {
+  /// Adds the one glyph packed at [from] of [words].
+  void addOne(Float32List words, int from, int entry, {bool halo = false}) {
+    _reserve(1);
+    _same(null, entry);
+    _write(count++ * _floats, words, from, entry, halo);
+  }
+
+  void _write(int o, Float32List words, int from, int entry, bool halo) {
+    final first = words[from] + (halo ? SdfWords.halo : 0.0);
     final named = words[from + 1] + entry * 65536.0;
-    if (_words[o] == words[from] &&
+    if (_words[o] == first &&
         _words[o + 1] == named &&
         _words[o + 2] == words[from + 2] &&
         _words[o + 3] == words[from + 3]) {
       return;
     }
     _words
-      ..[o] = words[from]
+      ..[o] = first
       ..[o + 1] = named
       ..[o + 2] = words[from + 2]
       ..[o + 3] = words[from + 3];
@@ -1346,21 +1361,22 @@ class SdfGlyphStream {
     Object text,
     Float32List words,
     int glyphs,
-    int entry,
-  ) {
+    int entry, {
+    bool halo = false,
+  }) {
     _of[label] = text;
     final o = _at[label] * _floats, length = glyphs * _floats;
-    _words.setRange(o, o + length, words);
-    final named = entry * 65536.0;
-    for (var i = o + 1; i < o + length; i += _floats) {
-      _words[i] += named;
-    }
-    _changed(o, o + length);
+    _copy(o, length, words, entry, halo);
   }
 
   /// Puts the one glyph packed at [from] of [words] at [at].
-  void replaceOne(int at, Float32List words, int from, int entry) =>
-      _write(at * _floats, words, from, entry);
+  void replaceOne(
+    int at,
+    Float32List words,
+    int from,
+    int entry, {
+    bool halo = false,
+  }) => _write(at * _floats, words, from, entry, halo);
 
   /// The buffer that holds this frame's glyphs.
   gpu.DeviceBuffer send() {
