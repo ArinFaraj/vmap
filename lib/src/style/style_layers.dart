@@ -84,7 +84,14 @@ class VectorLayers {
     final hasIcon = image != null && image != '';
     if (!hasText && !hasIcon) return;
     final nameKeys = this.nameKeys;
-    if (hasText && nameKeys != null && jsonText(field).contains('name')) {
+    final metadata = switch (layer.raw['metadata']) {
+      final Map metadata => metadata,
+      _ => const <String, Object?>{},
+    };
+    if (hasText &&
+        nameKeys != null &&
+        metadata[SymbolLayer.ownNamesKey] != true &&
+        jsonText(field).contains('name')) {
       field = [
         'coalesce',
         for (final k in nameKeys) ['get', k],
@@ -275,11 +282,7 @@ class VectorLayers {
         final offset => compileExpr(offset),
       },
       heightFromSea: layout['symbol-height-anchor'] == 'absolute',
-      hiddenByBuildings: switch (layer.raw['metadata']) {
-        final Map metadata =>
-          metadata[SymbolLayer.hiddenByBuildingsKey] == true,
-        _ => false,
-      },
+      hiddenByBuildings: metadata[SymbolLayer.hiddenByBuildingsKey] == true,
       maxBend: switch (asNumber(layout['text-max-angle'])) {
         final degrees? => degrees * math.pi / 180,
         null => null,

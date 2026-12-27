@@ -67,6 +67,29 @@ void main() {
     expect(await engine.featuresAt(const LatLng(36.19, 44.01)), isEmpty);
   });
 
+  testWidgets('the layer follows the language of the app', (tester) async {
+    const empty = VmapStyle.json({
+      'version': 8,
+      'sources': <String, Object?>{},
+      'layers': <Object?>[],
+    });
+    final layer = GlobalKey<VmapLayerState>();
+    Widget map(String language) => Localizations(
+      locale: Locale(language),
+      delegates: const [DefaultWidgetsLocalizations.delegate],
+      child: FlutterMap(
+        options: const MapOptions(initialCenter: LatLng(36.19, 44.01)),
+        children: [VmapLayer(key: layer, style: empty)],
+      ),
+    );
+    await tester.pumpWidget(map('de'));
+    final engine = layer.currentState!.engine;
+    expect(engine.locale, const Locale('de'));
+    await tester.pumpWidget(map('ar'));
+    expect(layer.currentState!.engine, same(engine));
+    expect(engine.locale, const Locale('ar'));
+  });
+
   testWidgets('an app\'s engine is given the layer\'s markers', (tester) async {
     final app = VmapEngine(
       style: const VmapStyle.json({

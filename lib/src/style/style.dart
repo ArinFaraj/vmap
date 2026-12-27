@@ -24,6 +24,7 @@ class VmapStyle {
     this.zoomOffset = 0,
     @Deprecated("Use languages: ['en'] for ['name:en', 'name']") this.nameKeys,
   }) : json = null,
+       _appLanguages = null,
        palette = null,
        tileJsonUrl = null;
 
@@ -36,6 +37,7 @@ class VmapStyle {
     this.zoomOffset = 0,
     @Deprecated("Use languages: ['en'] for ['name:en', 'name']") this.nameKeys,
   }) : url = null,
+       _appLanguages = null,
        palette = null,
        tileJsonUrl = null;
 
@@ -51,6 +53,7 @@ class VmapStyle {
     this.zoomOffset = 0,
     @Deprecated("Use languages: ['en'] for ['name:en', 'name']") this.nameKeys,
   }) : url = null,
+       _appLanguages = null,
        json = null;
 
   /// The built in style in light colours, over OpenFreeMap's tiles.
@@ -78,9 +81,15 @@ class VmapStyle {
 
   /// The languages names are written in, the first the tiles have: `en` and
   /// `ku`, or a script the tiles name so, as `latin`. A place with a name in
-  /// none of them has its local name. Null keeps what the style asks for,
-  /// and an empty list writes every name as it is locally.
+  /// none of them has its local name, as every name has with an empty list.
+  ///
+  /// With null the built in style follows the language of the app, by the
+  /// `Localizations` around the map, and any other style is written as it
+  /// says itself.
   final List<String>? languages;
+
+  /// The languages of the app a map in the built in style is in.
+  final List<String>? _appLanguages;
 
   /// Changes to single layers: a colour, a filter, whether a layer shows.
   final List<VmapStyleEdit> edits;
@@ -111,6 +120,7 @@ class VmapStyle {
     edits: edits ?? this.edits,
     hills: hills ?? this.hills,
     zoomOffset: zoomOffset ?? this.zoomOffset,
+    appLanguages: _appLanguages,
   );
 
   const VmapStyle._({
@@ -123,6 +133,7 @@ class VmapStyle {
     required this.edits,
     required this.hills,
     required this.zoomOffset,
+    required this._appLanguages,
   });
 
   /// The style document, when it does not have to be downloaded, without
@@ -134,7 +145,7 @@ class VmapStyle {
           : builtInStyle(
               palette!,
               tileJsonUrl: tileJsonUrl!,
-              nameKeys: names ?? const ['name'],
+              nameKeys: names ?? nameKeysOf(_appLanguages ?? const []),
               hills: hills,
             ));
 
@@ -153,9 +164,18 @@ class VmapStyle {
     hills,
     zoomOffset,
     names?.join('|'),
+    _appLanguages?.join('|'),
     edits.length,
   );
 }
+
+/// The feature properties that hold a name in [languages], and then the local
+/// one.
+@internal
+List<String> nameKeysOf(List<String> languages) => [
+  for (final l in languages) ...['name:$l', 'name_$l'],
+  'name',
+];
 
 /// Which part of its layer an edit changes; not part of the public API.
 extension StyleEditPart on VmapStyleEdit {
@@ -166,12 +186,28 @@ extension StyleEditPart on VmapStyleEdit {
 extension StyleReading on VmapStyle {
   /// The feature properties a name is read from, in order.
   List<String>? get names => switch (languages) {
-    final languages? => [
-      for (final l in languages) ...['name:$l', 'name_$l'],
-      'name',
-    ],
+    final languages? => nameKeysOf(languages),
     null => nameKeys,
   };
+
+  /// This style in an app in [languages], which the built in style writes its
+  /// names in when it is given none. Unlike [names] they are written into its
+  /// document alone, so the labels of the app's own data stay as they are.
+  VmapStyle inApp(List<String> languages) =>
+      palette == null || names != null || listEquals(languages, _appLanguages)
+      ? this
+      : VmapStyle._(
+          url: url,
+          json: json,
+          palette: palette,
+          tileJsonUrl: tileJsonUrl,
+          nameKeys: nameKeys,
+          languages: null,
+          edits: edits,
+          hills: hills,
+          zoomOffset: zoomOffset,
+          appLanguages: languages,
+        );
 
   /// Whether [other] is this style but for its edits.
   bool sameBase(VmapStyle other) =>
@@ -181,7 +217,8 @@ extension StyleReading on VmapStyle {
       other.tileJsonUrl == tileJsonUrl &&
       other.hills == hills &&
       other.zoomOffset == zoomOffset &&
-      listEquals(other.names, names);
+      listEquals(other.names, names) &&
+      listEquals(other._appLanguages, _appLanguages);
 
   /// [document], loaded from this style, standing on its [hills].
   Map<String, Object?> onHills(Map<String, Object?> document) {
