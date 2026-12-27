@@ -61,6 +61,14 @@ Future<void> _circle(Director d) async {
   }
 }
 
+Future<void> _riseAndCircle(Director d) async {
+  await d.rest(2);
+  await d.ease(_newYork.copyWith(pitch: 0), 4);
+  await d.rest(2);
+  await d.ease(_newYork, 4);
+  await _circle(d);
+}
+
 Future<void> _through(Director d, List<VmapCamera> cameras) async {
   for (final camera in cameras) {
     await d.rest(3.5);
@@ -126,10 +134,11 @@ final fullTour = <CheckStep>[
   ),
   const CheckStep(
     'New York by day',
-    'The map turns by itself. Nothing should flicker, and there should be no '
-        'dark patches without a building that could cast them.',
+    'The map lies down flat, rises again and turns by itself. Towers should '
+        'grow out of their plans, nothing should flicker or stop, and no dark '
+        'patch should be without a building.',
     camera: _newYork,
-    play: _circle,
+    play: _riseAndCircle,
   ),
   const CheckStep(
     'New York by night',
