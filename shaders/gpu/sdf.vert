@@ -1,6 +1,5 @@
 uniform SdfFrame {
-  // x, y: the screen in logical pixels; z: the device pixel ratio; w: 1
-  // drawing halos, 2 drawing glyphs and icons.
+  // x, y: the screen in logical pixels; z: the device pixel ratio.
   vec4 screen;
   // x, y: the glyph atlas's size in texels; z, w: the sprite sheet's.
   vec4 atlas;
@@ -51,7 +50,8 @@ sdf_labels;
 in vec2 corner;
 
 // One glyph, the same for its six corners, as four packed numbers: its corner
-// in the atlas, 2048 more across for one with two texels to a glyph pixel;
+// in the atlas, 2048 more across for one with two texels to a glyph pixel and
+// 2048 more down where its halo is drawn, not its ink;
 // its size in glyph pixels and its label's entry; and its corner's place
 // from the label's middle in 32nds of a glyph pixel, across and down, each
 // with half of the direction it runs in.
@@ -103,6 +103,8 @@ void main() {
   vec2 texel = halves(words.x, 4096.0);
   float fine = step(2047.5, texel.x);
   texel.x -= fine * 2048.0;
+  float outline = step(2047.5, texel.y);
+  texel.y -= outline * 2048.0;
   vec2 sized = halves(words.y, 65536.0);
   vec2 size = halves(sized.x, 256.0);
   vec2 across_word = halves(words.z, 131072.0);
@@ -182,14 +184,14 @@ void main() {
   v_halo = halo * place.z;
   v_params = params;
   v_clip = clip;
-  v_kind = vec4(kind, 0.0, 0.0);
+  v_kind = vec4(kind, outline, 0.0);
   gl_Position = vec4(
     position.x / sdf_frame.screen.x * 2.0 - 1.0,
     1.0 - position.y / sdf_frame.screen.y * 2.0,
     0.0,
     1.0);
   if (nearest < NEAREST ||
-      sdf_frame.screen.w < 1.5 && (v_halo.a <= 0.0 || kind.x > 1.5)) {
+      outline > 0.5 && (v_halo.a <= 0.0 || kind.x > 1.5)) {
     gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
   }
 }
