@@ -15,9 +15,14 @@ final class PageBitmap extends PageImage {
 /// texture's frame left in it. There is one, so one place in the page
 /// shows it.
 final class PageCanvas extends PageImage {
-  const PageCanvas(this.source);
+  PageCanvas(this.source);
 
   final Object source;
+
+  /// Given the frame as a [PageBitmap.source] when the backend needs its
+  /// canvas for something else, for the page to show from then on. Set by
+  /// the place that shows it, for as long as it does.
+  void Function(Object bitmap)? onTaken;
 }
 
 /// The image the place it is handed to showed last, shown again: the
@@ -26,6 +31,11 @@ final class PageCanvas extends PageImage {
 final class PageKept extends PageImage {
   const PageKept();
 }
+
+/// Whether the first map's frames are to wait for Flutter's own, as they do
+/// under widgets that follow the map. Told before the host makes its context,
+/// which then draws where such frames cost least.
+bool pageFramesWait = false;
 
 /// How a GPU host puts its textures, of type [T], in the page it runs in.
 abstract interface class PageHost<T> {
@@ -36,10 +46,14 @@ abstract interface class PageHost<T> {
   PageBitmap bitmap(T texture);
 
   /// Hands a frame of [shower], the map drawing it, over for the page to
-  /// show: [whole] when [texture] is all of the frame. Where the host's
+  /// show: [whole] when [texture] is all of the frame and shows at once. Where the host's
   /// canvas is a page element, a whole frame of the only map showing in
   /// the page is left in it, which costs no copy; any other is a bitmap.
   PageImage frame(T texture, {required Object shower, required bool whole});
+
+  /// Says [shower] is about to draw a frame: [whole] when all of it will be
+  /// one image, handed to [frame] and shown at once.
+  void begins(Object shower, {required bool whole});
 
   /// Says [shower] shows no more frames in the page.
   void left(Object shower);

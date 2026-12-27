@@ -64,9 +64,7 @@ flutter:
         package: dev.vmap
         pluginClass: VmapPlugin
   shaders:
-    - shaders/atmosphere.frag
     - shaders/hillshade.frag
-    - shaders/sky.frag
   assets:
     - build/shaderbundles/vmap_gpu.shaderbundle
     - assets/fonts/Vazirmatn-Variable.ttf

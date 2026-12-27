@@ -50,6 +50,10 @@ class StyleResources {
   int _spritesLoading = 0;
   bool _closed = false;
 
+  /// Whether the style has no glyphs of its own, so its labels are drawn
+  /// from the fonts.
+  bool _drawsFonts = false;
+
   /// The fonts' bytes and families, sent to the tile workers so they
   /// shape labels; null when the workers do not shape.
   List<Uint8List>? fontBytes;
@@ -91,6 +95,7 @@ class StyleResources {
       families = names;
       _labels.glyphs.fontsComing = false;
       _labels.useGlyphs(GlyphFonts(faces, families: names));
+      if (_drawsFonts) _labels.glyphs.pages?.start();
       onChange();
     } catch (e) {
       _labels.glyphs.fontsComing = false;
@@ -102,6 +107,8 @@ class StyleResources {
   /// Draws labels from the glyph ranges at [url], kept in the cache
   /// directory when there is one, or from font files when it is null.
   void useGlyphRanges(String? url) {
+    _drawsFonts = url == null;
+    if (_drawsFonts) _labels.glyphs.pages?.start();
     final directory = _config.cacheDirectory;
     shared.kept = url == null || directory == null
         ? null

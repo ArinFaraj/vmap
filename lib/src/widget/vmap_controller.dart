@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../engine.dart';
+import 'motion_ticker.dart';
 import '../camera/bounds.dart';
 import '../camera/globe.dart';
 import '../camera/grip.dart';
@@ -73,7 +74,7 @@ class VmapController extends ChangeNotifier {
   VmapCamera? _motionLeft, _motionWas;
   bool _motionMoved = false;
   VmapMoveReason _motionReason = VmapMoveReason.code;
-  Ticker? _ticker;
+  MotionTicker? _ticker;
   Size _size = Size.zero;
   bool _flat = true;
   VmapLimits _limits = const VmapLimits();
@@ -539,7 +540,7 @@ class VmapController extends ChangeNotifier {
     _motionLeft = _camera;
     _motionWas = running.at(0);
     _motionMoved = false;
-    ticker.start();
+    ticker.start(_engine?.frames);
     return running.done.future;
   }
 
@@ -599,7 +600,7 @@ class VmapController extends ChangeNotifier {
 /// What a [Vmap] sets on its controller; not part of the public API.
 extension VmapControllerHost on VmapController {
   void attach({
-    required Ticker? ticker,
+    required MotionTicker? ticker,
     required VmapLimits limits,
     required bool animates,
     required VmapEngine? engine,
@@ -632,7 +633,7 @@ extension VmapControllerHost on VmapController {
 
   /// Leaves the map [ticker] is of, unless another map has the controller
   /// already.
-  void detach(Ticker ticker) {
+  void detach(MotionTicker ticker) {
     if (!identical(ticker, _ticker)) return;
     _unfollow(quietly: true);
     _halt(quietly: true);
