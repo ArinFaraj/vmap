@@ -78,7 +78,7 @@ class TileAsks {
     // too, the coarsest first: the way down passes through each of them
     // faster than it can be loaded on the way.
     final deepest = _source.maxDataZoom;
-    final here = math.min(now.zoom.floor(), deepest);
+    final here = math.max(0, math.min(now.zoom.floor(), deepest));
     for (var z = here + 1; z < deepest; z++) {
       for (final id in there) {
         if (z < id.z) _want(_over(id, z), later: true);

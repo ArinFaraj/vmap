@@ -331,8 +331,15 @@ class VmapEngine extends ChangeNotifier {
   bool _disposed = false;
   final Stopwatch _clock = Stopwatch()..start();
 
-  /// Whether the style draws the map as a globe at some zoom.
-  bool get drawsGlobe => _sheet?.projection.isGlobe ?? false;
+  /// Whether the map is drawn as a globe at some zoom: the style asks for
+  /// one, and the GPU draws it, as the canvas only knows the flat map.
+  bool get drawsGlobe {
+    final sheet = _sheet, gpu = _renderer;
+    return sheet != null &&
+        sheet.projection.isGlobe &&
+        gpu != null &&
+        (gpu.loading || gpu.supports(sheet));
+  }
 
   /// Whether the last frame painted anything that moves with the map on
   /// Flutter's canvas.
@@ -1192,8 +1199,10 @@ extension VmapEngineGround on VmapEngine {
 
   /// How much of a globe the map is at [zoom].
   double globenessAt(double zoom) => switch (_sheet) {
-    final sheet? => sheet.projection.globeAt(zoom + sheet.zoomOffset),
-    null => 0,
+    final sheet? when drawsGlobe => sheet.projection.globeAt(
+      zoom + sheet.zoomOffset,
+    ),
+    _ => 0,
   };
 
   /// Keeps the height the map's middle stands at while [value], or lets it
