@@ -46,7 +46,8 @@ value() {
 give_up() {
   echo "$1"
   if ! timeout 20 adb shell true; then
-    echo "The emulator does not answer any more"
+    echo "The emulator does not answer any more. Its own OpenGL translator can"
+    echo "crash in glBufferSubData, in up to half of the runs: try again"
     exit 2
   fi
   adb wait-for-device

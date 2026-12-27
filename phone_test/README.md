@@ -22,5 +22,10 @@ builds for an emulator, and `LONG=1` makes the long run one minute.
 - The app asks for the fastest rate of the screen. The system may give less.
 - A run the app did not survive goes on where it ended, and the result says
   why Android ended it.
+- Each fault is told with its step, its times and the first lines of its stack;
+  one of the GPU also with what the app and the driver logged, and a native
+  crash with what Android kept of it.
+- A step that the canvas renderer drew is marked, and says nothing of the GPU
+  renderer.
 - The camera moves in steps that play by themselves, also where the system asks
   for less motion.
