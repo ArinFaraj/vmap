@@ -20,6 +20,33 @@ class LabelGlyphs {
   /// drawn, as Flutter's own text would only stand in for a moment.
   bool fontsComing = false;
 
+  /// Loads vmap's own fonts, while they are left out until a label has to be
+  /// drawn from them.
+  void Function()? _loadLeft;
+  bool _loadingLeft = false;
+
+  /// Leaves vmap's own fonts out until [load] is called by a label that the
+  /// style's glyph ranges cannot write; [onDone] runs once it is done.
+  void leaveFonts(Future<void> Function() load, void Function() onDone) =>
+      _loadLeft = () => load().whenComplete(() {
+        _loadingLeft = false;
+        onDone();
+      });
+
+  /// Whether a label drawn from vmap's own fonts has to wait for them. Asks
+  /// for them the first time.
+  bool waitsForFonts() {
+    if (_loadLeft case final load?) {
+      _loadLeft = null;
+      _loadingLeft = true;
+      load();
+    }
+    return _loadingLeft;
+  }
+
+  /// Fonts asked for and not here yet.
+  bool get fontsPending => fontsComing || _loadingLeft;
+
   /// The style's glyph ranges, which labels are laid out and drawn with
   /// instead of [fonts] when set.
   GlyphRanges? get ranges => _ranges;
