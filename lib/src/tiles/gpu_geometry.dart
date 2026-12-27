@@ -100,6 +100,19 @@ class GeometryWriter {
   }
 
   void triangle(int a, int b, int c) {
+    final shorts = _shorts, n = indexCount;
+    if (shorts != null &&
+        n + 3 <= shorts.length &&
+        a < GpuGeometry.shortVertices &&
+        b < GpuGeometry.shortVertices &&
+        c < GpuGeometry.shortVertices) {
+      shorts
+        ..[n] = a
+        ..[n + 1] = b
+        ..[n + 2] = c;
+      indexCount = n + 3;
+      return;
+    }
     index(a);
     index(b);
     index(c);
