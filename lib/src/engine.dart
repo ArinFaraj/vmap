@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 
 import 'camera/camera.dart';
+import 'access/app_language.dart' show nameLanguages;
 import 'engine_options.dart';
 import 'errors.dart';
 import 'frame_painter.dart';
@@ -98,7 +99,8 @@ class VmapEngine extends ChangeNotifier {
        );
 
   /// An engine made with [options], as a map widget makes its own.
-  VmapEngine.withOptions(VmapEngineOptions options)
+  /// In an app in [locale], see [VmapEngine.locale].
+  VmapEngine.withOptions(VmapEngineOptions options, {ui.Locale? locale})
     : this._(
         options.style,
         options.data,
@@ -111,10 +113,11 @@ class VmapEngine extends ChangeNotifier {
         options.featureStates,
         options.customLayers,
         null,
+        locale: locale,
       );
 
   VmapEngine._(
-    this._style,
+    this._given,
     List<VmapData> data,
     this._overlay,
     List<VmapStyleEdit> edits,
@@ -124,22 +127,24 @@ class VmapEngine extends ChangeNotifier {
     this.config,
     List<VmapFeatureState> featureStates,
     List<VmapCustomLayer> customLayers,
-    MapRenderer? debugRenderer,
-  ) : _data = List.unmodifiable(data),
-      _edits = List.unmodifiable(edits),
-      _labelOptions = labels,
-      _labels = LabelEngine(textStyle)
-        ..pins = pins
-        ..curvedRoads = labels.curved
-        ..crossSourceCollisions = labels.crossSourceCollisions,
-      _renderer =
-          debugRenderer ??
-          (config.rendering.renderer == VmapRenderer.gpu
-              ? GpuMap.create(
-                  multisample: config.rendering.antialias,
-                  effects: config.rendering.effects,
-                )
-              : null) {
+    MapRenderer? debugRenderer, {
+    this._locale,
+  }) : _style = _given.inApp(nameLanguages(_locale)),
+       _data = List.unmodifiable(data),
+       _edits = List.unmodifiable(edits),
+       _labelOptions = labels,
+       _labels = LabelEngine(textStyle)
+         ..pins = pins
+         ..curvedRoads = labels.curved
+         ..crossSourceCollisions = labels.crossSourceCollisions,
+       _renderer =
+           debugRenderer ??
+           (config.rendering.renderer == VmapRenderer.gpu
+               ? GpuMap.create(
+                   multisample: config.rendering.antialias,
+                   effects: config.rendering.effects,
+                 )
+               : null) {
     _labels.clock = _clock;
     _labels.glyphs.beside = () => _tileWorkers.idlest;
     _labels.stateOf = (source, id) => _states.at(_sources[source].def.name, id);
@@ -355,7 +360,8 @@ class VmapEngine extends ChangeNotifier {
   final VmapStats stats = VmapStats();
   final EvalContext _context = EvalContext();
 
-  VmapStyle _style;
+  /// The style as it was given, and as it is drawn: in the app's language.
+  VmapStyle _given, _style;
   bool _framePending = false;
   bool _disposed = false;
   final Stopwatch _clock = Stopwatch()..start();
@@ -504,8 +510,19 @@ class VmapEngine extends ChangeNotifier {
 
   /// The style drawn. Setting it loads the new one, or only makes its edits
   /// when nothing else about it is new.
-  VmapStyle get style => _style;
+  VmapStyle get style => _given;
   set style(VmapStyle value) => _follow(style: value);
+
+  /// The app's language, which the built in style writes names in when its
+  /// [VmapStyle.languages] are null. A map widget drawing with this engine
+  /// gives it the one around it.
+  ui.Locale? get locale => _locale;
+  ui.Locale? _locale;
+  set locale(ui.Locale? value) {
+    if (value == _locale) return;
+    _locale = value;
+    _follow();
+  }
 
   /// The credit the style's sources ask for, from the style and from
   /// their TileJSON, once each has been read.
@@ -567,6 +584,9 @@ class VmapEngine extends ChangeNotifier {
   Map<String, Object?>? _base;
   VmapStyle? _drawn;
 
+  /// Whether what the app adds or edits has changed since that was drawn.
+  bool _touched = false;
+
   /// The app's own sources and layers, drawn with the style.
   List<VmapData> get data => _data;
   List<VmapData> _data;
@@ -595,7 +615,8 @@ class VmapEngine extends ChangeNotifier {
     List<VmapStyleEdit>? edits,
     bool overlaid = false,
   }) {
-    style ??= _style;
+    _given = style ?? _given;
+    style = _given.inApp(nameLanguages(_locale));
     data ??= _data;
     edits ??= _edits;
     if (!overlaid) overlay = _overlay;
@@ -621,6 +642,7 @@ class VmapEngine extends ChangeNotifier {
     _data = List.unmodifiable(data);
     _overlay = overlay;
     _edits = List.unmodifiable(edits);
+    _touched = _touched || added || edited;
     if (added) {
       _useImages();
       _keepSources();
@@ -721,6 +743,12 @@ class VmapEngine extends ChangeNotifier {
     bool loaded = false,
   }) {
     base = derefLayers(base);
+    final renamed =
+        !_touched &&
+        _drawn != null &&
+        from.url == null &&
+        from.sameButNames(_drawn!);
+    _touched = false;
     _base = base;
     _drawn = from;
     _tellProblems();
@@ -735,6 +763,7 @@ class VmapEngine extends ChangeNotifier {
     );
     _resources.useGlyphRanges(_styleGlyphs ? sheet.glyphs : null);
     final sameShape = _sheet != null && _sheet!.shape == sheet.shape;
+    final renamedSources = renamed ? sheet.renamedFrom(_sheet!) : null;
     final rasterKey = [for (final r in sheet.rasters) r.signature].join('\n');
     final keepRasters = _sheet != null && rasterKey == _rasterKey;
     _rasterKey = rasterKey;
@@ -756,7 +785,7 @@ class VmapEngine extends ChangeNotifier {
     _labels
       ..symbols = sheet.symbols
       ..zoomOffset = sheet.zoomOffset;
-    if (!keepLabels || !sameShape) {
+    if (renamedSources == null && !(keepLabels && sameShape)) {
       _labels.clear();
     } else {
       _labels.restyle();
@@ -765,6 +794,7 @@ class VmapEngine extends ChangeNotifier {
       _sources,
       sheet.sources,
       keep: sameShape,
+      renamed: renamedSources,
       make: (i) {
         final def = sheet.sources[i];
         late final TileSource made;

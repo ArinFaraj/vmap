@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import '../apart.dart';
 import '../render/map_renderer.dart';
@@ -69,6 +69,10 @@ class CityLight {
   /// Whether the last frame has shadows or haze for the ground.
   bool get lays => _mapped || _hazy > 0;
   double _hazy = 0;
+
+  /// How long the light map waits to be made again for tiles that came.
+  @visibleForTesting
+  static int remakesMs = 250;
 
   /// Times the light map was made, for the bench.
   static int made = 0;
@@ -254,7 +258,7 @@ class CityLight {
       };
       if (place != _place0 ||
           ((!_held.containsAll(held) || !_rising.containsAll(rising)) &&
-              _clock.elapsedMilliseconds > 250)) {
+              _clock.elapsedMilliseconds > remakesMs)) {
         _place0 = place;
         _held = held;
         _rising = rising;
@@ -271,15 +275,26 @@ class CityLight {
     }
     // The light map holds the buildings at their full height, so the shade of
     // those that rise comes in as they near it.
-    _waits = 0;
-    if (_mapped && _rising.isNotEmpty) {
-      for (final d in tiles) {
-        if (d.sunk == 0 || !_rising.contains(d.tile)) continue;
-        _waits = math.max(_waits, 1 - (1 - d.sunk) * (1 - d.sunk));
-      }
-    }
+    final sunk = _mapped ? _sunk(tiles) : 0.0;
+    if (sunk != null) _waits = 1 - (1 - sunk) * (1 - sunk);
     _write(look, sun, f, clip);
     return _mapped && !_held.containsAll({for (final d in tiles) d.tile});
+  }
+
+  /// How far the buildings that rose as the light map was made are still
+  /// sunk, in their own tiles or those of [tiles] that took their place, or
+  /// null when all have left before the map was made again.
+  double? _sunk(Set<TileDraw> tiles) {
+    if (_rising.isEmpty) return 0;
+    double? most;
+    for (final d in tiles) {
+      if (_rising.contains(d.tile) ||
+          !_held.contains(d.tile) &&
+              _rising.any((t) => t.id.overlaps(d.tile.id))) {
+        most = math.max(most ?? 0, d.sunk);
+      }
+    }
+    return most;
   }
 
   /// Lets go of the light map for a frame it does not light: one on the
@@ -491,7 +506,7 @@ class CityLight {
     final haze = Rgba.of(f.sheet.sky!.fogColor(f.context)) ?? look.shade;
     final metre = _perMetre / _world / _half;
     final hazy = _hazy = ((view.pitch - 20) / 25).clamp(0.0, 1.0);
-    final risen = f.standing * f.standing;
+    final risen = f.standing * f.standing * f.shown;
     _look.setAll(0, [
       sun.$1, sun.$2, sun.$3, look.shadow * risen, //
       ...look.sun, metre,

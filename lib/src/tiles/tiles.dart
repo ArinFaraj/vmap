@@ -151,6 +151,21 @@ class LoadedTile {
     if (since == null || since > stood) stoodSinceMs = stood;
   }
 
+  /// Has the tile's buildings stand at [nowMs] as far as the most risen of
+  /// those of [under], whose place they take, or whole where there are none.
+  void standAs(Iterable<LoadedTile> under, int nowMs) {
+    var stood = nowMs;
+    var any = false;
+    for (final t in under) {
+      any = true;
+      final since = t.risesNow ? nowMs : t.stoodSinceMs;
+      stood = math.min(stood, since ?? nowMs - riseMs);
+    }
+    if (!any) return standWhole(nowMs);
+    risesNow = false;
+    stoodSinceMs = math.min(stoodSinceMs ?? stood, stood);
+  }
+
   /// How far the tile's buildings are still sunk at [nowMs]: 1 when they
   /// first stand, easing to 0 over [riseMs], and 0 before they first do.
   double sunkAt(int nowMs) {
@@ -316,20 +331,25 @@ class TileDraw {
 /// The sources of [defs] in order: each one of [sources] with the same
 /// signature kept when [keep], the rest made by [make] from its index, each
 /// new one showing the tiles of the source of its name it replaces until
-/// its own are ready. The sources not kept are disposed.
+/// its own are ready. For a style that differs in the text of its labels
+/// alone, [renamed] has the sources of the labels that change: only they are
+/// made anew, showing the tiles in view until then. The sources not kept are
+/// disposed.
 List<TileSource> reconcileSources(
   List<TileSource> sources,
   List<VectorSource> defs, {
   required bool keep,
   required TileSource Function(int index) make,
+  Set<int>? renamed,
 }) {
   final byName = <String, TileSource>{
-    if (keep)
+    if (keep || renamed != null)
       for (final s in sources) s.def.name: s,
   };
   final kept = <String, TileSource>{
-    if (keep)
-      for (final s in sources) s.def.signature: s,
+    if (keep || renamed != null)
+      for (final (i, s) in sources.indexed)
+        if (renamed == null || !renamed.contains(i)) s.def.signature: s,
   };
   final next = <TileSource>[];
   for (var i = 0; i < defs.length; i++) {
@@ -340,7 +360,9 @@ List<TileSource> reconcileSources(
       continue;
     }
     final made = make(i);
-    if (byName[def.name] case final before?) made._takeOver(before);
+    if (byName[def.name] case final before?) {
+      made._takeOver(before, inViewOnly: renamed != null);
+    }
     next.add(made);
   }
   for (final s in sources) {
@@ -377,12 +399,17 @@ class TileSource {
   TileSource(this.def, this.pool);
 
   /// Shows [before]'s tiles until this source's own are ready.
-  void _takeOver(TileSource before) {
-    previous
-      ..addAll(before.previous)
-      ..addAll(before.tiles);
-    before.previous.clear();
-    before.tiles.clear();
+  void _takeOver(TileSource before, {required bool inViewOnly}) {
+    final seen = {for (final d in before.shown.ideal) d.tile.id};
+    for (final held in [before.previous, before.tiles]) {
+      held.removeWhere((id, tile) {
+        if (inViewOnly && !seen.contains(id)) return false;
+        if (!tile.prepared && previous.containsKey(id)) return false;
+        previous.remove(id)?.dispose();
+        previous[id] = tile;
+        return true;
+      });
+    }
   }
 
   /// Keeps every tile shown, as one that changed, until it is built again.
@@ -560,10 +587,12 @@ class TileSource {
       tile.wantsBuildings &&
       !retries.resting(tile.id, nowMs) &&
       !_lastShown.contains(tile) &&
-      _overBuildings(tile.id);
+      lastStanding(tile.id).isNotEmpty;
 
-  bool _overBuildings(TileId id) =>
-      _lastShown.any((t) => t.extrusions.isNotEmpty && t.id.overlaps(id));
+  /// The tiles the last frame showed with buildings over some of [id]'s
+  /// ground.
+  Iterable<LoadedTile> lastStanding(TileId id) =>
+      _lastShown.where((t) => t.extrusions.isNotEmpty && t.id.overlaps(id));
 
   /// The tile [t] of a cover is, or null off the top or bottom of the
   /// world.
@@ -622,7 +651,14 @@ class TileSource {
       prepare: prepare,
     );
     final ground = layout.lay(camera, picked);
-    if (ground.covered && !ground.waiting) dropPrevious();
+    if (ground.covered && !ground.waiting) {
+      dropPrevious();
+    } else if (previous.isNotEmpty) {
+      for (final d in shown.ideal) {
+        if (!identical(tiles[d.tile.id], d.tile)) continue;
+        previous.remove(d.tile.id)?.dispose();
+      }
+    }
     final far = farBuildings == null
         ? null
         : layFarBuildings(layout, camera, farBuildings);

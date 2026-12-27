@@ -31,6 +31,9 @@ class RegionServer {
   /// The name every place has.
   String placeName = 'Erbil هەولێر';
 
+  /// What else every place has, as its names in other languages.
+  Map<String, String> placeTags = const {};
+
   /// Paths answered with an error.
   bool Function(String path) broken = (_) => false;
   Duration delay = Duration.zero;
@@ -106,14 +109,14 @@ class RegionServer {
         mvt.tile('place', [
           (
             mvt.line,
-            {'name': placeName},
+            {'name': placeName, ...placeTags},
             [
               [0, 0, 4096, 4096],
             ],
           ),
           (
             mvt.point,
-            {'name': placeName},
+            {'name': placeName, ...placeTags},
             [
               [2048, 2048],
             ],

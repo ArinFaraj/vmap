@@ -15,6 +15,7 @@ const _styles = {
 };
 
 const _languages = {
+  'The language of the app': null,
   'Local names': <String>[],
   'English': ['en'],
   'Kurdish': ['ckb', 'ku'],
@@ -31,7 +32,7 @@ class LookSample extends StatefulWidget {
 
 class _LookSampleState extends State<LookSample> {
   String _style = 'Light';
-  String _language = 'Local names';
+  String _language = 'The language of the app';
 
   @override
   Widget build(BuildContext context) => Column(
