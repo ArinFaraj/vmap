@@ -106,6 +106,10 @@ class GpuMap extends MapRenderer {
   @visibleForTesting
   bool get holdsLight => _made?.city.hasMaps ?? false;
 
+  /// Whether what only making the light map takes is there.
+  @visibleForTesting
+  bool get makesLight => _made?.city.hasMaking ?? false;
+
   /// What the last frame was drawn from; a tile uploaded before the next
   /// is painted from it too.
   RenderFrame? _in;
@@ -359,12 +363,15 @@ class GpuMap extends MapRenderer {
     if (width <= 0 || height <= 0) return false;
     _frames
       ..size(device, width, height)
-      ..sampled =
-          _frames.multisamples &&
-          (view.globe != null ||
-              terrain != null ||
-              CustomLayers.needSamples(f.custom) ||
-              (view.pitch > 0 && sheet.extrusions.any(f.shows)));
+      ..sample(
+        device,
+        _frames.multisamples &&
+            (view.globe != null ||
+                terrain != null ||
+                CustomLayers.needSamples(f.custom) ||
+                (view.pitch > 0 && sheet.extrusions.any(f.shows))),
+        onSettled: () => onNeedsFrame?.call(),
+      );
     // Making a pipeline compiles its shaders on this thread, which on iOS
     // is the app's main thread. The first frame makes only the pipelines it
     // draws with, the second warms up the rest into the spare frame, which
@@ -858,6 +865,7 @@ class GpuMap extends MapRenderer {
     }
     _heap.clear();
     _made?.sdf.dispose();
+    _made?.city.rest();
     _custom.clear();
     _made = null;
     _in = null;

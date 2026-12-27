@@ -689,7 +689,8 @@ class MapPass {
       final count = math.min(segments[s] + segments[s + 1], to) - first;
       if (count <= 0) continue;
       _bindSegment(d, data, s, scale);
-      _drawIndices(stream, data, data.indexOffset, first, count);
+      final index = segments[s + 3] + first - segments[s];
+      _drawIndices(stream, data, data.indexOffset, index, count);
     }
   }
 

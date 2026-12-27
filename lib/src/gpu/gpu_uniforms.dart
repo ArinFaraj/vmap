@@ -527,6 +527,7 @@ class LayerSlots {
     final gate = d.gate(styleZoom);
     for (var i = from; i < to; i++) {
       final (layerIndex, props) = stream.slots[i];
+      if (layerIndex < 0) continue;
       final layer = sheet.layers[layerIndex];
       // Out of its zooms MapLibre hides a layer at once; a tile standing in
       // for others shows its layers as at the zoom it was built for.
