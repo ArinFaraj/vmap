@@ -252,6 +252,24 @@ void main() {
     expect(arrived.joined, 0);
   });
 
+  test('a map farther out than a whole world asks for no tile above it', () {
+    cover(
+      _frame(
+        -2.2,
+        y: 0.1,
+        soon: cameraAt(x: 0.5, y: 0.1, zoom: 2.5),
+        ahead: cameraAt(x: 0.5, y: 0.1, zoom: 2.5),
+      ),
+    );
+    final asked = [
+      ...source.wantedFirst,
+      ...source.wantedNow,
+      ...source.wantedLater,
+    ];
+    expect(asked, isNotEmpty);
+    expect(asked.map((id) => id.z), everyElement(greaterThanOrEqualTo(0)));
+  });
+
   test('with no fade every tile joins at once', () {
     final camera = _frame(5.2);
     step(camera, fades: false);

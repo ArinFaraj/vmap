@@ -90,6 +90,15 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => HttpOverrides.global = null);
 
+  test('a tile that loaded after it had failed rests no more', () {
+    final tile = RasterTile()
+      ..failedAtMs = 100
+      ..failures = 1;
+    expect(tile.resting(200), isTrue);
+    tile.failures = 0;
+    expect(tile.resting(200), isFalse);
+  });
+
   test('each kind of raster layer gets its own drawing', () {
     Object? opacity(EvalContext _) => 1;
     RasterDrawing of(RasterLayer layer) => _drawing(layer, Completer());

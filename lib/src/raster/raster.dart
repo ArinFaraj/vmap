@@ -52,7 +52,7 @@ class RasterTile {
   /// the first failure, twice as long after each one more, up to about five
   /// minutes.
   bool resting(int nowMs) =>
-      failedAtMs >= 0 && nowMs - failedAtMs < 5000 << math.min(failures - 1, 6);
+      failures > 0 && nowMs - failedAtMs < 5000 << math.min(failures - 1, 6);
 
   /// The server has no such tile, which a sparse source leaves out: the
   /// tile above it is drawn in its place.

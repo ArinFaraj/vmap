@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/src/camera/map_camera.dart';
 import 'package:vmap/src/render/map_renderer.dart';
 import 'package:vmap/src/style/style_model.dart';
 import 'package:vmap/src/tiles/tiles.dart' show LoadedTile;
@@ -49,6 +50,13 @@ const _empty = VmapStyle.json({
       'paint': {'background-color': '#eeeeee'},
     },
   ],
+});
+
+const _globe = VmapStyle.json({
+  'version': 8,
+  'projection': {'type': 'globe'},
+  'sources': <String, Object?>{},
+  'layers': <Object?>[],
 });
 
 const _erbil = VmapCamera(center: LatLng(36.19, 44.01), zoom: 12);
@@ -837,6 +845,38 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(errors.single.kind, VmapErrorKind.gpu);
     expect(engine.drawingWith, VmapRenderer.canvas);
+  });
+
+  testWidgets('a globe that falls to the canvas keeps the screen full of map', (
+    tester,
+  ) async {
+    final engine = VmapEngine(style: _globe, debugRenderer: _FailingRenderer());
+    addTearDown(engine.dispose);
+    final controller = VmapController(
+      const VmapCamera(center: LatLng(80, 40), zoom: 0),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Vmap(controller: controller, engine: engine, attribution: false),
+      ),
+    );
+    await _settle(tester);
+    expect(engine.drawingWith, VmapRenderer.canvas);
+
+    void full() {
+      final height = tester.getSize(find.byType(Vmap)).height;
+      final c = controller.camera, world = 512 * math.pow(2, c.zoom);
+      final top = c.worldY * world - height / 2;
+      expect(top, greaterThan(-0.01));
+      expect(top + height, lessThan(world + 0.01));
+    }
+
+    full();
+    controller.camera = const VmapCamera(center: LatLng(84, 40), zoom: -5);
+    await tester.pump();
+    full();
   });
 
   testWidgets('a map left without its controller moves with one of its own', (
