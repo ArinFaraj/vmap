@@ -14,6 +14,9 @@ file=/data/data/$app/files/run.json
 mkdir -p "$out"
 
 adb root >/dev/null && adb wait-for-device
+adb shell settings put global hide_error_dialogs 1
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
+sleep 20
 adb uninstall $app >/dev/null 2>&1
 adb install "$apk" || exit 1
 
@@ -22,7 +25,7 @@ value() { adb shell cat $file | python3 -c "import json,sys; print(json.load(sys
 
 tap() {
   local at
-  for _ in 1 2 3 4 5; do
+  for _ in 1 2 3 4 5 6 7 8; do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
     at=$(adb shell cat /sdcard/ui.xml | WANTED="$1" python3 -c '
 import os, re, sys
@@ -40,6 +43,8 @@ for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
     sleep 2
   done
   echo "No button $1"
+  picture "no-button"
+  adb shell cat /sdcard/ui.xml | cut -c1-3000
   return 1
 }
 
