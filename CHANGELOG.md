@@ -143,6 +143,12 @@ after this one.
 
 **The built in styles**
 
+- **Names are in the language of the app**, by the locale around the map, where
+  the tiles have one, and local elsewhere. They were all local, and are again
+  with `languages: []`. An app without `supportedLocales` counts as English, as
+  it does to Flutter. Other styles write what they ask for, as before.
+- A map in the built in style stays on screen while the language of its names
+  changes: each tile shows until it is written anew. It went blank for a moment.
 - Names have an order: a city's name grows with its rank, countries are spaced
   and grey, stations, parks and sights come before shops, and names take a
   colour by kind. Seas, rivers and airports are named, and road tunnels are
@@ -355,7 +361,11 @@ after this one.
   binding, which a driver may crash on.
 - Fixed: on Vulkan each height tile, picture tile and sprite sheet made Flutter
   wait for the whole GPU while the map drew, which could crash the app.
+- Heights are right on phones whose GPU stores what it draws compressed with a
+  loss. Hills would be dotted with flecks and spikes there.
 - Buildings that come in over a dense city hand the GPU half as much in a pass.
+- Shadows and ground shading come and go with their buildings. On a fast zoom
+  into a city they showed first, as a dark patch.
 - Icons, dashes, names, models, routes and fleets come back after a phone's GPU
   refused them memory once.
 - Fixed: a globe far out could throw at every frame. Where the canvas draws the

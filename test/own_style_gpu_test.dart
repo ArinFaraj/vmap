@@ -11,9 +11,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
+import 'package:vmap/src/platform/io.dart' show readImagesAnew;
 import 'package:vmap/vmap.dart';
 
 import 'support/gpu.dart';
+import 'support/lossy.dart';
 
 const _side = 256;
 const _places = 'test/fixtures/places';
@@ -95,102 +97,112 @@ Future<ByteData> _read(File file) async {
 
 void main() {
   for (final name in _views.keys) {
-    for (final night in [false, true]) {
+    for (final (night, lossy) in [
+      (false, false),
+      (true, false),
+      if (name == 'hills') (false, true),
+    ]) {
       final picture = night ? '$name-night' : name;
-      testWidgets('the built in style looks as it did: $picture', skip: !hasGpu, (
-        tester,
-      ) async {
-        HttpOverrides.global = null;
-        tester.view
-          ..physicalSize = const Size.square(_side * 1.0)
-          ..devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final library = (await tester.runAsync(gpuDevice))!.$1;
-        final missing = <String>[], errors = <VmapError>[];
-        final server = (await tester.runAsync(() => _serve(missing)))!;
-        final from = 'http://127.0.0.1:${server.port}';
-        final controller = VmapController(_views[name]!);
-        addTearDown(controller.dispose);
-        final engine = VmapEngine(
-          style: VmapStyle.builtIn(
-            palette: night ? VmapPalette.dark : VmapPalette.light,
-            tileJsonUrl: '$from/planet',
-            hills: name == 'hills'
-                ? VmapHills(tiles: '$from/heights/{z}/{x}/{y}.png')
-                : null,
-          ),
-          config: const VmapConfig(
-            rendering: VmapRenderOptions(effects: VmapEffects.full),
-          ),
-          debugRenderer: GpuMap.withShaders(
-            library,
-            GpuHeap(),
-            multisample: true,
-          ),
-        )..onError = errors.add;
-        final shot = GlobalKey();
-        var idle = 0;
-        await tester.pumpWidget(
-          RepaintBoundary(
-            key: shot,
-            child: Vmap(
-              controller: controller,
-              engine: engine,
-              attribution: false,
-              onIdle: () => idle++,
+      final on = lossy ? ' on a GPU that draws with a loss' : '';
+      testWidgets(
+        'the built in style looks as it did: $picture$on',
+        skip: !hasGpu,
+        (tester) async {
+          if (lossy) readImagesAnew(readWithLoss);
+          addTearDown(readImagesAnew);
+          HttpOverrides.global = null;
+          tester.view
+            ..physicalSize = const Size.square(_side * 1.0)
+            ..devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final library = (await tester.runAsync(gpuDevice))!.$1;
+          final missing = <String>[], errors = <VmapError>[];
+          final server = (await tester.runAsync(() => _serve(missing)))!;
+          final from = 'http://127.0.0.1:${server.port}';
+          final controller = VmapController(_views[name]!);
+          addTearDown(controller.dispose);
+          final engine = VmapEngine(
+            style: VmapStyle.builtIn(
+              palette: night ? VmapPalette.dark : VmapPalette.light,
+              tileJsonUrl: '$from/planet',
+              hills: name == 'hills'
+                  ? VmapHills(tiles: '$from/heights/{z}/{x}/{y}.png')
+                  : null,
             ),
-          ),
-        );
-        // Idle, and then what fades in by the clock.
-        var after = 0;
-        for (var i = 0; i < 1500 && after < 60; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 16)),
+            config: const VmapConfig(
+              rendering: VmapRenderOptions(effects: VmapEffects.full),
+            ),
+            debugRenderer: GpuMap.withShaders(
+              library,
+              GpuHeap(),
+              multisample: true,
+            ),
+          )..onError = errors.add;
+          final shot = GlobalKey();
+          var idle = 0;
+          await tester.pumpWidget(
+            RepaintBoundary(
+              key: shot,
+              child: Vmap(
+                controller: controller,
+                engine: engine,
+                attribution: false,
+                onIdle: () => idle++,
+              ),
+            ),
           );
-          await tester.pump(const Duration(milliseconds: 16));
-          await tester.runAsync(gpuFinished);
-          if (idle > 0) after++;
-        }
-        expect(idle, greaterThan(0), reason: 'the map never came to rest');
-        expect(engine.drawingWith, VmapRenderer.gpu);
-        await tester.runAsync(() async {
-          final box =
-              shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-          final image = await box.toImage();
-          final now = (await image.toByteData())!;
-          final png = (await image.toByteData(format: ui.ImageByteFormat.png))!
-              .buffer
-              .asUint8List();
-          image.dispose();
-          final saved = File('$_places/pictures/$picture.png');
-          if (autoUpdateGoldenFiles) {
-            saved
-              ..createSync(recursive: true)
-              ..writeAsBytesSync(png);
-            debugPrint('$picture: ${missing.toSet()} $errors');
-            return;
+          // Idle, and then what fades in by the clock.
+          var after = 0;
+          for (var i = 0; i < 1500 && after < 60; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 16)),
+            );
+            await tester.pump(const Duration(milliseconds: 16));
+            await tester.runAsync(gpuFinished);
+            if (idle > 0) after++;
           }
-          final apart = _apart(now, await _read(saved));
-          debugPrint(
-            'own style: $picture differs in ${(apart * 100).toStringAsFixed(2)}%',
-          );
-          if (apart > 0.005) {
-            File('$_failures/$picture.png')
-              ..createSync(recursive: true)
-              ..writeAsBytesSync(png);
-          }
-          expect(
-            apart,
-            lessThanOrEqualTo(0.005),
-            reason:
-                'What is drawn now is in $_failures. If it is meant, save it: '
-                'see $_places/README.md.',
-          );
-        });
-        await tester.pumpWidget(const SizedBox());
-        engine.dispose();
-        await tester.runAsync(() => server.close(force: true));
-      });
+          expect(idle, greaterThan(0), reason: 'the map never came to rest');
+          expect(engine.drawingWith, VmapRenderer.gpu);
+          await tester.runAsync(() async {
+            final box =
+                shot.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary;
+            final image = await box.toImage();
+            final now = (await image.toByteData())!;
+            final png = (await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            ))!.buffer.asUint8List();
+            image.dispose();
+            final saved = File('$_places/pictures/$picture.png');
+            if (autoUpdateGoldenFiles && !lossy) {
+              saved
+                ..createSync(recursive: true)
+                ..writeAsBytesSync(png);
+              debugPrint('$picture: ${missing.toSet()} $errors');
+              return;
+            }
+            final apart = _apart(now, await _read(saved));
+            debugPrint(
+              'own style: $picture differs in ${(apart * 100).toStringAsFixed(2)}%',
+            );
+            if (apart > 0.005) {
+              File('$_failures/$picture.png')
+                ..createSync(recursive: true)
+                ..writeAsBytesSync(png);
+            }
+            expect(
+              apart,
+              lessThanOrEqualTo(0.005),
+              reason:
+                  'What is drawn now is in $_failures. If it is meant, save it: '
+                  'see $_places/README.md.',
+            );
+          });
+          await tester.pumpWidget(const SizedBox());
+          engine.dispose();
+          await tester.runAsync(() => server.close(force: true));
+        },
+      );
     }
   }
 }
