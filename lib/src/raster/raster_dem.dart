@@ -481,11 +481,23 @@ final class ShadedTiles extends TileDrawing<HillshadeLayer> {
   ) async {
     final width = input.width + 2, height = input.height + 2;
     if (kIsWeb) {
-      final (raster, slopes) = await ShadeWorker.instance.render(input, light);
-      return (
-        image: await imageFromRaster(raster, width, height, readable: true),
-        slopes: slopes,
-      );
+      final worker = ShadeWorker.instance;
+      Future<({ui.Image image, Uint8List? slopes})> ask() async {
+        final (raster, slopes) = await worker.render(input, light);
+        return (
+          image: await imageFromRaster(raster, width, height, readable: true),
+          slopes: slopes,
+        );
+      }
+
+      final plain = worker.plain;
+      try {
+        return await ask();
+      } on Object {
+        if (plain) rethrow;
+        worker.plain = true;
+        return ask();
+      }
     }
     final (picture, slopes) = await _renderAside(input, light);
     return (
@@ -582,6 +594,9 @@ class ShadeWorker {
   /// What the first message to a worker that shades heights is.
   static const tag = 'vmap shade';
 
+  /// Whether pictures come as pixels, which no browser loses on the way.
+  bool plain = plainRasters;
+
   Worker? _worker;
   final List<List<Object?>> _queued = [];
   final Map<int, Completer<(Object, Uint8List?)>> _waiting = {};
@@ -600,6 +615,7 @@ class ShadeWorker {
       input.zoom,
       input.terrarium ? 1 : 0,
       input.sloped ? 1 : 0,
+      plain ? 1 : 0,
       ...input.sides,
       if (light != null) ...[
         light.method,
@@ -643,21 +659,27 @@ Future<void> shadeWorkerMain(
             height,
             zoom: m[4]! as int,
             terrarium: m[5] == 1,
-            sides: [for (var i = 7; i < 11; i++) m[i] as Uint8List?],
+            sides: [for (var i = 8; i < 12; i++) m[i] as Uint8List?],
           );
     final (picture, slopes) = input.render(
-      m.length == 11
+      m.length == 12
           ? null
           : ShadeLight(
-              method: m[11]! as int,
-              intensity: (m[12]! as num).toDouble(),
-              north: (m[13]! as num).toDouble(),
-              south: (m[14]! as num).toDouble(),
-              accent: m[15]! as Float64List,
-              lights: m[16]! as Float64List,
+              method: m[12]! as int,
+              intensity: (m[13]! as num).toDouble(),
+              north: (m[14]! as num).toDouble(),
+              south: (m[15]! as num).toDouble(),
+              accent: m[16]! as Float64List,
+              lights: m[17]! as Float64List,
             ),
     );
-    send([m[0], await rasterForPage(picture, width + 2, height + 2), slopes]);
+    final raster = await rasterForPage(
+      picture,
+      width + 2,
+      height + 2,
+      plain: m[7] == 1,
+    );
+    send([m[0], raster, slopes]);
   }
 }
 
