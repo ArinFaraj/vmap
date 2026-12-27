@@ -137,9 +137,14 @@ class GpuHeap {
   GpuRange take(int bytes, {bool indices = false}) {
     _release();
     final size = (bytes + align - 1) ~/ align * align;
+    final range = _take(size, indices: indices);
     used += size;
+    if (range._slab == null) _oversize += size;
+    return range;
+  }
+
+  GpuRange _take(int size, {required bool indices}) {
     if (size > _slabBytes) {
-      _oversize += size;
       return GpuRange._(_create(size, indices: indices), 0, size, null);
     }
     final slabs = indices ? _indexSlabs : _slabs;
@@ -173,7 +178,7 @@ class GpuHeap {
   /// A buffer of [bytes] for indices or for vertices alone. On the web it
   /// is typed for that one role, so uploads cross to WebGL as the lists
   /// they are instead of byte by byte.
-  static gpu.DeviceBuffer _create(int bytes, {required bool indices}) =>
+  gpu.DeviceBuffer _create(int bytes, {required bool indices}) =>
       traced('vmap.gpu.alloc', () {
         final made = gpu.createGeometryBuffers(
           indices ? 0 : bytes,
@@ -360,13 +365,18 @@ class TileGpu implements RendererTileData {
     : stream = tile.gpu,
       drawnFrame = _heap.frame,
       _flat = _Sending(_heap) {
-    if (stream case final stream?) {
-      _flat
-        ..addVertices(stream.vertices)
-        ..addIndices(stream.indices)
-        ..begin();
+    try {
+      if (stream case final stream?) {
+        _flat
+          ..addVertices(stream.vertices)
+          ..addIndices(stream.indices)
+          ..begin();
+      }
+      if (tile.extrusions.isNotEmpty) _hold(tile.extrusions);
+    } catch (_) {
+      _flat.dispose();
+      rethrow;
     }
-    if (tile.extrusions.isNotEmpty) _hold(tile.extrusions);
     _heap.tiles.add(this);
   }
 
@@ -411,12 +421,18 @@ class TileGpu implements RendererTileData {
   bool get groundReady => _flat.done;
 
   void _hold(List<BuiltExtrusion> extrusions) {
-    final sending = _standing = _Sending(_heap);
+    final sending = _Sending(_heap);
     final at = [
       for (final e in extrusions)
         (e, sending.addVertices(e.vertices), sending.addIndices(e.indices)),
     ];
-    sending.begin();
+    try {
+      sending.begin();
+    } catch (_) {
+      sending.dispose();
+      rethrow;
+    }
+    _standing = sending;
     final base = sending.range?.offset ?? 0;
     final indexBase = sending.indexRange?.offset ?? 0;
     _held = [

@@ -120,7 +120,7 @@ class SdfAtlas {
     }
     _filled.clear();
     if (!_dirty) return;
-    _dirty = false;
     write(_texels, _shelfY, _shelfH);
+    _dirty = false;
   }
 }
