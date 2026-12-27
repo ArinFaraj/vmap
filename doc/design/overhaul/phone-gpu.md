@@ -94,8 +94,7 @@ an app through Flutter's embedder library on a Vulkan device of its own, with
 the validation layers on. It is a job in CI.
 
 Measured, all 24 steps of the phone test and two kinds of the crash hunt. Three
-faults were vmap's. The first was in the build the phone had; the other two were
-not looked up there:
+faults were vmap's, and all three were in the build the phone had:
 
 - **Two things on one binding.** `light.frag`, the light and shadow on a tilted
   city's ground, declared a light map it did not read. The shader compiler gives
@@ -109,7 +108,7 @@ not looked up there:
 What is still reported is Flutter's, and listed with the reason in
 `tool/vulkan/known.tsv`. One to know of: Impeller writes to a texture without
 waiting for frames that still read it, so new glyphs go into an atlas in use.
-vmap writes only where no glyph in use lies.
+The glyphs beside them in the rows sent are written again with the same bytes.
 
 ## Left
 
