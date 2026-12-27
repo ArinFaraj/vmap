@@ -874,9 +874,8 @@ class MapPass {
       (layer.nearestOnly && _cityOf(layer) == null);
 
   /// How much of themselves the buildings of [layer] in [d] show.
-  double _seen(ExtrusionLayer layer, TileDraw d) => _frame.looksAfter(layer)
-      ? MapLook.seen((1 - d.sunk) * _frame.standing)
-      : 1;
+  double _seen(ExtrusionLayer layer, TileDraw d) =>
+      _frame.looksAfter(layer) ? MapLook.seen(1 - d.sunk) * _frame.shown : 1;
 
   /// Whether some of [layer]'s buildings show only in part.
   bool _comesIn(ExtrusionLayer layer) {
@@ -912,7 +911,7 @@ class MapPass {
   /// Whether [d] has buildings of [layer] to stand, at the zoom its layers
   /// are shown by.
   bool _stands(ExtrusionLayer layer, TileDraw d) =>
-      (_frame.standing > 0 || !_frame.looksAfter(layer)) &&
+      (_frame.shown > 0 || !_frame.looksAfter(layer)) &&
       d.tile.extrusions.isNotEmpty &&
       layer.showsAt(d.gate(_styleZoom));
 

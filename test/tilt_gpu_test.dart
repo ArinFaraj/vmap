@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/src/engine.dart' show VmapEngineClock;
 import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
 import 'package:vmap/vmap.dart';
@@ -77,10 +78,13 @@ Map<String, Object?> _style() => {
   ],
 };
 
-/// The mean colour and the share of pixels darker than a plan.
-(List<double>, double) _look(ByteData pixels) {
+/// A frame's mean colour, and the shares of its pixels that are darker than a
+/// plan and that have some of a plan's red.
+typedef _Look = ({List<double> mean, double black, double plan});
+
+_Look _look(ByteData pixels) {
   final sums = [0.0, 0.0, 0.0];
-  var black = 0;
+  var black = 0, plan = 0;
   final n = pixels.lengthInBytes ~/ 4;
   for (var i = 0; i < n; i++) {
     var all = 0;
@@ -90,88 +94,150 @@ Map<String, Object?> _style() => {
       all += v;
     }
     if (all < 170) black++;
+    if (pixels.getUint8(i * 4) - pixels.getUint8(i * 4 + 2) > 12) plan++;
   }
-  return ([for (final s in sums) s / n], black / n);
+  return (
+    mean: [for (final s in sums) s / n],
+    black: black / n,
+    plan: plan / n,
+  );
 }
 
-void main() {
-  testWidgets(
-    'as the map tilts, buildings come in over their plans bit by bit',
-    skip: !hasGpu,
-    (tester) async {
-      HttpOverrides.global = null;
-      tester.view
-        ..physicalSize = const Size(300, 300)
-        ..devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      final library = (await tester.runAsync(gpuDevice))!.$1;
-      VmapCamera at(double pitch) =>
-          VmapCamera(center: _middle, zoom: 17, pitch: pitch);
-      final controller = VmapController(at(0));
-      addTearDown(controller.dispose);
-      final engine = VmapEngine(
+/// A map of [_style], drawn a sixtieth of a second at a time.
+class _Map {
+  _Map(this.tester, this.engine, this.controller);
+
+  final WidgetTester tester;
+  final VmapEngine engine;
+  final VmapController controller;
+  final GlobalKey _shot = GlobalKey();
+
+  static Future<_Map> open(WidgetTester tester, VmapCamera camera) async {
+    HttpOverrides.global = null;
+    tester.view
+      ..physicalSize = const Size(300, 300)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final library = (await tester.runAsync(gpuDevice))!.$1;
+    final controller = VmapController(camera);
+    addTearDown(controller.dispose);
+    final map = _Map(
+      tester,
+      VmapEngine(
         style: VmapStyle.json(_style()),
         debugRenderer: GpuMap.withShaders(
           library,
           GpuHeap(),
           multisample: true,
         ),
-      );
-      final shot = GlobalKey();
-      await tester.pumpWidget(
-        RepaintBoundary(
-          key: shot,
-          child: Vmap(
-            controller: controller,
-            engine: engine,
-            attribution: false,
-          ),
+      ),
+      controller,
+    );
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: map._shot,
+        child: Vmap(
+          controller: controller,
+          engine: map.engine,
+          attribution: false,
         ),
-      );
-      Future<(List<double>, double)> frame() async {
-        late (List<double>, double) look;
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 16)),
-        );
-        await tester.pump(const Duration(milliseconds: 16));
-        await tester.runAsync(() async {
-          await gpuFinished();
-          final box =
-              shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-          final image = await box.toImage();
-          look = _look((await image.toByteData())!);
-          image.dispose();
-        });
-        return look;
-      }
+      ),
+    );
+    map.engine.clock.stop();
+    return map;
+  }
 
+  Future<void> close() async {
+    await tester.pumpWidget(const SizedBox());
+    engine.dispose();
+  }
+
+  Future<_Look> frame() async {
+    late _Look look;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 16)),
+    );
+    final clock = engine.clock..start();
+    final until = clock.elapsedMicroseconds + 16667;
+    while (clock.elapsedMicroseconds < until) {}
+    clock.stop();
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.runAsync(() async {
+      await gpuFinished();
+      final box =
+          _shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = await box.toImage();
+      look = _look((await image.toByteData())!);
+      image.dispose();
+    });
+    return look;
+  }
+}
+
+/// The largest difference of a colour's part between two frames.
+double _apart(_Look a, _Look b) =>
+    [for (var c = 0; c < 3; c++) (a.mean[c] - b.mean[c]).abs()]
+        .reduce(math.max);
+
+VmapCamera _at(double pitch, {double zoom = 17}) =>
+    VmapCamera(center: _middle, zoom: zoom, pitch: pitch);
+
+void main() {
+  testWidgets(
+    'as the map tilts and back, buildings come and go over their plans',
+    skip: !hasGpu,
+    (tester) async {
+      final map = await _Map.open(tester, _at(0));
       for (var i = 0; i < 40; i++) {
-        await frame();
+        await map.frame();
       }
-      expect(engine.drawingWith, VmapRenderer.gpu);
-      final looks = [await frame()];
+      expect(map.engine.drawingWith, VmapRenderer.gpu);
+      final looks = [await map.frame()];
       for (var pitch = 0.0; pitch <= 35; pitch += 0.5) {
-        controller.camera = at(pitch);
-        looks.add(await frame());
+        map.controller.camera = _at(pitch);
+        looks.add(await map.frame());
       }
       for (var i = 0; i < 40; i++) {
-        looks.add(await frame());
+        looks.add(await map.frame());
       }
-      double apart((List<double>, double) a, (List<double>, double) b) =>
-          [for (var c = 0; c < 3; c++) (a.$1[c] - b.$1[c]).abs()]
-              .reduce(math.max);
+      final whole = _apart(looks.first, looks.last);
+      expect(whole, greaterThan(40));
+      expect(looks.first.black, greaterThan(0.01));
+      for (var pitch = 35.0; pitch >= 0; pitch -= 0.5) {
+        map.controller.camera = _at(pitch);
+        looks.add(await map.frame());
+      }
+      for (var i = 0; i < 40; i++) {
+        looks.add(await map.frame());
+      }
       var step = 0.0, outline = 0.0;
       for (var i = 1; i < looks.length; i++) {
-        step = math.max(step, apart(looks[i], looks[i - 1]));
-        outline = math.max(outline, looks[i - 1].$2 - looks[i].$2);
+        step = math.max(step, _apart(looks[i], looks[i - 1]));
+        outline = math.max(outline, looks[i - 1].black - looks[i].black);
       }
-      final whole = apart(looks.first, looks.last);
-      expect(whole, greaterThan(40));
-      expect(looks.first.$2, greaterThan(0.01));
+      expect(_apart(looks.first, looks.last), lessThan(1));
       expect(step, lessThan(whole / 5));
-      expect(outline, lessThan(looks.first.$2 / 3));
-      await tester.pumpWidget(const SizedBox());
-      engine.dispose();
+      expect(outline, lessThan(looks.first.black / 3));
+      await map.close();
+    },
+  );
+
+  testWidgets(
+    'a map at rest draws solid buildings, however low they stand',
+    skip: !hasGpu,
+    (tester) async {
+      final map = await _Map.open(tester, _at(0, zoom: 14.5));
+      for (var i = 0; i < 40; i++) {
+        await map.frame();
+      }
+      expect((await map.frame()).plan, greaterThan(0.02));
+      map.controller.camera = _at(45, zoom: 14.5);
+      final looks = [for (var i = 0; i < 60; i++) await map.frame()];
+      expect(looks.first.plan, greaterThan(0.01));
+      expect(looks.last.plan, lessThan(0.001));
+      expect(map.engine.stats.busy, isFalse);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      await map.close();
     },
   );
 }
