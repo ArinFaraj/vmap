@@ -127,7 +127,8 @@ for step in $(seq "$from" $count); do
       adb shell cmd connectivity airplane-mode disable
       sleep 8
       leave || give_up "The app did not leave the screen"
-      sleep 8
+      # A slow emulator tells the app more than ten seconds late.
+      sleep 20
       adb shell logcat -d | grep -E "ActivityTaskManager" | tail -8 | cut -c1-220
       open
       sleep 3
