@@ -77,12 +77,13 @@ again four times a second.
 
 ## Checks
 
-The render suite has the same tests passing as the build before, on the same
-machine: 1,435 of 1,778, and `regressions/mapbox-gl-js#2769`, a transition by the
-real clock, passed alone and fails at times in the full run. Both builds pass
-three fewer here than noted before, probably for the fonts now installed on the
-machine [J]. All 72 GPU tests pass, the unit tests but the one that cannot run as
-root, and the `leave` and `dive` moves of `tool/steady.sh` are steady. [M]
+The render suite passes 1,439 of 1,778 once joined with the smaller downloads,
+as many as before this work. Alone it passed 1,435, and the build before it
+1,436 on the same machine; the one apart, `regressions/mapbox-gl-js#2769`, is a
+transition by the real clock and passed alone. Why `real-world/nepal`, `norway`
+and `uruguay` failed in both and pass once joined was not traced. All 72 GPU
+tests pass, the unit tests but the one that cannot run as root, and the `leave`
+and `dive` moves of `tool/steady.sh` are steady. [M]
 
 ## Open
 
