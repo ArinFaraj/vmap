@@ -39,8 +39,18 @@ class Phone {
     );
   }
 
-  /// Why the app ended the last time it ran.
-  static Future<String?> ended() => _channel.invokeMethod<String>('ended');
+  /// The last times the app ended, the newest first: when, why, and for a
+  /// crash what Android kept of it, a line each.
+  static Future<List<List<String>>> ended() async => [
+    for (final end
+        in await _channel.invokeListMethod<Object?>('ended') ?? const [])
+      (end! as List).cast<String>(),
+  ];
+
+  /// What the system and the graphics driver logged of this app as a warning
+  /// or worse, the last [lines] of it.
+  static Future<List<String>> log({int lines = 25}) async =>
+      await _channel.invokeListMethod<String>('log', lines) ?? const [];
 
   static Future<void> share(String text) =>
       _channel.invokeMethod('share', text);

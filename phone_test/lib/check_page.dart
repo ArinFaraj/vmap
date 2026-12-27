@@ -32,6 +32,12 @@ class CheckPage extends StatefulWidget {
   final Record record;
   final VoidCallback onDone;
 
+  static int _stepBegan = Timeline.now;
+
+  /// The time since the step began.
+  static String when() =>
+      '${((Timeline.now - _stepBegan) / 1e6).toStringAsFixed(1)} s in';
+
   @override
   State<CheckPage> createState() => _CheckPageState();
 }
@@ -129,7 +135,22 @@ class _CheckPageState extends State<CheckPage>
 
   static int _ms(int micros) => (micros / 1000).round();
 
+  /// When this step was first and last seen drawn with the canvas.
+  String? _canvasFrom;
+  bool _canvasNow = false;
+
+  void _watchRenderer() {
+    final canvas = _controller.engine?.drawingWith == VmapRenderer.canvas;
+    if (canvas) _canvasFrom ??= CheckPage.when();
+    if (canvas == _canvasNow) return;
+    _canvasNow = canvas;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
   void _drawn(Duration _) {
+    if (mounted) _watchRenderer();
     if (!mounted || _firstDrawn != null) return;
     final stats = _controller.engine?.stats;
     if (stats != null && stats.tilesDrawn > 0) _firstDrawn = Timeline.now;
@@ -159,6 +180,8 @@ class _CheckPageState extends State<CheckPage>
       ..step = _at
       ..save();
     _taps = 0;
+    CheckPage._stepBegan = Timeline.now;
+    _canvasFrom = null;
     _left = _back = _backShown = null;
     _away = null;
     _offline = _Offline.ready;
@@ -222,7 +245,12 @@ class _CheckPageState extends State<CheckPage>
     final stats = engine?.stats;
     final reused = (stats?.gpuFramesReused ?? 0) - _reused;
     final holes = stats?.timings.framesWithHoles ?? 0;
-    final canvas = engine?.drawingWith == VmapRenderer.canvas;
+    _watchRenderer();
+    final canvas = switch (_canvasFrom) {
+      null => '',
+      final from when _canvasNow => 'from $from to the end',
+      final from => 'from $from for a while',
+    };
     _director?.stop();
     _controller.stop();
     _ticker.stop();
@@ -237,10 +265,10 @@ class _CheckPageState extends State<CheckPage>
       _step.title,
       verdict: verdict,
       note: note,
+      canvas: canvas,
       measured: [
         if (!long) _measuredTo(end),
         memory,
-        if (canvas) 'DRAWN WITH THE CANVAS',
         if (reused > 0) 'GPU behind in $reused',
         if (holes > 0) 'empty patches in $holes',
         if (_step.kind == StepKind.pins) '$_taps pin taps',
@@ -308,7 +336,7 @@ class _CheckPageState extends State<CheckPage>
             }
           }),
           onError: (Object e) {
-            _record.fault('Offline: $e');
+            _record.fault('Offline: $e', at: CheckPage.when());
             setState(() {
               _problem = '$e';
               _offline = _Offline.ready;
@@ -404,7 +432,18 @@ class _CheckPageState extends State<CheckPage>
     final expected =
         _step.kind == StepKind.offline && _offline == _Offline.showing ||
         !_online;
-    if (!expected) _record.fault('Step ${_at + 1}: $error');
+    if (expected) return;
+    final fault = _record.fault('$error', at: CheckPage.when());
+    if (fault != null && error.kind == VmapErrorKind.gpu) {
+      unawaited(_addState(fault));
+    }
+  }
+
+  Future<void> _addState(Fault fault) async {
+    fault.where.addAll(await Phone.log());
+    _record.save();
+    fault.where.insert(0, 'with ${await Phone.memory()}');
+    _record.save();
   }
 
   bool get _answerable => switch (_step.kind) {
@@ -516,6 +555,11 @@ class _CheckPageState extends State<CheckPage>
           if (!_online && _step.kind != StepKind.offline)
             const Text(
               '\nSwitch the network on again first.',
+              style: TextStyle(color: Color(0xFFB3261E), fontSize: 14.5),
+            ),
+          if (_canvasNow)
+            const Text(
+              '\nThe GPU gave up. A slower, plainer way draws this now.',
               style: TextStyle(color: Color(0xFFB3261E), fontSize: 14.5),
             ),
           if (_problem case final problem?)
