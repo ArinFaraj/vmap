@@ -117,6 +117,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - run: flutter pub get && dart run tool/build_web_worker.dart
       - run: flutter build apk --debug
         working-directory: example
       - name: Let the emulator use the processor
