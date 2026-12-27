@@ -53,6 +53,9 @@ class GlyphRasterWorker {
     _waiting.clear();
   }
 
+  /// Whether pictures come as pixels, which no browser loses on the way.
+  bool plain = false;
+
   bool _dead = false;
   final Map<int, Completer<List<Object?>>> _waiting = {};
   final List<List<Object?>> _queued = [];
@@ -72,8 +75,9 @@ class GlyphRasterWorker {
     return done.future;
   }
 
-  Future<DrawnGlyphs> draw(PageKey key, List<int> ids) async =>
-      _Draw.answer(await _ask((id) => _Draw(id, key, Int32List.fromList(ids))));
+  Future<DrawnGlyphs> draw(PageKey key, List<int> ids) async => _Draw.answer(
+    await _ask((id) => _Draw(id, key, Int32List.fromList(ids), plain)),
+  );
 
   /// The distance fields of [glyphs] of [face] at [weight], one each.
   Future<List<PbfGlyph>> fields(
@@ -144,11 +148,15 @@ Future<void> glyphWorkerMain(
         send(
           _Fields.reply(id, rasterizer.fields(face, weight, italic, glyphs)),
         );
-      case _Draw(:final id, :final key, :final ids):
+      case _Draw(:final id, :final key, :final ids, :final plain):
         final r = _drawSafely(rasterizer, key, ids);
-        send(
-          _Draw.reply(id, r, await rasterForPage(r.pixels, r.width, r.height)),
+        final raster = await rasterForPage(
+          r.pixels,
+          r.width,
+          r.height,
+          plain: plain,
         );
+        send(_Draw.reply(id, r, raster));
       case null:
     }
   }
@@ -188,21 +196,23 @@ sealed class _Request {
 
 /// Draws the glyphs [ids] into a page of the look [key].
 final class _Draw extends _Request {
-  const _Draw(this.id, this.key, this.ids);
+  const _Draw(this.id, this.key, this.ids, this.plain);
 
   _Draw.fromWire(List<Object?> wire)
     : id = wire[1]! as int,
       key = _keyOf(wire, 2),
-      ids = wire[2 + _keyLength]! as List<int>;
+      ids = wire[2 + _keyLength]! as List<int>,
+      plain = wire[3 + _keyLength] == 1;
 
   static const kind = 'd';
 
   final int id;
   final PageKey key;
   final List<int> ids;
+  final bool plain;
 
   @override
-  List<Object?> get wire => [kind, id, ..._keyWire(key), ids];
+  List<Object?> get wire => [kind, id, ..._keyWire(key), ids, plain ? 1 : 0];
 
   static List<Object?> reply(int id, GlyphRaster drawn, Object raster) => [
     id,
