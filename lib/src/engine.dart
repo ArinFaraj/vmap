@@ -1189,7 +1189,7 @@ extension VmapEngineGround on VmapEngine {
     if (terrain == null) return GroundView(view);
     final perMetre = perMetreAt(view), zoom = view.zoom.floor();
     if (globeness > 0) {
-      view = view.withGround(terrain.centre, 0, terrain.centre);
+      view = view.withGround(terrain.centre, 0, _ground.highest);
     }
     return GroundView(view, (wx, wy) => terrain.at(wx, wy, zoom) * perMetre);
   }
