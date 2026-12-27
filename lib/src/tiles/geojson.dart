@@ -19,8 +19,12 @@ class GeoJsonTiles {
     this.generateId = false,
     Object? filter,
     double? buffer,
+    bool wideRings = false,
   }) : _clustering = cluster != null,
-       _buffer = math.min(128, (buffer ?? 128) * tileExtent / 512),
+       _buffer = math.min(
+         wideRings ? double.infinity : 128,
+         (buffer ?? 128) * tileExtent / 512,
+       ),
        _lineBuffer = (buffer ?? 128) * tileExtent / 512,
        _filter = filter == null ? null : compileFilter(filter) {
     _read(data);
@@ -47,7 +51,9 @@ class GeoJsonTiles {
   /// The clusters of the source's points, when it gathers them.
   PointClusters? get clusters => _clusters;
 
-  /// Kept around a tile so outlines do not end at its edge, in tile units.
+  /// Kept around a tile so outlines do not end at its edge, in tile units:
+  /// with `wideRings` as much as for lines, as an outline drawn beside its
+  /// ring, or in dashes, shows where the ring was cut.
   final double _buffer;
 
   /// Kept around a tile for lines: the source's `buffer`, 128 pixels of a

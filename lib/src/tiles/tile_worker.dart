@@ -200,6 +200,7 @@ class _Session {
       generateId: def.generateId,
       filter: def.filter,
       buffer: def.buffer,
+      wideRings: !_raises && _sheet.beside(_source),
     );
     try {
       if (data is! String) return tiles(data);

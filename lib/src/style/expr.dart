@@ -110,7 +110,8 @@ bool truthy(Object? v) =>
 const _operators = {
   'literal', 'get', 'has', '!', '==', '!=', '<', '<=', '>', '>=', 'all', //
   'any', 'none', 'case', 'match', 'coalesce', 'step', 'interpolate',
-  'interpolate-hcl', 'interpolate-lab', 'zoom', 'geometry-type', 'to-string',
+  'interpolate-hcl', 'interpolate-lab', 'interpolate-oklab',
+  'interpolate-oklch', 'zoom', 'geometry-type', 'to-string',
   'to-number', 'to-boolean', 'to-color', 'string', 'number', 'boolean',
   'array', 'object', 'concat', 'upcase', 'downcase', '+', '-', '*', '/', '%',
   '^', 'min', 'max', 'round', 'floor', 'ceil', 'abs', 'sqrt', 'ln', 'log10',
@@ -345,6 +346,8 @@ Expr interpolateExpr(
       return switch (space) {
         'hcl' => Rgba.lerpHcl(ca, cb, t),
         'lab' => Rgba.lerpLab(ca, cb, t),
+        'oklab' => Rgba.lerpOk(ca, cb, t),
+        'oklch' => Rgba.lerpOk(ca, cb, t, polar: true),
         _ => Rgba.lerp(ca, cb, t),
       };
     }

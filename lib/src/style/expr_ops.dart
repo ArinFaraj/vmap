@@ -402,7 +402,11 @@ Expr compileOp(String op, List<Object?> args) {
         }
         return out(c);
       };
-    case 'interpolate' || 'interpolate-hcl' || 'interpolate-lab':
+    case 'interpolate' ||
+        'interpolate-hcl' ||
+        'interpolate-lab' ||
+        'interpolate-oklab' ||
+        'interpolate-oklch':
       final kind = args.isNotEmpty && args.first is List
           ? args.first! as List
           : const ['linear'];
@@ -419,6 +423,8 @@ Expr compileOp(String op, List<Object?> args) {
         space: switch (op) {
           'interpolate-hcl' => 'hcl',
           'interpolate-lab' => 'lab',
+          'interpolate-oklab' => 'oklab',
+          'interpolate-oklch' => 'oklch',
           _ => null,
         },
         base: kind.first == 'exponential' && kind.length > 1

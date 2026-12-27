@@ -711,6 +711,10 @@ class StyleSheet {
         (l.dash != null || l.dashStops.isNotEmpty || l.dashChoices.isNotEmpty),
   );
 
+  /// Whether lines of [source] are drawn beside their course or in dashes.
+  bool beside(int source) =>
+      buckets.any((b) => b.source == source && (b.offset || b.dashed));
+
   /// The sources with buildings to stand up.
   late final Set<int> buildingSources = {
     for (final e in extrusions) buckets[e.bucket].source,
