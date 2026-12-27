@@ -126,5 +126,5 @@ final app = MaterialApp(
 );
 ```
 
-The names on the map are another matter: `VmapStyle(languages:)` chooses those, as
-[Look and language](look.md) says.
+The names on the map follow the locale too in the built in style, in the languages
+its tiles have: see [Look and language](look.md#names).

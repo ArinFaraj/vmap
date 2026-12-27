@@ -436,10 +436,7 @@ Map<String, Object?> builtInStyle(
     ],
   );
 
-  final name = [
-    'coalesce',
-    for (final k in nameKeys) ['get', k],
-  ];
+  final name = ['coalesce', for (final k in nameKeys) _name(k)];
   void label(
     String id,
     String sourceLayer,
@@ -459,6 +456,7 @@ Map<String, Object?> builtInStyle(
     Object? iconColor,
     Object? order,
     Object? text,
+    Map<String, Object?>? metadata,
   }) {
     layers.add({
       'id': id,
@@ -468,7 +466,9 @@ Map<String, Object?> builtInStyle(
       'minzoom': minZoom,
       'maxzoom': ?maxZoom,
       'filter': filter,
-      if (line) 'metadata': const {SymbolLayer.hiddenByBuildingsKey: true},
+      'metadata': ?(line
+          ? const {SymbolLayer.hiddenByBuildingsKey: true}
+          : metadata),
       'layout': {
         'text-field': text ?? name,
         'text-font': [
@@ -802,17 +802,30 @@ Map<String, Object?> builtInStyle(
     minZoom: 1.2,
     maxZoom: 9,
     maxWidth: 6,
-    // A sea many countries share is named in all their languages at once.
+    // A sea many countries share is locally named in all their languages at
+    // once.
     text: [
-      'case',
-      ['in', '/', name],
-      [
-        'coalesce',
-        ['get', 'name:en'],
-        name,
-      ],
-      name,
+      'coalesce',
+      for (final key in nameKeys)
+        if (key != 'name')
+          _name(key)
+        else
+          [
+            'case',
+            [
+              'in',
+              '/',
+              ['get', key],
+            ],
+            [
+              'coalesce',
+              ['get', 'name:en'],
+              ['get', key],
+            ],
+            ['get', key],
+          ],
     ],
+    metadata: const {SymbolLayer.ownNamesKey: true},
     italic: true,
     spacing: 0.8,
   );
@@ -1151,6 +1164,25 @@ const _night = <String, Object?>{
 
 Color _colour(String hex) =>
     Color(0xFF000000 | int.parse(hex.substring(1), radix: 16));
+
+/// The name under [key]. Tiles tag Kurdish as `name:ku` in either script, so
+/// that in the Arabic one, which Sorani is read in, is told by its first
+/// letter.
+Object _name(String key) => key != 'name:ku-Arab'
+    ? ['get', key]
+    : [
+        'case',
+        [
+          '>=',
+          [
+            'to-string',
+            ['get', 'name:ku'],
+          ],
+          '\u0600',
+        ],
+        ['get', 'name:ku'],
+        ['get', key],
+      ];
 
 const _rank = [
   'coalesce',
