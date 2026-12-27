@@ -230,6 +230,63 @@ void main() {
     expect(tilesOf(source.shown), contains(tile));
   });
 
+  TileSource renamed(TileSource before, Set<int> changed) => reconcileSources(
+    [before],
+    [before.def],
+    keep: false,
+    renamed: changed,
+    make: (_) => TileSource(
+      before.def,
+      TilePool(
+        const VmapNetworkOptions(workers: 1),
+        style: style,
+        nameKeys: null,
+        sheet: sheet,
+        source: 0,
+        onLoaded: (_, _) {},
+        shared: SharedFetches().fetch,
+        onFailed: (_, _) {},
+      ),
+    ),
+  ).single;
+
+  test('a renamed map shows each tile until its own is built', () {
+    final camera = _frame(5.2);
+    step(camera);
+    for (final (id, _) in [...source.missing]) {
+      ready(id);
+    }
+    step(camera);
+    step(camera, nowMs: 1000);
+    expect(fade.running, isFalse);
+    final old = [...tilesOf(source.shown)];
+    expect(old.length, greaterThan(1));
+    ready(const TileId(9, 3, 3));
+
+    source = renamed(source, {0});
+    addTearDown(source.dispose);
+    expect(source.previous.values, unorderedEquals(old));
+    step(camera, nowMs: 1000);
+    expect(tilesOf(source.shown), unorderedEquals(old));
+    expect(source.missing, hasLength(old.length));
+
+    final first = old.first.id;
+    final built = ready(first);
+    source.tiles.remove(first);
+    source.put(built);
+    step(camera, nowMs: 1000);
+    expect(source.previous.keys, unorderedEquals(old.skip(1).map((t) => t.id)));
+    expect(tilesOf(source.shown), unorderedEquals([built, ...old.skip(1)]));
+    expect(fade.running, isFalse);
+  });
+
+  test('a source without a name that changed keeps its tiles', () {
+    step(_frame(5.2));
+    final tile = ready(source.missing.first.$1);
+    expect(renamed(source, {}), same(source));
+    expect(source.tiles.values, [tile]);
+  });
+
   test('a tile at a place the view has just reached shows at once', () {
     step(_frame(5.2));
     final far = _frame(5.2, x: 0.9, y: 0.3);

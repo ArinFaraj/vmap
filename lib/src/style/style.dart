@@ -211,14 +211,24 @@ extension StyleReading on VmapStyle {
 
   /// Whether [other] is this style but for its edits.
   bool sameBase(VmapStyle other) =>
+      _sameMap(other) &&
+      listEquals(other.names, names) &&
+      listEquals(other._appLanguages, _appLanguages);
+
+  /// Whether [other] differs from this style in the language of its names
+  /// alone.
+  bool sameButNames(VmapStyle other) =>
+      _sameMap(other) &&
+      !sameBase(other) &&
+      VmapStyleEdit.same(other.edits, edits);
+
+  bool _sameMap(VmapStyle other) =>
       other.url == url &&
       jsonEquals(other.json, json) &&
       other.palette == palette &&
       other.tileJsonUrl == tileJsonUrl &&
       other.hills == hills &&
-      other.zoomOffset == zoomOffset &&
-      listEquals(other.names, names) &&
-      listEquals(other._appLanguages, _appLanguages);
+      other.zoomOffset == zoomOffset;
 
   /// [document], loaded from this style, standing on its [hills].
   Map<String, Object?> onHills(Map<String, Object?> document) {

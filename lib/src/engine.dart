@@ -584,6 +584,9 @@ class VmapEngine extends ChangeNotifier {
   Map<String, Object?>? _base;
   VmapStyle? _drawn;
 
+  /// Whether what the app adds or edits has changed since that was drawn.
+  bool _touched = false;
+
   /// The app's own sources and layers, drawn with the style.
   List<VmapData> get data => _data;
   List<VmapData> _data;
@@ -639,6 +642,7 @@ class VmapEngine extends ChangeNotifier {
     _data = List.unmodifiable(data);
     _overlay = overlay;
     _edits = List.unmodifiable(edits);
+    _touched = _touched || added || edited;
     if (added) {
       _useImages();
       _keepSources();
@@ -739,6 +743,12 @@ class VmapEngine extends ChangeNotifier {
     bool loaded = false,
   }) {
     base = derefLayers(base);
+    final renamed =
+        !_touched &&
+        _drawn != null &&
+        from.url == null &&
+        from.sameButNames(_drawn!);
+    _touched = false;
     _base = base;
     _drawn = from;
     _tellProblems();
@@ -753,6 +763,7 @@ class VmapEngine extends ChangeNotifier {
     );
     _resources.useGlyphRanges(_styleGlyphs ? sheet.glyphs : null);
     final sameShape = _sheet != null && _sheet!.shape == sheet.shape;
+    final renamedSources = renamed ? sheet.renamedFrom(_sheet!) : null;
     final rasterKey = [for (final r in sheet.rasters) r.signature].join('\n');
     final keepRasters = _sheet != null && rasterKey == _rasterKey;
     _rasterKey = rasterKey;
@@ -774,7 +785,7 @@ class VmapEngine extends ChangeNotifier {
     _labels
       ..symbols = sheet.symbols
       ..zoomOffset = sheet.zoomOffset;
-    if (!keepLabels || !sameShape) {
+    if (renamedSources == null && !(keepLabels && sameShape)) {
       _labels.clear();
     } else {
       _labels.restyle();
@@ -783,6 +794,7 @@ class VmapEngine extends ChangeNotifier {
       _sources,
       sheet.sources,
       keep: sameShape,
+      renamed: renamedSources,
       make: (i) {
         final def = sheet.sources[i];
         late final TileSource made;
