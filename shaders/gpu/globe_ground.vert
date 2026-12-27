@@ -1,3 +1,5 @@
+#include "sphere.glsl"
+
 uniform FrameInfo {
   // The unit sphere to clip space, and the tile's units and metres above the
   // map's middle to clip space on the flat map.
@@ -36,7 +38,6 @@ out float v_opacity;
 // globe's fog starts, and how far up the screen, with w to divide it by.
 out highp vec4 v_fog;
 
-const float PI = 3.141592653589793;
 const float EARTH_RADIUS = 6371008.8;
 
 float height_at(vec2 p) {
@@ -64,10 +65,7 @@ void main() {
     h -= 0.1 * dem_info.place.z * dem_info.scale.y * max(dem_info.scale.x, 1.0);
   }
   vec2 mercator = frame_info.tile.xy + at * frame_info.tile.z;
-  float lng = mercator.x * PI * 2.0 + PI;
-  float t = exp(PI - mercator.y * PI * 2.0);
-  float t2 = t * t;
-  vec3 pos = vec3(sin(lng) * 2.0 * t, t2 - 1.0, cos(lng) * 2.0 * t) / (t2 + 1.0);
+  vec3 pos = sphere_at(mercator);
   if (north || south) {
     pos = vec3(0.0, north ? 1.0 : -1.0, 0.0);
   }

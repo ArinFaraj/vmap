@@ -1,3 +1,5 @@
+#include "sphere.glsl"
+
 uniform FrameInfo {
   mat4 mvp;
   vec4 fade;
@@ -108,11 +110,7 @@ float height_at(vec2 p) {
 // The tile point p on the unit sphere, MapLibre's projectToSphere.
 vec3 to_sphere(vec2 p) {
   vec2 m = frame_info.tile.xy + p / 4096.0 * frame_info.tile.z;
-  float lng = m.x * PI * 2.0 + PI;
-  float t = exp(PI - m.y * PI * 2.0);
-  float d = t * t + 1.0;
-  float c = 2.0 * t / d;
-  return vec3(sin(lng) * c, (t * t - 1.0) / d, cos(lng) * c);
+  return sphere_at(m);
 }
 
 // How square on to the light a surface facing [normal] is; on the globe its
