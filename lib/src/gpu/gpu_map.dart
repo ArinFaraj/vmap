@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 
 import 'gpu_shim/gpu.dart' as gpu;
+import 'ground_fog.dart';
 
 import '../style/expr.dart';
 import '../labels/sdf_text.dart';
@@ -464,8 +465,11 @@ class GpuMap extends MapRenderer {
     gpu.BufferView? uniforms(Float32List? values) =>
         values == null ? null : host.emplace(ByteData.sublistView(values));
     final sky = uniforms(f.air?.sky), air = uniforms(f.air?.air);
+    final fog = terrain != null && globe == null
+        ? null
+        : GroundFog.of(sheet, context, view, devicePixelRatio);
     traced('vmap.gpu.draw', () {
-      if (!raised) return _layOut(layers, f, heats, _Layout.flat, custom);
+      if (!raised) return _layOut(layers, f, heats, _Layout.flat, custom, fog);
       // The flat layers are in the drape; the ground and buildings stand
       // in the frame with depth. With terrain MapLibre draws the map into
       // a texture laid over the ground, as the drape is; without, onto
@@ -488,8 +492,15 @@ class GpuMap extends MapRenderer {
       });
       if (!drape.holdsVectors) {
         layers.setUpPasses((pass) => pass.globe = globe);
-        _layOut(layers, f, heats, _Layout.globe, null);
+        _layOut(layers, f, heats, _Layout.globe, null, fog);
       } else {
+        if (fog != null) {
+          layers.each(
+            (pass) => pass
+              ..globe = globe
+              ..layFog(fog),
+          );
+        }
         // Circles and heatmaps stand on raised ground.
         layers.setUpPasses(
           (pass) => pass
@@ -498,7 +509,7 @@ class GpuMap extends MapRenderer {
             ..standing = true
             ..globe = globe,
         );
-        _layOut(layers, f, heats, _Layout.standing, null);
+        _layOut(layers, f, heats, _Layout.standing, null, null);
       }
       for (final building in sheet.extrusions) {
         if (layers.showsBuildings(building)) {
@@ -515,7 +526,14 @@ class GpuMap extends MapRenderer {
         buffers,
         _heap,
         textRun: sheet.labelsRun,
-        over: air == null ? null : (pass) => pass.fill(p.air, p.airInfo, air),
+        over: air == null
+            ? null
+            : (pass) => pass.fill(
+                p.air,
+                p.airInfo,
+                air,
+                blend: sheet.look == null ? screenBlend : null,
+              ),
         snapshot: f.planes == null,
       ),
     );
@@ -529,18 +547,30 @@ class GpuMap extends MapRenderer {
   }
 
   /// Draws the style's runs into [layers] in order, as [layout] lays them,
-  /// each heatmap run coloured from its density in [heats].
+  /// each heatmap run coloured from its density in [heats] and [fog] laid
+  /// over the last layer that lies on the ground.
   void _layOut(
     FrameLayers layers,
     RenderFrame f,
     Map<StyleRun, Heat> heats,
     _Layout layout,
     CustomDraws? custom,
+    GroundFog? fog,
   ) {
     final RenderFrame(:sheet, :context) = f;
     final flat = layout == _Layout.flat;
     final splits = flat ? _FlatSplits(layers, sheet.labelsRun) : null;
     var laid = !flat || sheet.look == null || !(_made?.city.lays ?? false);
+    final (fogRun, fogLayer) = fog == null
+        ? (-1, -1)
+        : sheet.lastOnGround(f.styleZoom);
+    void layFog(int index) {
+      splits?.drawn(index);
+      layers
+        ..flush()
+        ..each((into) => into.layFog(fog!));
+    }
+
     // Under the labels, over all else: before what goes over the labels.
     var topped = custom == null || !custom.holds(CustomDraws.top);
     void top() {
@@ -560,6 +590,11 @@ class GpuMap extends MapRenderer {
             ..each((into) => into.layLight());
         }
         top();
+      }
+      if (!vector && index == fogRun) {
+        splits?.before(index, run);
+        layFog(index);
+        continue;
       }
       if (vector && (custom?.holds(run.first) ?? false)) {
         splits?.before(index, run);
@@ -604,16 +639,20 @@ class GpuMap extends MapRenderer {
         layers.heat(heat);
       } else {
         var from = run.first;
-        for (var at = from + 1; custom != null && at < run.end; at++) {
-          if (!custom.holds(at)) continue;
+        for (var at = from + 1; at < run.end; at++) {
+          final foggy = index == fogRun && at == fogLayer + 1;
+          final holds = custom?.holds(at) ?? false;
+          if (!foggy && !holds) continue;
           layers.add(StyleRun.vector(run.source, from, at), null);
-          custom.drawAt(at, layers);
+          if (foggy) layFog(index);
+          if (holds) custom!.drawAt(at, layers);
           from = at;
         }
         layers.add(
           from == run.first ? run : StyleRun.vector(run.source, from, run.end),
           layout == _Layout.standing ? null : sheet.runOpacity(run, context),
         );
+        if (index == fogRun && run.end == fogLayer + 1) layFog(index);
       }
     }
     layers.flush();

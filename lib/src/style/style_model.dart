@@ -747,6 +747,31 @@ class StyleSheet {
     return (asNumber(opacity(context)) ?? 1).clamp(0.0, 1.0);
   }
 
+  /// The last of [runs] shown at [zoom] that lies on the ground, and the last
+  /// of its layers that does: a background, raster, fill or line, and no
+  /// circle, heatmap or building. -1 for none.
+  (int, int) lastOnGround(double zoom) {
+    for (var i = runs.length - 1; i >= 0; i--) {
+      final run = runs[i];
+      if (run.background >= 0) {
+        final b = backgrounds[run.background];
+        if (zoom >= b.minZoom && zoom < b.maxZoom) return (i, -1);
+      } else if (run.raster >= 0) {
+        final r = rasters[run.raster];
+        if (zoom >= r.minZoom && zoom < r.maxZoom) return (i, -1);
+      } else if (extrusionAt(run) == null) {
+        for (var at = run.end - 1; at >= run.first; at--) {
+          final layer = layers[at];
+          if ((layer is FillLayer || layer is LineLayer) &&
+              layer.showsAt(zoom)) {
+            return (i, at);
+          }
+        }
+      }
+    }
+    return (-1, -1);
+  }
+
   /// Compiles a MapLibre style document. [nameKeys] are the properties a
   /// label's name is read from, in turn, in place of the style's own.
   static StyleSheet compile(

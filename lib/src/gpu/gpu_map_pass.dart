@@ -17,6 +17,7 @@ import 'city_light.dart';
 import 'gpu_buffers.dart';
 import 'gpu_device.dart';
 import 'gpu_shim/gpu.dart' as gpu;
+import 'ground_fog.dart';
 import 'gpu_uniforms.dart' show FillEdges, FrameBlocks;
 
 /// One frame's render pass: the style's runs in order, then the buildings.
@@ -301,8 +302,9 @@ class MapPass {
   void fill(
     gpu.RenderPipeline pipeline,
     gpu.UniformSlot slot,
-    gpu.BufferView values,
-  ) {
+    gpu.BufferView values, {
+    gpu.ColorBlendEquation? blend,
+  }) {
     renderPass
       ..clearBindings()
       ..bindPipeline(pipeline)
@@ -311,7 +313,7 @@ class MapPass {
       ..setDepthCompareOperation(gpu.CompareFunction.always)
       ..setStencilConfig(gpu.StencilConfig())
       ..setColorBlendEnable(true)
-      ..setColorBlendEquation(overBlend)
+      ..setColorBlendEquation(blend ?? overBlend)
       ..bindVertexBuffer(
         gpu.BufferView(
           _device.pipelines.screen,
@@ -320,6 +322,32 @@ class MapPass {
         ),
       )
       ..bindUniform(slot, values)
+      ..draw(6)
+      ..clearBindings();
+    _marked = -1;
+  }
+
+  /// Lays [fog] over the ground drawn so far, behind what stands in front.
+  void layFog(GroundFog fog) {
+    final GpuDevice(pipelines: p, :host) = _device;
+    renderPass
+      ..clearBindings()
+      ..bindPipeline(p.fog)
+      ..setCullMode(gpu.CullMode.none)
+      ..setDepthWriteEnable(false)
+      ..setDepthCompareOperation(
+        globe == null
+            ? gpu.CompareFunction.lessEqual
+            : gpu.CompareFunction.always,
+      )
+      ..setStencilConfig(gpu.StencilConfig())
+      ..setColorBlendEnable(true)
+      ..setColorBlendEquation(overBlend)
+      ..bindVertexBuffer(
+        gpu.BufferView(p.screen, offsetInBytes: 0, lengthInBytes: 48),
+      )
+      ..bindUniform(p.fogPlace, host.emplace(ByteData.sublistView(fog.place)))
+      ..bindUniform(p.fogInfo, host.emplace(ByteData.sublistView(fog.info)))
       ..draw(6)
       ..clearBindings();
     _marked = -1;
