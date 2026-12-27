@@ -9,15 +9,30 @@ permissions:
 
 jobs:
   probe:
-    runs-on: macos-latest
-    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
       - run: sudo safaridriver --enable
       - run: |
+          flutter pub get >/dev/null
           (cd tool/probe && python3 -m http.server 2999 >/dev/null 2>&1 &)
           sleep 1
           node tool/probe/probe.mjs http://127.0.0.1:2999/bitmaps.html a 25000
+          BUILD=on tool/browsers.sh "$RUNNER_TEMP/out" safari flat || true
+          python3 tool/fixed_views/tile_server.py 2960 ~/.cache/vmap_fixed_views /tmp/vmap_browsers 2>/dev/null &
+          sleep 1
+          for scene in flat tilted hills above two; do
+            echo "== $scene"
+            node tool/probe/probe.mjs "http://127.0.0.1:2960/browsers.html?scene=$scene" $scene 20000 || true
+          done
           mkdir small
-          sips -s format jpeg -s formatOptions 40 --resampleWidth 500 ./*.png --out small >/dev/null
+          sips -s format jpeg -s formatOptions 40 --resampleWidth 420 ./*.png --out small >/dev/null
           tar czf - small | base64 -b 200 | sed 's/^/PIC /'
