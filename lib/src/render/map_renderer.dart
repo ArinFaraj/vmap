@@ -221,6 +221,10 @@ abstract class MapRenderer {
   /// the canvas draws instead.
   void Function(Object error)? onFailure;
 
+  /// Told of a frame the device refused, which is drawn again: the one
+  /// before shows meanwhile.
+  void Function(Object error)? onSetback;
+
   /// Told when it needs a frame drawn that nothing else asks for.
   void Function()? onNeedsFrame;
 
