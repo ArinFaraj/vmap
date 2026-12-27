@@ -44,54 +44,50 @@ BackendShaderObjectBuilder _copy(BackendShader shader) =>
     BackendShaderObjectBuilder(
       stage: shader.stage,
       entrypoint: shader.entrypoint,
-      inputs: [
-        for (final input in shader.inputs ?? const <ShaderInput>[])
-          ShaderInputObjectBuilder(
-            name: input.name,
-            location: input.location,
-            $set: input.$set,
-            binding: input.binding,
-            type: input.type,
-            bitWidth: input.bitWidth,
-            vecSize: input.vecSize,
-            columns: input.columns,
-            offset: input.offset,
-          ),
-      ],
-      uniformStructs: [
-        for (final struct
-            in shader.uniformStructs ?? const <ShaderUniformStruct>[])
-          ShaderUniformStructObjectBuilder(
-            name: struct.name,
-            extRes0: struct.extRes0,
-            $set: struct.$set,
-            binding: struct.binding,
-            sizeInBytes: struct.sizeInBytes,
-            fields: [
-              for (final field
-                  in struct.fields ?? const <ShaderUniformStructField>[])
-                ShaderUniformStructFieldObjectBuilder(
-                  name: field.name,
-                  type: field.type,
-                  offsetInBytes: field.offsetInBytes,
-                  elementSizeInBytes: field.elementSizeInBytes,
-                  totalSizeInBytes: field.totalSizeInBytes,
-                  arrayElements: field.arrayElements,
-                  vecSize: field.vecSize,
-                  columns: field.columns,
-                ),
-            ],
-          ),
-      ],
-      uniformTextures: [
-        for (final texture
-            in shader.uniformTextures ?? const <ShaderUniformTexture>[])
-          ShaderUniformTextureObjectBuilder(
-            name: texture.name,
-            extRes0: texture.extRes0,
-            $set: texture.$set,
-            binding: texture.binding,
-          ),
-      ],
+      inputs: shader.inputs?.map(_input).toList(),
+      uniformStructs: shader.uniformStructs?.map(_struct).toList(),
+      uniformTextures: shader.uniformTextures?.map(_texture).toList(),
       shader: shader.shader,
+    );
+
+ShaderInputObjectBuilder _input(ShaderInput input) => ShaderInputObjectBuilder(
+  name: input.name,
+  location: input.location,
+  $set: input.$set,
+  binding: input.binding,
+  type: input.type,
+  bitWidth: input.bitWidth,
+  vecSize: input.vecSize,
+  columns: input.columns,
+  offset: input.offset,
+);
+
+ShaderUniformStructObjectBuilder _struct(ShaderUniformStruct struct) =>
+    ShaderUniformStructObjectBuilder(
+      name: struct.name,
+      extRes0: struct.extRes0,
+      $set: struct.$set,
+      binding: struct.binding,
+      sizeInBytes: struct.sizeInBytes,
+      fields: struct.fields?.map(_field).toList(),
+    );
+
+ShaderUniformStructFieldObjectBuilder _field(ShaderUniformStructField field) =>
+    ShaderUniformStructFieldObjectBuilder(
+      name: field.name,
+      type: field.type,
+      offsetInBytes: field.offsetInBytes,
+      elementSizeInBytes: field.elementSizeInBytes,
+      totalSizeInBytes: field.totalSizeInBytes,
+      arrayElements: field.arrayElements,
+      vecSize: field.vecSize,
+      columns: field.columns,
+    );
+
+ShaderUniformTextureObjectBuilder _texture(ShaderUniformTexture texture) =>
+    ShaderUniformTextureObjectBuilder(
+      name: texture.name,
+      extRes0: texture.extRes0,
+      $set: texture.$set,
+      binding: texture.binding,
     );
