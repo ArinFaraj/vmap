@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../apart.dart';
 import '../camera/view.dart';
 import 'frame_layers.dart';
 import 'frame_show.dart';
@@ -98,7 +99,54 @@ class GpuFrames {
   /// standing buildings are. A flat map's edges are cut at pixel centres,
   /// as MapLibre draws without its `antialias` option, where its fills'
   /// outlines and its lines' faded edges are what smooth them.
-  bool sampled = false;
+  bool get sampled => _sampled;
+  bool _sampled = false;
+
+  /// Runs once [sampled] has not changed for [_settles], where the GPU has no
+  /// tile memory: what frames of the other kind were drawn with is let go
+  /// then, some 130 MB for multisampled ones on a large screen.
+  Timer? _settling;
+  bool _settled = false;
+  static const _settles = Duration(seconds: 3);
+
+  /// Whether what no frame is drawn with now is there.
+  bool get _holdsOther => (_sampled ? _depth : _multisampled) != null;
+
+  /// Draws this frame [sampled] or not. [onSettled] asks for a frame.
+  void sample(
+    GpuDevice device,
+    bool sampled, {
+    required void Function() onSettled,
+  }) {
+    if (sampled != _sampled) {
+      _sampled = sampled;
+      _settling?.cancel();
+      _settled = false;
+      _settling = !_msaa || !_desktop
+          ? null
+          : Timer(_settles, () {
+              if (!_holdsOther) return;
+              _settled = true;
+              onSettled();
+            });
+    }
+    if (!_settled) return;
+    _settled = false;
+    // The textures go too: on Vulkan each keeps the first framebuffer made
+    // for it, and that one its samples and depth.
+    if (_holdsOther) _make(device);
+  }
+
+  static bool get _desktop => switch (defaultTargetPlatform) {
+    TargetPlatform.linux ||
+    TargetPlatform.macOS ||
+    TargetPlatform.windows => true,
+    _ => false,
+  };
+
+  /// Whether the samples of multisampled frames are there.
+  @visibleForTesting
+  bool get holdsSamples => _multisampled != null;
 
   /// Whether the device multisamples at all.
   bool get multisamples => _msaa;
@@ -114,12 +162,17 @@ class GpuFrames {
   final FrameShow shown = FrameShow();
 
   /// Makes the textures for a screen [width] by [height], when it changed.
+  @apart
   void size(GpuDevice device, int width, int height) {
     if (width == this.width && height == this.height && _ring.isNotEmpty) {
       return;
     }
     this.width = width;
     this.height = height;
+    _make(device);
+  }
+
+  void _make(GpuDevice device) {
     shown.drop();
     final old = _ring;
     _ring = const [];
@@ -228,6 +281,7 @@ class GpuFrames {
   /// it, so while two frames are still in flight the last image is shown
   /// again and the frame comes back once one finishes. With [planes] the
   /// frame goes to the page's elements.
+  @apart
   bool showAgain(MapView view, int frame, {bool planes = false}) {
     if (!shown.hasFrameFor(planes: planes) ||
         !(_inFlight >= 2 || (debugReuseFrames && frame.isOdd))) {
@@ -240,6 +294,7 @@ class GpuFrames {
   /// The next frame of the ring to draw into, each of its passes made a
   /// [MapPass] by [passOn]: of the frame's tiles, or with `before` of the
   /// tiles it fades from, of which [mix] is how far it has.
+  @apart
   FrameLayers begin({
     required MapPass Function(gpu.RenderPass pass, {required bool before})
     passOn,
@@ -273,6 +328,7 @@ class GpuFrames {
   /// [textRun] is held back as [FrameShow.textPass], and goes last, when
   /// its image is laid down. [over] draws over all of it, the text too. On
   /// the web with [snapshot], each image is copied out of its texture when it is first laid down.
+  @apart
   void finish(
     FrameLayers layers,
     MapView view,
@@ -326,6 +382,7 @@ class GpuFrames {
 
   /// Hands the GPU [commands], a frame's last, counting the frame in
   /// [heap] until the GPU has finished it.
+  @apart
   void submit(gpu.CommandBuffer commands, GpuHeap heap) {
     _inFlight++;
     heap.submitted++;
@@ -366,10 +423,13 @@ class GpuFrames {
   void dispose() {
     _sendText();
     shown.dispose();
+    _settling?.cancel();
     for (final frame in _ring) {
       frame.dispose();
     }
     _ring = const [];
+    _settling?.cancel();
+    _settling = null;
     _forgetAsked();
     _depth = null;
     _multisampled = null;

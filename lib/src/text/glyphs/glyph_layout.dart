@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../../platform.dart' show ownBytes;
 import '../bidi.dart';
 import '../font/font.dart';
 import '../scripts.dart';
@@ -18,14 +19,14 @@ class GlyphFonts {
         for (var i = 0; i < faces.length; i++)
           families != null && i < families.length ? families[i] : '',
       ],
-      _faces = [for (final bytes in faces) Font.parse(bytes)],
+      _faces = [for (final bytes in faces) Font.parse(ownBytes(bytes))],
       _families = [] {
     _families.addAll(familyNames.map(_family));
   }
 
   /// Takes one more font, tried after the ones before.
   void add(Uint8List bytes, String family) {
-    _faces.add(Font.parse(bytes));
+    _faces.add(Font.parse(ownBytes(bytes)));
     faceBytes.add(bytes);
     familyNames.add(family);
     _families.add(_family(family));

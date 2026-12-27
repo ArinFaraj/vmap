@@ -166,8 +166,9 @@ after this one.
   app's own `VmapPalette` colours them too.
 - `VmapRenderOptions(effects:)` sets how much of that light is drawn: all of it
   (`VmapEffects.full`), no shadows (`reduced`), or all of it until the GPU falls
-  behind (`auto`, the default). Shadows take about 40 MB of GPU memory while
-  buildings stand.
+  behind (`auto`, the default). Shadows take 8 MB of GPU memory in a
+  page and 13 in an app while buildings stand, and more for as long as tiles
+  with buildings arrive.
 - `VmapStyle.builtIn(hills: VmapHills())` shades the hills and raises the ground.
   It is off unless set, as it asks a second server for tiles of heights, which
   `VmapHills(tiles:)` can name.
@@ -224,6 +225,11 @@ after this one.
   its 326.
   Without a GPU, over seven views in Chrome, it took 1.0 to 1.8 times as long as
   MapLibre GL JS's, down from 1.8 to 3.1.
+- Hill shading comes 0.7 to 0.9 seconds sooner in Chrome: a tile of heights is
+  shaded once, where it was shaded again for every tile that came beside it.
+- Letters of vmap's own fonts, such as Arabic, are drawn in the workers that
+  build tiles instead of one more, which starts them sooner. Erbil's first full
+  picture comes 0.2 seconds sooner.
 - `vmap_start.js`, an optional script for the page, has the first view's tiles
   built while Flutter loads. With it the same picture takes 349 ms in Chrome,
   483 in Firefox and 481 in WebKit. See the README.
@@ -265,11 +271,16 @@ after this one.
 - The globe takes 34 MB less for textures while its ground is one colour, and
   up to 67 MB less further in.
 - A moving frame takes fewer draws and uniform writes: a flat Paris in Chrome
-  112 draws instead of 195 (MapLibre GL JS 508), and a tilted New York 259
+  111 draws instead of 195 (MapLibre GL JS 508), and a tilted New York 259
   instead of 441 (1,067).
 - Tiles take about half the GPU memory: buildings 20 bytes a vertex instead of
   52, fills and lines 16 instead of 24, indices 16 bits instead of 32 but in
   the densest fills and lines. Ten zoom 14 tiles of Paris go from 134 to 68 MB.
+- A road and its casing are held once in a tile and drawn twice where they are
+  many: after a move the tiles of a tilted New York take 60 MB in Chrome
+  instead of 80, and those of a flat Paris 69 instead of 81.
+- On Linux, macOS and Windows a map that is flat again lets go of what tilted
+  maps are smoothed with, 131 MB at 2560 by 1600 pixels.
 - Geometry further than two tiles from its own is cut off there, as MapLibre
   does.
 - Frames are drawn into two textures in turn instead of three, and what a fade
@@ -288,6 +299,7 @@ after this one.
   Linux and Windows and 40 in a page, from 58 on each.
 - Fixed: a flat map could go on drawing frames after the globe or raised ground.
 - Fixed: patterns could stay missing on the globe and on raised ground.
+- Fixed: in a browser raised ground could show a wrong tile for one frame.
 
 **Terrain**
 
@@ -303,6 +315,26 @@ after this one.
 - Fixed: a slope beside the camera could be missing, leaving a black corner.
 - Fixed: zooming out over hills could show much coarser shading in place of the
   sharp one already there, ending in a straight edge.
+
+**Styles an app brings**
+
+- Read now: `fill-layer-blend`, `line-layer-blend` and `raster-layer-blend` (on
+  flat ground and Flutter GPU), `fill-rounded-corner-distance`, the light's
+  `ambient-color` and `ambient-intensity`, the darker feet of
+  `fill-extrusion-ambient-occlusion-*`, `interpolate-oklab` and
+  `interpolate-oklch`, colours written as `oklab()`, `oklch()` and
+  `color(display-p3)`, and `pitch`, `bearing` and `distance-from-camera` in the
+  filter of a symbol layer.
+- The sky's fog lies over flat ground and the globe, as it did over terrain.
+- Fill layers fill lines too, as MapLibre does.
+- Buildings of a see-through layer show only their nearest walls when they have
+  a pattern, and take the opacity of their layer.
+- Lines with an offset keep their distance at sharp corners, and a line pattern
+  no longer jumps in length at a whole zoom.
+- Icons fitted to a text follow the text's size, and icons with an offset keep
+  their size on a tilted map.
+- On the globe, heatmaps and circles that lie on the map bend with it. An
+  `image` source at an angle lies on the globe and on raised ground.
 
 **Loading and failures**
 

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
+import '../apart.dart';
 import '../camera/globe.dart';
 import '../camera/view.dart';
 import '../moving/map_layer.dart';
@@ -22,9 +23,10 @@ import 'pass_target.dart';
 import 'terrain_grid.dart';
 
 /// The map laid over raised ground, as MapLibre draws terrain: each tile's
-/// flat layers are drawn from above into a slot of one atlas texture in one
-/// pass, then a grid per tile, raised by the heights, is drawn with depth
-/// and coloured from its slot. Only the Flutter GPU tier draws terrain.
+/// flat layers are drawn from above into a slot of an atlas, then a grid per
+/// tile, raised by the heights, is drawn with depth and coloured from its
+/// slot. The atlas is in pages as tall as its largest slot, made as ground
+/// needs them and let go when they are empty. Only the Flutter GPU tier draws terrain.
 class Drape {
   Drape(this._device);
 
@@ -43,12 +45,18 @@ class Drape {
   /// without pictures, so a few pixels each are enough.
   bool _plain = false;
 
-  PassTarget? _atlas;
+  /// The atlas's pages from the top, null for one let go.
+  final List<PassTarget?> _pages = [];
 
-  /// A second atlas, for a layer drawn whole at an opacity, made when a
+  /// The stencil every page is drawn with, one after another.
+  gpu.Texture? _stencil;
+
+  /// One more page, for a layer drawn whole at an opacity, made when a
   /// style first shows one.
-  PassTarget? _layerAtlas;
-  int _height = 0;
+  PassTarget? _layerPage;
+
+  /// How tall a page is.
+  int get _pageHeight => _sizes[0];
 
   /// The tiles of ground drawn this frame, nearest first, and their slots:
   /// corner and size in the atlas.
@@ -88,9 +96,9 @@ class Drape {
   /// Whether a picture the last atlas wanted is still on its way.
   bool sending = false;
 
-  /// The atlas's height for a built in style's ground: three pixels for
-  /// each of the screen's, which keeps far roads as sharp as the tallest does.
-  int _tonedHeight(MapView view, double dpr) {
+  /// The tallest the atlas gets for a built in style's ground: three pixels
+  /// for each of the screen's, which keeps far roads as sharp as more do.
+  int _tallest(MapView view, double dpr) {
     final rows = 3 * view.width * view.height * dpr * dpr / _width / _sizes[0];
     return rows.ceil().clamp(2, _maxHeight ~/ _sizes[0]) * _sizes[0];
   }
@@ -163,19 +171,16 @@ class Drape {
   }
 
   /// A free corner for a slot of size [_sizes] index [k], or null when
-  /// the atlas is full.
+  /// the pages are full.
   (int, int)? _take(int k) {
     final free = _free[k];
     if (free.isNotEmpty) {
-      final corner = free.first;
+      // The topmost, so that the lower pages come to be empty.
+      final corner = free.reduce((a, b) => b.$2 < a.$2 ? b : a);
       free.remove(corner);
       return corner;
     }
-    if (k == 0) {
-      if (_height >= _limit) return null;
-      _grow(math.min(_limit, math.max(_sizes[0], _height * 2)));
-      return _take(0);
-    }
+    if (k == 0) return null;
     final whole = _take(k - 1);
     if (whole == null) return null;
     final size = _sizes[k];
@@ -184,14 +189,14 @@ class Drape {
     return (x, y);
   }
 
-  /// Lets go of the slot used longest ago that this frame does not show.
-  bool _evictOne() {
+  /// Lets go of the slot used longest ago, if not in the last [unused] frames.
+  bool _evictOne(int unused) {
     MapEntry<(int, int, int), _Slot>? oldest;
     for (final e in _kept.entries) {
       if (e.value.used == _frame) continue;
       if (oldest == null || e.value.used < oldest.value.used) oldest = e;
     }
-    if (oldest == null) return false;
+    if (oldest == null || _frame - oldest.value.used < unused) return false;
     _release(oldest.key);
     return true;
   }
@@ -239,42 +244,75 @@ class Drape {
     return null;
   }
 
-  /// Grows the atlas to [height]; what was drawn in it is gone, so every
-  /// slot is drawn again.
-  void _grow(int height) {
-    for (var y = _height; y < height; y += _sizes[0]) {
-      for (var x = 0; x < _width; x += _sizes[0]) {
-        _free[0].add((x, y));
-      }
+  /// Makes one more page, false when the atlas may have none.
+  bool _addPage() {
+    if (atlasHeight >= _limit) return false;
+    var page = _pages.indexOf(null);
+    if (page < 0) {
+      page = _pages.length;
+      _pages.add(null);
     }
-    _height = height;
-    final depth = _device.scratch(
-      _width,
-      height,
-      // Nothing in the atlas is depth tested. Native keeps a format every
-      // device draws to.
-      kIsWeb
-          ? gpu.gpuContext.defaultStencilFormat
-          : gpu.gpuContext.defaultDepthStencilFormat,
-      1,
-    );
-    // The atlas keeps the slots not drawn in a frame, so every pass on it
-    // keeps what it holds, its first too.
-    _atlas = PassTarget(_texture(), depth: depth, keeps: true);
-    _layerAtlas = null;
-    for (final slot in _kept.values) {
-      slot.key = null;
+    // A page keeps the slots not drawn in a frame, so every pass on it keeps
+    // what it holds, its first too.
+    _pages[page] = PassTarget(_texture(), depth: _stencilOf(), keeps: true);
+    _free[0].addAll(_cornersOf(page));
+    return true;
+  }
+
+  Iterable<(int, int)> _cornersOf(int page) sync* {
+    for (var x = 0; x < _width; x += _sizes[0]) {
+      yield (x, page * _pageHeight);
     }
   }
+
+  /// Lets go of the pages without a slot, and empties one that holds little
+  /// where the others have whole corners left for it.
+  void _dropPages() {
+    final used = List.filled(_pages.length, 0);
+    for (final slot in _kept.values) {
+      used[slot.y ~/ _pageHeight] += slot.size * slot.size;
+    }
+    final corner = _sizes[0] * _sizes[0];
+    for (var page = _pages.length - 1; page > 0; page--) {
+      if (used[page] == 0) continue;
+      final left = _free[0].where((c) => c.$2 ~/ _pageHeight != page).length;
+      if (used[page] > corner || left < 2) break;
+      [
+        for (final MapEntry(:key, value: slot) in _kept.entries)
+          if (slot.y ~/ _pageHeight == page) key,
+      ].forEach(_release);
+      break;
+    }
+    for (final (page, target) in _pages.indexed) {
+      if (target == null) continue;
+      final corners = _cornersOf(page).toList();
+      if (!corners.every(_free[0].contains)) continue;
+      _free[0].removeAll(corners);
+      _pages[page] = null;
+      gpu.forgetFramebuffers(drop: [target.texture]);
+    }
+  }
+
+  gpu.Texture _stencilOf() => _stencil ??= _device.scratch(
+    _width,
+    _pageHeight,
+    // Nothing in the atlas is depth tested. Native keeps a format every
+    // device draws to.
+    kIsWeb
+        ? gpu.gpuContext.defaultStencilFormat
+        : gpu.gpuContext.defaultDepthStencilFormat,
+    1,
+  );
 
   int _unused = 0;
 
   /// Lets go of the atlas once nothing was laid over the ground for
   /// [_lingers] frames, so a map that went from the globe or from raised
   /// ground to flat ground does not hold it.
+  @apart
   void rest() {
     sending = false;
-    if (_atlas == null || ++_unused < _lingers) return;
+    if (_pages.isEmpty || ++_unused < _lingers) return;
     _letGo();
   }
 
@@ -282,8 +320,15 @@ class Drape {
   void forget() => _letGo();
 
   void _letGo() {
-    _atlas = _layerAtlas = null;
-    _height = 0;
+    final drop = [
+      for (final page in _pages) ?page?.texture,
+      ?_layerPage?.texture,
+      ?_stencil,
+    ];
+    _pages.clear();
+    _layerPage = null;
+    _stencil = null;
+    if (drop.isNotEmpty) gpu.forgetFramebuffers(drop: drop);
     _kept.clear();
     for (final free in _free) {
       free.clear();
@@ -292,20 +337,25 @@ class Drape {
 
   static const _lingers = 60;
 
+  /// The frames a slot out of view stays before it makes room for another
+  /// where a page would have to be made.
+  static const _stays = 30;
+
   gpu.Texture _texture() => gpu.gpuContext.createTexture(
     gpu.StorageMode.devicePrivate,
     _width,
-    _height,
+    _pageHeight,
     format: _device.color,
   );
 
-  /// Whether the second atlas is there.
+  /// Whether the page for a layer at an opacity is there.
   @visibleForTesting
-  bool get hasLayerAtlas => _layerAtlas != null;
+  bool get hasLayerPage => _layerPage != null;
 
-  /// The atlas's height, 0 while there is none.
+  /// How tall the pages are together, 0 while there are none.
   @visibleForTesting
-  int get atlasHeight => _height;
+  int get atlasHeight =>
+      _pages.where((page) => page != null).length * _pageHeight;
 
   /// Whether the last atlas holds the vector layers too. On the globe without
   /// terrain they are laid on the sphere itself, as MapLibre draws them, which
@@ -349,6 +399,7 @@ class Drape {
   /// Draws the flat layers of every tile of ground under [view] into its
   /// slot, in a command buffer added to [buffers] ahead of the frame's, and
   /// [laid] over them.
+  @apart
   void drawAtlas(
     List<gpu.CommandBuffer> buffers,
     RenderFrame frame, [
@@ -375,19 +426,10 @@ class Drape {
       _letGo();
       _plain = plain;
     }
-    _limit = sheet.look == null || plain ? _maxHeight : _tonedHeight(view, dpr);
-    if (_height > _limit) _letGo();
+    _limit = sheet.look == null || plain ? _maxHeight : _tallest(view, dpr);
+    if (atlasHeight > _limit) _letGo();
+    if (_frame % 120 == 1) _dropPages();
     final sizes = _sizesFor(all, view, dpr, toned: sheet.look != null);
-    // As tall as this frame needs at once: growing it draws every slot
-    // again, with both textures there meanwhile.
-    var room = 0;
-    for (final k in sizes) {
-      room += _sizes[k] * _sizes[k];
-    }
-    while (_height < _limit && _width * _height < room) {
-      final rows = (room / _width / _sizes[0]).ceil();
-      _grow(math.min(_limit, _sizes[0] << (rows - 1).bitLength));
-    }
     // Slots of the size their tile no longer wants are let go first, so
     // their room goes to the tiles that need it.
     for (final (i, k) in sizes.indexed) {
@@ -409,10 +451,8 @@ class Drape {
         (int, int)? corner;
         while (true) {
           corner = _take(k);
-          if (corner != null || _evictOne()) {
-            if (corner != null) break;
-            continue;
-          }
+          if (corner != null) break;
+          if (_evictOne(_stays) || _addPage() || _evictOne(1)) continue;
           if (k == _sizes.length - 1) break;
           k++;
         }
@@ -656,7 +696,8 @@ class Drape {
       return target.begin(commands);
     }
 
-    // Each slot drawn this frame in turn: its viewport, and the matrix that
+    var inPage = const <int>[];
+    // Each slot drawn in the page in turn: its viewport, and the matrix that
     // draws the tile's square from above into it, north up.
     void inSlots(
       gpu.RenderPass pass,
@@ -669,11 +710,12 @@ class Drape {
       )
       draw,
     ) {
-      for (final i in redraw) {
+      for (final i in inPage) {
         final t = _tiles[i];
         final span = view.worldSize / (1 << t.z);
         final left = t.x * span - origin.dx, top = t.y * span - origin.dy;
-        final (x, y, size) = _slots[i];
+        final (x, down, size) = _slots[i];
+        final y = down % _pageHeight;
         pass
           ..setViewport(gpu.Viewport(x: x, y: y, width: size, height: size))
           ..setScissor(gpu.Scissor(x: x, y: y, width: size, height: size));
@@ -784,7 +826,7 @@ class Drape {
     }
 
     // As on the flat map, a layer drawn whole at an opacity is drawn apart,
-    // into a second atlas, and laid over its slot at that opacity before
+    // into a page of its own, and laid over its slot at that opacity before
     // the layers above it are drawn.
     final groups = <(StyleRun?, double, List<StyleRun>)>[(null, 1, [])];
     for (final run in sheet.runs) {
@@ -795,56 +837,65 @@ class Drape {
         groups.add((run, opacity, []));
       }
     }
-    if (sheet.layerOpacity.isEmpty) _layerAtlas = null;
-    var pass = begin(_atlas!);
-    for (final (index, (apart, opacity, runs)) in groups.indexed) {
-      if (apart != null) {
-        final above = _layerAtlas ??= PassTarget(
-          _texture(),
-          depth: _atlas!.depth,
-        );
-        final alone = begin(above);
-        inSlots(alone, (i, clip, left, top, span) {
-          layersIn(alone, [apart], i, clip, left, top, span);
-        });
-        pass = begin(_atlas!);
-        final into = pass;
-        inSlots(into, (i, clip, left, top, span) {
-          _lay(into, i, clip, left, top, span, opacity);
+    if (sheet.layerOpacity.isEmpty) _layerPage = null;
+    for (final (number, target) in _pages.indexed) {
+      if (target == null) continue;
+      inPage = [
+        for (final i in redraw)
+          if (_slots[i].$2 ~/ _pageHeight == number) i,
+      ];
+      if (inPage.isEmpty) continue;
+      var pass = begin(target);
+      for (final (index, (apart, opacity, runs)) in groups.indexed) {
+        if (apart != null) {
+          final above = _layerPage ??= PassTarget(
+            _texture(),
+            depth: _stencilOf(),
+          );
+          final alone = begin(above);
+          inSlots(alone, (i, clip, left, top, span) {
+            layersIn(alone, [apart], i, clip, left, top, span);
+          });
+          pass = begin(target);
+          final into = pass;
+          inSlots(into, (i, clip, left, top, span) {
+            _lay(into, i, clip, left, top, span, opacity);
+          });
+        }
+        if (index > 0 && runs.isEmpty) continue;
+        final p = pass;
+        inSlots(p, (i, clip, left, top, span) {
+          if (index == 0) _clearSlot(p, clip, span, left, top);
+          layersIn(p, runs, i, clip, left, top, span);
         });
       }
-      if (index > 0 && runs.isEmpty) continue;
-      final p = pass;
-      inSlots(p, (i, clip, left, top, span) {
-        if (index == 0) _clearSlot(p, clip, span, left, top);
-        layersIn(p, runs, i, clip, left, top, span);
+      if (laid.isEmpty) continue;
+      inSlots(pass, (i, clip, left, top, span) {
+        pass
+          ..clearBindings()
+          ..setCullMode(gpu.CullMode.none)
+          ..setDepthWriteEnable(false)
+          ..setDepthCompareOperation(gpu.CompareFunction.always)
+          ..setStencilConfig(gpu.StencilConfig())
+          ..setColorBlendEnable(true)
+          ..setColorBlendEquation(overBlend);
+        for (final layer in laid) {
+          layer.drawOnGround(
+            pass,
+            view,
+            origin,
+            clip,
+            groundOf(_tiles[i]),
+            span / _slots[i].$3,
+          );
+        }
       });
     }
-    if (laid.isEmpty) return;
-    inSlots(pass, (i, clip, left, top, span) {
-      pass
-        ..clearBindings()
-        ..setCullMode(gpu.CullMode.none)
-        ..setDepthWriteEnable(false)
-        ..setDepthCompareOperation(gpu.CompareFunction.always)
-        ..setStencilConfig(gpu.StencilConfig())
-        ..setColorBlendEnable(true)
-        ..setColorBlendEquation(overBlend);
-      for (final layer in laid) {
-        layer.drawOnGround(
-          pass,
-          view,
-          origin,
-          clip,
-          groundOf(_tiles[i]),
-          span / _slots[i].$3,
-        );
-      }
-    });
   }
 
   /// Clears the slot the pass is scissored to, colour and stencil: the
-  /// atlas keeps the other slots, so it is not cleared whole.
+  /// page keeps the other slots, so it is not cleared whole.
+  @apart
   void _clearSlot(
     gpu.RenderPass pass,
     Float64List clip,
@@ -880,8 +931,9 @@ class Drape {
       ..clearBindings();
   }
 
-  /// Lays slot [i] of the second atlas over the same slot of the atlas at
+  /// Lays slot [i] of the layer's page over the same slot of its own at
   /// [opacity], with the ground's pipeline drawing flat.
+  @apart
   void _lay(
     gpu.RenderPass pass,
     int i,
@@ -891,8 +943,8 @@ class Drape {
     double span,
     double opacity,
   ) {
-    final (x, y, size) = _slots[i];
-    final height = _height.toDouble();
+    final (x, down, size) = _slots[i];
+    final y = down % _pageHeight, height = _pageHeight.toDouble();
     _bindFlatGround(pass);
     _device.blocks.times(clip, span / tileExtent, 0, left, top, 0);
     _device.blocks.frame
@@ -904,7 +956,7 @@ class Drape {
     pass
       ..bindTexture(
         _device.pipelines.groundDrape,
-        _layerAtlas!.texture,
+        _layerPage!.texture,
         sampler: gpu.SamplerOptions(
           minFilter: gpu.MinMagFilter.nearest,
           magFilter: gpu.MinMagFilter.nearest,
@@ -926,6 +978,7 @@ class Drape {
   /// whose tile spans [span] from [left], [top], under its other layers, as
   /// flat ground with the ground's pipeline, or for slopes the one that
   /// lights them.
+  @apart
   void _drawPictures(
     gpu.RenderPass pass,
     List<RasterPiece> pieces,
@@ -1088,6 +1141,7 @@ class Drape {
   /// [worldLeft], [worldTop] the tile's, as MapLibre's
   /// `background_pattern`: each image its size at the whole [zoom] below,
   /// grown with the map until the next.
+  @apart
   void _drawBackground(
     gpu.RenderPass pass,
     Float64List clip,
@@ -1260,8 +1314,29 @@ class Drape {
     }
   }
 
+  static final _smooth = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.linear,
+    magFilter: gpu.MinMagFilter.linear,
+  );
+
+  /// Binds the page [down] the atlas to [slot], unless it is [bound], and
+  /// gives it.
+  PassTarget _bindPage(
+    gpu.RenderPass pass,
+    gpu.UniformSlot slot,
+    double down,
+    PassTarget? bound,
+  ) {
+    final page = _pages[down ~/ _pageHeight]!;
+    if (!identical(page, bound)) {
+      pass.bindTexture(slot, page.texture, sampler: _smooth);
+    }
+    return page;
+  }
+
   /// Draws the raised ground of every tile [drawAtlas] drew, coloured from
   /// its slot, writing depth.
+  @apart
   void drawGround(
     gpu.RenderPass pass,
     Terrain terrain,
@@ -1271,8 +1346,7 @@ class Drape {
     bool toned = false,
   }) {
     final pipeline = _device.pipelines.ground;
-    final atlas = _atlas?.texture;
-    if (atlas == null || _tiles.isEmpty) return;
+    if (_tiles.isEmpty) return;
     final perMetre = perMetreAt(view);
     final nearest = gpu.SamplerOptions(
       minFilter: gpu.MinMagFilter.nearest,
@@ -1285,19 +1359,14 @@ class Drape {
       ..setColorBlendEnable(false)
       ..setStencilConfig(gpu.StencilConfig())
       ..setDepthWriteEnable(true)
-      ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
-      ..bindTexture(
-        _device.pipelines.groundDrape,
-        atlas,
-        sampler: gpu.SamplerOptions(
-          minFilter: gpu.MinMagFilter.linear,
-          magFilter: gpu.MinMagFilter.linear,
-        ),
-      );
-    final height = _height.toDouble();
+      ..setDepthCompareOperation(gpu.CompareFunction.lessEqual);
+    final height = _pageHeight.toDouble();
     GroundGrid? bound;
+    PassTarget? page;
     for (final (i, t) in _tiles.indexed) {
-      final (x, y, size) = _reads[i];
+      final (x, down, size) = _reads[i];
+      final y = down % height;
+      page = _bindPage(pass, _device.pipelines.groundDrape, down, page);
       final span = view.worldSize / (1 << t.z);
       _device.blocks.times(
         clip,
@@ -1352,6 +1421,7 @@ class Drape {
   /// the tiles at the top and bottom of the world stretched to the poles,
   /// as MapLibre covers them. Between the flat map and the globe, each
   /// point is drawn that far between where each puts it.
+  @apart
   void drawGlobe(
     gpu.RenderPass pass,
     Globe globe,
@@ -1360,8 +1430,7 @@ class Drape {
     Float64List clip,
   ) {
     final pipeline = _device.pipelines.globe;
-    final atlas = _atlas?.texture;
-    if (atlas == null || _tiles.isEmpty) return;
+    if (_tiles.isEmpty) return;
     final corners = _globeCorners ??= globeGridCorners();
     final indices = _globeIndices ??= globeGridIndices();
     pass
@@ -1379,14 +1448,6 @@ class Drape {
           offsetInBytes: 0,
           lengthInBytes: corners.sizeInBytes,
         ),
-      )
-      ..bindTexture(
-        _device.pipelines.globeDrape,
-        atlas,
-        sampler: gpu.SamplerOptions(
-          minFilter: gpu.MinMagFilter.linear,
-          magFilter: gpu.MinMagFilter.linear,
-        ),
       );
     final out = _globeInfo;
     final unit = 1 / view.cameraToCenterDistance;
@@ -1396,13 +1457,16 @@ class Drape {
     for (var i = 0; i < 4; i++) {
       out[40 + i] = globe.plane[i];
     }
-    final height = _height.toDouble();
+    final height = _pageHeight.toDouble();
+    PassTarget? page;
     out
       ..[44] = 1
       ..[45] = 0.5 / _width
       ..[46] = 0.5 / height;
     for (final (i, t) in _tiles.indexed) {
-      final (x, y, size) = _reads[i];
+      final (x, down, size) = _reads[i];
+      final y = down % height;
+      page = _bindPage(pass, _device.pipelines.globeDrape, down, page);
       final n = 1 << t.z;
       final span = view.worldSize / n;
       _device.blocks.times(

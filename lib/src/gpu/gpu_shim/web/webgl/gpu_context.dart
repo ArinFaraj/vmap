@@ -464,7 +464,10 @@ final class WebGlContext extends GpuContext {
   final Map<(Texture, int, int, Texture?), web.WebGLFramebuffer>
   _framebufferCache = {};
 
+  /// Forgets every framebuffer, once the pass being recorded has drawn in
+  /// its own: with that deleted its draws would be lost.
   void _forgetFramebuffers() {
+    _leavePass();
     for (final framebuffer in _framebufferCache.values) {
       _gl.deleteFramebuffer(framebuffer);
     }

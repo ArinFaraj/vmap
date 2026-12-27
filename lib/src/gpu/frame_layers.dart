@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import '../style/style_model.dart' show ExtrusionLayer, StyleRun;
+import '../style/style_model.dart' show ExtrusionLayer, LayerBlend, StyleRun;
 import 'gpu_map_pass.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 import 'pass_target.dart';
@@ -51,6 +51,11 @@ class FrameImage {
   /// image is first laid down.
   ui.Image? image;
   bool copied = false;
+
+  /// How the canvas mixes the image with what is under it, null to lay it
+  /// over, and at what opacity.
+  LayerBlend? blend;
+  double opacity = 1;
 
   /// Whether the page was handed this image: shown again, it keeps what it
   /// was handed.
@@ -191,6 +196,23 @@ class FrameLayers {
 
     lay(_pass, before: false);
     if (_before case final before?) lay(before.open.pass, before: true);
+  }
+
+  /// Draws [draw] into an image of its own, which the canvas mixes with all
+  /// below it by [blend].
+  void blended(
+    LayerBlend blend,
+    double opacity,
+    void Function(MapPass into) draw,
+  ) {
+    flush();
+    if (opacity <= 0) return;
+    split();
+    images.last
+      ..blend = blend
+      ..opacity = opacity;
+    each(draw);
+    split();
   }
 
   /// Draws [draw] into the image below, which draws at [opacity] itself.

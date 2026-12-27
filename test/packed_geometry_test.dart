@@ -53,12 +53,27 @@ TileShapes _fill(StyleSheet sheet, int n, double at) {
 List<(double, double)> _drawn(GpuStream stream, [int from = 0, int? to]) {
   final floats = stream.stride ~/ 4;
   return [
-    for (final i in stream.indices.sublist(from, to))
+    for (final (i, _) in _drawnBy(
+      stream,
+    ).skip(from).take((to ?? 1 << 30) - from))
       (
         _place(stream.vertices[i * floats]),
         _place(stream.vertices[i * floats + 1]),
       ),
   ];
+}
+
+/// The indices [stream]'s segments draw, each with the style layer its
+/// slot paints.
+Iterable<(int, int)> _drawnBy(GpuStream stream) sync* {
+  final segments = stream.segments, floats = stream.stride ~/ 4;
+  for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
+    for (var n = 0; n < segments[s + 1]; n++) {
+      final i = stream.indices[segments[s + 3] + n];
+      final slot = stream.vertices[i * floats] ~/ _codes;
+      yield (i, stream.slots[segments[s + 2] + slot].$1);
+    }
+  }
 }
 
 void main() {
@@ -127,7 +142,7 @@ void main() {
     final stream = GpuStream.build(sheet, [
       for (var i = 0; i < 6; i++) _fill(sheet, 5000, i * 10),
     ])!;
-    expect(stream.segments, [0, 6 * 15000, 0]);
+    expect(stream.segments, [0, 6 * 15000, 0, 0]);
     final drawn = _drawn(stream, 0, 6 * 15000);
     for (var i = 0; i < 6; i++) {
       expect(drawn[i * 15000].$2, i * 10);
@@ -145,7 +160,7 @@ void main() {
       circles.addPoint((i % 4096).toDouble(), (i ~/ 4096).toDouble());
     }
     final stream = GpuStream.build(sheet, [circles])!;
-    expect(stream.segments, [0, n * 6, 0]);
+    expect(stream.segments, [0, n * 6, 0, 0]);
     expect(stream.slots, hasLength(1));
     final drawn = _drawn(stream);
     for (var i = 0; i < n; i++) {
@@ -182,10 +197,89 @@ void main() {
       GpuStream.patterned,
       GpuStream.fill,
     ].indexed) {
-      final at = stream.indices[first[p]] * GpuStream.floatsPerVertex;
-      expect(stream.vertices[at] ~/ _codes, p);
-      expect(stream.vertices[at + 1] ~/ _codes, kind);
+      final (i, layer) = _drawnBy(stream).elementAt(first[p]);
+      expect(layer, p);
+      expect(
+        stream.vertices[i * GpuStream.floatsPerVertex + 1] ~/ _codes,
+        kind,
+      );
     }
+  });
+
+  group('roads and their casings', () {
+    // The first two take the same features, in filters that differ in words.
+    final sheet = _sheet([
+      for (final filter in [
+        ['==', 'class', 'a'],
+        ['==', 'class', 'b'],
+        [
+          '==',
+          ['get', 'class'],
+          'a',
+        ],
+        ['==', 'class', 'b'],
+      ])
+        {'type': 'line', 'filter': filter},
+      {
+        'type': 'line',
+        'filter': ['==', 'class', 'c'],
+      },
+    ]);
+
+    TileShapes roads(int layer, int n, double at) {
+      final shapes = TileShapes(sheet.layers[layer].bucket, null);
+      for (var i = 0; i < n; i++) {
+        final x = (i % 4000).toDouble();
+        final line = Float64List.fromList([x, at, x + 9, at + 9, x, at + 20]);
+        shapes.addLine(line, 0, 3, 0);
+      }
+      return shapes;
+    }
+
+    GpuStream build(int n) => GpuStream.build(sheet, [
+      roads(0, n, 10),
+      roads(1, n, 50),
+      roads(2, n, 10),
+      roads(4, 5, 90),
+    ])!;
+
+    void same(GpuStream stream) {
+      final first = stream.layerFirst;
+      expect(sheet.layers[1].bucket, sheet.layers[3].bucket);
+      expect(sheet.layers[0].bucket, isNot(sheet.layers[2].bucket));
+      final drawn = _drawnBy(stream).toList();
+      expect(drawn, hasLength(first.last));
+      for (var p = 0; p < 5; p++) {
+        expect(first[p + 1], greaterThan(first[p]));
+        expect(drawn.sublist(first[p], first[p + 1]).map((d) => d.$2).toSet(), {
+          p,
+        });
+      }
+      for (final (casing, road) in [(0, 2), (1, 3)]) {
+        expect(
+          _drawn(stream, first[road], first[road + 1]),
+          _drawn(stream, first[casing], first[casing + 1]),
+        );
+      }
+    }
+
+    test('are held once and drawn twice when they are many', () {
+      final stream = build(2000);
+      same(stream);
+      final one = stream.layerFirst[2];
+      expect(stream.indexCount, stream.layerFirst.last - one);
+      expect(stream.segments, hasLength(3 * GpuStream.segmentLength));
+      final again = stream.segments.sublist(GpuStream.segmentLength);
+      expect([again[0], again[1], again[3]], [one, one, 0]);
+      same(GpuStream.fromMessage(stream.toMessage()));
+    });
+
+    test('are copied into one draw when they are few', () {
+      final stream = build(20);
+      same(stream);
+      expect(stream.indexCount, stream.layerFirst.last);
+      expect(stream.segments, hasLength(GpuStream.segmentLength));
+    });
   });
 
   test('only a line with an offset and a distance takes a fifth float', () {

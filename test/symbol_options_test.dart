@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/style/expr.dart';
 import 'package:vmap/src/tiles/geojson.dart';
 import 'package:vmap/src/style/style_model.dart';
+import 'package:vmap/src/style/style_reading.dart';
 import 'package:vmap/src/tiles/tile_builder.dart';
 import 'package:vmap/src/tiles/built_tile.dart';
 
@@ -210,6 +211,65 @@ void main() {
     expect(symbol.iconAnchor, 'bottom');
     expect(symbol.iconOffsetX, 3);
     expect(symbol.iconOffsetY, -4);
+  });
+
+  test('the sides of a label may come from its feature', () {
+    final symbol = _sheet({
+      'text-variable-anchor-offset': [
+        'interpolate',
+        ['linear'],
+        ['get', 'x'],
+        0,
+        [
+          'literal',
+          [
+            'top',
+            [0, 2],
+          ],
+        ],
+        10,
+        [
+          'literal',
+          [
+            'top',
+            [4, 6],
+          ],
+        ],
+      ],
+    }).symbols.single;
+    expect(symbol.hasSides, isTrue);
+    expect(symbol.build.paintKeys, contains('x'));
+    final (sides, offsets) = symbol.sidesAt(EvalContext()..props = {'x': 5});
+    expect(sides, ['top']);
+    expect(offsets, [(2.0, 4.0)]);
+  });
+
+  test('a filter that reads the camera is asked as labels are placed', () {
+    final (built, placed) = splitByCamera([
+      'all',
+      ['has', 'name'],
+      [
+        '<',
+        ['distance-from-camera'],
+        1.5,
+      ],
+    ]);
+    expect(built, [
+      'all',
+      ['has', 'name'],
+    ]);
+    final near = compileFilter(placed);
+    expect(near(EvalContext()..cameraDistance = 1), isTrue);
+    expect(near(EvalContext()..cameraDistance = 2), isFalse);
+    expect(
+      splitByCamera([
+        '>',
+        ['pitch'],
+        30,
+      ]).$1,
+      isNull,
+    );
+    expect(splitByCamera(['has', 'name']).$2, isNull);
   });
 
   test('a symbol layer reads how its text is set and weighed', () {

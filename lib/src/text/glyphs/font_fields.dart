@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'glyph_layout.dart';
@@ -57,6 +58,9 @@ class FieldGlyphs implements PbfGlyphs {
   final GlyphTable<bool> _asked = GlyphTable();
   bool _disposed = false;
 
+  /// Glyphs to ask for once every label of the frame has said what it lacks.
+  final Map<(int, FontLook), List<int>> _next = {};
+
   /// Batches of fields asked for and not yet made.
   int get pending => _pending + letters.pending;
   int _pending = 0;
@@ -79,7 +83,6 @@ class FieldGlyphs implements PbfGlyphs {
       }
     }
     var all = true;
-    Map<int, List<int>>? missing;
     for (var i = 0; i < shaped.length; i += 5) {
       final font = shaped[i].toInt();
       if (font < 0 || font >= GlyphPbf.firstFace) continue;
@@ -88,14 +91,22 @@ class FieldGlyphs implements PbfGlyphs {
       all = false;
       if (_asked.at(face, glyph) != null) continue;
       _asked.put(face, glyph, true);
-      ((missing ??= {})[font] ??= []).add(glyph);
+      (_next[(font, look)] ??= _queue(font, look)).add(glyph);
     }
-    missing?.forEach((font, glyphs) => _ask(font, look, glyphs));
     return all ? FieldsState.ready : FieldsState.coming;
   }
 
-  Future<void> _ask(int font, FontLook look, List<int> glyphs) async {
+  List<int> _queue(int font, FontLook look) {
+    final glyphs = <int>[];
     _pending++;
+    scheduleMicrotask(() {
+      _next.remove((font, look));
+      _ask(font, look, glyphs);
+    });
+    return glyphs;
+  }
+
+  Future<void> _ask(int font, FontLook look, List<int> glyphs) async {
     final face = look.face(font);
     try {
       final made = await _worker.fields(font, look.weight, look.italic, glyphs);

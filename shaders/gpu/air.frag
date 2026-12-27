@@ -145,5 +145,6 @@ void main() {
     );
     color.rgb = 1.0 - exp(-1.0 * color.rgb);
     color = pow(color, vec4(1.0 / 2.2));
-    frag_color = vec4(color.rgb, 1.0 - color.a) * u_atmosphere_blend;
+    float alpha = max(1.0 - color.a, max(color.r, max(color.g, color.b)));
+    frag_color = vec4(color.rgb, alpha) * u_atmosphere_blend;
 }

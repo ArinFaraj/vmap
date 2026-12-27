@@ -28,6 +28,7 @@ Future<LetterSheet?> drawLetters(LetterFont font, List<String> letters) async {
                 textDirection: rightToLeft(letter)
                     ? ui.TextDirection.rtl
                     : ui.TextDirection.ltr,
+                textAlign: ui.TextAlign.left,
                 maxLines: 1,
               ),
             )

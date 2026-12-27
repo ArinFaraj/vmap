@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../apart.dart';
 import 'collision_boxes.dart';
 import '../style/expr.dart';
 import '../style/format.dart';
@@ -15,8 +16,11 @@ import 'label_sprites.dart';
 import 'label_state.dart';
 import 'label_style.dart';
 import 'occlusion.dart';
+import '../text/glyphs/arabic_forms.dart' show needsFontShaping;
 import '../text/glyphs/cursive.dart';
 import '../text/glyphs/glyph_layout.dart';
+import '../text/glyphs/maplibre_shaping.dart' show shapedByFont;
+import '../tiles/built_tile.dart' show BuiltLabel;
 import 'label_order.dart';
 import 'label_rules.dart';
 import 'label_view.dart';
@@ -346,10 +350,7 @@ class LabelEngine {
           'icon_shown': st.placed && st.showIcon,
           'order': st.placeOrder,
           'scale': st.scale,
-          'anchor': switch (sheet.symbols[c.tile.layer].anchors) {
-            final sides when st.side < sides.length => sides[st.side],
-            _ => null,
-          },
+          'anchor': _style.sideOf(st),
         },
   ];
 
@@ -389,6 +390,7 @@ class LabelEngine {
   /// zoom levels; within the cell, states are told apart by distance, as
   /// MapLibre's cross tile index does, so two places of one name both show.
   /// Null when another tile's copy of the same label came first this pass.
+  @apart
   LabelState? _stateFor(LabelCandidate c, double world) {
     final last = c.state;
     if (last != null &&
@@ -433,6 +435,19 @@ class LabelEngine {
   }
 
   bool get _glyphText => glyphs.pages != null;
+
+  /// Has the fonts [labels] of a tile that just came need on their way, and
+  /// the worker that draws them, before the labels are placed.
+  void expect(List<BuiltLabel> labels) {
+    if (!glyphs.fontsLeft) return;
+    for (final label in labels) {
+      final text = label.text;
+      if (!needsFontShaping(text) && !text.runes.any(shapedByFont)) continue;
+      glyphs.waitsForFonts();
+      glyphs.pages?.start();
+      return;
+    }
+  }
 
   /// Draws labels from the glyph ranges at [url], a style's `glyphs`,
   /// fetched with [config], as MapLibre draws them; from the font files
@@ -506,6 +521,14 @@ class LabelEngine {
   /// stands, as MapLibre fades none before the map first comes to rest.
   bool first = false;
 
+  /// Whether tiles of that first picture are still on their way. Labels are
+  /// then placed for a few of them together, not anew for each.
+  bool loading = false;
+  static const int loadingIntervalMs = 250;
+
+  /// Whether the last frame left labels to be placed with later tiles.
+  bool putOff = false;
+
   bool get _atOnce => first && _view.still;
 
   /// The time the placement under way may take in one frame.
@@ -527,6 +550,7 @@ class LabelEngine {
     double styleNowMs = 0,
   }) {
     lastPlaceMicros = 0;
+    putOff = false;
     _style.context.nowMs = styleNowMs;
     final MapFrame(:zoom, :origin, :size, :view) = camera;
     _view.frame(camera, terrain);
@@ -565,6 +589,12 @@ class LabelEngine {
     } else if (_aimWaited > 0) {
       // What the last one found is shown before another starts.
       pending = true;
+    } else if (moved &&
+        !_placeAgain &&
+        loading &&
+        _atOnce &&
+        nowMs - _placedAtMs < loadingIntervalMs) {
+      putOff = true;
     } else if (moved || _placeAgain) {
       // Zooming out crowds labels, so the sooner the further out it is.
       final out = zooming ? (_placedZoom - zoom) / 0.4 : 0.0;
@@ -819,6 +849,7 @@ class LabelEngine {
 
   /// Works out which labels are to show, as the last finished placement has
   /// it: the one under way changes nothing before it ends.
+  @apart
   void _aim(double styleZoom) {
     final placing = _placing != _pass;
     _untargeted = placing;
@@ -863,6 +894,7 @@ class LabelEngine {
 
   /// Fades labels by [step] towards what they are to be; false when none
   /// is on its way.
+  @apart
   bool _fade(double step) {
     var kept = 0;
     _faded.clear();
@@ -934,6 +966,7 @@ class LabelEngine {
 
   /// Has [sdf] draw what it keeps, the labels moved, faded and sized as they
   /// are now. False when it does not keep them all.
+  @apart
   bool _drawAgain(ui.Canvas canvas, SdfText? sdf, MapView view) {
     final styleZoom = _lastZoom - 1 + zoomOffset;
     if (_view.onFlatGround != _heldFlat) return false;
@@ -1113,6 +1146,7 @@ class LabelEngine {
   /// The layer the text drawn last on the canvas belongs to.
   int _textLayer = 0;
 
+  @apart
   void _drawIcon(ui.Canvas canvas, LabelState st, double styleZoom) {
     if (_pinOf(st) case final pin?) {
       _painter.paintPin(canvas, st, pin, _points.pins!);
@@ -1134,6 +1168,7 @@ class LabelEngine {
     );
   }
 
+  @apart
   void _drawText(ui.Canvas canvas, LabelState st) {
     final sprite = st.sprite;
     if (sprite == null || !_wantsText(st)) return;
@@ -1143,6 +1178,7 @@ class LabelEngine {
 
   /// Gives [sprite], shared by the labels of [c]'s text, the ink its layer
   /// has at [styleZoom]. False when it has to be drawn anew for that.
+  @apart
   bool _inked(LabelSprite sprite, LabelCandidate c, double styleZoom) {
     final ink = _style.sharedInk(c, styleZoom);
     if (ink == null || ink == sprite.ink) return true;
@@ -1154,6 +1190,7 @@ class LabelEngine {
   /// [zoom]; false while its glyph ranges are on their way, whose arrival
   /// repaints. A label given its sprite is placed again at its real size,
   /// and then faded in: frames are still needed with nothing else moving.
+  @apart
   bool _dress(
     LabelState st,
     String key,
@@ -1165,7 +1202,7 @@ class LabelEngine {
     final sprite = cached ?? _rasterize(st, zoom, background);
     if (sprite == null) return false;
     if (st.sprite == null && st.opacity == 0) {
-      st.guessed = _style.symbolOf(st.candidate)?.anchors.isNotEmpty ?? false;
+      st.guessed = _style.symbolOf(st.candidate)?.hasSides ?? false;
     }
     st
       ..sprite = sprite
@@ -1178,6 +1215,7 @@ class LabelEngine {
     return true;
   }
 
+  @apart
   void _enliven(LabelState st) {
     if (st.live) return;
     st.live = true;
@@ -1216,6 +1254,7 @@ class LabelEngine {
   /// placement weighed it at the size of its last pass: its text, the part
   /// of its offset that grows with the text, and its icon, with the text
   /// when fitted to it and else with the distance.
+  @apart
   void _grow(LabelState st, double styleZoom) {
     if (st.placedSize <= 0) return;
     _view.project(st.worldX, st.worldY);
@@ -1223,8 +1262,12 @@ class LabelEngine {
     final size = _style.size(st.candidate, styleZoom) * perspective;
     if (size == st.placedSize || size <= 0) return;
     final k = size / st.placedSize;
-    final fitted = _style.symbolOf(st.candidate)?.textFit ?? false;
-    final i = fitted ? k : perspective / st.perspective;
+    final symbol = _style.symbolOf(st.candidate);
+    final i = symbol?.textFit ?? false
+        ? k
+        : (symbol?.iconKeepsSize ?? false) && !(st.icon?.sdf ?? false)
+        ? 1.0
+        : perspective / st.perspective;
     st
       ..scale *= k
       ..dx = st.moveX + (st.dx - st.moveX) * k
@@ -1241,6 +1284,7 @@ class LabelEngine {
 
   /// Decides which labels show for this camera. Labels without an image yet
   /// are placed by an estimated size and drawn once rasterized.
+  @apart
   void _place(
     Iterable<List<LabelCandidate>> sources,
     double zoom,
@@ -1270,6 +1314,7 @@ class LabelEngine {
 
   /// Gathers the labels that may show, until [until] if given;
   /// false while some are left.
+  @apart
   bool _gather(ui.Size size, double styleZoom, int? until) {
     final world = _view.world;
     final states = _gathered;
@@ -1300,6 +1345,7 @@ class LabelEngine {
         if (_view.ratio < _perspectiveCutoff || _view.ratio > _tooNear) {
           continue;
         }
+        if (!_style.passesCamera(c)) continue;
         if (noRoads && c.road != null) continue;
         if (tooFlat && _lostToTilt(c, styleZoom, slant)) continue;
         if (sx < -margin ||
@@ -1339,6 +1385,7 @@ class LabelEngine {
   }
 
   /// Orders what was gathered and clears the screen for it to be placed on.
+  @apart
   void _startPlacing(ui.Size size) {
     _toGather = const [];
     _order.sortForPlacement(
@@ -1376,6 +1423,7 @@ class LabelEngine {
     _view.through(_passView!, () => _placeUntil(size, until, hurried));
   }
 
+  @apart
   void _placeUntil(ui.Size size, int until, bool hurried) {
     final zoom = _queueZoom, fitKey = _fitKey;
     final styleZoom = zoom - 1 + zoomOffset;
@@ -1529,6 +1577,7 @@ class LabelEngine {
   }
 
   /// What [c] shares with its like in a layer that differs only in paint.
+  @apart
   int _twin(LabelCandidate c) {
     if (c is! TileLabel) return 0;
     final layer = c.tile.layer, twins = symbols[layer].twins;
@@ -1539,6 +1588,7 @@ class LabelEngine {
 
   /// Whether [st]'s name along [road] is to be written downwards. One that
   /// shows changes only once its text is there written the other way.
+  @apart
   bool _runsDown(LabelState st, TileLabel road, double fontSize) {
     final sprite = st.sprite;
     final length = sprite == null
@@ -1559,6 +1609,7 @@ class LabelEngine {
   /// Whether a building hides the marker [st], asked only of one that
   /// would show. Past the time budget a label keeps what it had, and placing
   /// again asks the rest, until every label has its answer for this camera.
+  @apart
   bool _behindBuilding(LabelState st) {
     if (st.fresh) return false;
     if (_view.ground != null) return false;
@@ -1611,6 +1662,7 @@ class LabelEngine {
   bool _answered = false;
 
   /// Places [st] in its writing mode; true when it shows.
+  @apart
   bool _placeIn(
     LabelState st,
     LabelCandidate c,
@@ -1679,6 +1731,7 @@ class LabelEngine {
   }
 
   /// Marks [st] placed in this pass, and keeps its image in use.
+  @apart
   void _showPlaced(LabelState st, LabelSprite? sprite) {
     st.placed = true;
     sprite?.usedPass = _placing;
@@ -1686,6 +1739,7 @@ class LabelEngine {
 
   /// Asks for the glyph ranges [c]'s text is drawn from, leaving the
   /// style's context bound as it was, which the placement reads on.
+  @apart
   bool _askGlyphs(LabelCandidate c) {
     final context = _style.context;
     final (props, state, zoom) = (context.props, context.state, context.zoom);
@@ -1704,6 +1758,7 @@ class LabelEngine {
 
   /// [c]'s text as its layer shows it, and the fonts it names: for a
   /// marker's name, its own text in vmap's fonts.
+  @apart
   (String, List<String>) _textOf(LabelCandidate c) {
     final symbol = _style.symbolOf(c);
     if (symbol == null) return (c.text, const []);
@@ -1716,6 +1771,7 @@ class LabelEngine {
 
   /// Draws the label once, in the look its layer gives it, or for a
   /// marker's name the look the app gives markers.
+  @apart
   LabelSprite? _rasterize(LabelState st, double styleZoom, int background) {
     final c = st.candidate;
     final beside = c is MarkerName;
