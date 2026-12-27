@@ -335,6 +335,8 @@ after this one.
   mixed data the filter `['==', ['geometry-type'], 'Polygon']`.
 - Buildings come in over their plans as the map tilts, and icons fade out with
   their names.
+- Routes and moving things are no longer cut to pieces by buildings that are
+  still low.
 - Buildings of a see-through layer show only their nearest walls when they have
   a pattern, and take the opacity of their layer.
 - Lines with an offset keep their distance at sharp corners, and a line pattern
