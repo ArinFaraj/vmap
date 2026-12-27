@@ -95,9 +95,9 @@ class Drape {
   /// Whether a picture the last atlas wanted is still on its way.
   bool sending = false;
 
-  /// The atlas's height for a built in style's ground: three pixels for
-  /// each of the screen's, which keeps far roads as sharp as the tallest does.
-  int _tonedHeight(MapView view, double dpr) {
+  /// The tallest the atlas may get: three pixels for each of the screen's,
+  /// which keeps far roads as sharp as more do.
+  int _tallest(MapView view, double dpr) {
     final rows = 3 * view.width * view.height * dpr * dpr / _width / _sizes[0];
     return rows.ceil().clamp(2, _maxHeight ~/ _sizes[0]) * _sizes[0];
   }
@@ -174,7 +174,8 @@ class Drape {
   (int, int)? _take(int k) {
     final free = _free[k];
     if (free.isNotEmpty) {
-      final corner = free.first;
+      // The topmost, so that the lower pages come to be empty.
+      final corner = free.reduce((a, b) => b.$2 < a.$2 ? b : a);
       free.remove(corner);
       return corner;
     }
@@ -263,8 +264,24 @@ class Drape {
     }
   }
 
-  /// Lets go of the pages without a slot.
-  void _dropEmptyPages() {
+  /// Lets go of the pages without a slot, and empties one that holds little
+  /// where the others have whole corners left for it.
+  void _dropPages() {
+    final used = List.filled(_pages.length, 0);
+    for (final slot in _kept.values) {
+      used[slot.y ~/ _pageHeight] += slot.size * slot.size;
+    }
+    final corner = _sizes[0] * _sizes[0];
+    for (var page = _pages.length - 1; page > 0; page--) {
+      if (used[page] == 0) continue;
+      final left = _free[0].where((c) => c.$2 ~/ _pageHeight != page).length;
+      if (used[page] > corner || left < 2) break;
+      [
+        for (final MapEntry(:key, value: slot) in _kept.entries)
+          if (slot.y ~/ _pageHeight == page) key,
+      ].forEach(_release);
+      break;
+    }
     for (final (page, target) in _pages.indexed) {
       if (target == null) continue;
       final corners = _cornersOf(page).toList();
@@ -403,8 +420,9 @@ class Drape {
       _letGo();
       _plain = plain;
     }
-    _limit = sheet.look == null || plain ? _maxHeight : _tonedHeight(view, dpr);
+    _limit = plain ? _maxHeight : _tallest(view, dpr);
     if (atlasHeight > _limit) _letGo();
+    if (_frame % 120 == 1) _dropPages();
     final sizes = _sizesFor(all, view, dpr, toned: sheet.look != null);
     // Slots of the size their tile no longer wants are let go first, so
     // their room goes to the tiles that need it.
@@ -445,7 +463,6 @@ class Drape {
           if (_frame - e.value.used > 300) e.key,
       ];
       idle.forEach(_release);
-      _dropEmptyPages();
     }
     _tiles = [for (final (t, _) in chosen) t];
     _slots = [for (final (_, s) in chosen) (s.x, s.y, s.size)];
