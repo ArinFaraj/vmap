@@ -77,6 +77,23 @@ class TileShapes {
     _shapes.add(_Outline(from, to));
   }
 
+  /// Whether [other] has the same shapes at the same places.
+  bool sameAs(TileShapes other) {
+    final length = _coords.length;
+    if (length != other._coords.length ||
+        _shapes.length != other._shapes.length) {
+      return false;
+    }
+    final mine = _coords.data, its = other._coords.data;
+    for (var i = 0; i < length; i++) {
+      if (mine[i] != its[i]) return false;
+    }
+    for (var i = 0; i < _shapes.length; i++) {
+      if (!_shapes[i].sameAs(other._shapes[i])) return false;
+    }
+    return true;
+  }
+
   (int, int) _keep(Float64List coords, int start, int end) {
     final from = pointCount;
     _coords.addRange(coords, start * 2, end * 2);
@@ -142,16 +159,34 @@ sealed class _Shape {
   const _Shape(this.from, this.to);
 
   final int from, to;
+
+  bool sameAs(_Shape other) => from == other.from && to == other.to;
 }
 
 final class _Polygon extends _Shape {
   const _Polygon(super.from, super.to, this.holes);
 
   final List<int> holes;
+
+  @override
+  bool sameAs(_Shape other) {
+    if (other is! _Polygon ||
+        !super.sameAs(other) ||
+        holes.length != other.holes.length) {
+      return false;
+    }
+    for (var i = 0; i < holes.length; i++) {
+      if (holes[i] != other.holes[i]) return false;
+    }
+    return true;
+  }
 }
 
 final class _Outline extends _Shape {
   const _Outline(super.from, super.to);
+
+  @override
+  bool sameAs(_Shape other) => other is _Outline && super.sameAs(other);
 }
 
 final class _Line extends _Shape {
@@ -173,4 +208,17 @@ final class _Line extends _Shape {
   final bool closed;
   final LineJoin? join;
   final double? shareBefore, miter, round;
+
+  @override
+  bool sameAs(_Shape other) =>
+      other is _Line &&
+      super.sameAs(other) &&
+      minDistance == other.minDistance &&
+      cap == other.cap &&
+      closed == other.closed &&
+      join == other.join &&
+      shareBefore == other.shareBefore &&
+      sharePer == other.sharePer &&
+      miter == other.miter &&
+      round == other.round;
 }

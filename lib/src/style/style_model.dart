@@ -91,6 +91,15 @@ class Bucket {
   double maxZoom = 0;
 
   bool get isLine => kind == BucketKind.line;
+
+  /// Whether the same shapes make the same triangles here as in [other].
+  bool meshesAs(Bucket other) =>
+      kind == other.kind &&
+      outline == other.outline &&
+      dashed == other.dashed &&
+      offset == other.offset &&
+      edged == other.edged &&
+      join == other.join;
 }
 
 /// How the ends of a dash are drawn.
