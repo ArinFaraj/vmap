@@ -23,6 +23,7 @@ import 'gpu_frames.dart';
 import 'gpu_map_pass.dart';
 import 'gpu_pipelines.dart';
 import 'sdf_text_gpu.dart';
+import 'shader_bundle.dart';
 import 'slow_gpu.dart';
 import 'terrain_drape.dart';
 
@@ -34,7 +35,7 @@ typedef _Ready = ({
   CityLight city,
 });
 
-const _bundle = 'packages/vmap/build/shaderbundles/vmap_gpu.shaderbundle';
+final _bundle = 'packages/vmap/build/shaderbundles/$platformBundle';
 
 /// Draws vmap's fill and line layers and its buildings on the GPU: every
 /// tile in one call (or a few, past 76 style slots), lines widened in the
