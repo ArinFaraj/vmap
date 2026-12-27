@@ -100,7 +100,16 @@ class VmapLayer extends StatefulWidget {
 
 /// Reached through a `GlobalKey<VmapLayerState>` on the layer.
 class VmapLayerState extends State<VmapLayer> {
-  late final VmapEngineOwner _owner;
+  late final VmapEngineOwner _owner = VmapEngineOwner(
+    options: _options,
+    onError: (error) => widget.onError?.call(error),
+    markers: _vmapMarkers(widget.markers),
+    engine: widget.engine,
+    locale: _locale,
+  );
+
+  /// The app's language.
+  Locale? _locale;
 
   /// What draws the layer: ask it what is on the map or about clusters, to
   /// clear the cache, and for the sources' credits.
@@ -121,25 +130,24 @@ class VmapLayerState extends State<VmapLayer> {
       );
 
   @override
-  void initState() {
-    super.initState();
-    _owner = VmapEngineOwner(
-      options: _options,
-      onError: (error) => widget.onError?.call(error),
-      markers: _vmapMarkers(widget.markers),
-      engine: widget.engine,
-    );
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _locale = VmapEngineOwner.localeOf(context);
+    _update();
   }
 
   @override
   void didUpdateWidget(VmapLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _owner.update(
-      options: _options,
-      markers: _vmapMarkers(widget.markers),
-      engine: widget.engine,
-    );
+    _update();
   }
+
+  void _update() => _owner.update(
+    options: _options,
+    markers: _vmapMarkers(widget.markers),
+    engine: widget.engine,
+    locale: _locale,
+  );
 
   static List<VmapMarker> _vmapMarkers(List<Marker> markers) => [
     for (final m in markers)

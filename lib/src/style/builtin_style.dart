@@ -451,6 +451,7 @@ Map<String, Object?> builtInStyle(
     Object? iconColor,
     Object? order,
     Object? text,
+    Map<String, Object?>? metadata,
   }) {
     layers.add({
       'id': id,
@@ -460,7 +461,9 @@ Map<String, Object?> builtInStyle(
       'minzoom': minZoom,
       'maxzoom': ?maxZoom,
       'filter': filter,
-      if (line) 'metadata': const {SymbolLayer.hiddenByBuildingsKey: true},
+      'metadata': ?(line
+          ? const {SymbolLayer.hiddenByBuildingsKey: true}
+          : metadata),
       'layout': {
         'text-field': text ?? name,
         'text-font': [
@@ -794,17 +797,30 @@ Map<String, Object?> builtInStyle(
     minZoom: 1.2,
     maxZoom: 9,
     maxWidth: 6,
-    // A sea many countries share is named in all their languages at once.
+    // A sea many countries share is locally named in all their languages at
+    // once.
     text: [
-      'case',
-      ['in', '/', name],
-      [
-        'coalesce',
-        ['get', 'name:en'],
-        name,
-      ],
-      name,
+      'coalesce',
+      for (final key in nameKeys)
+        if (key != 'name')
+          ['get', key]
+        else
+          [
+            'case',
+            [
+              'in',
+              '/',
+              ['get', key],
+            ],
+            [
+              'coalesce',
+              ['get', 'name:en'],
+              ['get', key],
+            ],
+            ['get', key],
+          ],
     ],
+    metadata: const {SymbolLayer.ownNamesKey: true},
     italic: true,
     spacing: 0.8,
   );
