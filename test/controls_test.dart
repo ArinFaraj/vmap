@@ -127,7 +127,7 @@ void main() {
       Focus.of(
         tester.element(
           find.descendant(
-            of: find.byType(FocusableActionDetector),
+            of: find.byType(VmapCompass),
             matching: find.byType(GestureDetector),
           ),
         ),

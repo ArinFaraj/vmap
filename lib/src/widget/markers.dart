@@ -72,10 +72,15 @@ class _MarkerLayerState extends State<MarkerLayer> {
   Widget _reached(int i, VmapMarker m, Widget? child) {
     final onTap = m.onTap;
     if (onTap == null && m.name == null && m.child == null) return child!;
-    final reached = onTap == null
-        ? Semantics(container: true, label: m.name, child: child)
-        : MapButton(label: m.name, onTap: onTap, child: child);
-    return _InView(shown: () => _shown.contains(i), child: reached);
+    bool shown() => _shown.contains(i);
+    if (onTap != null) {
+      return MapButton(label: m.name, onTap: onTap, shown: shown, child: child);
+    }
+    return Semantics(
+      container: true,
+      label: m.name,
+      child: _InView(shown: shown, child: child!),
+    );
   }
 }
 
@@ -91,7 +96,10 @@ class _InView extends StatefulWidget {
 }
 
 class _InViewState extends State<_InView> {
-  late final FocusNode _node = _InViewNode(() => widget.shown());
+  late final FocusNode _node = InViewNode(
+    () => widget.shown(),
+    canRequestFocus: false,
+  );
 
   @override
   void dispose() {
@@ -105,16 +113,6 @@ class _InViewState extends State<_InView> {
     includeSemantics: false,
     child: widget.child,
   );
-}
-
-class _InViewNode extends FocusNode {
-  _InViewNode(this._shown) : super(skipTraversal: true, canRequestFocus: false);
-
-  final bool Function() _shown;
-
-  @override
-  bool get descendantsAreTraversable =>
-      super.descendantsAreTraversable && _shown();
 }
 
 class _Markers extends Flow {

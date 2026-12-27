@@ -66,7 +66,7 @@ class MapButton extends StatefulWidget {
     this.label,
     this.enabled = true,
     this.round = false,
-    this.focusNode,
+    this.shown,
     super.key,
   });
 
@@ -74,7 +74,9 @@ class MapButton extends StatefulWidget {
   final String? label;
   final bool enabled;
   final bool round;
-  final FocusNode? focusNode;
+
+  /// Whether it is in view, asked when the Tab key looks for its next stop.
+  final bool Function()? shown;
   final Widget? child;
 
   @override
@@ -82,7 +84,57 @@ class MapButton extends StatefulWidget {
 }
 
 class _MapButtonState extends State<MapButton> {
+  late final FocusNode _node = InViewNode(
+    () => widget.shown?.call() ?? true,
+    canRequestFocus: widget.enabled,
+  );
   bool _ringed = false;
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  void _focused(bool focused) {
+    final ringed =
+        focused &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    if (ringed != _ringed) setState(() => _ringed = ringed);
+  }
+
+  @override
+  void didUpdateWidget(MapButton old) {
+    super.didUpdateWidget(old);
+    if (old.enabled == widget.enabled) return;
+    _heard = null;
+    _node.canRequestFocus = widget.enabled;
+  }
+
+  /// All between the button and its face, built once: markers are given again
+  /// each time their page builds, by the hundred.
+  Widget? _heard;
+
+  Widget _hears() => Actions(
+    actions: {
+      ActivateIntent: CallbackAction<ActivateIntent>(
+        onInvoke: (_) => widget.onTap(),
+      ),
+    },
+    child: Focus.withExternalFocusNode(
+      focusNode: _node,
+      onFocusChange: _focused,
+      child: MouseRegion(
+        cursor: widget.enabled ? SystemMouseCursors.click : MouseCursor.defer,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: widget.enabled ? () => widget.onTap() : null,
+          child: const _ButtonFace(),
+        ),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -91,28 +143,55 @@ class _MapButtonState extends State<MapButton> {
     enabled: widget.enabled ? null : false,
     label: widget.label,
     onTap: widget.enabled ? widget.onTap : null,
-    child: FocusableActionDetector(
-      enabled: widget.enabled,
-      focusNode: widget.focusNode,
-      mouseCursor: widget.enabled
-          ? SystemMouseCursors.click
-          : MouseCursor.defer,
-      onShowFocusHighlight: (shown) => setState(() => _ringed = shown),
-      actions: {
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) => widget.onTap(),
-        ),
-      },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        excludeFromSemantics: true,
-        onTap: widget.enabled ? widget.onTap : null,
-        child: FocusRing(
-          shown: _ringed,
-          round: widget.round,
-          child: widget.child ?? const SizedBox.expand(),
-        ),
-      ),
+    child: _ButtonLook(
+      ringed: _ringed,
+      round: widget.round,
+      face: widget.child,
+      child: _heard ??= _hears(),
     ),
   );
+}
+
+class _ButtonLook extends InheritedWidget {
+  const _ButtonLook({
+    required this.ringed,
+    required this.round,
+    required this.face,
+    required super.child,
+  });
+
+  final bool ringed, round;
+  final Widget? face;
+
+  @override
+  bool updateShouldNotify(_ButtonLook old) =>
+      old.ringed != ringed || old.round != round || old.face != face;
+}
+
+class _ButtonFace extends StatelessWidget {
+  const _ButtonFace();
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.dependOnInheritedWidgetOfExactType<_ButtonLook>()!;
+    return FocusRing(
+      shown: look.ringed,
+      round: look.round,
+      child: look.face ?? const SizedBox.expand(),
+    );
+  }
+}
+
+/// Keeps the Tab key from what it holds while that is out of view.
+class InViewNode extends FocusNode {
+  InViewNode(this._shown, {super.canRequestFocus});
+
+  final bool Function() _shown;
+
+  @override
+  bool get skipTraversal => super.skipTraversal || !_shown();
+
+  @override
+  bool get descendantsAreTraversable =>
+      super.descendantsAreTraversable && _shown();
 }
