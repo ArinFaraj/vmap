@@ -335,6 +335,8 @@ after this one.
   mixed data the filter `['==', ['geometry-type'], 'Polygon']`.
 - Buildings come in over their plans as the map tilts, and icons fade out with
   their names.
+- Routes and moving things are no longer cut to pieces by buildings that are
+  still low.
 - Buildings of a see-through layer show only their nearest walls when they have
   a pattern, and take the opacity of their layer.
 - Lines with an offset keep their distance at sharp corners, and a line pattern
@@ -349,6 +351,10 @@ after this one.
 - A frame the GPU refuses no longer hands the map to the canvas for good. The
   frame before it stays, the GPU is asked again, and `onError` hears a `gpu`
   error with `willRetry`. The canvas takes over after six within a minute.
+- Fixed: on Vulkan the light on a tilted city's ground put two things on one
+  binding, which a driver may crash on.
+- Fixed: on Vulkan each height tile, picture tile and sprite sheet made Flutter
+  wait for the whole GPU while the map drew, which could crash the app.
 - Fixed: a globe far out could throw at every frame. Where the canvas draws the
   map it draws a globe style flat.
 - Where the canvas draws the map, buildings no longer vanish near the edge of the

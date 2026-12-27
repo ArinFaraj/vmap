@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/engine.dart' show VmapEngineClock;
 import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
+import 'package:vmap/moving.dart';
 import 'package:vmap/vmap.dart';
 
 import 'support/gpu.dart';
@@ -79,12 +80,13 @@ Map<String, Object?> _style() => {
 };
 
 /// A frame's mean colour, and the shares of its pixels that are darker than a
-/// plan and that have some of a plan's red.
-typedef _Look = ({List<double> mean, double black, double plan});
+/// plan and that have some of a plan's red or
+/// are the blue of a thing.
+typedef _Look = ({List<double> mean, double black, double plan, double blue});
 
 _Look _look(ByteData pixels) {
   final sums = [0.0, 0.0, 0.0];
-  var black = 0, plan = 0;
+  var black = 0, plan = 0, blue = 0;
   final n = pixels.lengthInBytes ~/ 4;
   for (var i = 0; i < n; i++) {
     var all = 0;
@@ -95,21 +97,27 @@ _Look _look(ByteData pixels) {
     }
     if (all < 170) black++;
     if (pixels.getUint8(i * 4) - pixels.getUint8(i * 4 + 2) > 12) plan++;
+    if (pixels.getUint8(i * 4 + 2) - pixels.getUint8(i * 4) > 100) blue++;
   }
   return (
     mean: [for (final s in sums) s / n],
     black: black / n,
     plan: plan / n,
+    blue: blue / n,
   );
 }
 
 /// A map of [_style], drawn a sixtieth of a second at a time.
 class _Map {
-  _Map(this.tester, this.engine, this.controller);
+  _Map(this.tester, this.engine, this.controller, this._heap);
 
   final WidgetTester tester;
   final VmapEngine engine;
   final VmapController controller;
+  final GpuHeap _heap;
+
+  /// The map's time at each frame, in microseconds.
+  final List<int> times = [];
   final GlobalKey _shot = GlobalKey();
 
   static Future<_Map> open(WidgetTester tester, VmapCamera camera) async {
@@ -121,17 +129,15 @@ class _Map {
     final library = (await tester.runAsync(gpuDevice))!.$1;
     final controller = VmapController(camera);
     addTearDown(controller.dispose);
+    final heap = GpuHeap();
     final map = _Map(
       tester,
       VmapEngine(
         style: VmapStyle.json(_style()),
-        debugRenderer: GpuMap.withShaders(
-          library,
-          GpuHeap(),
-          multisample: true,
-        ),
+        debugRenderer: GpuMap.withShaders(library, heap, multisample: true),
       ),
       controller,
+      heap,
     );
     await tester.pumpWidget(
       RepaintBoundary(
@@ -152,15 +158,20 @@ class _Map {
     engine.dispose();
   }
 
+  /// The next frame, once the GPU has told of the last: while it has not, the
+  /// map shows that one again, and the next moves on by the time of two.
   Future<_Look> frame() async {
     late _Look look;
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 16)),
-    );
+    await tester.runAsync(() async {
+      do {
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+      } while (_heap.completed < _heap.submitted);
+    });
     final clock = engine.clock..start();
     final until = clock.elapsedMicroseconds + 16667;
     while (clock.elapsedMicroseconds < until) {}
     clock.stop();
+    times.add(clock.elapsedMicroseconds);
     await tester.pump(const Duration(milliseconds: 16));
     await tester.runAsync(() async {
       await gpuFinished();
@@ -212,8 +223,15 @@ void main() {
       }
       var step = 0.0, outline = 0.0;
       for (var i = 1; i < looks.length; i++) {
-        step = math.max(step, _apart(looks[i], looks[i - 1]));
-        outline = math.max(outline, looks[i - 1].black - looks[i].black);
+        // A busy machine holds a frame up, and more happens in that time.
+        final at = map.times.length - looks.length + i;
+        final frames = (map.times[at] - map.times[at - 1]) / 16667;
+        final share = 1 / math.max(1, frames);
+        step = math.max(step, _apart(looks[i], looks[i - 1]) * share);
+        outline = math.max(
+          outline,
+          (looks[i - 1].black - looks[i].black) * share,
+        );
       }
       expect(_apart(looks.first, looks.last), lessThan(1));
       expect(step, lessThan(whole / 5));
@@ -237,6 +255,43 @@ void main() {
       expect(looks.last.plan, lessThan(0.001));
       expect(map.engine.stats.busy, isFalse);
       expect(tester.binding.hasScheduledFrame, isFalse);
+      await map.close();
+    },
+  );
+
+  testWidgets(
+    'things of the app are whole over low buildings and hidden by high ones',
+    skip: !hasGpu,
+    (tester) async {
+      final map = await _Map.open(tester, _at(50, zoom: 14.5));
+      Future<double> blue(VmapFleet<int> fleet, double zoom) async {
+        for (var column = -4; column < 4; column++) {
+          fleet.move(
+            column,
+            LatLng(
+              _middle.latitude + 0.4 * 2e-4,
+              _middle.longitude + (column + 0.4) * 2.5e-4,
+            ),
+            color: const Color(0xFF0000FF),
+          );
+        }
+        map.engine.customLayers = [fleet];
+        map.controller.camera = _at(50, zoom: zoom);
+        for (var i = 0; i < 60; i++) {
+          await map.frame();
+        }
+        return (await map.frame()).blue;
+      }
+
+      for (final (zoom, least, most) in const [
+        (14.5, 0.98, 1.0),
+        (17.0, 0.0, 0.5),
+      ]) {
+        final whole = await blue(VmapFleet(behindBuildings: 1), zoom);
+        final seen = await blue(VmapFleet(), zoom);
+        expect(whole, greaterThan(0.001));
+        expect(seen / whole, inInclusiveRange(least, most), reason: '$zoom');
+      }
       await map.close();
     },
   );

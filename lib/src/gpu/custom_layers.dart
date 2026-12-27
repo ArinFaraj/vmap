@@ -8,6 +8,7 @@ import 'package:vector_math/vector_math_64.dart' show Vector3;
 import '../moving/map_layer.dart';
 import '../render/custom_layer.dart';
 import '../render/map_renderer.dart';
+import '../style/look.dart';
 import '../style/style_model.dart';
 import 'frame_layers.dart';
 import 'gpu_device.dart';
@@ -71,6 +72,12 @@ class CustomLayers {
       ),
       sunIntensity: light.intensity,
       buildings: f.sheet.extrusions.any(f.shows),
+      // Raised ground hides things too, whatever stands on it.
+      hiding:
+          f.terrain != null ||
+              f.sheet.extrusions.any((e) => f.shows(e) && !f.looksAfter(e))
+          ? 1
+          : MapLook.hides(f.standing),
       sunLight: sun,
       skyLight: sky,
       groundLight: ground,
