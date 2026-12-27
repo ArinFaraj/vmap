@@ -366,6 +366,9 @@ class _VmapState extends State<Vmap>
   /// Whether the old loading cover has gone, which it does once for good.
   bool _uncovered = false;
   int _stylesSeen = 0;
+
+  /// Whether the map was last laid out as one that draws a globe.
+  bool _globe = false;
   bool _busy = true;
   bool _cameraPending = false;
   VmapCamera? _lastCamera;
@@ -514,6 +517,7 @@ class _VmapState extends State<Vmap>
     if (_engine.error != _failed) {
       _afterFrame(() => setState(() => _failed = _engine.error));
     }
+    if (_engine.drawsGlobe != _globe) _afterFrame(() => setState(() {}));
     if (!_loading && !_engine.styleLoaded) {
       _afterFrame(() => setState(() => _loading = !_engine.styleLoaded));
     }
@@ -831,7 +835,8 @@ class _VmapState extends State<Vmap>
     if (showing != MapShowing.canvas) _paged = true;
     final view = LayoutBuilder(
       builder: (context, constraints) {
-        _c.layout(constraints.biggest, flat: !engine.drawsGlobe);
+        _globe = engine.drawsGlobe;
+        _c.layout(constraints.biggest, flat: !_globe);
         final map = MapGestureDetector(
           recognizer: _gestures,
           child: Stack(

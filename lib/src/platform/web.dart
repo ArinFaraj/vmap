@@ -459,6 +459,11 @@ Float32List ownFloats(Float32List list) =>
 Int32List ownInts(Int32List list) =>
     Int32List(list.length)..setRange(0, list.length, list);
 
+/// As [ownFloats], for bytes.
+Uint8List ownBytes(Uint8List list) => _javaScript
+    ? list
+    : (Uint8List(list.length)..setRange(0, list.length, list));
+
 /// The worker script vmap ships as a web only asset.
 final String defaultWorkerScript = ui_web.assetManager.getAssetUrl(
   'packages/vmap/assets/vmap_worker.js',
@@ -517,13 +522,27 @@ class Worker {
   /// Whether the page's own script started it on the first view's tiles.
   bool ahead = false;
 
+  /// Whether its script is still on its way. What it was sent waits for the
+  /// page to have a moment, so work on the page then holds it up.
+  bool starting = false;
+
+  /// The browser's worker, while [startWorker] may have it run more.
+  web.Worker? _real;
+
+  /// What is told when the worker ends, by those that run beside it.
+  final List<void Function(Object error)> _beside = [];
+
   void send(Object? message) {
     if (!_closed) _send?.call(message);
   }
 
   void close() {
     _closed = true;
+    _real = null;
     _stop?.call();
+    for (final died in [..._beside]) {
+      died(StateError('The worker it ran in has ended'));
+    }
   }
 }
 
@@ -532,6 +551,9 @@ class Worker {
 /// between frames. A script the browser refuses or that does not load is
 /// replaced by the page's thread, with what it was sent so far. [onDied] is
 /// told of an error in one that ran, which is closed.
+///
+/// With [beside], it runs in that worker instead of one of its own, should
+/// that one be running, and ends with it, which [onDied] is told too.
 Future<Worker> startWorker(
   WorkerBody body,
   List<Object?> init,
@@ -539,6 +561,7 @@ Future<Worker> startWorker(
   void Function(Object error)? onDied,
   String? script,
   String? debugName,
+  Worker? beside,
 }) async {
   final worker = Worker();
   void died(Object error) {
@@ -550,6 +573,25 @@ Future<Worker> startWorker(
 
   if (script == null) {
     _onPage(worker, body, init, onMessage, died);
+    return worker;
+  }
+  if (beside?._real case final host? when !beside!.starting) {
+    final web.MessageChannel(:port1, :port2) = web.MessageChannel();
+    port1.onmessage = ((web.MessageEvent event) {
+      final message = decodeMessage(event.data);
+      if (message != null && !worker._closed) onMessage(message);
+    }).toJS;
+    beside._beside.add(died);
+    worker
+      .._send = ((message) => port1.postMessage(encodeMessage(message)))
+      .._stop = () {
+        beside._beside.remove(died);
+        port1
+          ..postMessage(null)
+          ..close();
+      };
+    host.postMessage(port2, [port2 as JSObject].toJS);
+    port1.postMessage(encodeMessage(init));
     return worker;
   }
   final web.Worker real;
@@ -564,6 +606,7 @@ Future<Worker> startWorker(
   final unanswered = <Object?>[];
   real.onmessage = ((web.MessageEvent event) {
     answered = true;
+    worker.starting = false;
     unanswered.clear();
     final message = decodeMessage(event.data);
     if (message != null && !worker._closed) onMessage(message);
@@ -577,6 +620,9 @@ Future<Worker> startWorker(
       return died(StateError('${debugName ?? 'A worker'} died: $why'));
     }
     real.terminate();
+    worker
+      ..starting = false
+      .._real = null;
     _onPage(worker, body, init, onMessage, died);
     for (final message in unanswered) {
       worker.send(message);
@@ -589,6 +635,9 @@ Future<Worker> startWorker(
       real.postMessage(encodeMessage(message));
     }
     .._stop = () => real.terminate();
+  worker
+    ..starting = true
+    .._real = real;
   real.postMessage(encodeMessage(init));
   return worker;
 }

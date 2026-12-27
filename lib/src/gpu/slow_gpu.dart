@@ -11,6 +11,9 @@ class SlowGpu {
   /// stutter while a city loads does not count, and never taken back.
   bool found = false;
 
+  /// Counts the GPU as too slow, for one that refused what it was given.
+  void find() => found = true;
+
   void count({required bool late}) {
     if (found) return;
     _frames++;

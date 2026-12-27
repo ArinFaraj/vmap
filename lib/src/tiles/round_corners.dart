@@ -17,7 +17,8 @@ bool isBoundaryEdge(double x0, double y0, double x1, double y1) =>
     (y0 == y1 && (y0 < 0 || y0 > tileExtent));
 
 /// [ring], open, as x, y pairs, as MapLibre's `round_polygon_corners.ts`
-/// rounds it for `fill-extrusion-rounded-corner-distance`: each corner turned into an arc
+/// rounds it for `fill-rounded-corner-distance` and
+/// `fill-extrusion-rounded-corner-distance`: each corner turned into an arc
 /// [distance] tile units from it. Points land on MapLibre's grid, half a
 /// tile unit here as its tiles have twice as many, since its triangulation
 /// merges points between grid positions.

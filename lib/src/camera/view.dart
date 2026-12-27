@@ -129,6 +129,21 @@ class MapView {
             math.tan((89.25 - pitch) * math.pi / 180),
           );
 
+  /// Where MapLibre starts the sky of the flat map: [horizonY], or where the
+  /// far plane cuts the lowest ground in view, less a pixel, when that is
+  /// higher on the screen.
+  late final double skyY = () {
+    if (_sinP <= 1e-6) return horizonY;
+    final lowest = math.min(0.0, math.min(groundElevation, groundLowest));
+    final height =
+        cameraToCenterDistance * _cosP +
+        (groundElevation - lowest) * _pixelsPerMeter;
+    if (height <= 0) return horizonY;
+    final above =
+        cameraToCenterDistance * (_cosP - height / farDistance) / _sinP - 1;
+    return math.min(horizonY, _sy - above);
+  }();
+
   /// The centre as a fraction of the world's width and height.
   final double centerX, centerY;
   final double zoom;

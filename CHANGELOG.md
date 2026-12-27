@@ -225,6 +225,11 @@ after this one.
   its 326.
   Without a GPU, over seven views in Chrome, it took 1.0 to 1.8 times as long as
   MapLibre GL JS's, down from 1.8 to 3.1.
+- Hill shading comes 0.7 to 0.9 seconds sooner in Chrome: a tile of heights is
+  shaded once, where it was shaded again for every tile that came beside it.
+- Letters of vmap's own fonts, such as Arabic, are drawn in the workers that
+  build tiles instead of one more, which starts them sooner. Erbil's first full
+  picture comes 0.2 seconds sooner.
 - `vmap_start.js`, an optional script for the page, has the first view's tiles
   built while Flutter loads. With it the same picture takes 349 ms in Chrome,
   483 in Firefox and 481 in WebKit. See the README.
@@ -266,7 +271,7 @@ after this one.
 - The globe takes 34 MB less for textures while its ground is one colour, and
   up to 67 MB less further in.
 - A moving frame takes fewer draws and uniform writes: a flat Paris in Chrome
-  112 draws instead of 195 (MapLibre GL JS 508), and a tilted New York 259
+  111 draws instead of 195 (MapLibre GL JS 508), and a tilted New York 259
   instead of 441 (1,067).
 - Tiles take about half the GPU memory: buildings 20 bytes a vertex instead of
   52, fills and lines 16 instead of 24, indices 16 bits instead of 32 but in
@@ -290,6 +295,9 @@ after this one.
   less time in Chrome.
 
 - When memory is short, pictures and heights off the screen are let go too.
+- A dense map is drawn in several passes, so that none outgrows the memory a
+  phone's GPU has for one: raised ground took up to 4.2 million vertices in a
+  pass and takes 0.55.
 - The shaders of an app take 45 KB compressed on iOS and macOS, 115 on Android,
   Linux and Windows and 40 in a page, from 58 on each.
 - Fixed: a flat map could go on drawing frames after the globe or raised ground.
@@ -298,6 +306,8 @@ after this one.
 
 **Terrain**
 
+- Hills no longer move the camera as they load: the ground stays flat until its
+  heights are here, then rises, and finer heights blend in.
 - Over terrain, raster, hillshade and background layers keep their place in
   the style. They were drawn under every fill and line.
 - `hillshade-illumination-anchor` is read. Its default, `viewport`, keeps the
@@ -311,8 +321,38 @@ after this one.
 - Fixed: zooming out over hills could show much coarser shading in place of the
   sharp one already there, ending in a straight edge.
 
+**Styles an app brings**
+
+- Read now: `fill-layer-blend`, `line-layer-blend` and `raster-layer-blend` (on
+  flat ground and Flutter GPU), `fill-rounded-corner-distance`, the light's
+  `ambient-color` and `ambient-intensity`, the darker feet of
+  `fill-extrusion-ambient-occlusion-*`, `interpolate-oklab` and
+  `interpolate-oklch`, colours written as `oklab()`, `oklch()` and
+  `color(display-p3)`, and `pitch`, `bearing` and `distance-from-camera` in the
+  filter of a symbol layer.
+- The sky's fog lies over flat ground and the globe, as it did over terrain.
+- Fill layers fill lines too, as MapLibre does.
+- Buildings come in over their plans as the map tilts, and icons fade out with
+  their names.
+- Buildings of a see-through layer show only their nearest walls when they have
+  a pattern, and take the opacity of their layer.
+- Lines with an offset keep their distance at sharp corners, and a line pattern
+  no longer jumps in length at a whole zoom.
+- Icons fitted to a text follow the text's size, and icons with an offset keep
+  their size on a tilted map.
+- On the globe, heatmaps and circles that lie on the map bend with it. An
+  `image` source at an angle lies on the globe and on raised ground.
+
 **Loading and failures**
 
+- A frame the GPU refuses no longer hands the map to the canvas for good. The
+  frame before it stays, the GPU is asked again, and `onError` hears a `gpu`
+  error with `willRetry`. The canvas takes over after six within a minute.
+- Fixed: a globe far out could throw at every frame. Where the canvas draws the
+  map it draws a globe style flat.
+- Where the canvas draws the map, buildings no longer vanish near the edge of the
+  screen or change order, and `onError` says when the app's own layers, routes,
+  fleets and models are left out.
 - Fixed: Android phones on OpenGL ES whose driver allows a shader no more than
   the 256 uniform vectors every phone has, and the Android emulator, drew the
   map on the canvas, without terrain or the globe. They draw it on the GPU.

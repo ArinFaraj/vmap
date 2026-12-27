@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../apart.dart';
 import 'collision_boxes.dart';
 import '../text/glyphs/glyph_pbf.dart' show GlyphPbf;
 import 'label_path.dart';
@@ -49,6 +50,7 @@ class RoadPlacement {
 
   /// Places a name along its road, when the road can carry it and it runs
   /// into nothing placed before it; true when it shows.
+  @apart
   bool place(
     LabelState st,
     TileLabel road,

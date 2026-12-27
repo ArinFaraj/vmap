@@ -1,5 +1,6 @@
 import '../net/net.dart' show FetchBytes;
 import '../options.dart';
+import '../platform.dart';
 import '../text/glyphs/glyph_layout.dart';
 import '../text/glyphs/glyph_pages.dart';
 import '../text/glyphs/glyph_pbf.dart' show PbfGlyphs;
@@ -8,6 +9,9 @@ import '../text/glyphs/glyph_ranges.dart';
 /// The glyphs labels are shaped and drawn from: vmap's own fonts with the
 /// pages they are drawn in, and a style's glyph ranges.
 class LabelGlyphs {
+  /// A running worker to draw glyphs in beside its own work, if any.
+  Worker? Function()? beside;
+
   /// Where glyph text is drawn from, once vmap's fonts are loaded.
   GlyphPages? get pages => _pages;
   GlyphPages? _pages;
@@ -44,6 +48,9 @@ class LabelGlyphs {
     return _loadingLeft;
   }
 
+  /// Whether vmap's own fonts wait for a label that needs them.
+  bool get fontsLeft => _loadLeft != null;
+
   /// Fonts asked for and not here yet.
   bool get fontsPending => fontsComing || _loadingLeft;
 
@@ -61,7 +68,7 @@ class LabelGlyphs {
   /// Shapes and draws text with [fonts] from now on, where they cover it.
   void useFonts(GlyphFonts fonts) {
     _pages?.dispose();
-    _pages = GlyphPages(fonts)..fields.ranges = _ranges;
+    _pages = GlyphPages(fonts, beside: beside)..fields.ranges = _ranges;
   }
 
   /// Takes the glyph ranges at [url], a style's `glyphs`, fetched with

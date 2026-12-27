@@ -55,8 +55,9 @@ class _CarPageState extends State<CarPage> {
 ```
 
 - Flutter GPU has to be
-  [switched on](../doc/guides/show-a-map.md#2-switch-flutter-gpu-on). The
-  canvas draws the map without the models.
+  [switched on](../doc/guides/show-a-map.md#2-switch-flutter-gpu-on). Where the
+  canvas draws the map the models are missing: `onError` says so, and
+  `VmapEngine.drawingWith` tells which of the two draws.
 - Keep the layer in the state, as above. A new one in each `build` would load
   again each time.
 - One metre in the file is one metre on the map. The front of a model, the side
