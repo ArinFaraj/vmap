@@ -734,13 +734,6 @@ class GpuMap extends MapRenderer {
     final GpuDevice(pipelines: p, :host, :blocks, :sprites, :paints) = device;
     final commands = gpu.gpuContext.createCommandBuffer();
     final pass = _frames.spare.begin(commands, multisample: _frames.sampled);
-    const size = 3 * BuildingGpu.stride > 96 ? 3 * BuildingGpu.stride : 96;
-    final zeros = gpu.gpuContext.createDeviceBufferWithCopy(ByteData(size));
-    final vertices = gpu.BufferView(
-      zeros,
-      offsetInBytes: 0,
-      lengthInBytes: size,
-    );
     final frame = host.emplace(ByteData(blocks.mapBytes.lengthInBytes));
     final equal = gpu.StencilConfig(compareFunction: gpu.CompareFunction.equal);
     pass
@@ -755,7 +748,7 @@ class GpuMap extends MapRenderer {
           depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
         ),
       )
-      ..bindVertexBuffer(vertices)
+      ..bindVertexBuffer(p.nothing)
       ..bindUniform(p.stencilFrame, frame)
       ..draw(3)
       ..clearBindings()
@@ -768,7 +761,7 @@ class GpuMap extends MapRenderer {
     sprites.bind(pass, p, host);
     device.heights.bind(pass, p, host, null, null, flat: true);
     pass
-      ..bindVertexBuffer(vertices)
+      ..bindVertexBuffer(p.nothing)
       ..bindUniform(p.flatFrame, frame)
       ..bindUniform(
         p.flatSlots,
@@ -786,7 +779,7 @@ class GpuMap extends MapRenderer {
       ..setColorBlendEnable(true)
       ..setDepthWriteEnable(true)
       ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
-      ..bindVertexBuffer(vertices)
+      ..bindVertexBuffer(p.nothing)
       ..bindUniform(
         p.buildingFrame,
         host.emplace(ByteData(blocks.buildingBytes.lengthInBytes)),
