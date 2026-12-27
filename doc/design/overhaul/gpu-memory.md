@@ -127,13 +127,13 @@ for a pace nearer a real GPU's, 25 frames a second here). MB, before and now:
 
 | At the end of | Tile buffers | All that is asked for |
 | --- | --- | --- |
-| New York, tilted | 200 to 176 | 460 to 398 |
-| A dive to Erbil | 194 to 122 | 420 to 348 |
-| Hills | 198 to 115 | 454 to 409 |
-| Names in Paris | 202 to 114 | 450 to 324 |
-| Moving things in Paris | 213 to 129 | 449 to 359 |
-| Models in a street | 213 to 121 | 433 to 331 |
-| The globe, last | 194 to 98 | 416 to 304 |
+| New York, tilted | 200 to 180 | 460 to 431 |
+| A dive to Erbil | 194 to 123 | 420 to 365 |
+| Hills | 198 to 131 | 454 to 414 |
+| Names in Paris | 202 to 126 | 450 to 387 |
+| Moving things in Paris | 213 to 129 | 449 to 392 |
+| Models in a street | 213 to 125 | 433 to 372 |
+| The globe, last | 194 to 94 | 416 to 321 |
 
 The last column has 170 MB of samples and depth that live within a pass, 80 of
 them Flutter's. What fades at that moment moves it by up to 60 MB.
@@ -142,11 +142,15 @@ them Flutter's. What fades at that moment moves it by up to 60 MB.
   needed, with 48 to 107 MB of 190 in use. A block that is empty for two seconds
   goes now, new tiles go into the fullest block so that others empty, and tiles
   out of view that keep a mostly empty block go too.
-- **Phones keep less out of view.** Past 80 MB the tiles seen longest ago go
-  until 56 are left, and any after 3,600 frames out of view. It was 192 and 128.
-  They are built again from the disk cache. Frames with a hole in the map, over
-  the whole tour: 29 to 40 with the new limits, all in the first three scenes,
-  not counted before the change.
+- **Phones keep less out of view.** Past 96 MB the tiles seen longest ago go
+  until 80 are left, and any after 3,600 frames out of view. It was 192 and 128.
+  They are built again from the disk cache.
+- **Panning away and back does not show it.** Over New York, tilted, out and
+  back after three seconds: no hole and no coarser tile on the way back, with
+  the old limits and with tighter ones. After six places in turn, twice, on the
+  way back: no hole, and one coarser tile for 5 frames of about 50 in one of two
+  runs or more, with the old limits too. With 80 and 56 MB one more tile was
+  coarser, so the limits are higher than that.
 - **A vertex of the flat map hands on 25 numbers, not 33.** Phone GPUs keep them
   for a whole pass. Kinds that never meet share a place. The estimate behind the
   limit of a pass follows: 116 bytes, not 148.
@@ -160,7 +164,8 @@ What a phone adds, judged from two runs on an Arm GPU with Vulkan:
   the vertices of its largest passes. That it keeps this at the most it ever
   needed is judged, no source was found.
 - The same tour reported 397 MB after the first scene, up to 632, and 551 at the
-  end. By the counts here 60 to 120 of that should go.
+  end. By the counts here 30 to 100 of that should go, and
+  what fewer numbers in a vertex save in the driver.
 
 ## Needs a device
 

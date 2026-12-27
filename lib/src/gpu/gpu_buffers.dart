@@ -112,7 +112,7 @@ class GpuHeap {
       !kIsWeb &&
           (defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS)
-      ? (most: 80 << 20, kept: 56 << 20, frames: 3600)
+      ? (most: 96 << 20, kept: 80 << 20, frames: 3600)
       : (most: 192 << 20, kept: 128 << 20, frames: null);
 
   /// Free room kept ahead of what uploads ask for.
