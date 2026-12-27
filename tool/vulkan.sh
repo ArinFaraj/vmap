@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Plays the crash hunt's app of tool/robust.sh on Vulkan, as Android phones
 # draw, with Vulkan's validation layers reading along. Fails on any error they
-# report that is not in tool/vulkan/known.tsv, on any error Flutter catches, and
-# when the app dies. flutter test --enable-impeller draws on Vulkan too, but
-# without the layers.
+# report that is not in tool/vulkan/known.tsv, on any error Flutter catches,
+# when the app dies, and when a thread waits for all the GPU is doing. flutter
+# test --enable-impeller draws on Vulkan too, but without the layers.
 #
 #     tool/vulkan.sh [kind ...]
 #
@@ -48,17 +48,18 @@ until curl -s -o /dev/null "http://127.0.0.1:$port/"; do sleep 0.2; done
 
 known=$(cut -f1 "$root/tool/vulkan/known.tsv" | grep -v '^#')
 try() {
-  local kind=$1 port=$2 behind=$3 log="$out/$1.log" status=0 faults new
+  local kind=$1 port=$2 behind=$3 log="$out/$1.log" status=0 faults new waits
   python3 "$root/tool/robust/fault_server.py" "$port" "$behind" \
     2>"$out/$kind.server.log" &
   faults=$!
   until curl -s -o /dev/null "http://127.0.0.1:$port/mode/well"; do sleep 0.2; done
   KIND=$kind SERVER="http://127.0.0.1:$port" ROUNDS="${ROUNDS:-2}" \
-    SYNC="${SYNC:-off}" SHOT="$out/$kind.ppm" LIMIT="${LIMIT:-600}" \
+    SYNC="${SYNC:-off}" LIMIT="${LIMIT:-600}" \
     "$out/host" "$root/bench/build/linux/x64/debug/bundle" 1080 2400 3 \
     >"$log" 2>&1 || status=$?
   kill $faults
   new=$(grep '^VULKAN ' "$log" | grep -vE -e "$known" || true)
+  waits=$(sed '/^done/,$d' "$log" | grep -c 'waits for the whole GPU' || true)
   if ! grep -q '^HOST .*validation on' "$log" || ! grep -q '(Vulkan)' "$log"; then
     echo "FAIL  $kind: did not draw on Vulkan with its layers on, see $log"
     return 1
@@ -70,6 +71,11 @@ try() {
   elif [ -n "$new" ]; then
     echo "FAIL  $kind: Vulkan's layers report, in full in $log"
     echo "$new"
+    return 1
+  fi
+  # Impeller does so to read a decoded image, for one: see imagePixels.
+  if [ "$waits" != 0 ]; then
+    echo "FAIL  $kind: waited $waits times for the whole GPU, see $log"
     return 1
   fi
   echo "ok    $kind"

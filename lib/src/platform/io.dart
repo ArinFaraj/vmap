@@ -421,8 +421,32 @@ void composedOf(
   List<(ui.Image, int, int)> parts,
 ) {}
 
-/// [image]'s premultiplied RGBA pixels.
-Future<ByteData?> imagePixels(ui.Image image) => image.toByteData();
+/// [image]'s premultiplied RGBA pixels, read from a copy the raster thread
+/// draws. To read a decoded image itself Impeller makes another renderer, and
+/// lets go of it by waiting for all the GPU is doing while other threads submit
+/// to it: a stall, and a call Vulkan does not allow.
+Future<ByteData?> imagePixels(ui.Image image) async {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawImage(
+    image,
+    ui.Offset.zero,
+    ui.Paint()
+      ..blendMode = ui.BlendMode.src
+      ..isAntiAlias = false,
+  );
+  final picture = recorder.endRecording();
+  final ui.Image copy;
+  try {
+    copy = await picture.toImage(image.width, image.height);
+  } finally {
+    picture.dispose();
+  }
+  try {
+    return await copy.toByteData();
+  } finally {
+    copy.dispose();
+  }
+}
 
 /// Null: only a browser has an image's pixels at hand.
 ByteData? imagePixelsNow(ui.Image image) => null;

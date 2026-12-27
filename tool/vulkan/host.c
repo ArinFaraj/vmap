@@ -6,6 +6,7 @@
 // SYNC=off leaves synchronization out, VALIDATION=off the layers. SHOT=file
 // writes the last frame there as a PPM. LIMIT is the most seconds to run.
 
+#define _GNU_SOURCE
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -133,11 +134,23 @@ static VKAPI_ATTR VkResult VKAPI_CALL WaitIdle(VkQueue q) {
   return result;
 }
 
+// Impeller calls it without the lock it submits under, so on any thread it can
+// meet a submit, which Vulkan does not allow, and it stalls whoever waits.
+static VKAPI_ATTR VkResult VKAPI_CALL DeviceIdle(VkDevice of) {
+  char name[32] = "";
+  pthread_getname_np(pthread_self(), name, sizeof name);
+  printf("HOST frame %lu: %s waits for the whole GPU\n", (unsigned long)frames,
+         name);
+  fflush(stdout);
+  return vkDeviceWaitIdle(of);
+}
+
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL DeviceProc(VkDevice of,
                                                           const char* name) {
   if (!strcmp(name, "vkQueueSubmit")) return (PFN_vkVoidFunction)Submit;
   if (!strcmp(name, "vkQueueWaitIdle")) return (PFN_vkVoidFunction)WaitIdle;
   if (!strcmp(name, "vkCreateImage")) return (PFN_vkVoidFunction)MakeImage;
+  if (!strcmp(name, "vkDeviceWaitIdle")) return (PFN_vkVoidFunction)DeviceIdle;
   return vkGetDeviceProcAddr(of, name);
 }
 
@@ -147,7 +160,7 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL InstanceProc(VkInstance of,
     return (PFN_vkVoidFunction)DeviceProc;
   }
   if (!strcmp(name, "vkQueueSubmit") || !strcmp(name, "vkQueueWaitIdle") ||
-      !strcmp(name, "vkCreateImage")) {
+      !strcmp(name, "vkCreateImage") || !strcmp(name, "vkDeviceWaitIdle")) {
     return DeviceProc(device, name);
   }
   return vkGetInstanceProcAddr(of, name);
