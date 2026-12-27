@@ -16,6 +16,7 @@ compiles the code on these pages and runs the programs.
 | move the map, limit it, follow something | [The camera](camera.md) |
 | show where the user is, a compass and a scale | [Location and controls](location.md) |
 | change colours, layers and the language of names | [Look and language](look.md) |
+| serve screen readers, the keyboard and languages written right to left | [For everyone](access.md) |
 | tilt the map, with buildings and mountains | [3D and terrain](terrain.md) |
 | draw 3D of your own among the buildings | [Your own 3D](own-3d.md) |
 | stand glTF models on the map | [vmap_scene](../../vmap_scene/README.md) |

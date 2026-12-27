@@ -8,7 +8,8 @@ uniform LookInfo {
   // Its colour, and a metre in the near light map's span.
   vec4 sun_color;
   // Light from the sky and off the ground; w how strong wall and ground
-  // occlusion are.
+  // occlusion are,
+  // and how much of the ground's shade still waits for buildings that rise.
   vec4 sky_color;
   vec4 bounce_color;
   // The haze: its colour and strength, then where it starts and is whole, in
