@@ -99,6 +99,14 @@ class GpuMap extends MapRenderer {
   @visibleForTesting
   set debugReuseFrames(bool reuse) => _frames.debugReuseFrames = reuse;
 
+  /// The most a pass should hand from vertices to pixels, in bytes.
+  @visibleForTesting
+  set debugPassBytes(int bytes) => _ready()!.device.passBytes = bytes;
+
+  /// How many images the last frame drew.
+  @visibleForTesting
+  int get images => _frames.shown.images;
+
   /// Has the GPU refuse the next [count] submits.
   @visibleForTesting
   set debugRefusals(int count) => _frames.debugRefusals = count;
@@ -123,7 +131,12 @@ class GpuMap extends MapRenderer {
   bool get drawsIn3d => true;
 
   @override
-  bool get fadesTiles => true;
+  bool get fadesTiles => _fades;
+
+  /// Whether tiles fade in, which draws the map twice: not where once is a
+  /// lot for the GPU, or it was too slow before. A fade that runs is left
+  /// to end.
+  bool _fades = true;
 
   /// What [_library] and all else held on the GPU were made in.
   late gpu.GpuContext _context;
@@ -515,6 +528,7 @@ class GpuMap extends MapRenderer {
     final fadesFrom = f.before;
     final layers = _frames.begin(
       mix: fadesFrom?.mix,
+      most: device.passBytes.toDouble(),
       passOn: (pass, {required before}) => before
           ? MapPass.before(
               device,
@@ -536,6 +550,9 @@ class GpuMap extends MapRenderer {
     final fog = terrain != null && globe == null
         ? null
         : GroundFog.of(sheet, context, view, devicePixelRatio);
+    // Fog is laid by the ground's depth, and MapLibre's air is mixed with all
+    // of the globe, so with them all is in one image.
+    layers.cuts = !kIsWeb && fog == null && (air == null || sheet.look != null);
     traced('vmap.gpu.draw', () {
       if (!raised) return _layOut(layers, f, heats, _Layout.flat, custom, fog);
       // The flat layers are in the drape; the ground and buildings stand
@@ -609,6 +626,9 @@ class GpuMap extends MapRenderer {
       ),
     );
     _drawnFrame = _frame;
+    if (fadesFrom == null && !kIsWeb) {
+      _fades = !_slow.found && layers.bytes <= device.passBytes;
+    }
     return lightWaits ||
         sprites.loading ||
         drape.sending ||
@@ -647,13 +667,19 @@ class GpuMap extends MapRenderer {
         ..each((into) => into.layFog(fog!));
     }
 
+    // What stands shares its depth, in one image.
+    void drawCustom(int at, FrameLayers layers) {
+      layers.cuts = false;
+      custom!.drawAt(at, layers);
+    }
+
     // Under the labels, over all else: before what goes over the labels.
     var topped = custom == null || !custom.holds(CustomDraws.top);
     void top() {
       if (topped) return;
       topped = true;
       splits?.drawn(sheet.labelsRun - 1);
-      custom!.drawAt(CustomDraws.top, layers);
+      drawCustom(CustomDraws.top, layers);
     }
 
     for (final (index, run) in sheet.runs.indexed) {
@@ -674,7 +700,7 @@ class GpuMap extends MapRenderer {
       }
       if (vector && (custom?.holds(run.first) ?? false)) {
         splits?.before(index, run);
-        custom!.drawAt(run.first, layers);
+        drawCustom(run.first, layers);
       }
       final heat = heats[run];
       if (vector && heat == null && sheet.layers[run.first] is HeatmapLayer) {
@@ -704,10 +730,13 @@ class GpuMap extends MapRenderer {
       if (building != null) {
         if (!layers.showsBuildings(building)) continue;
         final opacity = _opacityOf(building, context);
-        layers.within(
-          opacity,
-          (into) => into.drawBuildings(building, opacity: opacity),
-        );
+        layers
+          ..roomFor(building)
+          ..within(
+            opacity,
+            (into) => into.drawBuildings(building, opacity: opacity),
+          )
+          ..cuts = false;
       } else if (heat != null) {
         layers.heat(heat);
       } else if (layout != _Layout.standing &&
@@ -728,7 +757,7 @@ class GpuMap extends MapRenderer {
           if (!foggy && !holds) continue;
           layers.add(StyleRun.vector(run.source, from, at), null);
           if (foggy) layFog(index);
-          if (holds) custom!.drawAt(at, layers);
+          if (holds) drawCustom(at, layers);
           from = at;
         }
         layers.add(

@@ -50,6 +50,9 @@ class FrameShow {
     _frame = _KeptFrame(images, splits, view, text, copies: copies);
   }
 
+  /// How many images the frame has.
+  int get images => _frame?.images.length ?? 0;
+
   /// Forgets the frame, which the GPU refused, for the one before it.
   void undo() {
     _frame = _before;

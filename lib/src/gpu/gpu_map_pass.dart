@@ -103,6 +103,60 @@ class MapPass {
   /// The source whose tiles' numbers are in the stencil, or -1.
   int _marked = -1;
 
+  /// About what the vertices drawn so far hand on, in bytes.
+  double bytes = 0;
+
+  /// About what drawing layers [from] to [to] of [source] would add to
+  /// [bytes].
+  double bytesOf(int source, int from, int to) {
+    if (source < 0 || source >= _ideal.length) return 0;
+    var sum = 0.0;
+    for (final d in _ideal[source]) {
+      sum += tileBytes(_sheet, d, _styleZoom, from, to);
+    }
+    for (final d in _fallback[source]) {
+      sum += tileBytes(_sheet, d, _styleZoom, from, to);
+    }
+    return sum;
+  }
+
+  /// About what the vertices of layers [from] to [to] of [d] hand on.
+  static double tileBytes(
+    StyleSheet sheet,
+    TileDraw d,
+    double styleZoom,
+    int from,
+    int to,
+  ) {
+    final stream = switch (d.tile.rendererData) {
+      final TileGpu data when data.groundReady => data.stream,
+      _ => null,
+    };
+    if (stream == null) return 0;
+    final layerFirst = stream.layerFirst;
+    var indices = layerFirst[to] - layerFirst[from];
+    for (final layer in stream.heavyLayers) {
+      if (layer < from || layer >= to) continue;
+      if (sheet.layers[layer].showsAt(d.gate(styleZoom))) continue;
+      indices -= layerFirst[layer + 1] - layerFirst[layer];
+    }
+    return indices * stream.verticesPerIndex * GpuDevice.flatVertexBytes;
+  }
+
+  /// About what drawing [layer]'s buildings would add to [bytes].
+  double bytesOfBuildings(ExtrusionLayer layer) {
+    var vertices = 0;
+    for (final sources in [_ideal, _fallback, ?_far]) {
+      for (final d in sources.expand((tiles) => tiles)) {
+        if (!_stands(layer, d)) continue;
+        for (final e in d.tile.extrusions) {
+          if (e.bucket == layer.bucket) vertices += e.vertexCount;
+        }
+      }
+    }
+    return vertices * GpuDevice.buildingVertexBytes.toDouble();
+  }
+
   /// Draws add up, as a heatmap's density does.
   bool adding = false;
 
@@ -631,12 +685,12 @@ class MapPass {
       final end = stream.layerFirst[layer + 1];
       if (!_shows(d, layer)) {
         // A layer with so many edges costs more than the draw it splits.
-        _drawRange(d, data, stream, scale, done, stream.layerFirst[layer]);
+        _drawShown(d, data, stream, scale, done, stream.layerFirst[layer]);
         done = math.max(done, end);
         continue;
       }
       if (!_outlinesAsLines) continue;
-      _drawRange(d, data, stream, scale, done, end);
+      _drawShown(d, data, stream, scale, done, end);
       done = math.max(done, end);
       _bindSegment(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
       if (!_outlining) {
@@ -653,7 +707,7 @@ class MapPass {
         outlines[o + 3],
       );
     }
-    _drawRange(d, data, stream, scale, done, to);
+    _drawShown(d, data, stream, scale, done, to);
     if (_outlining) renderPass.setPrimitiveType(gpu.PrimitiveType.triangle);
   }
 
@@ -682,6 +736,28 @@ class MapPass {
     );
   }
 
+  /// Draws the indices [from] to [to] of [stream] but for those of large
+  /// layers that do not show at the frame's zoom.
+  void _drawShown(
+    TileDraw d,
+    TileGpu data,
+    GpuStream stream,
+    double scale,
+    int from,
+    int to,
+  ) {
+    var at = from;
+    for (final layer in stream.heavyLayers) {
+      final first = stream.layerFirst[layer],
+          end = stream.layerFirst[layer + 1];
+      if (first >= to) break;
+      if (end <= at || _shows(d, layer)) continue;
+      _drawRange(d, data, stream, scale, at, math.min(first, to));
+      at = end;
+    }
+    _drawRange(d, data, stream, scale, at, to);
+  }
+
   /// Draws the indices [from] to [to] of [stream], each segment's with its
   /// own slots.
   @apart
@@ -708,6 +784,7 @@ class MapPass {
       _bindSegment(d, data, s, scale);
       final index = segments[s + 3] + first - segments[s];
       _drawIndices(stream, data, data.indexOffset, index, count);
+      bytes += count * stream.verticesPerIndex * GpuDevice.flatVertexBytes;
     }
   }
 
@@ -1059,6 +1136,7 @@ class MapPass {
           );
         }
         b.draw(renderPass, data);
+        bytes += b.vertexCount * GpuDevice.buildingVertexBytes;
       }
     }
   }
