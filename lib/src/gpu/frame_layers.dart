@@ -209,9 +209,9 @@ class FrameLayers {
   }
 
   /// Ends the image where [layer]'s buildings would take it past [most].
-  void roomFor(ExtrusionLayer layer) {
+  void roomFor(ExtrusionLayer layer, double opacity) {
     if (!cuts || _pass.bytes + _queued == 0) return;
-    final more = _pass.bytesOfBuildings(layer);
+    final more = _pass.bytesOfBuildings(layer, opacity);
     if (_pass.bytes + _queued + more > most) split();
   }
 

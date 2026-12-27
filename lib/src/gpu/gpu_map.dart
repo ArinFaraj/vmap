@@ -731,7 +731,7 @@ class GpuMap extends MapRenderer {
         if (!layers.showsBuildings(building)) continue;
         final opacity = _opacityOf(building, context);
         layers
-          ..roomFor(building)
+          ..roomFor(building, opacity)
           ..within(
             opacity,
             (into) => into.drawBuildings(building, opacity: opacity),

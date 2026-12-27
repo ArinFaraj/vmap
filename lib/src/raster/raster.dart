@@ -52,7 +52,7 @@ class RasterTile {
   /// the first failure, twice as long after each one more, up to about five
   /// minutes.
   bool resting(int nowMs) =>
-      failedAtMs >= 0 && nowMs - failedAtMs < 5000 << math.min(failures - 1, 6);
+      failures > 0 && nowMs - failedAtMs < 5000 << math.min(failures - 1, 6);
 
   /// The server has no such tile, which a sparse source leaves out: the
   /// tile above it is drawn in its place.
@@ -679,6 +679,15 @@ abstract class TileDrawing<L extends TiledRasterLayer>
           final covered = tileStore?.cover.has(z, x % n, y) ?? false;
           if (covered && !failed) waiting++;
         }
+        if (drape && z > standsInFrom) {
+          final up = standsInFrom;
+          final over = heldTiles[tileKey(z - up, (x % n) >> up, y >> up)] ??=
+              RasterTile();
+          over.usedFrame = frameNumber;
+          if (over.image == null) {
+            loadTile(over, z - up, (x % n) >> up, y >> up);
+          }
+        }
         final stand = _standIn(z, x % n, y, ask: tile.missing || failed);
         if (keepsFiner && _finerUnder(z, x % n, y, _finerZooms)) {
           _patch(
@@ -899,6 +908,11 @@ abstract class TileDrawing<L extends TiledRasterLayer>
       }
     }
   }
+
+  /// How many zooms over a tile of raised ground on its way another is asked
+  /// for too, to stand in for it.
+  @protected
+  int get standsInFrom => 99;
 
   /// Whether ground whose own tile is on its way keeps the finer tiles
   /// there, rather than showing one above it, which may be far coarser.

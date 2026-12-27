@@ -4,6 +4,7 @@ import '../raster/shade_light.dart' show PieceShade;
 import '../style/expr.dart';
 import '../labels/sdf_text.dart';
 import '../style/sprites.dart';
+import '../style/look.dart';
 import '../style/style_model.dart';
 import '../terrain/terrain.dart';
 import '../tiles/extrusion.dart' show BuiltExtrusion;
@@ -83,6 +84,11 @@ class RenderFrame {
   /// Whether [layer]'s buildings stand at all in this frame.
   bool shows(ExtrusionLayer layer) =>
       layer.showsAt(styleZoom) && (standing > 0 || !looksAfter(layer));
+
+  /// How much the outlines of flat fills still show where multisampling
+  /// smooths them: they leave as a look's buildings come in over them.
+  double get outlines =>
+      sheet.look == null || view.globe != null ? 0 : 1 - MapLook.seen(standing);
 
   /// The tiles the frame's own fade in over, or null when none do.
   final TilesBefore? before;
