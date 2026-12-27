@@ -236,4 +236,38 @@ void main() {
       expect(_at(dark, 64, top + 2), _at(plain, 64, top + 2));
     });
   });
+
+  test(
+    'a layer with a blend mode mixes with all below it',
+    skip: gpuSkip,
+    () async {
+      Future<List<int>> mixed(String blend, [double opacity = 1]) async {
+        final picture = await _picture([
+          {
+            'type': 'fill',
+            'paint': {
+              'fill-color': 'rgb(204, 128, 51)',
+              'fill-antialias': false,
+            },
+          },
+          {
+            'type': 'fill',
+            'paint': {
+              'fill-color': 'rgb(128, 128, 255)',
+              'fill-antialias': false,
+              'fill-layer-blend': blend,
+              'fill-layer-opacity': opacity,
+            },
+          },
+        ]);
+        return _at(picture, 64, 64);
+      }
+
+      expect(await mixed('normal'), _near([128, 128, 255, 255]));
+      expect(await mixed('multiply'), _near([102, 64, 51, 255]));
+      expect(await mixed('multiply', 0.5), _near([153, 96, 51, 255]));
+      expect(await mixed('difference'), _near([76, 0, 204, 255]));
+      expect(await mixed('plus-lighter'), _near([255, 255, 255, 255]));
+    },
+  );
 }
