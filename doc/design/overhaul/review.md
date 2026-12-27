@@ -55,6 +55,9 @@ does not use of routes, controls and offline regions is left out of its code
 come with every map. The archive is 2 MB, and the package has no new
 dependency.
 
+Points 1 and 3 below are done since, and 2 is not worth it: see
+[lighter.md](lighter.md).
+
 ## Proposed, not done
 
 1. **Leave out of a web page the shader texts it cannot use.** The bundle holds
