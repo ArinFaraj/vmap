@@ -1159,10 +1159,11 @@ class VmapEngine extends ChangeNotifier {
       s.dispose();
     }
     _sources.clear();
-    _tileWorkers.close();
+    // Before the workers, one of which draws the glyphs.
     _labels
       ..clear()
       ..glyphs.disposePages();
+    _tileWorkers.close();
     _painter.dispose();
     _renderer?.dispose();
     _resources.dispose();
