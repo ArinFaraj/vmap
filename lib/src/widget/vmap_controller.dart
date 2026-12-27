@@ -699,6 +699,15 @@ extension VmapControllerHost on VmapController {
   set followers(int value) => _followers = value;
   void tick(Duration elapsed) => _tick(elapsed);
 
+  /// Zooms to the whole level [by] levels on, as the user's move.
+  void zoomLevels(int by) {
+    final to = destination ?? camera;
+    gestureTarget.ease(
+      MapGestureStep(zoomBy: to.zoom.roundToDouble() + by - camera.zoom),
+      const Duration(milliseconds: 300),
+    );
+  }
+
   /// What gestures on the map move.
   MapGestureTarget get gestureTarget => _GestureTarget(this);
 }

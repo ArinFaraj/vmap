@@ -258,11 +258,11 @@ class VmapPalette {
     rail: Color(0xFFB4B6BE),
     boundary: Color(0xFF959FB2),
     labelPrimary: Color(0xFF2E343E),
-    labelSecondary: Color(0xFF6A6F7A),
+    labelSecondary: Color(0xFF5E636E),
     labelRoad: Color(0xFF59606C),
-    labelWater: Color(0xFF0E6FB0),
+    labelWater: Color(0xFF0C68A6),
     halo: Color(0xFFFFFFFF),
-    labelMarker: Color(0xFF0073BF),
+    labelMarker: Color(0xFF006BB2),
   );
 
   static const dark = VmapPalette(
