@@ -50,7 +50,12 @@ small group. Alone and as a pair they pass [M].
 
 ## What it costs
 
-A style that uses none of this pays nothing in memory [M: FIXED].
+Paris, Erbil and the globe, whose styles use none of this in view, draw the same
+number of times and hold the same textures as before. The time to paint a moving
+frame changed by less than repeats of one build differ by, 10 percent [M].
+New York, tilted by 72 degrees under a style with a `sky`, takes one or two
+draws more for the fog and by the middle of the runs about 5 percent more time,
+which is within that spread too [M].
 The shaders a web page loads grew from 41 to 43 KB compressed, and those of
 other platforms by 3 to 4 percent [M].
 
@@ -61,3 +66,6 @@ other platforms by 3 to 4 percent [M].
 - Heatmaps that lie on the globe take 16 corners for each point, not 4 [R].
 
 Not seen on a real phone: the speed of blended layers and of the fog.
+In Chrome 13 scenes of `tool/browsers.sh` are right, and a style with fog, blend
+modes, rounded fills and a heatmap on the globe looks as it does in MapLibre GL
+JS beside it [M]. Firefox and Safari were not tried.
