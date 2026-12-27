@@ -159,8 +159,8 @@ class CityLight {
         _softPass(
             p,
             PassTarget(target(plain).texture).begin(commands),
-            target(_heights).texture,
-            target(_heights).texture,
+            device.sprites.blank,
+            device.sprites.blank,
           )
           ..bindUniform(p.softenInfo, host.emplace(_infoBytes))
           ..draw(3);
