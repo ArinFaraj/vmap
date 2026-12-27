@@ -8,9 +8,10 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 ## Status
 
 - **On pub.dev since 0.27.0.** It runs on Android phones on Vulkan and on
-  OpenGL ES, an iPhone, a Mac, and in Chrome, Safari and Firefox. Windows
-  and Linux are built by CI but not run yet. Where each platform stands,
-  with sources: [doc/platform-support.md](doc/platform-support.md).
+  OpenGL ES, an iPhone, a Mac, and in Chrome, Safari and Firefox. On Windows
+  and Linux CI draws a map in software; no real machine has run it yet. Where
+  each platform stands, with sources:
+  [doc/platform-support.md](doc/platform-support.md).
 - **Correctness.** The GPU renderer passes 1,439 of the 1,778 render
   tests of MapLibre GL JS 6.23.1 in scope (81% on Linux; 1,445 of all 1,873,
   including ones out of scope). Earlier versions of this page gave 92%,
@@ -48,9 +49,9 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 
 ## Still to decide
 
-- **Whether the canvas renderer goes entirely**, once we know whether
-  `flutter test` can run Flutter GPU and how Impeller's OpenGL ES backend
-  copes on old phones.
+- **Whether the canvas renderer goes entirely**, once we know how Impeller's
+  OpenGL ES backend copes on old phones. `flutter test` can run Flutter GPU,
+  with `--enable-impeller --enable-flutter-gpu`; without them the canvas draws.
 
 ## Next: steady on real devices
 
@@ -65,8 +66,6 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 - **Phone benchmark.** The tour on a phone with peak memory and the count of
   frames reused because the GPU fell behind (both already reported), and at
   120 Hz.
-- **`flutter test`.** Find out whether the tester can run Flutter GPU. If it
-  can, golden tests draw the real renderer; if not, the canvas stays for tests.
 - **The flutter_map adapter** published on pub.dev, after vmap.
 
 ## Then: your own 3D

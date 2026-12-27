@@ -223,6 +223,12 @@ class GlyphPages {
   /// Starts what draws glyphs before the first are asked for.
   void start() => _worker.start();
 
+  /// Shapes and draws text the fonts so far lack from [bytes] too.
+  void addFont(Uint8List bytes, String family) {
+    fonts.add(bytes, family);
+    _worker.addFont(bytes, family);
+  }
+
   /// Hands the rasterizer the glyphs of a style glyph range.
   void addPbf(int face, List<PbfGlyph> glyphs) => _worker.addPbf(face, glyphs);
 

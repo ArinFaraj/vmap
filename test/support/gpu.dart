@@ -8,6 +8,7 @@ import 'package:vmap/src/gpu/gpu_device.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
 import 'package:vmap/src/gpu/gpu_pipelines.dart';
 import 'package:vmap/src/gpu/gpu_shim/gpu.dart' as gpu;
+import 'package:vmap/src/gpu/shader_bundle.dart';
 import 'package:vmap/src/render/map_renderer.dart';
 import 'package:vmap/src/stats.dart';
 import 'package:vmap/src/style/expr.dart';
@@ -34,7 +35,7 @@ final Object gpuSkip = hasGpu
 /// The shaders vmap's build hook compiles, and a device that draws with
 /// them and counts its frames in [heap].
 Future<(gpu.ShaderLibrary, GpuDevice)> gpuDevice([GpuHeap? heap]) async {
-  const bundle = 'build/shaderbundles/vmap_gpu.shaderbundle';
+  final bundle = 'build/shaderbundles/$platformBundle';
   final library = await gpu.loadShaderLibraryAsync(bundle);
   if (library == null) throw StateError('no shader bundle at $bundle');
   return (

@@ -43,8 +43,9 @@ the first picture hardly moved. [M]
 4. **The sky and the air of the globe had a canvas of their own.** They are two
    shaders in the map's pass.
 5. **Files were asked for one after another.** A style's sprite picture and its
-   index load together, and `vmap_start.js` asks for sprites, shaders and fonts
-   before Flutter runs. With 40 ms an answer a flat Zurich shows after 1,140 ms
+   index load together, and `vmap_start.js` asks for sprites and shaders
+   before Flutter runs (and for the fonts when this was measured; see
+   [lighter.md](lighter.md)). With 40 ms an answer a flat Zurich shows after 1,140 ms
    instead of 1,253, and after about 1,095 with Flutter's own files named in the
    page's head, as the README shows; MapLibre takes 1,063. New York and Zermatt
    gain nothing: they wait for the processor. [M]
