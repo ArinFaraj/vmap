@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../apart.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 
 import '../style/expr.dart';
@@ -64,6 +65,7 @@ class LineRamps {
     return rows[math.min(at, rows.length - 1)];
   }
 
+  @apart
   void update(StyleSheet sheet, EvalContext context) {
     if (identical(sheet, _sheet)) return;
     _sheet = sheet;

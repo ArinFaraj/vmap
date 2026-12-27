@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 
+import '../apart.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 
 import '../style/expr.dart';
@@ -261,6 +262,7 @@ class GpuMap extends MapRenderer {
   /// Past three quarters of the heap's cap, lets the tiles drawn longest
   /// ago, and not lately, give their memory back; such a tile is fetched
   /// again if it shows again, a tile standing in meanwhile.
+  @apart
   void _trim() {
     if (_heap.used <= GpuHeap.capBytes * 3 ~/ 4) return;
     final idle = [
@@ -327,6 +329,7 @@ class GpuMap extends MapRenderer {
     onFailure?.call(error);
   }
 
+  @apart
   bool _paint(ui.Canvas canvas, RenderFrame f) {
     final RenderFrame(
       :view,
@@ -530,6 +533,7 @@ class GpuMap extends MapRenderer {
 
   /// Draws the style's runs into [layers] in order, as [layout] lays them,
   /// each heatmap run coloured from its density in [heats].
+  @apart
   void _layOut(
     FrameLayers layers,
     RenderFrame f,
@@ -626,6 +630,7 @@ class GpuMap extends MapRenderer {
   /// The points of each heatmap run that shows, added up in a texture of
   /// its own. They are drawn before the frame's own passes, which sample
   /// them.
+  @apart
   Map<StyleRun, Heat> _heats(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -655,6 +660,7 @@ class GpuMap extends MapRenderer {
   /// Makes every pipeline at once. On the web that only starts their
   /// shaders compiling, all in parallel, and the first bind of each takes
   /// its result, so the frames' schedule in [_paint] finds them made.
+  @apart
   void _startPipelines(GpuDevice device, SdfTextGpu sdf) {
     device.pipelines.makeAll();
     if (_in?.labelsVisible ?? false) sdf.start();
@@ -664,6 +670,7 @@ class GpuMap extends MapRenderer {
   /// pipeline variant the first time a state is drawn in, which stalls that
   /// frame for several milliseconds. Every slot a pipeline reads is bound,
   /// as Vulkan leaves a draw that reads an unbound one undefined.
+  @apart
   void _warmUp(GpuDevice device) {
     _warm = true;
     final GpuDevice(pipelines: p, :host, :blocks, :sprites, :paints) = device;

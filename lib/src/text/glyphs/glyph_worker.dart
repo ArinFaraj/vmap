@@ -23,11 +23,13 @@ typedef DrawnGlyphs = ({
 ///
 /// It starts with the first glyphs asked for, or with [start] before them: a
 /// style with glyphs of its own may never need it, and in a browser it holds
-/// a few megabytes and compiles its script.
+/// a few megabytes and compiles its script. There it runs in the worker
+/// [_beside] gives, one that builds tiles, when there is one.
 class GlyphRasterWorker {
-  GlyphRasterWorker(this._fonts);
+  GlyphRasterWorker(this._fonts, [this._beside]);
 
   final GlyphFonts _fonts;
+  final Worker? Function()? _beside;
   bool _started = false;
 
   void start() {
@@ -43,6 +45,8 @@ class GlyphRasterWorker {
       _reply,
       script: workerScript,
       debugName: 'vmap glyphs',
+      beside: _beside?.call(),
+      onDied: _startAgain,
     ).then((worker) {
       if (_disposed) return worker.close();
       _worker = worker;
@@ -53,6 +57,22 @@ class GlyphRasterWorker {
     }, onError: (Object _) => _fail());
   }
 
+  int _ends = 0;
+  static const _mostEnds = 3;
+
+  /// The worker ended with batches unanswered, which are asked for again
+  /// from another.
+  void _startAgain(Object _) {
+    if (_disposed || _worker == null) return;
+    _worker = null;
+    if (++_ends > _mostEnds) return _fail();
+    _started = false;
+    _queued
+      ..addAll(_given)
+      ..addAll([for (final (:request, answer: _) in _waiting.values) request]);
+    if (_waiting.isNotEmpty) start();
+  }
+
   /// What the first message to a worker that draws glyphs starts with.
   static const glyphWorkerTag = 'vmap glyphs';
 
@@ -60,8 +80,8 @@ class GlyphRasterWorker {
   /// fails, so no page waits forever.
   void _fail() {
     _dead = true;
-    for (final c in _waiting.values) {
-      c.completeError(StateError('vmap glyphs: the worker did not start'));
+    for (final (:answer, request: _) in _waiting.values) {
+      answer.completeError(StateError('vmap glyphs: the worker did not start'));
     }
     _waiting.clear();
   }
@@ -70,8 +90,12 @@ class GlyphRasterWorker {
   bool plain = plainRasters;
 
   bool _dead = false;
-  final Map<int, Completer<List<Object?>>> _waiting = {};
+  final Map<int, ({_Request request, Completer<List<Object?>> answer})>
+  _waiting = {};
   final List<_Request> _queued = [];
+
+  /// The style's glyphs handed over, for the next worker should one end.
+  final List<_AddPbf> _given = [];
   Worker? _worker;
   int _next = 0;
   bool _disposed = false;
@@ -83,10 +107,11 @@ class GlyphRasterWorker {
       return Future.error(StateError('vmap glyphs: the worker did not start'));
     }
     start();
-    final id = _next++;
-    final done = _waiting[id] = Completer<List<Object?>>();
-    _send(make(id));
-    return done.future;
+    final id = _next++, request = make(id);
+    final answer = Completer<List<Object?>>();
+    _waiting[id] = (request: request, answer: answer);
+    _send(request);
+    return answer.future;
   }
 
   Future<DrawnGlyphs> draw(PageKey key, List<int> ids) async => _Draw.answer(
@@ -125,7 +150,11 @@ class GlyphRasterWorker {
   void forget(PageKey key) => _send(_Forget(key));
 
   /// Hands the rasterizer the glyphs of a style glyph range for [face].
-  void addPbf(int face, List<PbfGlyph> glyphs) => _send(_AddPbf(face, glyphs));
+  void addPbf(int face, List<PbfGlyph> glyphs) {
+    final request = _AddPbf(face, glyphs);
+    _given.add(request);
+    _send(request);
+  }
 
   /// Hands the rasterizer a font [GlyphFonts.add] took after the first.
   void addFont(Uint8List bytes, String family) {
@@ -144,7 +173,7 @@ class GlyphRasterWorker {
 
   void _reply(Object? message) {
     final m = message! as List<Object?>;
-    _waiting.remove(m[0]! as int)?.complete(m);
+    _waiting.remove(m[0]! as int)?.answer.complete(m);
   }
 
   void dispose() {

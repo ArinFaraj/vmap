@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../apart.dart';
 import '../camera/globe.dart';
 import '../terrain/terrain.dart' show perMetreAt;
 import '../camera/view.dart';
@@ -121,6 +122,7 @@ class MapPass {
   /// The stencil number of stand-in [index] of [source]'s, after its ideal
   /// tiles' own; 0, where no ideal tile is, when there are too many tiles
   /// for the stand-ins to have numbers of their own.
+  @apart
   int _standInMark(int source, int index) {
     final ideal = _ideal[source].length;
     return ideal + _fallback[source].length < _drawnBit - 1
@@ -136,6 +138,7 @@ class MapPass {
   /// beside it, nor its buildings stand inside theirs. Tilted, a square is
   /// no rectangle on the screen, so scissors cannot do it. Sources tile the
   /// map apart, so the numbers are rewritten when the source changes.
+  @apart
   void _mark(int source) {
     if (source == _marked) return;
     renderPass
@@ -211,6 +214,7 @@ class MapPass {
 
   /// Leaves [mix] of what is drawn so far and adds the rest of [before],
   /// the same picture drawn from the tiles it fades from.
+  @apart
   void crossFade(gpu.Texture before, double mix) {
     _composite(before, 0, dimBlend, dim: mix);
     _composite(before, 1 - mix, addBlend);
@@ -221,6 +225,7 @@ class MapPass {
   void composite(gpu.Texture image, double opacity) =>
       _composite(image, opacity, overBlend);
 
+  @apart
   void _composite(
     gpu.Texture image,
     double opacity,
@@ -257,6 +262,7 @@ class MapPass {
 
   /// Colours a heatmap's [density] through row [row] of the ramps, as
   /// opaque as [opacity], over the whole screen.
+  @apart
   void colorHeat(gpu.Texture density, double row, double opacity) {
     final ramp = _device.ramps.texture;
     if (ramp == null) return;
@@ -298,6 +304,7 @@ class MapPass {
 
   /// Fills the screen by [pipeline] from its one block of uniforms, [values]
   /// in [slot].
+  @apart
   void fill(
     gpu.RenderPipeline pipeline,
     gpu.UniformSlot slot,
@@ -332,6 +339,7 @@ class MapPass {
     return _anyHas(_ideal[source], run) || _anyHas(_fallback[source], run);
   }
 
+  @apart
   bool _anyHas(List<TileDraw> tiles, StyleRun run) {
     for (final d in tiles) {
       final stream = _device.drawn(d)?.stream;
@@ -344,6 +352,7 @@ class MapPass {
   }
 
   /// Draws the paint layers of [runs] into this pass.
+  @apart
   void drawRuns(Iterable<StyleRun> runs) {
     _writeUniforms(runs);
     var bound = false;
@@ -429,6 +438,7 @@ class MapPass {
 
   /// Binds what every tile's flat layers read: the sprite sheet, the line
   /// ramps, and flat ground unless they are raised.
+  @apart
   void _bindShared() {
     final GpuDevice(:pipelines, :host) = _device;
     _device.sprites.bind(renderPass, pipelines, host);
@@ -443,6 +453,7 @@ class MapPass {
   final Map<TileDraw, gpu.BufferView> _tileFrames = Map.identity();
   final Map<TileDraw, gpu.BufferView> _outlineFrames = Map.identity();
 
+  @apart
   gpu.BufferView _tileFrame(TileDraw d, {bool outline = false}) {
     final kept = outline ? _outlineFrames : _tileFrames;
     if (kept[d] case final view?) return view;
@@ -474,6 +485,7 @@ class MapPass {
   }
 
   /// The slots of [data]'s segment [s], drawn [scale] pixels a tile unit.
+  @apart
   gpu.BufferView _slotsOf(TileDraw d, TileGpu data, int s, double scale) {
     final paints = _device.paints;
     final slots = paints.slotsOf(data, scale, d.gate(_styleZoom));
@@ -500,6 +512,7 @@ class MapPass {
   /// before the first of them is drawn. On the web a uniform write reaches
   /// the GPU at the next draw, so written as they are drawn each draw
   /// sends its own; written first, they go together.
+  @apart
   void _writeUniforms(Iterable<StyleRun> runs) {
     for (final run in runs) {
       final source = run.source;
@@ -513,6 +526,7 @@ class MapPass {
     }
   }
 
+  @apart
   void _writeTile(TileDraw d, StyleRun run) {
     final data = _device.drawn(d);
     final stream = data?.stream;
@@ -542,6 +556,7 @@ class MapPass {
   bool _wide = false;
 
   /// Draws [run]'s layers of tile [d].
+  @apart
   void _drawFlat(TileDraw d, StyleRun run) {
     final data = _device.drawn(d);
     final stream = data?.stream;
@@ -629,6 +644,7 @@ class MapPass {
   /// The segment of the tile being drawn whose slots are bound, or -1.
   int _boundSegment = -1;
 
+  @apart
   void _bindSegment(TileDraw d, TileGpu data, int s, double scale) {
     if (s == _boundSegment) return;
     _boundSegment = s;
@@ -640,6 +656,7 @@ class MapPass {
 
   /// Draws the indices [from] to [to] of [stream], each segment's with its
   /// own slots.
+  @apart
   void _drawRange(
     TileDraw d,
     TileGpu data,
@@ -667,6 +684,7 @@ class MapPass {
 
   /// Draws [count] of [geometry]'s indices from [first], which start at
   /// [offset] in [data]'s index buffer.
+  @apart
   void _drawIndices(
     GpuGeometry geometry,
     TileGpu data,
@@ -688,6 +706,7 @@ class MapPass {
   }
 
   /// Lays the buildings' light and shade on the ground.
+  @apart
   void layLight() {
     city?.layGround(_device, renderPass);
     _marked = -1;
@@ -737,6 +756,7 @@ class MapPass {
   }
 
   /// Whether a tile in view shows [layer]'s buildings.
+  @apart
   bool showsBuildings(ExtrusionLayer layer) {
     final far = _far;
     for (var source = 0; source < _ideal.length; source++) {
@@ -767,6 +787,7 @@ class MapPass {
   CityLight? _cityOf(ExtrusionLayer layer) =>
       _frame.looksAfter(layer) ? city : null;
 
+  @apart
   void _drawBuildings(ExtrusionLayer layer, _Walls walls, double opacity) {
     final city = _cityOf(layer);
     List<TileDraw> standing(List<TileDraw> tiles) => [
@@ -927,6 +948,7 @@ class MapPass {
     _marked = -1;
   }
 
+  @apart
   void _drawBuildingsOf(
     ExtrusionLayer layer,
     List<TileDraw> tiles,

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../apart.dart';
 import '../tiles/cluster.dart';
 import 'expr.dart';
 import '../net/net.dart';
@@ -105,6 +106,7 @@ class StyleCompiler {
     );
   }
 
+  @apart
   VectorLayerJson? _vector(LayerJson layer) {
     final source = _sourceOf(layer.raw['source']);
     if (source == null) return null;
@@ -170,6 +172,7 @@ class StyleCompiler {
     return _vectorSources.length - 1;
   });
 
+  @apart
   void _addBackground(LayerJson layer) {
     final paint = layer.paint;
     final picture = paint['background-pattern'];
@@ -196,6 +199,7 @@ class StyleCompiler {
     'raster-brightness-max',
   };
 
+  @apart
   void _addRaster(LayerJson layer) {
     final paint = layer.paint;
     final from = _sources[layer.raw['source']];
@@ -286,6 +290,7 @@ class StyleCompiler {
     _rasters.add(made);
   }
 
+  @apart
   ColorReliefLayer _colorRelief(
     LayerJson layer,
     Map<Object?, Object?> from, {

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../apart.dart';
 import 'collision_boxes.dart';
 import '../style/expr.dart';
 import 'label_style.dart';
@@ -79,6 +80,7 @@ class PointLabels {
   /// Places a point's text and icon, the text trying each side the layer
   /// allows, or stepping aside for a marker. False when neither fits.
   /// [context] is bound to the label's feature at the style zoom.
+  @apart
   bool place(
     LabelState st,
     SymbolLayer? symbol,
