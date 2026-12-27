@@ -22,8 +22,16 @@ class Standing {
 
   ByteData get bytes => ByteData.sublistView(_floats, 0, count * floats);
 
-  /// How far off each is, to put them in order.
-  final List<(double, int)> _order = [];
+  /// Those in view, in the order they are drawn: what puts them in it, where
+  /// they lay before, which of the places each is and its size in pixels.
+  final List<({double key, int slot, int place, double pixels})> order = [];
+
+  /// The numbers of the model drawn [at]: the sun and the way up as it sees
+  /// them.
+  (Vector3 sun, Vector3 up) skyOf(int at) => (
+    Vector3.array(_floats, at * floats + 16),
+    Vector3.array(_floats, at * floats + 19),
+  );
 
   static const _shadowPixels = 5.0, _leastPixels = 0.4;
 
@@ -37,14 +45,14 @@ class Standing {
     bool farFirst = false,
   }) {
     count = shaded = 0;
-    _order.clear();
+    order.clear();
     if (_floats.length < places.length * floats) {
       _floats = Float32List(places.length * floats * 5 ~/ 4);
     }
     final half = frame.size.height * frame.pixelRatio / 2;
     final sun = frame.sunDirection;
     final sunUp = Vector3.zero(), up = Vector3.zero();
-    for (final place in places) {
+    for (final (i, place) in places.indexed) {
       final clip = frame.matrixAt(place.place, height: place.height);
       if (clip == null) continue;
       final turn = turnOf(place);
@@ -66,8 +74,8 @@ class Standing {
         ..transposeMultiplied(sunUp)
         ..transposeMultiplied(up);
       final at = count * floats;
-      for (var i = 0; i < 16; i++) {
-        _floats[at + i] = m[i];
+      for (var k = 0; k < 16; k++) {
+        _floats[at + k] = m[k];
       }
       _put(at + 16, sunUp);
       _put(at + 19, up);
@@ -81,11 +89,13 @@ class Standing {
         ..[at + 29] = place.height / scale
         ..[at + 30] = shadowLift / scale
         ..[at + 31] = scale;
-      _order.add((
-        farFirst
+      order.add((
+        key: farFirst
             ? -(m[3] * middle.x + m[7] * middle.y + m[11] * middle.z + m[15])
             : -pixels,
-        count,
+        slot: count,
+        place: i,
+        pixels: pixels,
       ));
       if (pixels >= _shadowPixels) shaded++;
       count++;
@@ -98,12 +108,12 @@ class Standing {
   static const shadowLift = 0.05;
 
   void _sort() {
-    _order.sort((a, b) => a.$1.compareTo(b.$1));
+    order.sort((a, b) => a.key.compareTo(b.key));
     if (_sorted.length < _floats.length) {
       _sorted = Float32List(_floats.length);
     }
     for (var i = 0; i < count; i++) {
-      final from = _order[i].$2 * floats;
+      final from = order[i].slot * floats;
       _sorted.setRange(i * floats, (i + 1) * floats, _floats, from);
     }
     final spare = _floats;
