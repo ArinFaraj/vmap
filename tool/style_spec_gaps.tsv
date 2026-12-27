@@ -29,7 +29,6 @@ urls	missing	video sources
 fill-layer-blend	missing	blend modes
 line-layer-blend	missing	blend modes
 raster-layer-blend	missing	blend modes
-fill-rounded-corner-distance	missing	rounded corners on fills
 fill-extrusion-ambient-occlusion-ground-intensity	missing	darkening of the ground beside walls
 fill-extrusion-ambient-occlusion-ground-radius	missing	darkening of the ground beside walls
 fill-extrusion-roof-shape	missing	roofs other than flat, drawn by no MapLibre SDK yet

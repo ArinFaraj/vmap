@@ -52,8 +52,8 @@ class GeoJsonTiles {
   PointClusters? get clusters => _clusters;
 
   /// Kept around a tile so outlines do not end at its edge, in tile units:
-  /// with `wideRings` as much as for lines, as an outline drawn beside its
-  /// ring, or in dashes, shows where the ring was cut.
+  /// with `wideRings` as much as for lines, as rounded corners, and outlines
+  /// drawn beside their ring or in dashes, show where the ring was cut.
   final double _buffer;
 
   /// Kept around a tile for lines: the source's `buffer`, 128 pixels of a
@@ -449,8 +449,16 @@ class GeoJsonTiles {
             _ => (_hi - py) / (y - py),
           };
           out
-            ..add(px + (x - px) * t)
-            ..add(py + (y - py) * t);
+            ..add(switch (side) {
+              0 => _lo,
+              1 => _hi,
+              _ => px + (x - px) * t,
+            })
+            ..add(switch (side) {
+              2 => _lo,
+              3 => _hi,
+              _ => py + (y - py) * t,
+            });
         }
         if (cin) {
           out

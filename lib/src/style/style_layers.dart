@@ -638,6 +638,7 @@ class VectorLayers {
         : null;
     final keys = reads.toList()..sort();
     final sortKey = layer.layout['${layer.type}-sort-key'];
+    final rounded = layer.paint['fill-rounded-corner-distance'];
     final key = jsonText([
       sortKey,
       kind.index,
@@ -656,6 +657,7 @@ class VectorLayers {
       ?capBy,
       ?miter,
       ?round,
+      if (rounded != null) ['rounded', rounded],
     ]);
     return _shared(
       key,
@@ -680,6 +682,7 @@ class VectorLayers {
         roundLimit: round == null ? null : compileExpr(round),
         variantKeys: keys,
         sortKey: sortKey == null ? null : compileExpr(sortKey),
+        roundedCorners: rounded == null ? null : compileExpr(rounded),
       ),
     );
   }
