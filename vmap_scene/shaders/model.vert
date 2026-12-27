@@ -1,3 +1,7 @@
+#ifdef MOVING
+#include "pose.glsl"
+#endif
+
 in vec3 position;
 in vec3 normal;
 in vec2 uv;
@@ -24,12 +28,20 @@ out vec4 v_color;
 out float v_height;
 
 void main() {
-  gl_Position = clip_x * position.x + clip_y * position.y + clip_z * position.z + clip_w;
+#ifdef MOVING
+  vec4 x, y, z;
+  pose_of(x, y, z);
+  vec3 p = posed(position, x, y, z);
+  v_normal = turned(normal, x, y, z);
+#else
+  vec3 p = position;
   v_normal = normal;
-  v_view = eye - position;
+#endif
+  gl_Position = clip_x * p.x + clip_y * p.y + clip_z * p.z + clip_w;
+  v_view = eye - p;
   v_sun = sun;
   v_up = up;
   v_uv = uv;
   v_color = color * tint;
-  v_height = (dot(position, up) + lift.x) * lift.z;
+  v_height = (dot(p, up) + lift.x) * lift.z;
 }

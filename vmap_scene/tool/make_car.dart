@@ -3,12 +3,14 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-/// Writes the example's car, 4.4 metres long, facing +Z as glTF asks.
+/// Writes the example's car, 4.4 metres long, facing +Z as glTF asks. Its
+/// animation, Drive, is one turn of the wheels.
 ///
 ///     dart run tool/make_car.dart
 void main() {
-  final paint = Mesh(), glass = Mesh(), dark = Mesh(), rim = Mesh();
+  final paint = Mesh(), glass = Mesh(), dark = Mesh();
   final lamp = Mesh(), tail = Mesh();
+  final tyre = Mesh(), spoke = Mesh();
 
   // Along the body from tail to nose: z, half the width, the sill, the
   // shoulder and the deck over it.
@@ -84,18 +86,18 @@ void main() {
   );
 
   const around = 20;
-  for (final z in const [-1.36, 1.38]) {
+  for (final z in const [0.0, ...axles]) {
     for (final x in const [1.0, -1.0]) {
       P at(int i, double radius, double across) {
         final angle = i / around * 2 * math.pi;
         return (
           x * across,
-          0.33 + radius * math.sin(angle),
+          (z == 0 ? 0 : wheel) + radius * math.sin(angle),
           z + radius * math.cos(angle),
         );
       }
 
-      for (var i = 0; i < around; i++) {
+      for (var i = 0; z == 0 && i < around; i++) {
         void strip(Mesh to, double r0, double x0, double r1, double x1) => x < 0
             ? to.quad(
                 at(i, r0, x0),
@@ -109,25 +111,25 @@ void main() {
                 at(i + 1, r0, x0),
                 at(i, r0, x0),
               );
-        strip(dark, 0.33, 0.70, 0.33, 0.93);
-        strip(dark, 0.33, 0.93, 0.21, 0.94);
-        strip(rim, 0.21, 0.94, 0.05, 0.92);
-        strip(rim, 0.05, 0.92, 0, 0.92);
+        strip(tyre, wheel, 0.70, wheel, 0.93);
+        strip(tyre, wheel, 0.93, 0.21, 0.94);
+        strip(i % 4 == 0 ? tyre : spoke, 0.21, 0.94, 0.05, 0.92);
+        strip(i % 4 == 0 ? tyre : spoke, 0.05, 0.92, 0, 0.92);
       }
       // The arch the wheel turns in.
-      for (var i = 0; i < around ~/ 2; i++) {
+      for (var i = 0; z != 0 && i < around ~/ 2; i++) {
         x < 0
             ? dark.quad(
-                at(i, 0.33, 0.915),
+                at(i, wheel, 0.915),
                 at(i, 0.40, 0.915),
                 at(i + 1, 0.40, 0.915),
-                at(i + 1, 0.33, 0.915),
+                at(i + 1, wheel, 0.915),
               )
             : dark.quad(
-                at(i + 1, 0.33, 0.915),
+                at(i + 1, wheel, 0.915),
                 at(i + 1, 0.40, 0.915),
                 at(i, 0.40, 0.915),
-                at(i, 0.33, 0.915),
+                at(i, wheel, 0.915),
               );
       }
     }
@@ -141,18 +143,26 @@ void main() {
     ..box((0, 0.44, 2.17), (0.42, 0.06, 0.05))
     ..box((0, 0.42, -2.15), (0.60, 0.07, 0.05));
 
-  final file = write([
-    (paint, 'paint', [0.62, 0.035, 0.02], 0.15, 0.32, null),
-    (glass, 'glass', [0.012, 0.018, 0.024], 0.0, 0.08, null),
-    (dark, 'rubber', [0.012, 0.012, 0.013], 0.0, 0.85, null),
-    (rim, 'rim', [0.55, 0.56, 0.58], 0.9, 0.35, null),
-    (lamp, 'lamp', [0.8, 0.8, 0.8], 0.0, 0.2, [0.9, 0.86, 0.72]),
-    (tail, 'tail', [0.4, 0.01, 0.01], 0.0, 0.3, [0.55, 0.01, 0.01]),
-  ]);
+  const rubber = ('rubber', [0.012, 0.012, 0.013], 0.0, 0.85, null);
+  final file = write(
+    [
+      (paint, ('paint', [0.62, 0.035, 0.02], 0.15, 0.32, null)),
+      (glass, ('glass', [0.012, 0.018, 0.024], 0.0, 0.08, null)),
+      (dark, rubber),
+      (lamp, ('lamp', [0.8, 0.8, 0.8], 0.0, 0.2, [0.9, 0.86, 0.72])),
+      (tail, ('tail', [0.4, 0.01, 0.01], 0.0, 0.3, [0.55, 0.01, 0.01])),
+    ],
+    [
+      (tyre, rubber),
+      (spoke, ('rim', [0.55, 0.56, 0.58], 0.9, 0.35, null)),
+    ],
+  );
   File.fromUri(Platform.script.resolve('../example/assets/car.glb'))
     ..createSync(recursive: true)
     ..writeAsBytesSync(file);
 }
+
+const axles = [-1.36, 1.38], wheel = 0.33;
 
 typedef P = (double, double, double);
 
@@ -190,47 +200,81 @@ class Mesh {
   }
 }
 
-typedef Dressed = (Mesh, String, List<double>, double, double, List<double>?);
+typedef Dress = (String, List<double>, double, double, List<double>?);
 
-Uint8List write(List<Dressed> meshes) {
+Uint8List write(List<(Mesh, Dress)> body, List<(Mesh, Dress)> axle) {
   final numbers = <double>[];
-  final accessors = <Object>[], primitives = <Object>[], materials = <Object>[];
-  for (final (mesh, name, color, metal, rough, glow) in meshes) {
-    final p = mesh.corners;
-    accessors.add({
-      'bufferView': 0,
-      'byteOffset': numbers.length * 4,
-      'componentType': 5126,
-      'count': p.length,
-      'type': 'VEC3',
-      'min': [
-        p.map((c) => c.$1).reduce(math.min),
-        p.map((c) => c.$2).reduce(math.min),
-        p.map((c) => c.$3).reduce(math.min),
-      ],
-      'max': [
-        p.map((c) => c.$1).reduce(math.max),
-        p.map((c) => c.$2).reduce(math.max),
-        p.map((c) => c.$3).reduce(math.max),
-      ],
-    });
-    primitives.add({
-      'attributes': {'POSITION': accessors.length - 1},
-      'material': materials.length,
-    });
-    materials.add({
-      'name': name,
-      'pbrMetallicRoughness': {
-        'baseColorFactor': [...color, 1],
-        'metallicFactor': metal,
-        'roughnessFactor': rough,
-      },
-      'emissiveFactor': ?glow,
-    });
-    for (final (x, y, z) in p) {
-      numbers.addAll([x, y, z]);
+  final accessors = <Object>[], meshes = <Object>[], materials = <Object>[];
+  final known = <String, int>{};
+  void add(List<(Mesh, Dress)> parts) {
+    final primitives = <Object>[];
+    meshes.add({'primitives': primitives});
+    for (final (mesh, (name, color, metal, rough, glow)) in parts) {
+      final p = mesh.corners;
+      accessors.add({
+        'bufferView': 0,
+        'byteOffset': numbers.length * 4,
+        'componentType': 5126,
+        'count': p.length,
+        'type': 'VEC3',
+        'min': [
+          p.map((c) => c.$1).reduce(math.min),
+          p.map((c) => c.$2).reduce(math.min),
+          p.map((c) => c.$3).reduce(math.min),
+        ],
+        'max': [
+          p.map((c) => c.$1).reduce(math.max),
+          p.map((c) => c.$2).reduce(math.max),
+          p.map((c) => c.$3).reduce(math.max),
+        ],
+      });
+      primitives.add({
+        'attributes': {'POSITION': accessors.length - 1},
+        'material': known[name] ??= materials.length,
+      });
+      if (known[name] == materials.length) {
+        materials.add({
+          'name': name,
+          'pbrMetallicRoughness': {
+            'baseColorFactor': [...color, 1],
+            'metallicFactor': metal,
+            'roughnessFactor': rough,
+          },
+          'emissiveFactor': ?glow,
+        });
+      }
+      for (final (x, y, z) in p) {
+        numbers.addAll([x, y, z]);
+      }
     }
   }
+
+  add(body);
+  add(axle);
+  final times = numbers.length;
+  numbers.addAll(const [0, 0.25, 0.5, 0.75, 1]);
+  final turns = numbers.length;
+  for (var i = 0; i <= 4; i++) {
+    final half = i / 4 * math.pi;
+    numbers.addAll([math.sin(half), 0, 0, math.cos(half)]);
+  }
+  accessors
+    ..add({
+      'bufferView': 0,
+      'byteOffset': times * 4,
+      'componentType': 5126,
+      'count': 5,
+      'type': 'SCALAR',
+      'min': [0],
+      'max': [1],
+    })
+    ..add({
+      'bufferView': 0,
+      'byteOffset': turns * 4,
+      'componentType': 5126,
+      'count': 5,
+      'type': 'VEC4',
+    });
   final bytes = Uint8List.sublistView(Float32List.fromList(numbers));
   final json = utf8.encode(
     jsonEncode({
@@ -238,19 +282,38 @@ Uint8List write(List<Dressed> meshes) {
       'scene': 0,
       'scenes': [
         {
-          'nodes': [0],
+          'nodes': [0, 1, 2],
         },
       ],
       'nodes': [
         {'name': 'car', 'mesh': 0},
+        for (final z in axles)
+          {
+            'name': z < 0 ? 'rear axle' : 'front axle',
+            'mesh': 1,
+            'translation': [0, wheel, z],
+          },
       ],
-      'meshes': [
-        {'primitives': primitives},
+      'meshes': meshes,
+      'animations': [
+        {
+          'name': 'Drive',
+          'channels': [
+            for (final node in [1, 2])
+              {
+                'sampler': 0,
+                'target': {'node': node, 'path': 'rotation'},
+              },
+          ],
+          'samplers': [
+            {'input': accessors.length - 2, 'output': accessors.length - 1},
+          ],
+        },
       ],
       'materials': materials,
       'accessors': accessors,
       'bufferViews': [
-        {'buffer': 0, 'byteLength': bytes.length, 'target': 34962},
+        {'buffer': 0, 'byteLength': bytes.length},
       ],
       'buffers': [
         {'byteLength': bytes.length},

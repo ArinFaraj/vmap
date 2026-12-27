@@ -64,3 +64,60 @@ Map<String, Object?> meshFile({
   ],
   ...more,
 });
+
+/// Gives [json] an animation called [name] that moves [path] of [node], with
+/// numbers in a buffer of their own.
+Map<String, Object?> animate(
+  Map<String, Object?> json, {
+  required String name,
+  required List<double> times,
+  required List<double> values,
+  int node = 0,
+  String path = 'translation',
+  String? how,
+}) {
+  final buffers = [...json['buffers']! as List];
+  final views = [...json['bufferViews']! as List];
+  final accessors = [...json['accessors']! as List];
+  int add(List<double> numbers, String type, int width) {
+    final bytes = floats(numbers);
+    buffers.add({
+      'byteLength': bytes.length,
+      'uri': 'data:application/octet-stream;base64,${base64Encode(bytes)}',
+    });
+    views.add({'buffer': buffers.length - 1, 'byteLength': bytes.length});
+    accessors.add({
+      'bufferView': views.length - 1,
+      'componentType': 5126,
+      'count': numbers.length ~/ width,
+      'type': type,
+    });
+    return accessors.length - 1;
+  }
+
+  final input = add(times, 'SCALAR', 1);
+  final output = path == 'rotation'
+      ? add(values, 'VEC4', 4)
+      : add(values, 'VEC3', 3);
+  return {
+    ...json,
+    'buffers': buffers,
+    'bufferViews': views,
+    'accessors': accessors,
+    'animations': [
+      ...?json['animations'] as List?,
+      {
+        'name': name,
+        'channels': [
+          {
+            'sampler': 0,
+            'target': {'node': node, 'path': path},
+          },
+        ],
+        'samplers': [
+          {'input': input, 'output': output, 'interpolation': ?how},
+        ],
+      },
+    ],
+  };
+}

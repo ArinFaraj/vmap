@@ -8,6 +8,9 @@ import 'package:vmap_scene/vmap_scene.dart';
 /// the ones behind.
 void main() => runApp(const MaterialApp(home: CarsPage()));
 
+/// How far a car rolls in one turn of its wheels, in metres.
+const _turn = 2 * math.pi * 0.33;
+
 const _from = LatLng(48.863215, 2.333749), _to = LatLng(48.861985, 2.337851);
 
 class CarsPage extends StatefulWidget {
@@ -37,14 +40,20 @@ class _CarsPageState extends State<CarsPage>
   ];
 
   VmapModelPlace _car(double t, int i) {
+    const degree = 111320;
+    final north = (_to.latitude - _from.latitude) * degree;
     final east =
-        (_to.longitude - _from.longitude) * math.cos(48.86 * math.pi / 180);
+        (_to.longitude - _from.longitude) *
+        degree *
+        math.cos(48.86 * math.pi / 180);
+    final metres = math.sqrt(north * north + east * east) * t;
     return VmapModelPlace(
       LatLng(
         _from.latitude + (_to.latitude - _from.latitude) * t,
         _from.longitude + (_to.longitude - _from.longitude) * t,
       ),
-      heading: math.atan2(east, _to.latitude - _from.latitude) * 180 / math.pi,
+      heading: math.atan2(east, north) * 180 / math.pi,
+      animation: VmapModelAnimation.at(metres / _turn),
     );
   }
 

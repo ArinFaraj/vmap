@@ -96,6 +96,28 @@ void main() {
     expect(size(), lessThanOrEqualTo(15000));
   });
 
+  test('files written while the cache is trimmed are trimmed too', () async {
+    final tiles = Directory('${folder.path}/tiles-a')..createSync();
+    final cache = DiskCache.of(config(5000))!;
+    var written = 0;
+    void write() {
+      File('${tiles.path}/${written++}').writeAsBytesSync(Uint8List(1000));
+      cache.grew(1000);
+    }
+
+    for (var i = 0; i < 300; i++) {
+      write();
+    }
+    var settled = false;
+    final done = cache.settled.then((_) => settled = true);
+    while (!settled && written < 600) {
+      write();
+      await Future<void>.delayed(Duration.zero);
+    }
+    await done;
+    expect(size(), lessThanOrEqualTo(5000));
+  });
+
   test('a cache without a limit is not looked through', () {
     expect(DiskCache.of(config(null)), isNull);
   });
