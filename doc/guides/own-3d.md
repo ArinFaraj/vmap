@@ -204,4 +204,6 @@ class TowerLayer extends gpu.VmapCustomLayer {
 - `frame.sunLight`, `skyLight` and `groundLight` are the light the map's buildings
   stand in, linear: a layer lit by them is as dark as they are at night.
 - What `load` made is let go of in `unload`, where there is something to
-  dispose of. In a browser `load` can be called again after it.
+  dispose of. `load` can be called again after it: in a browser that took its
+  context back, and a few times when the layer threw, as a GPU short of memory
+  refuses it what it asks for.
