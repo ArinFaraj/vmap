@@ -640,6 +640,16 @@ class GpuMap extends MapRenderer {
         );
       } else if (heat != null) {
         layers.heat(heat);
+      } else if (layout != _Layout.standing &&
+          sheet.layerBlend.containsKey(run.first)) {
+        if (layers.holds(run)) {
+          layers.blended(
+            sheet.layerBlend[run.first]!,
+            sheet.runOpacity(run, context) ?? 1,
+            (into) => into.drawRuns([run]),
+          );
+        }
+        if (index == fogRun) layFog(index);
       } else {
         var from = run.first;
         for (var at = from + 1; at < run.end; at++) {

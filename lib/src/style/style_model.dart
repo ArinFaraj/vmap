@@ -97,6 +97,39 @@ class Bucket {
   bool get isLine => kind == BucketKind.line;
 }
 
+/// How a layer's colours are mixed with those under it, as the values of
+/// `fill-layer-blend` other than normal.
+enum LayerBlend {
+  multiply('multiply'),
+  color('color'),
+  luminosity('luminosity'),
+  plusLighter('plus-lighter'),
+  screen('screen'),
+  overlay('overlay'),
+  difference('difference'),
+  exclusion('exclusion'),
+  softLight('soft-light'),
+  hardLight('hard-light'),
+  darken('darken'),
+  lighten('lighten'),
+  colorDodge('color-dodge'),
+  colorBurn('color-burn'),
+  hue('hue'),
+  saturation('saturation');
+
+  const LayerBlend(this.word);
+
+  /// The style spec's word for it.
+  final String word;
+
+  static LayerBlend? of(Object? word) {
+    for (final blend in values) {
+      if (blend.word == word) return blend;
+    }
+    return null;
+  }
+}
+
 /// How the ends of a dash are drawn.
 enum DashCap { butt, round, square }
 
@@ -652,6 +685,8 @@ class StyleSheet {
     List<(String, String)>? spriteSheets,
     this.glyphs,
     this.layerOpacity = const {},
+    this.layerBlend = const {},
+    this.rasterBlend = const {},
     this.aboveLabels = -1,
     int? labelsRun,
     this.terrain,
@@ -701,6 +736,15 @@ class StyleSheet {
   /// and the like, by index: each is a run of its own, drawn apart and
   /// laid over what is under it, so its own overlaps do not darken.
   final Map<int, Expr> layerOpacity;
+
+  /// How the paint layers with a `fill-layer-blend` or `line-layer-blend`
+  /// other than normal mix with what is under them, by index: each is a run
+  /// of its own. [rasterBlend] has those of [rasters].
+  final Map<int, LayerBlend> layerBlend, rasterBlend;
+
+  /// Whether any layer mixes with what is under it other than by lying over
+  /// it.
+  bool get blends => layerBlend.isNotEmpty || rasterBlend.isNotEmpty;
 
   /// The building layer [run] stands for: a run of its own at the place of
   /// the building layer's fill in the style, so buildings are drawn in the

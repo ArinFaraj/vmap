@@ -10,6 +10,7 @@ import 'style/expr.dart';
 import 'tiles/feature_states.dart';
 import 'render/custom_layer.dart';
 import 'render/frame_planes.dart';
+import 'render/layer_blend.dart';
 import 'render/globe_air.dart';
 import 'render/map_renderer.dart';
 import 'render/noting_canvas.dart';
@@ -197,10 +198,14 @@ class FramePainter {
     final f = _startFrame(canvas, camera, sheet, now, dt, planes)
       ..labelsVisible = labelsVisible;
     _coverTiles(f);
+    // A layer mixes with the map alone, not with what the app has under it.
+    final apart = sheet.blends;
+    if (apart) canvas.saveLayer(null, ui.Paint());
     _drawSky(f);
     _drawBelowLabels(f);
     _drawLabels(f);
     _drawAboveLabels(f);
+    if (apart) canvas.restore();
     _layersOnCanvas = _putsLayersOnCanvas(f);
     _finishFrame(f);
   }
@@ -303,7 +308,8 @@ class FramePainter {
     final variableZoom = terrain != null;
     return _Frame(
       canvas: canvas,
-      planes: planes,
+      // Page elements only lie over each other.
+      planes: sheet.blends ? null : planes,
       camera: camera,
       view: view,
       sheet: sheet,
@@ -550,6 +556,8 @@ class FramePainter {
             ),
           );
         case _CanvasRun.raster:
+          final blend = sheet.rasterBlend[run.raster];
+          if (blend != null) canvas.saveLayer(null, blendPaint(blend));
           _rasters[run.raster].paint(
             canvas,
             _context,
@@ -560,6 +568,7 @@ class FramePainter {
             soon: f.camera.soon,
             drape: f.drape,
           );
+          if (blend != null) canvas.restore();
       }
       canvas.restore();
     }
@@ -633,6 +642,7 @@ class FramePainter {
         (f.horizon > 0 || (f.renderer.sdfText?.apart ?? false))) {
       return false;
     }
+    if (f.sheet.layerBlend.isNotEmpty) return false;
     if (f.drape) return true;
     var begun = false;
     for (final (index, run) in f.sheet.runs.indexed) {
