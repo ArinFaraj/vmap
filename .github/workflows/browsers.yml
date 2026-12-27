@@ -1,27 +1,32 @@
 name: Browsers
 
+# Opens the map in Chrome and Firefox on a Mac, and in Safari for its errors
+# and gestures. The hosted Macs' Safari shows no canvas at all, not even a
+# plain one, and loses pictures made in workers, so its pictures and some of
+# its scenes fail there whatever the map does.
+
 on:
-  push:
-    branches: [overhaul/5-browsers]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        on: [macos-latest, macos-15, macos-15-intel]
-    runs-on: ${{ matrix.on }}
-    timeout-minutes: 10
+  browsers:
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
       - run: sudo safaridriver --enable
+      - run: flutter pub get
       - run: |
-          (cd tool/probe && python3 -m http.server 2999 >/dev/null 2>&1 &)
-          sleep 1
-          node tool/probe/probe.mjs http://127.0.0.1:2999/bare.html bare 8000
-          mkdir small
-          sips -s format jpeg -s formatOptions 40 --resampleWidth 420 ./*.png --out small >/dev/null
-          tar czf - small | base64 -b 200 | sed 's/^/PIC /'
+          export GECKODRIVER="${GECKOWEBDRIVER:+$GECKOWEBDRIVER/geckodriver}"
+          tool/browsers.sh "$RUNNER_TEMP/out" chrome,firefox,safari
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browsers
+          path: ${{ runner.temp }}/out

@@ -65,7 +65,7 @@ class GlyphRasterWorker {
   }
 
   /// Whether pictures come as pixels, which no browser loses on the way.
-  bool plain = false;
+  bool plain = plainRasters;
 
   bool _dead = false;
   final Map<int, Completer<List<Object?>>> _waiting = {};
