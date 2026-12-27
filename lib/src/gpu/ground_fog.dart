@@ -8,7 +8,7 @@ import '../style/style_model.dart';
 
 /// The fog of a style's `sky` over flat ground or the globe, as MapLibre's
 /// `drawFog` lays it: once, over the last layer that lies on the ground.
-/// Raised ground has its own, in terrain.vert.
+/// Raised ground has its own, in terrain.vert and globe_ground.frag.
 class GroundFog {
   GroundFog._(this.place, this.info);
 
@@ -80,9 +80,7 @@ class GroundFog {
 
     final rays = globe?.viewRays ?? List.filled(9, 0.0);
     final (cx, cy, cz) = globe?.viewCentre ?? (0.0, 0.0, 0.0);
-    final (starts, ends) = globe == null
-        ? (1.0, 2.0)
-        : _range(d / globe.radius, p);
+    final (starts, ends) = globe == null ? (1.0, 2.0) : range(view);
     return GroundFog._(
       Float32List.fromList([
         x0, y0, z0, 0, //
@@ -106,9 +104,40 @@ class GroundFog {
     );
   }
 
+  /// The fog of [sheet]'s sky for the globe's own mesh where hills raise it.
+  /// A style with a look of its own has the haze its flat map's hills have,
+  /// as far as the globe has turned into that map. With no fog, as strong as
+  /// nothing.
+  static Float32List onGlobe(
+    StyleSheet sheet,
+    EvalContext context,
+    MapView view,
+    double devicePixelRatio,
+    Float32List frame,
+  ) {
+    if (sheet.look == null) {
+      return of(sheet, context, view, devicePixelRatio)?.info ??
+          Float32List(36);
+    }
+    final share = view.globe!.transition;
+    return Float32List(36)
+      ..setRange(0, 3, frame, 20)
+      ..[3] = 1
+      ..setRange(4, 7, frame, 28)
+      ..[7] = 1
+      ..[12] = frame[24]
+      ..[13] = frame[25]
+      ..[14] = frame[31] * (1 - share)
+      ..[23] = 1
+      ..[28] = 1
+      ..[29] = 2;
+  }
+
   /// MapLibre's `getGlobeFogRange`, from the map's middle to the horizon, for
   /// a camera [middle] of the globe's radii from the first.
-  static (double, double) _range(double middle, double pitch) {
+  static (double, double) range(MapView view) {
+    final middle = view.cameraToCenterDistance / view.globe!.radius;
+    final pitch = view.pitch * math.pi / 180;
     final horizon = math.sqrt(middle * (middle + 2 * math.cos(pitch)));
     return middle < horizon ? (middle, horizon) : (horizon, 2 * horizon);
   }

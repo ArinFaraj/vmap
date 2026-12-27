@@ -290,7 +290,8 @@ class FrameBlocks {
   /// translate [shiftX], [shiftY]. On the flat map it holds the camera at
   /// [eyeX], [eyeY], [eyeHeight] above the ground, and how far from it
   /// buildings stand, [reach]; a [reach] of zero lets every building
-  /// stand. All in tile units.
+  /// stand. All in tile units. With [deep] the globe's own depth hides what
+  /// is behind it.
   void buildingTile(
     Globe? globe,
     TileId id, {
@@ -302,6 +303,7 @@ class FrameBlocks {
     required double reach,
     required double sunk,
     double wallShadeReach = 0,
+    bool deep = false,
   }) {
     building
       ..setAll(0, frame)
@@ -333,6 +335,7 @@ class FrameBlocks {
       ..[20] = globe.camera[0]
       ..[21] = globe.camera[1]
       ..[22] = globe.camera[2]
+      ..[23] = deep ? 0 : 1
       ..[24] = shiftX
       ..[25] = shiftY
       ..[26] = sunk;
@@ -361,7 +364,8 @@ class FrameBlocks {
   /// The frame info block map.vert reads for a tile [id]: [frame]'s first
   /// 28 floats, then where it lays the tile on [globe], zero on the flat
   /// map, and the frame's dash cross-fade [dashMix] and ramp rows. With
-  /// [edges] is how the block has the outlines of the tile's fills drawn.
+  /// [edges] is how the block has the outlines of the tile's fills drawn, and
+  /// with [deep] hills are in the depth buffer.
   ByteData mapFor(
     Globe? globe,
     TileId id,
@@ -369,6 +373,7 @@ class FrameBlocks {
     required double dashMix,
     required int rampRows,
     FillEdges edges = FillEdges.quads,
+    bool deep = false,
   }) {
     final out = map;
     for (var i = 0; i < 28; i++) {
@@ -391,7 +396,9 @@ class FrameBlocks {
       ..[61] = dashMix
       ..[62] = rampRows.toDouble();
     if (globe == null) {
-      out.fillRange(28, 56, 0);
+      out
+        ..fillRange(28, 56, 0)
+        ..[53] = deep ? 1 : 0;
       return mapBytes;
     }
     final n = 1 << id.z;
@@ -400,7 +407,8 @@ class FrameBlocks {
       ..[29] = id.y / n
       ..[30] = 1 / n
       ..[31] = globe.transition
-      ..[52] = math.cos(latitudeAt(globe.view.centerY) * math.pi / 180);
+      ..[52] = math.cos(latitudeAt(globe.view.centerY) * math.pi / 180)
+      ..[53] = deep ? 1 : 0;
     for (var i = 0; i < 4; i++) {
       out[32 + i] = globe.plane[i];
     }

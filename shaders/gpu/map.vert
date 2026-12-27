@@ -6,7 +6,8 @@ uniform FrameInfo {
   // On the globe, which a tile width in globe_tile.z marks: the tile's
   // corner and width as fractions of the mercator world and how far from
   // the flat map to the globe; MapLibre's clipping plane; the matrix from
-  // the unit sphere to clip space; and the cosine of the centre's latitude.
+  // the unit sphere to clip space; and the cosine of the centre's latitude,
+  // with y 1 where hills are in the depth buffer.
   vec4 globe_tile;
   vec4 globe_plane;
   mat4 globe_mvp;
@@ -120,6 +121,10 @@ vec4 project_to(vec2 p, vec3 s) {
   if (frame_info.globe_tile.z <= 0.0) {
     return flat_pos;
   }
+  if (frame_info.globe_centre.y > 0.5) {
+    vec4 raised = frame_info.globe_mvp * vec4(s * (1.0 + lift / 6371008.8), 1.0);
+    return frame_info.globe_tile.w < 0.999 ? mix(flat_pos, raised, frame_info.globe_tile.w) : raised;
+  }
   vec4 globe = frame_info.globe_mvp * vec4(s * (1.0 + lift / 6371008.8), 1.0);
   globe.z = (1.0 - (dot(s, frame_info.globe_plane.xyz) + frame_info.globe_plane.w)) * globe.w;
   float amount = frame_info.globe_tile.w;
@@ -153,6 +158,31 @@ vec4 project_pole(vec2 p) {
 // Every call is written out in full in each of the bundle's texts.
 vec4 project(vec2 p) {
   return project_to(p, frame_info.globe_tile.z > 0.0 ? to_sphere(p) : vec3(0.0));
+}
+
+// The depth of a circle about p, landing at c, over hills in the depth
+// buffer: that of the ground's nearest point under it, so the ground it
+// covers does not cut it, as MapLibre's circles are hidden whole by what
+// hides their middle. radius is in tile units on the ground, or in pixels at
+// the view's middle on the screen.
+float depth_over(vec2 p, vec4 c, float radius, bool on_screen, bool fixed_size) {
+  const float STEP = 64.0;
+  vec4 east = (project(p + vec2(STEP, 0.0)) - c) / STEP;
+  vec4 south = (project(p + vec2(0.0, STEP)) - c) / STEP;
+  float z = c.z / c.w;
+  if (!on_screen) {
+    vec2 by = radius * vec2(length(vec2(east.z, south.z)), length(vec2(east.w, south.w)));
+    by *= min(1.0, 0.9 * c.w / max(by.y, 1e-9));
+    return min(z, (c.z - by.x) / (c.w - by.y));
+  }
+  vec2 ndc = c.xy / c.w;
+  vec2 e = (east.xy - ndc * east.w) / frame_info.fade.zw;
+  vec2 s = (south.xy - ndc * south.w) / frame_info.fade.zw;
+  float ez = east.z - z * east.w;
+  float sz = south.z - z * south.w;
+  float area = max(abs(e.x * s.y - e.y * s.x), 1e-12);
+  float slope = length(vec2(ez * s.y - sz * e.y, e.x * sz - s.x * ez)) / area;
+  return z - slope * radius / (fixed_size ? 1.0 : c.w);
 }
 
 // Where a place in clip space lands, in device pixels.
@@ -436,5 +466,16 @@ void main() {
   if (on_screen) {
     vec2 off = corner * (p.x + p.y) * frame_info.fade.y * frame_info.fade.zw;
     gl_Position.xy += off * (fixed_size ? gl_Position.w : 1.0);
+  }
+  if (circle && frame_info.globe_centre.y > 0.5) {
+    vec4 middle = project(centre);
+    float reach_by = (p.x + p.y) * (on_screen ? frame_info.fade.y : grow * (fixed_size ? middle.w : 1.0));
+    float z = max(depth_over(centre, middle, reach_by, on_screen, fixed_size) - 1e-5, 0.0);
+    gl_Position.z = z * gl_Position.w;
+    vec4 cut = frame_info.globe_plane;
+    if (middle.w <= 0.0 || (globe && frame_info.globe_tile.w > 0.999
+        && dot(to_sphere(centre) * (1.0 + lift / 6371008.8), cut.xyz) + cut.w < 0.0)) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    }
   }
 }

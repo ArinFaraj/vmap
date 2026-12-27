@@ -386,6 +386,7 @@ class GpuMap extends MapRenderer {
         sheet.sky != null &&
         sheet.projection.globeAt(0) > 0) {
       p.makeAir();
+      if (sheet.terrain != null) p.makeGlobeGround();
     }
     if (_frame >= 3 && f.labelsVisible) sdf.build();
     final again = _frames.showAgain(view, _frame, planes: f.planes != null);
@@ -472,9 +473,18 @@ class GpuMap extends MapRenderer {
     gpu.BufferView? uniforms(Float32List? values) =>
         values == null ? null : host.emplace(ByteData.sublistView(values));
     final sky = uniforms(f.air?.sky), air = uniforms(f.air?.air);
-    final fog = terrain != null && globe == null
+    final fog = terrain != null
         ? null
         : GroundFog.of(sheet, context, view, devicePixelRatio);
+    final fogOnHills = terrain == null || globe == null
+        ? null
+        : GroundFog.onGlobe(
+            sheet,
+            context,
+            view,
+            devicePixelRatio,
+            blocks.frame,
+          );
     traced('vmap.gpu.draw', () {
       if (!raised) return _layOut(layers, f, heats, _Layout.flat, custom, fog);
       // The flat layers are in the drape; the ground and buildings stand
@@ -484,7 +494,7 @@ class GpuMap extends MapRenderer {
       layers.each((into) {
         final pass = into.renderPass;
         if (sky != null) into.fill(p.globeSky, p.globeSkyInfo, sky);
-        if (globe != null) {
+        if (globe != null && terrain == null) {
           drape.drawGlobe(pass, globe, view, origin, clip);
         } else {
           drape.drawGround(
@@ -494,6 +504,7 @@ class GpuMap extends MapRenderer {
             origin,
             clip,
             toned: sheet.look != null,
+            fog: fogOnHills,
           );
         }
       });
@@ -512,7 +523,7 @@ class GpuMap extends MapRenderer {
         layers.setUpPasses(
           (pass) => pass
             ..city = lit ? city : null
-            ..raise = true
+            ..raise = terrain != null
             ..standing = true
             ..globe = globe,
         );

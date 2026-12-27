@@ -497,6 +497,7 @@ class MapPass {
             : standing == false
             ? FillEdges.quadsInPart
             : FillEdges.quads,
+        deep: raise && !adding,
       ),
     );
   }
@@ -1008,6 +1009,7 @@ class MapPass {
           eyeY: (eye.y - origin.dy - d.top - my) / unit,
           eyeHeight: eye.height / unit,
           reach: reach == null ? 0 : reach.distance / unit,
+          deep: terrain != null,
           sunk: 1 - (1 - d.sunk) * standing,
           wallShadeReach: shaded,
         );

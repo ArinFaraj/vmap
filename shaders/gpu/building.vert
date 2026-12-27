@@ -15,7 +15,8 @@ uniform FrameInfo {
   // On the globe, which a tile width in tile.z marks: the tile's corner and
   // width as fractions of the mercator world and in tile.w how far from the
   // flat map to the globe; globe_mvp the matrix from the unit sphere to clip
-  // space; camera.xyz the camera on the unit sphere's scale; shift.xy the
+  // space; camera.xyz the camera on the unit sphere's scale and camera.w 1
+  // where the sphere is not in the depth buffer; shift.xy the
   // layer's translate in tile units; globe_light.xyz the light turned to the
   // map's middle on the sphere, MapLibre's u_lightpos_globe.
   //
@@ -69,7 +70,8 @@ in float more;
 out vec4 v_color;
 out vec2 v_uv;
 out vec4 v_rect;
-// On the globe, the vertex on the unit sphere's scale and, in w, 1.
+// On the globe, the vertex on the unit sphere's scale and, in w, 1 where the
+// fragment shader hides what is behind it.
 out vec4 v_sphere;
 out vec3 v_camera;
 // The colour with the ambient light left out, and how far up the darkened
@@ -218,7 +220,7 @@ void main() {
     // MapLibre's projectTileFor3D: raised from the sphere by the height
     // over the earth's radius.
     vec3 raised = s * (1.0 + h / 6371008.8);
-    v_sphere = vec4(raised, 1.0);
+    v_sphere = vec4(raised, frame_info.camera.w);
     vec4 globe = frame_info.globe_mvp * vec4(raised, 1.0);
     float amount = frame_info.tile.w;
     gl_Position = amount >= 0.999 ? globe : mix(flat_pos, globe, amount);

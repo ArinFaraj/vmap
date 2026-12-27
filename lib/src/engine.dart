@@ -15,6 +15,7 @@ import 'render/page_frames.dart';
 import 'gpu/gpu_map.dart';
 import 'camera/bounds.dart';
 import 'camera/forecast.dart';
+import 'camera/globe.dart' show Globe;
 import 'camera/ground.dart';
 import 'camera/map_camera.dart';
 import 'style/expr.dart';
@@ -1187,6 +1188,9 @@ extension VmapEngineGround on VmapEngine {
     final terrain = _ground.terrain;
     if (terrain == null) return GroundView(view);
     final perMetre = perMetreAt(view), zoom = view.zoom.floor();
+    if (globeness > 0) {
+      view = view.withGround(terrain.centre, 0, terrain.centre);
+    }
     return GroundView(view, (wx, wy) => terrain.at(wx, wy, zoom) * perMetre);
   }
 
@@ -1205,18 +1209,24 @@ extension VmapEngineGround on VmapEngine {
   VmapCamera onGround(VmapCamera camera, ui.Size size) {
     if (_ground.terrain == null) return camera;
     final ground = groundOf(camera, size), view = ground.view;
-    if (view.globe != null) return camera;
     final (:x, :y) = view.screenCenter;
     final at = ground.toGround(ui.Offset(x, y));
     if (at == null) return camera;
-    final height = ground.heightAt(at.x, at.y), eye = view.eye.height;
-    if (height.abs() < 0.01 || height > eye * 0.95) return camera;
+    final height = ground.heightAt(at.x, at.y);
+    if (height.abs() < 0.01) return camera;
+    ground.toScreen(at.x, at.y);
+    final far = view.outDepth;
+    if (far < 0.05) return camera;
     _ground.lift(height / perMetreAt(view));
+    final (from, to) = (latitudeAt(view.centerY), latitudeAt(at.y));
     return cameraMovedTo(
       camera,
       at.x,
       at.y,
-      zoom: camera.zoom - math.log((eye - height) / eye) / math.ln2,
+      zoom:
+          camera.zoom -
+          math.log(far) / math.ln2 +
+          view.globeness * Globe.zoomAdjustment(from, to),
     );
   }
 }
