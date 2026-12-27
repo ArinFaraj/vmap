@@ -340,7 +340,8 @@ class FrameBlocks {
   /// The frame info block map.vert reads for a tile [id]: [frame]'s first
   /// 28 floats, then where it lays the tile on [globe], zero on the flat
   /// map, and the frame's dash cross-fade [dashMix] and ramp rows. With
-  /// [edges] is how the block has the outlines of the tile's fills drawn.
+  /// [edges] is how the block has the outlines of the tile's fills drawn, and
+  /// [outlines] how much of them shows.
   ByteData mapFor(
     Globe? globe,
     TileId id,
@@ -348,6 +349,7 @@ class FrameBlocks {
     required double dashMix,
     required int rampRows,
     FillEdges edges = FillEdges.quads,
+    double outlines = 1,
   }) {
     final out = map;
     for (var i = 0; i < 28; i++) {
@@ -368,7 +370,8 @@ class FrameBlocks {
       ..[59] = cornerY - highY * 65536
       ..[60] = edges.index.toDouble()
       ..[61] = dashMix
-      ..[62] = rampRows.toDouble();
+      ..[62] = rampRows.toDouble()
+      ..[63] = outlines;
     if (globe == null) {
       out.fillRange(28, 56, 0);
       return mapBytes;
