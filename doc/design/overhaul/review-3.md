@@ -43,8 +43,8 @@ Nothing here ran on a phone: Linux, a software GPU, Flutter 3.50.4.
 ## Left as it is, the weightiest first
 
 - **With layers of the app's own beside the buildings, or with several layers
-  of buildings, there is no split** [R]. The buildings are then drawn once, not
-  twice, from 160 MB on. A very dense city can still go past that in one pass.
+  of buildings, there is no split** [R]. Mended since:
+  [city-with-layers.md](city-with-layers.md).
 - **One tile is never split**, and models are not counted [R].
 - **Cost of the split**: up to two more pictures of the screen's size, about 10
   MB each at 1080x2400, and the ground's depth once more for each pass [R]. What
