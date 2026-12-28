@@ -18,11 +18,13 @@ void main() {
     expect(look.standing(14.7, 23.5), lessThan(some));
   });
 
-  test('a source is wanted with its buildings only once they stand', () {
+  test('a source is wanted with its buildings as the map begins to tilt', () {
     final built = StyleSheet.compile(VmapStyle.light.document!);
     expect(built.raises(0, 16, 0), isFalse);
     expect(built.raises(0, 14, 60), isFalse);
     expect(built.raises(0, 16, 60), isTrue);
+    expect(built.raises(0, 16, 2), isFalse);
+    expect(built.raises(0, 16, 5), isTrue);
     final document = {...VmapStyle.light.document!}..remove('metadata');
     expect(StyleSheet.compile(document).raises(0, 14, 0), isTrue);
   });

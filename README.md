@@ -38,7 +38,7 @@
 ---
 
 - **MapLibre styles.** vmap passes 1,536 of the 1,778 render tests of
-  MapLibre GL JS 6.23.1 that apply to it, 81%, and draws real styles within
+  MapLibre GL JS 6.23.1 that apply to it, 86%, and draws real styles within
   a few percent of MapLibre GL JS.
 - **3D.** Buildings with depth that stand to the far edge of a tilted view,
   terrain draped with the map, sky and fog, the globe, and tilt up to 85
@@ -330,7 +330,8 @@ class Tower extends VmapCustomLayer {
 Keep one in a `State` and give it to the map with `customLayers: [tower]`. It
 lies over the buildings and under the labels, or under a style layer with
 `before:`, and `repaint:` takes an animation that moves it. The same layer draws
-on phones, desktops and the web, and the canvas renderer leaves it out.
+on phones, desktops and the web. The canvas renderer cannot draw it, and tells
+`onError` so.
 The guide [Your own 3D](doc/guides/own-3d.md) builds a whole one.
 
 `package:vmap/moving.dart` has two that are ready: `VmapRoute` shows a route
@@ -504,8 +505,9 @@ Vmap(
 )
 ```
 
-`languages` picks the language of names: the first a place has a name in, or
-else its local name. Letters come from the
+The built in style writes names in the app's language where the tiles have one.
+`languages` picks others: the first a place has a name in, or else its local
+name; an empty list keeps all names local. Letters come from the
 style's glyph ranges, as MapLibre draws them, and from fonts for what the
 ranges cannot shape, such as the Kurdish letters ڵ and ێ. Scripts neither has,
 and those whose letters join or change places, such as Devanagari and Khmer,

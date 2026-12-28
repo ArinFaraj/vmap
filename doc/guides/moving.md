@@ -95,7 +95,7 @@ class _DrivePageState extends State<DrivePage>
   order of the list, over the buildings and under the names.
 - Both need Flutter GPU, as set up in
   [Show a map](show-a-map.md#2-switch-flutter-gpu-on). The canvas renderer
-  draws the map without them. For a line there too, or one that takes taps, see
+  draws the map without them and tells `onError` so. For a line there too, or one that takes taps, see
   [Lines and areas](lines-and-areas.md).
 
 ## A route

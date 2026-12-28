@@ -76,6 +76,20 @@ void overwriteTextureRows(
     ..submit();
 }
 
+/// Readies [texture], new and of four bytes a texel, for passes that keep what
+/// it holds. Impeller on Vulkan begins every pass on a texture in the layout it
+/// had before its first, and one never written has none, in which a GPU may
+/// drop what the texture holds. A texel copied into it gives it one.
+void readyToKeep(Texture texture) {
+  final from = gpuContext.createDeviceBufferWithCopy(ByteData(4));
+  gpuContext.createCommandBuffer()
+    ..copyBufferToTexture(
+      BufferView(from, offsetInBytes: 0, lengthInBytes: 4),
+      TextureRegion(texture, width: 1, height: 1),
+    )
+    ..submit();
+}
+
 /// Makes sure [pipeline] was built, throwing an [Exception] when it could
 /// not be: here [GpuContext.createRenderPipeline] already did.
 void checkPipeline(RenderPipeline pipeline) {}

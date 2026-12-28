@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
+import '../apart.dart';
 import '../render/map_renderer.dart';
 import '../style/expr.dart';
 import '../style/look.dart';
@@ -11,7 +12,6 @@ import '../style/style_model.dart';
 import '../terrain/terrain.dart' show perMetreAt;
 import '../tiles/built_tile.dart' show tileExtent;
 import '../tiles/tiles.dart';
-import 'gpu_buffers.dart' show BuildingGpu;
 import 'gpu_device.dart';
 import 'gpu_pipelines.dart';
 import 'gpu_shim/gpu.dart' as gpu;
@@ -70,6 +70,10 @@ class CityLight {
   bool get lays => _mapped || _hazy > 0;
   double _hazy = 0;
 
+  /// How long the light map waits to be made again for tiles that came.
+  @visibleForTesting
+  static int remakesMs = 250;
+
   /// Times the light map was made, for the bench.
   static int made = 0;
 
@@ -104,6 +108,7 @@ class CityLight {
   /// of the first building in view, whose frame would wait for them all.
   /// Where making a pipeline only starts its shaders compiling, as in a
   /// browser, they get [compile] to finish first, so no frame waits.
+  @apart
   void warmUp(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers, {
@@ -148,25 +153,18 @@ class CityLight {
     const plain = gpu.PixelFormat.r8g8b8a8UNormInt;
     final commands = gpu.gpuContext.createCommandBuffer();
     buffers.add(commands);
-    final nothing = gpu.BufferView(
-      gpu.gpuContext.createDeviceBufferWithCopy(
-        ByteData(3 * BuildingGpu.stride),
-      ),
-      offsetInBytes: 0,
-      lengthInBytes: 3 * BuildingGpu.stride,
-    );
     switch (_warmed++) {
       case 0:
         _castPass(p, target(_heights).begin(commands))
-          ..bindVertexBuffer(nothing)
+          ..bindVertexBuffer(p.nothing)
           ..bindUniform(p.castInfo, host.emplace(_infoBytes))
           ..draw(3);
       case 1:
         _softPass(
             p,
             PassTarget(target(plain).texture).begin(commands),
-            target(_heights).texture,
-            target(_heights).texture,
+            device.sprites.blank,
+            device.sprites.blank,
           )
           ..bindUniform(p.softenInfo, host.emplace(_infoBytes))
           ..draw(3);
@@ -186,7 +184,7 @@ class CityLight {
               ..setDepthWriteEnable(true)
               ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
               ..setStencilConfig(gpu.StencilConfig())
-              ..bindVertexBuffer(nothing)
+              ..bindVertexBuffer(p.nothing)
               ..bindUniform(
                 p.cityFrame,
                 host.emplace(
@@ -202,6 +200,7 @@ class CityLight {
   /// Readies the light for frame [f], drawing the light map into [buffers]
   /// when it has to be made again. True when it is behind the tiles and
   /// waits its turn.
+  @apart
   bool update(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -218,7 +217,7 @@ class CityLight {
     final span = 1000 / _world;
     final half =
         math.pow(2, (math.log(span) / math.ln2 * 2).ceil() / 2) as double;
-    double snap(double v, [double step = 0.25]) =>
+    double snap(double v, [double step = 0.5]) =>
         (v / step / half).roundToDouble() * step * half;
     final turn = view.bearing * math.pi / 180;
     final ahead = math.sin(view.pitch * math.pi / 180);
@@ -259,7 +258,7 @@ class CityLight {
       };
       if (place != _place0 ||
           ((!_held.containsAll(held) || !_rising.containsAll(rising)) &&
-              _clock.elapsedMilliseconds > 250)) {
+              _clock.elapsedMilliseconds > remakesMs)) {
         _place0 = place;
         _held = held;
         _rising = rising;
@@ -276,15 +275,26 @@ class CityLight {
     }
     // The light map holds the buildings at their full height, so the shade of
     // those that rise comes in as they near it.
-    _waits = 0;
-    if (_mapped && _rising.isNotEmpty) {
-      for (final d in tiles) {
-        if (d.sunk == 0 || !_rising.contains(d.tile)) continue;
-        _waits = math.max(_waits, 1 - (1 - d.sunk) * (1 - d.sunk));
-      }
-    }
+    final sunk = _mapped ? _sunk(tiles) : 0.0;
+    if (sunk != null) _waits = 1 - (1 - sunk) * (1 - sunk);
     _write(look, sun, f, clip);
     return _mapped && !_held.containsAll({for (final d in tiles) d.tile});
+  }
+
+  /// How far the buildings that rose as the light map was made are still
+  /// sunk, in their own tiles or those of [tiles] that took their place, or
+  /// null when all have left before the map was made again.
+  double? _sunk(Set<TileDraw> tiles) {
+    if (_rising.isEmpty) return 0;
+    double? most;
+    for (final d in tiles) {
+      if (_rising.contains(d.tile) ||
+          !_held.contains(d.tile) &&
+              _rising.any((t) => t.id.overlaps(d.tile.id))) {
+        most = math.max(most ?? 0, d.sunk);
+      }
+    }
+    return most;
   }
 
   /// Lets go of the light map for a frame it does not light: one on the
@@ -350,6 +360,7 @@ class CityLight {
         format: format,
       );
 
+  @apart
   void _make(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -446,6 +457,7 @@ class CityLight {
     ..bindTexture(p.softenCast, cast, sampler: _nearest)
     ..bindTexture(p.softenTop, top, sampler: _nearest);
 
+  @apart
   void _soften(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -483,6 +495,7 @@ class CityLight {
     }
   }
 
+  @apart
   void _write(
     MapLook look,
     (double, double, double) sun,
@@ -493,7 +506,7 @@ class CityLight {
     final haze = Rgba.of(f.sheet.sky!.fogColor(f.context)) ?? look.shade;
     final metre = _perMetre / _world / _half;
     final hazy = _hazy = ((view.pitch - 20) / 25).clamp(0.0, 1.0);
-    final risen = f.standing * f.standing;
+    final risen = f.standing * f.standing * f.shown;
     _look.setAll(0, [
       sun.$1, sun.$2, sun.$3, look.shadow * risen, //
       ...look.sun, metre,
@@ -546,6 +559,7 @@ class CityLight {
   }
 
   /// Lays shadows, occlusion and haze over the flat ground drawn in [pass].
+  @apart
   void layGround(GpuDevice device, gpu.RenderPass pass) {
     final p = device.pipelines;
     pass

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 
+import 'apart.dart';
 import 'canvas/backdrop.dart';
 import 'canvas/canvas_map.dart';
 import 'camera/camera.dart';
@@ -198,6 +199,10 @@ class FramePainter {
     final f = _startFrame(canvas, camera, sheet, now, dt, planes)
       ..labelsVisible = labelsVisible;
     _coverTiles(f);
+    if (_workersStart(now)) {
+      _paintWhileLoading(canvas, camera.size, sheet);
+      return;
+    }
     // A layer mixes with the map alone, not with what the app has under it.
     final apart = sheet.blends;
     if (apart) canvas.saveLayer(null, ui.Paint());
@@ -210,7 +215,20 @@ class FramePainter {
     _finishFrame(f);
   }
 
-  /// The background alone, while the GPU's shaders load.
+  /// Whether the tile workers still wait to read what they are to build. The
+  /// first frame on the GPU holds a browser's page, and them with it, for a
+  /// tenth of a second, so it comes after, within [_startMicros].
+  bool _workersStart(int now) =>
+      _gpu != null &&
+      !_settled &&
+      _sources.any((s) => s.pool.starting) &&
+      now - (_waitedFrom ??= now) < _startMicros;
+
+  int? _waitedFrom;
+  static const _startMicros = 150000;
+
+  /// The background alone, while the GPU's shaders or the workers load.
+  @apart
   void _paintWhileLoading(ui.Canvas canvas, ui.Size size, StyleSheet sheet) {
     if (Rgba.of(sheet.background(_context)) case final color?) {
       canvas.drawRect(
@@ -280,7 +298,8 @@ class FramePainter {
       final (view: raised, :easing) = _ground.raise(
         view,
         rise: sheet.look?.raised(view.pitch) ?? 1,
-        ease: _settled,
+        ease: _shown,
+        dt: dt,
       );
       if (easing) {
         waiting = true;
@@ -306,6 +325,12 @@ class FramePainter {
     // above that edge; only what the canvas draws is cut at it.
     final farCut = threeD && !drape && view.pitch > 60;
     final variableZoom = terrain != null;
+    final standing = sheet.look?.standing(styleZoom, view.pitch) ?? 1.0;
+    final shown = _comeIn(standing > 0, dt);
+    if (_buildingsIn > 0 && _buildingsIn < 1) {
+      waiting = true;
+      _host.requestFrame();
+    }
     return _Frame(
       canvas: canvas,
       // Page elements only lie over each other.
@@ -318,7 +343,10 @@ class FramePainter {
       dataZoom: dataZoom,
       styleZoom: styleZoom,
       variableZoom: variableZoom,
-      standing: sheet.look?.standing(styleZoom, view.pitch) ?? 1,
+      // While they leave they lie as good as flat: at no height at all the
+      // shaders draw none.
+      standing: shown > 0 ? math.max(standing, 0.001) : 0,
+      shown: shown,
       buildingReach: threeD && _farBuildings
           ? view.buildingReach(variableZoom: variableZoom)
           : null,
@@ -343,6 +371,7 @@ class FramePainter {
     )..waiting = waiting;
   }
 
+  @apart
   void _coverTiles(_Frame f) {
     final nowMs = _clock.elapsedMilliseconds;
     _fade.advance(
@@ -355,6 +384,7 @@ class FramePainter {
       final source = s.pool.source;
       s.raises =
           f.sheet.raises(source, f.styleZoom, f.view.pitch) ||
+          (f.shown > 0 && f.sheet.buildingSources.contains(source)) ||
           (ahead != null &&
               f.sheet.raises(
                 source,
@@ -393,6 +423,7 @@ class FramePainter {
   }
 
   /// The sky above the horizon of a tilted map, or space around the globe.
+  @apart
   void _drawSky(_Frame f) {
     final view = f.view, canvas = f.canvas, size = f.camera.size;
     final sky = f.sheet.sky;
@@ -426,6 +457,7 @@ class FramePainter {
   }
 
   /// The sky around the globe and the air over it, which the renderer draws.
+  @apart
   GlobeAir? _airOf(_Frame f) {
     final view = f.view, sky = f.sheet.sky;
     if (sky == null || view.globe == null) return null;
@@ -445,6 +477,7 @@ class FramePainter {
   }
 
   /// The style's layers below its labels, and the buildings.
+  @apart
   void _drawBelowLabels(_Frame f) {
     final sheet = f.sheet, renderer = f.renderer;
     _cutAtHorizon(f);
@@ -472,6 +505,7 @@ class FramePainter {
         planes: f.planes,
         labelsVisible: f.labelsVisible,
         standing: f.standing,
+        shown: f.shown,
         farBuildings: switch (f.buildingReach) {
           null => null,
           final reach => FarBuildings(reach, [
@@ -503,6 +537,7 @@ class FramePainter {
   }
 
   /// Cuts what is drawn next at the horizon, when the frame has one.
+  @apart
   void _cutAtHorizon(_Frame f) {
     if (f.horizon <= 0) return;
     f.canvas.save();
@@ -519,6 +554,7 @@ class FramePainter {
   /// Lays the renderer's layers before style run [run] down. On the web
   /// they go into a page element and the frame goes on in a new picture,
   /// cut at the horizon as the one before was.
+  @apart
   void _present(_Frame f, int run) {
     if (f.renderer.presentUntil(f.canvas, run)) f.waiting = true;
     final planes = f.planes;
@@ -533,6 +569,7 @@ class FramePainter {
   /// The style's backgrounds and raster layers from run [from] to [to], with
   /// the renderer's vector layers before each laid down first, so all of
   /// them come in the style's order.
+  @apart
   void _drawRuns(_Frame f, int from, int to) {
     final sheet = f.sheet;
     for (var index = from; index < to; index++) {
@@ -574,6 +611,7 @@ class FramePainter {
     }
   }
 
+  @apart
   Object _plainSky(SkyPaint sky, MapView view, ui.Size size, ui.Rect area) {
     final (:top, :low, :band) = _backdrop.skyOf(sky, size);
     final (:x, :y) = view.screenCenter;
@@ -582,6 +620,7 @@ class FramePainter {
 
   /// What background [layer] looks like where it is plain: its colour, and
   /// the ground's outline on the screen, which it fills.
+  @apart
   Object? _plainBackground(_Frame f, BackgroundLayer layer) {
     final look = _backdrop.plainLook(layer), view = f.view;
     if (look == null) return null;
@@ -660,6 +699,7 @@ class FramePainter {
   /// draws: laid out after, the ground would wear the last frame's, a frame
   /// behind the camera. Only a picture source draws on the canvas here, and
   /// it is drawn again in its place among the layers.
+  @apart
   void _collectRasters(_Frame f) {
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder);
@@ -678,6 +718,7 @@ class FramePainter {
     recorder.endRecording().dispose();
   }
 
+  @apart
   void _drawLabels(_Frame f) {
     final sheet = f.sheet, camera = f.camera, view = f.view;
     f.animating =
@@ -702,7 +743,9 @@ class FramePainter {
     }
     final recorder = f.textInMap ? ui.PictureRecorder() : null;
     final below = recorder == null ? null : NotingCanvas(ui.Canvas(recorder));
-    _labels.first = !_settled;
+    _labels
+      ..first = !_settled
+      ..loading = !_settled && _sources.any((s) => s.pool.awaits);
     final moving = _labels.paint(
       below ?? f.canvas,
       camera,
@@ -745,10 +788,12 @@ class FramePainter {
       if (f.renderer.sdfText case final sdf?) f.canvas = sdf.layKept(f.canvas);
     }
     f.animating = f.animating || moving;
+    if (_labels.putOff) _host.requestFrameSoon();
   }
 
   /// What the style puts after its last symbol layer, which goes over the
   /// labels, as MapLibre draws in the style's order.
+  @apart
   void _drawAboveLabels(_Frame f) {
     final sheet = f.sheet;
     if (sheet.labelsRun >= sheet.runs.length) return;
@@ -761,6 +806,7 @@ class FramePainter {
   /// Counts what the frame drew and spent, ends finished transitions, asks
   /// for another frame when something is still moving or loading, and lets
   /// go of tiles past the cache's size.
+  @apart
   void _finishFrame(_Frame f) {
     final now = f.now, labelsStarted = f.labelsStarted;
     final finished = _clock.elapsedMicroseconds;
@@ -777,6 +823,7 @@ class FramePainter {
       loading += s.unlabelled + s.standIns.length;
       unpack = math.max(unpack, s.pool.takeMaxUnpackMicros());
     }
+    if (ideal + fallback > 0) _shown = true;
     final timings = _stats.timings
       ..frame(
         paint: finished - now,
@@ -854,10 +901,38 @@ class FramePainter {
 
   /// Whether the map has shown a whole picture. Before that nothing fades
   /// and a frame prepares more, as there is no picture to keep smooth.
+  bool get settled => _settled;
   bool _settled = false;
+
+  /// Whether the map has shown any of its tiles.
+  bool _shown = false;
+
+  /// How far the look's buildings have come in, from 0 to 1, and over how
+  /// many seconds they do.
+  double _buildingsIn = 0;
+  static const _buildingsComeIn = 0.3;
+
+  /// Moves the buildings in while they are [standing] and out when not, [dt]
+  /// seconds on. The first frame after a rest counts as one frame, not as
+  /// all the time that went by. Returns how much of them shows.
+  double _comeIn(bool standing, double dt) {
+    final to = standing ? 1.0 : 0.0;
+    if (!_shown) {
+      _buildingsIn = to;
+    } else if (_buildingsIn != to) {
+      final rested = _buildingsIn == 1 - to;
+      final step = (rested ? math.min(dt, 1 / 60) : dt) / _buildingsComeIn;
+      _buildingsIn = standing
+          ? math.min(1, _buildingsIn + step)
+          : math.max(0, _buildingsIn - step);
+    }
+    final t = _buildingsIn;
+    return t * t * (3 - 2 * t);
+  }
 
   static const int _firstMicros = 12000;
 
+  @apart
   void _prepare(LoadedTile tile, double scale) {
     final micros = _settled ? _budget.micros : _firstMicros;
     if (_budget.spent >= micros) return;
@@ -881,6 +956,7 @@ class FramePainter {
     _meshes.dispose();
   }
 
+  @apart
   void _prepareBackdrop(double zoom) {
     if (_budget.spentUp) return;
     for (final s in _sources) {
@@ -901,6 +977,10 @@ abstract interface class FrameHost {
 
   /// Asks for a frame in a few seconds, to try again what failed.
   void requestFrameLater();
+
+  /// Asks for a frame once a few more tiles of the first picture may have
+  /// come.
+  void requestFrameSoon();
 
   /// Whether a paint transition is still running; one that ended hands
   /// over to the plain values.
@@ -923,6 +1003,7 @@ class _Frame {
     required this.variableZoom,
     required this.buildingReach,
     required this.standing,
+    required this.shown,
     required this.now,
     required this.dt,
     required this.drape,
@@ -957,6 +1038,9 @@ class _Frame {
 
   /// How much of their height the look's buildings have.
   final double standing;
+
+  /// How much of themselves they show.
+  final double shown;
 
   /// When the frame began, in microseconds of the engine's clock.
   final int now;

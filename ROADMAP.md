@@ -12,7 +12,7 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
   and Linux CI draws a map in software; no real machine has run it yet. Where
   each platform stands, with sources:
   [doc/platform-support.md](doc/platform-support.md).
-- **Correctness.** The GPU renderer passes 1,439 of the 1,778 render
+- **Correctness.** The GPU renderer passes 1,536 of the 1,778 render
   tests of MapLibre GL JS 6.23.1 in scope (81% on Linux; 1,445 of all 1,873,
   including ones out of scope). Earlier versions of this page gave 92%,
   which left the tests listed as exceptions out of the count; the 6.14.0
@@ -132,7 +132,7 @@ Render tests that still fail and could matter to some styles:
 - `tool/render_suite.sh ~/projects/maplibre-gl-js <out> "" --gpu`: MapLibre's
   render tests, hidden, with the exceptions and out-of-scope lists in `tool/`.
   CI runs it on the GPU on macOS and Linux against MapLibre 6.23.1 and fails
-  below `tool/render_suite_floor.txt`, seven under the 1,439 of Linux: that
+  below `tool/render_suite_floor.txt`, seven under the 1,536 of Linux: that
   many tests pass or fail with timing, among them
   `regressions/mapbox-gl-js#2762` and `#2769`,
   `icon-halo-color/property-function` and

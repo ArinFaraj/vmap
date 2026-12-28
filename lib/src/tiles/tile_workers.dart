@@ -33,6 +33,16 @@ class TileWorkers {
   /// How many isolates run.
   int get running => _workers.nonNulls.length;
 
+  /// The one with the fewest tiles to build, for work beside them.
+  Worker? get idlest {
+    int load(_TileWorker w) => w._sessions.values.fold(0, (n, s) => n + s.busy);
+    final running = [
+      for (final w in _workers)
+        if (w?._link != null) w!,
+    ]..sort((a, b) => load(a) - load(b));
+    return running.firstOrNull?._link;
+  }
+
   Map<String, Object?>? _document;
   TileLook? _look;
 
@@ -202,6 +212,9 @@ class TileSession {
 
   /// Whether the page's own script started the worker on this source.
   bool get ahead => _number == 0 && _worker._link!.ahead;
+
+  /// Whether the worker has not begun to read what it was sent.
+  bool get starting => _worker._link!.starting;
 
   void send(WorkerRequest request) => _number == 0
       ? _worker._link!.send(request.toWire())

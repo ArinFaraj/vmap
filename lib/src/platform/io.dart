@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 
 import 'kept_files.dart';
 import 'types.dart';
@@ -421,8 +424,121 @@ void composedOf(
   List<(ui.Image, int, int)> parts,
 ) {}
 
-/// [image]'s premultiplied RGBA pixels.
-Future<ByteData?> imagePixels(ui.Image image) => image.toByteData();
+/// A way to read an image's premultiplied RGBA pixels.
+enum ImageReading {
+  /// From a copy the raster thread draws. A GPU that can store what it draws
+  /// compressed with a loss does so with this copy.
+  drawn(_drawn),
+
+  /// From a copy in floats, which no GPU compresses. It takes four times the
+  /// memory while it is read.
+  floats(_inFloats),
+
+  /// From the image itself. Impeller makes another renderer for a decoded one,
+  /// and lets go of it by waiting for all the GPU is doing while other threads
+  /// submit to it: a stall, and a call Vulkan does not allow.
+  direct(_direct);
+
+  const ImageReading(this._read);
+
+  final Future<ByteData?> Function(ui.Image image) _read;
+}
+
+/// The first way of [ImageReading] found to give every bit back on this GPU,
+/// null until an image was read.
+ImageReading? get imageReading => _reading;
+ImageReading? _reading;
+
+/// Has [imagePixels] find its way anew, with [drawn] in place of the first.
+@visibleForTesting
+void readImagesAnew([Future<ByteData?> Function(ui.Image image)? drawn]) {
+  _reading = null;
+  _drawnInTests = drawn;
+}
+
+Future<ByteData?> Function(ui.Image image)? _drawnInTests;
+
+/// [image]'s premultiplied RGBA pixels, to the bit: heights are read this way,
+/// and one step of a height tile's first channel is 256 metres.
+Future<ByteData?> imagePixels(ui.Image image) async =>
+    (_reading ??= await _exactReading())._read(image);
+
+Future<ImageReading> _exactReading() async {
+  const side = 128;
+  final random = math.Random(1);
+  final noise = Uint8List(side * side * 4);
+  for (var i = 0; i < noise.length; i++) {
+    noise[i] = i % 4 == 3 ? 255 : random.nextInt(256);
+  }
+  final image = await imageFromRgba(noise, side, side);
+  try {
+    if (_same(await ImageReading.drawn._read(image), noise)) {
+      return ImageReading.drawn;
+    }
+    try {
+      if (_same(await ImageReading.floats._read(image), noise)) {
+        return ImageReading.floats;
+      }
+    } on Exception {
+      // A GPU need not draw floats.
+    }
+    return ImageReading.direct;
+  } finally {
+    image.dispose();
+  }
+}
+
+bool _same(ByteData? read, Uint8List pixels) =>
+    read != null && listEquals(Uint8List.sublistView(read), pixels);
+
+Future<ByteData?> _direct(ui.Image image) => image.toByteData();
+
+Future<ByteData?> _drawn(ui.Image image) async {
+  if (_drawnInTests case final read?) return read(image);
+  final picture = _pictureOf(image);
+  final ui.Image copy;
+  try {
+    copy = await picture.toImage(image.width, image.height);
+  } finally {
+    picture.dispose();
+  }
+  return _readAndDispose(copy);
+}
+
+Future<ByteData?> _inFloats(ui.Image image) {
+  final picture = _pictureOf(image);
+  final ui.Image copy;
+  try {
+    copy = picture.toImageSync(
+      image.width,
+      image.height,
+      targetFormat: ui.TargetPixelFormat.rgbaFloat32,
+    );
+  } finally {
+    picture.dispose();
+  }
+  return _readAndDispose(copy);
+}
+
+ui.Picture _pictureOf(ui.Image image) {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawImage(
+    image,
+    ui.Offset.zero,
+    ui.Paint()
+      ..blendMode = ui.BlendMode.src
+      ..isAntiAlias = false,
+  );
+  return recorder.endRecording();
+}
+
+Future<ByteData?> _readAndDispose(ui.Image copy) async {
+  try {
+    return await copy.toByteData();
+  } finally {
+    copy.dispose();
+  }
+}
 
 /// Null: only a browser has an image's pixels at hand.
 ByteData? imagePixelsNow(ui.Image image) => null;
@@ -454,6 +570,9 @@ Float32List ownFloats(Float32List list) => list;
 /// As [ownFloats], for ints.
 Int32List ownInts(Int32List list) => list;
 
+/// As [ownFloats], for bytes.
+Uint8List ownBytes(Uint8List list) => list;
+
 class Worker {
   Worker._(this._isolate, this._inbox, this._died);
 
@@ -464,6 +583,9 @@ class Worker {
 
   /// Only a browser's page can start workers before the map does.
   bool get ahead => false;
+
+  /// Only a browser's worker waits for the page's thread to start.
+  bool get starting => false;
 
   void send(Object? message) => _port.send(message);
 
@@ -504,8 +626,8 @@ Future<ui.Image> imageFromRaster(
 void prepareWorkers(int count, String? script) {}
 
 /// Starts [body] on an isolate of its own. It must be a top level function.
-/// [onDied] is told when an error in it ends the isolate. [script] is for a
-/// browser only.
+/// [onDied] is told when an error in it ends the isolate. [script] and
+/// [beside] are for a browser only.
 Future<Worker> startWorker(
   WorkerBody body,
   List<Object?> init,
@@ -513,6 +635,7 @@ Future<Worker> startWorker(
   void Function(Object error)? onDied,
   String? script,
   String? debugName,
+  Worker? beside,
 }) async {
   final inbox = ReceivePort();
   final died = onDied == null ? null : ReceivePort();

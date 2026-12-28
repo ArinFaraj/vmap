@@ -183,7 +183,6 @@ void main() {
           ),
         ],
       );
-      addTearDown(engine.dispose);
       await tester.pumpWidget(
         _row([
           Vmap(
@@ -197,6 +196,8 @@ void main() {
       await tester.tapAt(const Offset(400, 300));
       await _until(tester, () => heard.isNotEmpty);
       expect(heard, ['square']);
+      await tester.pumpWidget(const SizedBox());
+      engine.dispose();
     });
   });
 

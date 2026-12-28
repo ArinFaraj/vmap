@@ -2,8 +2,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import '../render/map_renderer.dart';
-import '../tiles/extrusion.dart';
 import '../tiles/tiles.dart' show LoadedTile;
+import 'building_painter.dart';
 import 'canvas_tile.dart';
 import 'mesh_painter.dart';
 
@@ -15,7 +15,7 @@ class CanvasMap extends MapRenderer {
   CanvasMap(this._meshes);
 
   final MeshPainter _meshes;
-  final ExtrusionPainter _buildings = ExtrusionPainter();
+  final BuildingPainter _buildings = BuildingPainter();
   final ui.Paint _layerPaint = ui.Paint();
 
   late RenderFrame _frame;
@@ -64,16 +64,8 @@ class CanvasMap extends MapRenderer {
     if (_buildingsDrawn || run < sheet.labelsRun) return false;
     _buildingsDrawn = true;
     if (sheet.extrusions.isEmpty) return false;
-    return _buildings.paint(
-      canvas,
-      f.view,
-      f.origin,
-      sheet,
-      [for (final tiles in f.ideal) ...tiles],
-      f.context,
-      f.styleZoom,
-      f.devicePixelRatio,
-    );
+    _buildings.paint(canvas, f);
+    return false;
   }
 
   void _drawRuns(ui.Canvas canvas, int run) {

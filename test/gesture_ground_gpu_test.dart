@@ -171,8 +171,16 @@ void main() {
             );
         await hilly(const Offset(400, 400), down);
         await hilly(const Offset(300, 250), right);
+        // Within one zoom level: the server has another ground for each.
         if (type != 'globe') {
-          await hilly(const Offset(250, 300), Offset.zero, pinch: true);
+          await play(
+            tilted.copyWith(zoom: zoom.floor() + 0.1),
+            const Offset(250, 300),
+            Offset.zero,
+            hills: true,
+            projection: type,
+            pinch: true,
+          );
         }
       }
 
