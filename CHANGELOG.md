@@ -274,6 +274,8 @@ after this one.
 
 **Memory and tiles**
 
+- Tiles on a globe take half the GPU memory: 83 MB instead of 151 over the Alps
+  with hills in Chrome. Large tiles on the flat map take a little less too.
 - The globe takes 34 MB less for textures while its ground is one colour, and
   up to 67 MB less further in.
 - A moving frame takes fewer draws and uniform writes: a flat Paris in Chrome
