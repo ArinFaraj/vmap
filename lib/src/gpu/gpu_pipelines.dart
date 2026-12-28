@@ -28,6 +28,11 @@ class GpuPipelines {
     buildingSheet = _buildingFragment.getUniformSlot('SheetInfo');
     buildingSprites = _buildingFragment.getUniformSlot('sprite_sheet');
 
+    _standVertex = shader('StandVertex');
+    standFrame = _standVertex.getUniformSlot('FrameInfo');
+    standDem = _standVertex.getUniformSlot('DemInfo');
+    standHeights = _standVertex.getUniformSlot('heights');
+
     _cityVertex = shader('CityVertex');
     _cityFragment = shader('CityFragment');
     cityFrame = _cityVertex.getUniformSlot('FrameInfo');
@@ -165,6 +170,7 @@ class GpuPipelines {
       _mapFragment,
       _buildingVertex,
       _buildingFragment,
+      _standVertex,
       _groundVertex,
       _groundFragment,
       _hillshadeFragment,
@@ -212,6 +218,14 @@ class GpuPipelines {
       format: gpu.VertexFormat.float32,
       offsetInBytes: 16,
     ),
+  );
+
+  /// The depth of buildings alone, under either light.
+  late final gpu.RenderPipeline stand = _packed(
+    _standVertex,
+    _stencilFragment,
+    strideInBytes: BuildingGpu.stride,
+    more: _more,
   );
 
   /// A pipeline whose vertices are four packed floats, and [more].
@@ -345,6 +359,9 @@ class GpuPipelines {
       buildingPatterns,
       buildingSheet,
       buildingSprites,
+      standFrame,
+      standDem,
+      standHeights,
       groundFrame,
       groundDem,
       groundHeights,

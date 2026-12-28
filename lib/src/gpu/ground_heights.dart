@@ -41,8 +41,9 @@ class GroundHeights {
         ..[10] = right
         ..[11] = bottom;
 
-  /// Binds the ground under building tile [id] to the building pipeline,
-  /// or with [flat] the map's: flat at sea level without [terrain].
+  /// Binds the ground under building tile [id] to the building pipeline, or
+  /// with [flat] the map's, with [city] that of a style's own light and with
+  /// [stand] that of their depth: flat at sea level without [terrain].
   void bind(
     gpu.RenderPass pass,
     GpuPipelines p,
@@ -51,13 +52,16 @@ class GroundHeights {
     TileId? id, {
     bool flat = false,
     bool city = false,
+    bool stand = false,
   }) {
     final heights = terrain == null || id == null
         ? this.flat(0, 0)
         : heightsFor(id.z, id.x, id.y, terrain, 10);
     pass
       ..bindTexture(
-        city
+        stand
+            ? p.standHeights
+            : city
             ? p.cityHeights
             : flat
             ? p.flatHeightsSlot
@@ -69,7 +73,9 @@ class GroundHeights {
         ),
       )
       ..bindUniform(
-        city
+        stand
+            ? p.standDem
+            : city
             ? p.cityDem
             : flat
             ? p.flatDem

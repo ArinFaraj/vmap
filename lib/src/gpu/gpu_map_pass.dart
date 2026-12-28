@@ -345,17 +345,34 @@ class MapPass {
   void composite(gpu.Texture image, double opacity) =>
       _composite(image, opacity, overBlend);
 
+  /// Lays [image], which has [layer]'s buildings and nothing else, over what
+  /// is drawn so far at [opacity], where they stand before it, and has their
+  /// depth hide what is drawn later. They must not show through themselves.
+  void compositeBuildings(
+    gpu.Texture image,
+    ExtrusionLayer layer,
+    double opacity,
+  ) {
+    _whole = true;
+    _drawBuildings(layer, _Walls.stand, 1);
+    renderPass.setCullMode(gpu.CullMode.none);
+    _composite(image, opacity, overBlend, standing: true);
+    _clearStencil();
+  }
+
   @apart
   void _composite(
     gpu.Texture image,
     double opacity,
     gpu.ColorBlendEquation blend, {
     double dim = 0,
+    bool standing = false,
   }) {
     final p = _device.pipelines;
     _heatValues
       ..[0] = opacity
-      ..[1] = dim;
+      ..[1] = dim
+      ..[2] = standing ? 1 : 0;
     final nearest = gpu.SamplerOptions(
       minFilter: gpu.MinMagFilter.nearest,
       magFilter: gpu.MinMagFilter.nearest,
@@ -368,7 +385,15 @@ class MapPass {
       ..setCullMode(gpu.CullMode.none)
       ..setDepthWriteEnable(false)
       ..setDepthCompareOperation(gpu.CompareFunction.always)
-      ..setStencilConfig(gpu.StencilConfig())
+      ..setStencilReference(standing ? _drawnBit : 0)
+      ..setStencilConfig(
+        standing
+            ? gpu.StencilConfig(
+                compareFunction: gpu.CompareFunction.equal,
+                readMask: _drawnBit,
+              )
+            : gpu.StencilConfig(),
+      )
       ..setColorBlendEnable(true)
       ..setColorBlendEquation(blend)
       ..bindVertexBuffer(
@@ -1015,11 +1040,14 @@ class MapPass {
   @apart
   void _drawBuildings(ExtrusionLayer layer, _Walls walls, double opacity) {
     final city = _cityOf(layer);
+    final stand = walls == _Walls.stand;
     List<TileDraw> standing(List<TileDraw> tiles) => [
       for (final d in tiles)
         if (_stands(layer, d)) d,
     ];
+    final own = _frame.sheet.buckets[layer.bucket].source;
     for (var source = 0; source < _ideal.length; source++) {
+      if (source != own) continue;
       final all = _ideal[source], fallback = _fallback[source];
       // A stand-in no other tile overlaps, as the four under a missing
       // tile, has no building another tile draws too, so its buildings are
@@ -1049,7 +1077,11 @@ class MapPass {
       renderPass
         ..clearBindings()
         ..bindPipeline(
-          city == null ? _device.pipelines.buildings : _device.pipelines.city,
+          stand
+              ? _device.pipelines.stand
+              : city == null
+              ? _device.pipelines.buildings
+              : _device.pipelines.city,
         )
         // As MapLibre, walls facing away are not drawn, so they do not show
         // through a pattern's clear parts.
@@ -1065,6 +1097,9 @@ class MapPass {
           renderPass
             ..setColorBlendEquation(keepColour)
             ..setStencilConfig(gpu.StencilConfig());
+        case _Walls.stand:
+          renderPass.setColorBlendEquation(keepColour);
+          _markStanding();
         case _Walls.colour:
           renderPass
             ..setColorBlendEquation(overBlend)
@@ -1077,9 +1112,9 @@ class MapPass {
               ),
             );
       }
-      if (city != null) {
+      if (city != null && !stand) {
         city.bindBuildings(_device, renderPass);
-      } else {
+      } else if (!stand) {
         _device.sprites.bindBuildings(
           renderPass,
           _device.pipelines,
@@ -1087,9 +1122,9 @@ class MapPass {
           wallShade: _wallShade(layer),
         );
       }
-      _drawBuildingsOf(layer, ideal, opacity);
-      _drawBuildingsOf(layer, alone, opacity);
-      _drawBuildingsOf(layer, far, opacity);
+      _drawBuildingsOf(layer, ideal, opacity, stand: stand);
+      _drawBuildingsOf(layer, alone, opacity, stand: stand);
+      _drawBuildingsOf(layer, far, opacity, stand: stand);
       if (standIn) {
         for (final (k, f) in shared.indexed) {
           final mark = sharedMarks[k];
@@ -1105,14 +1140,31 @@ class MapPass {
                   writeMask: _drawnBit,
                 ),
               );
+          } else if (stand) {
+            _markStanding(mark);
           } else {
             _stencilEquals(mark);
           }
-          _drawBuildingsOf(layer, [f], opacity);
+          _drawBuildingsOf(layer, [f], opacity, stand: stand);
         }
       }
     }
   }
+
+  /// Has what is drawn set [_drawnBit] where nothing hides it, over the
+  /// squares of tile [mark] alone if it is given.
+  void _markStanding([int? mark]) => renderPass
+    ..setStencilReference(_drawnBit | (mark ?? 0))
+    ..setStencilConfig(
+      gpu.StencilConfig(
+        compareFunction: mark == null
+            ? gpu.CompareFunction.always
+            : gpu.CompareFunction.equal,
+        depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
+        readMask: _drawnBit - 1,
+        writeMask: _drawnBit,
+      ),
+    );
 
   /// The stencil value of a pixel translucent buildings have coloured.
   static const _drawn = 0xFF;
@@ -1173,8 +1225,9 @@ class MapPass {
   void _drawBuildingsOf(
     ExtrusionLayer layer,
     List<TileDraw> tiles,
-    double opacity,
-  ) {
+    double opacity, {
+    bool stand = false,
+  }) {
     final view = _view;
     final city = _cityOf(layer);
     final perMetre = perMetreAt(view);
@@ -1203,6 +1256,7 @@ class MapPass {
           terrain,
           d.tile.id,
           city: city != null,
+          stand: stand,
         );
       }
       final unit = d.size / tileExtent;
@@ -1230,7 +1284,9 @@ class MapPass {
         );
       city?.place(d, blocks.building, FrameBlocks.place);
       renderPass.bindUniform(
-        city == null
+        stand
+            ? _device.pipelines.standFrame
+            : city == null
             ? _device.pipelines.buildingFrame
             : _device.pipelines.cityFrame,
         host.emplace(blocks.buildingBytes),
@@ -1238,7 +1294,7 @@ class MapPass {
       for (final b in data.buildings) {
         if (b.extrusion.bucket != layer.bucket) continue;
         final plain = b.extrusion.patterns.isEmpty;
-        if (city == null && !(plain && unpatterned)) {
+        if (!stand && city == null && !(plain && unpatterned)) {
           unpatterned = plain;
           renderPass.bindUniform(
             _device.pipelines.buildingPatterns,
@@ -1254,12 +1310,17 @@ class MapPass {
           );
         }
         b.draw(renderPass, data);
-        bytes += b.vertexCount * GpuDevice.buildingVertexBytes;
+        bytes +=
+            b.vertexCount *
+            (stand
+                ? GpuDevice.standVertexBytes
+                : GpuDevice.buildingVertexBytes);
       }
     }
   }
 }
 
-/// What a building draw writes: everything, depth alone, or colour alone
-/// where the depth already drawn is its own.
-enum _Walls { whole, depth, colour }
+/// What a building draw writes: everything, depth alone, colour alone where
+/// the depth already drawn is its own, or depth and a mark where it stands
+/// before all else.
+enum _Walls { whole, depth, colour, stand }
