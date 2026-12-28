@@ -19,7 +19,8 @@ jobs:
           - {tour: short, try: 2}
           - {tour: short, try: 3}
           - {tour: short, try: 4}
-          - {tour: full, try: 1}
+          - {tour: short, try: 5}
+          - {tour: short, try: 6}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,7 +35,8 @@ jobs:
       - name: Build for the emulator and for phones
         run: |
           key="$RUNNER_TEMP/key.jks"
-          ABI=android-x64 LONG=1 phone_test/build.sh "$RUNNER_TEMP/x64" "$key"
+          git worktree add ../tried c6c7742
+          ABI=android-x64 LONG=1 ../tried/phone_test/build.sh "$RUNNER_TEMP/x64" "$key"
           git worktree add ../old 9c9f18f
           ABI=android-x64 LONG=1 ../old/phone_test/build.sh "$RUNNER_TEMP/old" "$key"
       - name: Let the emulator use the processor
