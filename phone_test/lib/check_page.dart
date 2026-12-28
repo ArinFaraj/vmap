@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:vmap/vmap.dart';
 
 import 'director.dart';
+import 'gpu_memory.dart';
 import 'measure.dart';
 import 'phone.dart';
 import 'record.dart';
@@ -180,7 +181,7 @@ class _CheckPageState extends State<CheckPage>
     _rest = Timer(const Duration(seconds: 3), () async {
       if (!mounted || _controller.camera != camera) return;
       final title = _step.title;
-      final memory = await Phone.memory();
+      final memory = await memoryNow();
       if (read()) return;
       _record
         ..facts.add('$what for 3 s ($title): $memory')
@@ -286,7 +287,7 @@ class _CheckPageState extends State<CheckPage>
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     final long = _step.kind == StepKind.long;
     if (long) await _noteHeat(end);
-    final memory = await Phone.memory();
+    final memory = await memoryNow();
     if (!mounted) return;
     _record.answers[_at] = Answer(
       _step.title,
@@ -448,7 +449,7 @@ class _CheckPageState extends State<CheckPage>
   Future<void> _noteHeat(int? minuteEnd) async {
     final frames = minuteEnd == null ? null : _measuredTo(minuteEnd);
     final heat = await Phone.heat();
-    final memory = await Phone.memory();
+    final memory = await memoryNow();
     if (_longDone && minuteEnd != null && frames == 'no frames') return;
     _heat.add(
       '\n   ${frames == null ? 'start' : 'next minute $frames'}; '
@@ -477,7 +478,7 @@ class _CheckPageState extends State<CheckPage>
   Future<void> _addState(Fault fault) async {
     fault.where.addAll(await Phone.log());
     _record.save();
-    fault.where.insert(0, 'with ${await Phone.memory()}');
+    fault.where.insert(0, 'with ${await memoryNow()}');
     _record.save();
   }
 

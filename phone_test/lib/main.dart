@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:vmap/src/platform/io.dart' show imageReading;
 
 import 'check_page.dart';
+import 'gpu_memory.dart';
 import 'phone.dart';
 import 'record.dart';
 import 'steps.dart';
@@ -112,7 +113,7 @@ class _PhoneTestState extends State<PhoneTest> {
           'Before this run it ended: ${end.join('\n   ')}',
       ])
       ..save();
-    final memory = await Phone.memory();
+    final memory = await memoryNow();
     if (!mounted) return;
     _record
       ..facts.add('Memory before the first map: $memory')
@@ -133,7 +134,7 @@ class _PhoneTestState extends State<PhoneTest> {
       _record
         ..facts.add(
           'At the end: ${await Phone.heat()}, '
-          '${await Phone.memory()}',
+          '${await memoryNow()}',
         )
         ..facts.add('Heights read: ${imageReading?.name ?? 'none'}')
         ..finished = true
@@ -143,14 +144,32 @@ class _PhoneTestState extends State<PhoneTest> {
         _running = false;
         _settling = true;
       });
-      await Future<void>.delayed(const Duration(seconds: 5));
-      _record
-        ..facts.add(
-          'Memory 5 s after the map was gone: ${await Phone.memory()}',
-        )
-        ..save();
+      await _settle();
+      if (!_settling) return;
     }
     if (mounted) setState(() => _running = _settling = false);
+  }
+
+  /// Reads what stays in memory without a map, until the result is asked for.
+  Future<void> _settle() async {
+    final size = View.of(context).physicalSize;
+    void tell(String fact) {
+      if (!mounted || !_settling) return;
+      _record
+        ..facts.add(fact)
+        ..save();
+    }
+
+    await Future<void>.delayed(const Duration(seconds: 5));
+    tell('Memory 5 s after the map was gone: ${await memoryNow()}');
+    await Future<void>.delayed(const Duration(seconds: 25));
+    tell('Memory 30 s after the map was gone: ${await memoryNow()}');
+    if (!mounted || !_settling) return;
+    try {
+      await probeGpuMemory(size.width.round(), size.height.round(), tell);
+    } catch (error) {
+      tell('The graphics memory was not tried: $error');
+    }
   }
 
   @override
@@ -165,12 +184,30 @@ class _PhoneTestState extends State<PhoneTest> {
             onDone: () => unawaited(_finished()),
           )
         : _settling
-        ? const Scaffold(
-            body: Center(child: Text('Measuring for five more seconds')),
-          )
+        ? _measuring()
         : _record.finished
         ? ResultPage(record: _record, onAgain: () => setState(_record.clear))
         : _intro(),
+  );
+
+  Widget _measuring() => Scaffold(
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 16,
+        children: [
+          const Text(
+            'All steps are done.\nMeasuring memory for 40 more seconds.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 16, height: 1.4),
+          ),
+          TextButton(
+            onPressed: () => setState(() => _settling = false),
+            child: const Text('Skip to the result'),
+          ),
+        ],
+      ),
+    ),
   );
 
   Widget _intro() {
