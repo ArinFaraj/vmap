@@ -187,6 +187,7 @@ if [ "${TO:-$count}" -lt $count ]; then
   echo
   [ -n "$(adb shell pidof $app)" ] || give_up "The app is gone"
   echo "Came through step $TO"
+  adb logcat -d | grep -iE "framebuffer|gl error|GL_INVALID|E emugl|impeller.*(error|fail)" | cut -c1-240 | sort | uniq -c | head -20 || true
   if [ -n "${CRASH:-}" ]; then
     crash
     open
