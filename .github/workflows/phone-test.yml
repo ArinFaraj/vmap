@@ -19,10 +19,7 @@ jobs:
           - {tour: short, try: 2}
           - {tour: short, try: 3}
           - {tour: short, try: 4}
-          - {tour: short, try: 5}
-          - {tour: short, try: 6}
-          - {tour: short, try: 7}
-          - {tour: short, try: 8}
+          - {tour: full, try: 1}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,7 +34,7 @@ jobs:
       - name: Build for the emulator and for phones
         run: |
           key="$RUNNER_TEMP/key.jks"
-          ABI=android-x64 LONG=1 LIGHT_MAP=1024 phone_test/build.sh "$RUNNER_TEMP/x64" "$key"
+          ABI=android-x64 LONG=1 phone_test/build.sh "$RUNNER_TEMP/x64" "$key"
           git worktree add ../old 9c9f18f
           ABI=android-x64 LONG=1 ../old/phone_test/build.sh "$RUNNER_TEMP/old" "$key"
       - name: Let the emulator use the processor
@@ -56,7 +53,7 @@ jobs:
           disable-animations: false
           script: |
             mkdir -p $RUNNER_TEMP/pictures
-            TO=7 TOUR=${{ matrix.tour }} OLD=$(ls $RUNNER_TEMP/old/*.apk) phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
+            TOUR=${{ matrix.tour }} OLD=$(ls $RUNNER_TEMP/old/*.apk) phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
       - name: The pictures, small, in the log
         if: always()
         run: |
