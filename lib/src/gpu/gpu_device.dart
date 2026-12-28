@@ -3,6 +3,7 @@ import '../tiles/tiles.dart' show TileDraw;
 import 'gpu_buffers.dart';
 import 'gpu_pipelines.dart';
 import 'gpu_shim/gpu.dart' as gpu;
+import 'make_texture.dart';
 import 'gpu_uniforms.dart';
 import 'ground_heights.dart';
 import 'line_ramps.dart';
@@ -83,7 +84,7 @@ class GpuDevice {
   /// density is, else [color]: the density then saturates at one.
   late final gpu.PixelFormat densityFormat = () {
     try {
-      gpu.gpuContext.createTexture(
+      makeTexture(
         gpu.StorageMode.devicePrivate,
         1,
         1,
@@ -110,7 +111,7 @@ class GpuDevice {
       gpu.StorageMode.devicePrivate,
     ]) {
       try {
-        return gpu.gpuContext.createTexture(
+        return makeTexture(
           mode,
           width,
           height,

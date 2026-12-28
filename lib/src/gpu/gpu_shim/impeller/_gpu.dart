@@ -1,5 +1,7 @@
 library;
 
+import 'dart:async';
+import 'dart:ffi' as ffi;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -18,3 +20,4 @@ part 'host.dart';
 part 'present.dart';
 part 'shader_library_inline.dart';
 part 'surface.dart';
+part 'weight.dart';

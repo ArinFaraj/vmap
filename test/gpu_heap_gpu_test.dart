@@ -4,6 +4,7 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/gpu/gpu_buffers.dart';
+import 'package:vmap/src/gpu/gpu_shim/gpu.dart' as gpu;
 
 import 'support/gpu.dart';
 
@@ -45,6 +46,21 @@ void main() {
     heap.clear();
   });
 
+  testWidgets('room let go is freed while the app rests', skip: !hasGpu, (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      await gpuDevice();
+      final before = gpu.gpuHeld;
+      _takeAndClose(60 * mb);
+      expect(gpu.gpuHeld, before + 60 * mb);
+      for (var i = 0; i < 80 && gpu.gpuHeld > before; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(gpu.gpuHeld, lessThanOrEqualTo(before));
+    });
+  });
+
   test('a phone keeps fewer tiles out of view than a desktop', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     final desktop = GpuHeap.idleLimits;
@@ -54,4 +70,14 @@ void main() {
     expect(phone.most, lessThan(desktop.most));
     expect(phone.kept, lessThan(phone.most));
   });
+}
+
+void _takeAndClose(int bytes) {
+  final heap = GpuHeap();
+  final first = heap.take(4 << 20).buffer;
+  while (heap.bytes < bytes) {
+    heap.take(4 << 20);
+  }
+  heap.clear();
+  gpu.collectSoon(first);
 }

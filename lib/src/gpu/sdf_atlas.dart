@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../text/glyphs/glyph_pbf.dart';
 import '../text/glyphs/glyph_table.dart';
 import 'gpu_shim/gpu.dart' as gpu;
+import 'make_texture.dart';
 
 /// The glyphs' distance fields in one atlas: one byte a texel, glyphs
 /// packed on shelves, each with a glyph pixel of empty space around it as
@@ -58,7 +59,7 @@ class SdfAtlas {
   /// A texture for the atlas, [height] texels tall, which [send] fills. Icons are drawn with
   /// it before the first glyph comes, and Vulkan reads only what was written.
   static gpu.Texture createTexture(int height) {
-    final texture = gpu.gpuContext.createTexture(
+    final texture = makeTexture(
       gpu.StorageMode.hostVisible,
       side,
       height,
