@@ -1380,7 +1380,8 @@ class Drape {
 
   /// Draws the raised ground of every tile [drawAtlas] drew, coloured from
   /// its slot, writing depth, and on the globe [fog] over it. Returns about
-  /// what its vertices hand on, in bytes.
+  /// what its vertices hand on, in bytes. With [unseen] it writes its depth
+  /// alone.
   @apart
   double drawGround(
     gpu.RenderPass pass,
@@ -1390,6 +1391,7 @@ class Drape {
     Float64List clip, {
     bool toned = false,
     Float32List? fog,
+    bool unseen = false,
   }) {
     final p = _device.pipelines, globe = view.globe;
     final pipeline = globe == null ? p.ground : p.globeGround;
@@ -1407,7 +1409,8 @@ class Drape {
       ..clearBindings()
       ..bindPipeline(pipeline)
       ..setCullMode(gpu.CullMode.none)
-      ..setColorBlendEnable(globe != null)
+      ..setColorBlendEnable(globe != null || unseen)
+      ..setColorBlendEquation(unseen ? keepColour : overBlend)
       ..setStencilConfig(gpu.StencilConfig())
       ..setDepthWriteEnable(true)
       ..setDepthCompareOperation(gpu.CompareFunction.lessEqual);
@@ -1415,7 +1418,6 @@ class Drape {
       pass
         ..setCullMode(gpu.CullMode.backFace)
         ..setWindingOrder(gpu.WindingOrder.counterClockwise)
-        ..setColorBlendEquation(overBlend)
         ..bindUniform(
           p.globeGroundFog,
           _device.host.emplace(ByteData.sublistView(fog!)),
@@ -1489,6 +1491,7 @@ class Drape {
       if (t.y == 0) pole(grid.count);
       if (t.y == (1 << t.z) - 1) pole(grid.count + grid.poleCount);
     }
+    pass.setColorBlendEquation(overBlend);
     return bytes;
   }
 
