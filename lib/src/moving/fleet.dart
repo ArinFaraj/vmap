@@ -9,6 +9,7 @@ import '../camera/mercator.dart';
 import '../camera/view.dart';
 import '../gpu/gpu_buffers.dart' show framesInFlight;
 import '../gpu/gpu_shim/gpu.dart' as gpu;
+import '../gpu/make_texture.dart';
 import '../platform.dart' show imagePixels;
 import '../render/custom_layer.dart';
 import '../terrain/terrain.dart' show Terrain, perMetreAt;
@@ -343,7 +344,7 @@ class VmapFleet<T extends Object> extends MapLayer {
     image.dispose();
     if (pixels == null) throw StateError('the pictures of a fleet are lost');
     if (!identical(loading, _loading)) return;
-    _atlas = gpu.gpuContext.createTexture(
+    _atlas = makeTexture(
       gpu.StorageMode.hostVisible,
       row,
       height,

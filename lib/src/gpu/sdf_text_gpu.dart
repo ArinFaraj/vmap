@@ -12,6 +12,7 @@ import 'gpu_buffers.dart' show framesInFlight;
 import 'gpu_device.dart';
 import 'frame_show.dart' show TextPass;
 import 'gpu_shim/gpu.dart' as gpu;
+import 'make_texture.dart';
 import 'pass_target.dart';
 import 'sdf_atlas.dart';
 import 'sdf_quad.dart';
@@ -950,7 +951,7 @@ class SdfTextGpu implements SdfText {
       _dropTargets();
     }
     while (_targets.length < (kIsWeb ? 1 : 3)) {
-      final texture = gpu.gpuContext.createTexture(
+      final texture = makeTexture(
         gpu.StorageMode.devicePrivate,
         width,
         height,
@@ -983,7 +984,12 @@ class SdfTextGpu implements SdfText {
   }
 
   /// Lets go of what it draws text into.
-  void dispose() => _dropTargets();
+  void dispose() {
+    _dropTargets();
+    // An app may keep its engine after the map is gone, and these with it.
+    _into = null;
+    _atlasTexture = _laidSheet = null;
+  }
 
   final List<_Segment> _segments = [];
 
