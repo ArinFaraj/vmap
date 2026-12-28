@@ -12,7 +12,6 @@ import '../style/expr.dart';
 import '../style/look.dart';
 import '../style/style_model.dart';
 import '../tiles/built_tile.dart';
-import '../tiles/gpu_geometry.dart';
 import '../tiles/gpu_stream.dart';
 import '../tiles/tiles.dart';
 import 'city_light.dart';
@@ -667,15 +666,9 @@ class MapPass {
         flat: true,
       );
     }
-    renderPass
-      ..bindUniform(pipelines.flatFrame, _tileFrame(d))
-      ..bindVertexBuffer(
-        gpu.BufferView(
-          data.buffer!,
-          offsetInBytes: data.vertexOffset,
-          lengthInBytes: stream.vertexBytes,
-        ),
-      );
+    renderPass.bindUniform(pipelines.flatFrame, _tileFrame(d));
+    _firstVertex = -1;
+    _bindVertices(stream, data, 0);
     _boundSegment = -1;
     // As MapLibre, a fill's outline is drawn after the fill and before the
     // next layer: lines through the fill's own vertices.
@@ -702,13 +695,7 @@ class MapPass {
           ..bindUniform(pipelines.flatFrame, _tileFrame(d, outline: true))
           ..setPrimitiveType(gpu.PrimitiveType.line);
       }
-      _drawIndices(
-        stream,
-        data,
-        data.indexOffset,
-        outlines[o + 2],
-        outlines[o + 3],
-      );
+      _drawIndices(stream, data, outlines[o + 2], outlines[o + 3]);
     }
     _drawShown(d, data, stream, scale, done, to);
     if (_outlining) renderPass.setPrimitiveType(gpu.PrimitiveType.triangle);
@@ -789,32 +776,56 @@ class MapPass {
       if (count <= 0) continue;
       _bindSegment(d, data, s, scale);
       final index = segments[s + 3] + first - segments[s];
-      _drawIndices(stream, data, data.indexOffset, index, count);
+      _drawIndices(stream, data, index, count);
       bytes += count * stream.verticesPerIndex * GpuDevice.flatVertexBytes;
     }
   }
 
-  /// Draws [count] of [geometry]'s indices from [first], which start at
-  /// [offset] in [data]'s index buffer.
+  /// Draws [count] of [stream]'s indices from [first], each page's with its
+  /// own vertices.
   @apart
-  void _drawIndices(
-    GpuGeometry geometry,
-    TileGpu data,
-    int offset,
-    int first,
-    int count,
-  ) {
-    final size = geometry.indexSize;
+  void _drawIndices(GpuStream stream, TileGpu data, int first, int count) {
+    final pages = stream.pages, last = first + count;
+    var from = first;
+    for (var p = 0; p < pages.length && from < last; p += 2) {
+      final end = p + 2 < pages.length ? pages[p + 2] : stream.indexCount;
+      if (end <= from) continue;
+      _bindVertices(stream, data, pages[p + 1]);
+      final to = math.min(end, last);
+      _drawBound(stream, data, from, to - from);
+      from = to;
+    }
+    if (from < last) _drawBound(stream, data, from, last - from);
+  }
+
+  void _drawBound(GpuStream stream, TileGpu data, int first, int count) {
+    final size = stream.indexSize;
     renderPass
       ..bindIndexBuffer(
         gpu.BufferView(
           data.indexBuffer!,
-          offsetInBytes: offset + first * size,
+          offsetInBytes: data.indexOffset + first * size,
           lengthInBytes: count * size,
         ),
         size == 2 ? gpu.IndexType.int16 : gpu.IndexType.int32,
       )
       ..drawIndexed(count);
+  }
+
+  /// The vertex of the tile being drawn that indices count from.
+  int _firstVertex = 0;
+
+  void _bindVertices(GpuStream stream, TileGpu data, int first) {
+    if (first == _firstVertex) return;
+    _firstVertex = first;
+    final skipped = first * stream.stride;
+    renderPass.bindVertexBuffer(
+      gpu.BufferView(
+        data.buffer!,
+        offsetInBytes: data.vertexOffset + skipped,
+        lengthInBytes: stream.vertexBytes - skipped,
+      ),
+    );
   }
 
   /// Lays the buildings' light and shade on the ground.
