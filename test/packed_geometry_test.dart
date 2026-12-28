@@ -63,13 +63,23 @@ List<(double, double)> _drawn(GpuStream stream, [int from = 0, int? to]) {
   ];
 }
 
+/// The vertex index [at] of [stream] names, counted from its page's first.
+int _vertex(GpuStream stream, int at) {
+  final pages = stream.pages;
+  var first = 0;
+  for (var p = 0; p < pages.length && pages[p] <= at; p += 2) {
+    first = pages[p + 1];
+  }
+  return first + stream.indices[at];
+}
+
 /// The indices [stream]'s segments draw, each with the style layer its
 /// slot paints.
 Iterable<(int, int)> _drawnBy(GpuStream stream) sync* {
   final segments = stream.segments, floats = stream.stride ~/ 4;
   for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
     for (var n = 0; n < segments[s + 1]; n++) {
-      final i = stream.indices[segments[s + 3] + n];
+      final i = _vertex(stream, segments[s + 3] + n);
       final slot = stream.vertices[i * floats] ~/ _codes;
       yield (i, stream.slots[segments[s + 2] + slot].$1);
     }
@@ -117,7 +127,7 @@ void main() {
     );
   });
 
-  test('a stream takes 32 bit indices only when 16 bits are too few', () {
+  test('a stream of more vertices than 16 bits tell apart has pages', () {
     final sheet = _sheet([
       {'type': 'fill'},
     ]);
@@ -125,14 +135,33 @@ void main() {
     expect(most.vertexBytes, GpuGeometry.shortVertices * most.stride);
     expect(most.indices, isA<Uint16List>());
     expect(most.indexSize, 2);
+    expect(most.pages, isEmpty);
     expect(most.indices.reduce(math.max), GpuGeometry.shortVertices - 1);
 
     final more = GpuStream.build(sheet, [_fill(sheet, 21846, 0)])!;
-    expect(more.indices, isA<Uint32List>());
-    expect(more.indexSize, 4);
+    expect(more.indices, isA<Uint16List>());
+    // The outlines go through the vertices once more.
+    expect(more.pages, [0, 0, 65535, 65535, 65538, 0, 196608, 65535]);
+    expect(_drawnBy(more).map((d) => d.$1).toSet(), hasLength(65538));
     final back = GpuStream.fromMessage(more.toMessage());
-    expect(back.indexSize, 4);
+    expect(back.indexSize, 2);
     expect(back.indices, more.indices);
+    expect(back.pages, more.pages);
+  });
+
+  test('indices that jump about stay 32 bit', () {
+    const far = GpuGeometry.shortVertices;
+    final near = Uint32List.fromList([0, 1, far - 1, 5, 6, far + 4]);
+    final (short, pages) = GpuGeometry.paged(near, 6)!;
+    expect(pages, [0, 0, 3, 5]);
+    expect(short, [0, 1, far - 1, 0, 1, far - 1]);
+    expect(GpuGeometry.paged(Uint32List.fromList([0, 1, far]), 3), isNull);
+    final torn = Uint32List.fromList([
+      for (var i = 0; i < 9000; i++) ...[
+        for (var k = 0; k < 3; k++) (i.isEven ? 0 : far + 1) + k,
+      ],
+    ]);
+    expect(GpuGeometry.paged(torn, torn.length), isNull);
   });
 
   test('a stream of any size is one draw', () {

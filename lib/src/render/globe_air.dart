@@ -40,7 +40,7 @@ class GlobeAir {
       ...of(top),
       ...of(low),
       ...[view.horizonY, band, globe.transition, share],
-      ...[view.width, view.height, 0, 0],
+      ...[view.width, view.height, view.isRaised ? 1 : 0, 0],
       ...turn,
     ]);
     final amount = share * globe.transition;

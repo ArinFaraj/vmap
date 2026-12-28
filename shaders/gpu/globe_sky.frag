@@ -13,7 +13,8 @@ uniform SkyInfo {
   // Where the flat map's horizon is, how far above it the lower colour
   // reaches, how much of a globe the map is, and how much of the air shows.
   vec4 sky;
-  // The screen's size.
+  // The screen's size, and 1 where the lower colour goes on below the
+  // horizon, for ground lower than the map's middle ends short of it.
   vec4 screen;
   // The cosine and sine of the camera's roll, and the point it turns about.
   vec4 roll;
@@ -56,6 +57,9 @@ void main() {
         } else {
             color = sky_info.top;
         }
+    } else if (sky_info.screen.z > 0.5) {
+        // Late, as past the rim of what is still a globe is space.
+        color = sky_info.low * pow(1.0 - u_sky_blend, 8.0);
     }
     frag_color = color * mix(1.0, opacity, u_sky_blend);
 }

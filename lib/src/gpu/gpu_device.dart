@@ -8,6 +8,14 @@ import 'gpu_uniforms.dart';
 import 'ground_heights.dart';
 import 'line_ramps.dart';
 
+/// Leaves the colour as it is, for drawing depth alone.
+final keepColour = gpu.ColorBlendEquation(
+  sourceColorBlendFactor: gpu.BlendFactor.zero,
+  destinationColorBlendFactor: gpu.BlendFactor.one,
+  sourceAlphaBlendFactor: gpu.BlendFactor.zero,
+  destinationAlphaBlendFactor: gpu.BlendFactor.one,
+);
+
 /// Premultiplied source over, which also leaves the colour untouched where
 /// the stencil pass writes its transparent squares.
 final overBlend = gpu.ColorBlendEquation(
@@ -60,9 +68,11 @@ class GpuDevice {
   /// and may lose the device past that.
   int passBytes = 96 << 20;
 
-  /// What a vertex of map.vert and one of city.vert or building.vert hand
-  /// on, in bytes, their place with it.
-  static const flatVertexBytes = 116, buildingVertexBytes = 80;
+  /// What a vertex of map.vert, one of city.vert or building.vert and one of
+  /// raised ground hand on, in bytes, their place with it.
+  static const flatVertexBytes = 116,
+      buildingVertexBytes = 80,
+      groundVertexBytes = 60;
 
   final UniformArena host = UniformArena();
   final FrameBlocks blocks = FrameBlocks();

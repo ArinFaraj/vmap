@@ -437,7 +437,11 @@ class FramePainter {
       // horizon is wholly sky: an edge across a pixel would leave it part
       // see-through, the ground reaching only up to the horizon.
       final dpr = f.camera.devicePixelRatio;
-      final bottom = view.roll == 0
+      // Under hills it goes on: ground lower than the map's middle ends
+      // short of the horizon.
+      final bottom = view.isRaised
+          ? math.min(b.bottom, view.skyY + size.height / 4)
+          : view.roll == 0
           ? (view.skyY * dpr).roundToDouble() / dpr
           : view.skyY;
       final area = ui.Rect.fromLTRB(b.left, b.top, b.right, bottom);

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/src/camera/globe.dart';
 import 'package:vmap/src/camera/ground.dart';
 import 'package:vmap/src/camera/view.dart';
 
@@ -84,6 +85,60 @@ void main() {
       GroundView(_view(zoom: 0, globeness: 1)).toGround(const Offset(5, 5)),
       isNull,
     );
+  });
+
+  test('hills on the globe, and on the way to it, are read as drawn', () {
+    for (final globeness in [1.0, 0.7, 0.2]) {
+      for (final (zoom, high) in [(11.0, 1.0), (6.0, 0.1)]) {
+        final view = _view(
+          zoom: zoom,
+          pitch: 55,
+          bearing: 200,
+          roll: 5,
+          globeness: globeness,
+        ).withGround(0, 0, 0);
+        final world = view.worldSize;
+        double hills(double x, double y) =>
+            high *
+            (60 * math.sin(x * world / 140) + 40 * math.cos(y * world / 185));
+        final ground = GroundView(view, hills);
+        expect(ground.isRaised, isTrue);
+        _expectBack(ground, _points);
+      }
+    }
+  });
+
+  test('a ridge on the globe hides what is behind it', () {
+    for (final globeness in [1.0, 0.5]) {
+      final view = _view(
+        zoom: 9,
+        pitch: 60,
+        globeness: globeness,
+      ).withGround(0, 0, 0);
+      final pixel = 1 / view.worldSize;
+      final y = 0.39 - 600 * pixel;
+      double ridge(double _, double wy) =>
+          (wy - (0.39 - 300 * pixel)).abs() < 60 * pixel ? 400 : 0;
+      expect(GroundView(view, ridge).showing(0.62, y), 0.2);
+      expect(GroundView(view, ridge).showing(0.62, 0.39), 1);
+      expect(GroundView(view, (_, _) => 0).showing(0.62, y), 1);
+    }
+  });
+
+  test('a summit past the edge of the globe still faces the camera', () {
+    MapView view(double highest) =>
+        _view(zoom: 4, pitch: 60, globeness: 1).withGround(0, 0, highest);
+    final globe = view(8000).globe!;
+    var y = 0.39;
+    while (true) {
+      final (sx, sy, sz) = Globe.surface(0.62, y);
+      if (!globe.faces(sx, sy, sz)) break;
+      y -= 1e-4;
+    }
+    final (sx, sy, sz) = Globe.surface(0.62, y - 1e-4);
+    const lift = 1 + 8000 / Globe.earthRadius;
+    expect(globe.faces(sx, sy, sz), isFalse);
+    expect(globe.faces(sx * lift, sy * lift, sz * lift), isTrue);
   });
 
   test('what stands behind a ridge shows as a trace', () {
