@@ -242,7 +242,8 @@ class FrameLayers {
         twice &&
         (alone
             ? once * 2 > most
-            : (cuts ? 0 : _pass.bytes + _queued) + once * 2 > most * _atWorst) &&
+            : (cuts ? 0 : _pass.bytes + _queued) + once * 2 >
+                  most * _atWorst) &&
         !_pass.drawsTwice(layer, 1, whole: true);
     if (heavy && alone && opacity * shown < 1) {
       apart(opacity * shown, (into) => into.drawBuildings(layer, whole: true));
