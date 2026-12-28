@@ -449,19 +449,45 @@ enum ImageReading {
 ImageReading? get imageReading => _reading;
 ImageReading? _reading;
 
-/// Has [imagePixels] find its way anew, with [drawn] in place of the first.
+/// Has [imagePixels] find its way anew, with [drawn] and [floats] in place of
+/// the first two.
 @visibleForTesting
-void readImagesAnew([Future<ByteData?> Function(ui.Image image)? drawn]) {
-  _reading = null;
+void readImagesAnew([
+  Future<ByteData?> Function(ui.Image image)? drawn,
+  Future<ByteData?> Function(ui.Image image)? floats,
+]) {
+  _reading = _finding = null;
+  _refusals = 0;
   _drawnInTests = drawn;
+  _floatsInTests = floats;
 }
 
-Future<ByteData?> Function(ui.Image image)? _drawnInTests;
+Future<ByteData?> Function(ui.Image image)? _drawnInTests, _floatsInTests;
 
 /// [image]'s premultiplied RGBA pixels, to the bit: heights are read this way,
 /// and one step of a height tile's first channel is 256 metres.
 Future<ByteData?> imagePixels(ui.Image image) async =>
-    (_reading ??= await _exactReading())._read(image);
+    (_reading ?? await (_finding ??= _findReading()))._read(image);
+
+/// The one search for all the images that wait for it.
+Future<ImageReading>? _finding;
+
+/// How often floats were refused. A GPU short of memory refuses now and then,
+/// one that cannot draw them always does.
+int _refusals = 0;
+const _mostRefusals = 3;
+
+Future<ImageReading> _findReading() async {
+  try {
+    final found = await _exactReading();
+    if (found != ImageReading.direct || _refusals >= _mostRefusals) {
+      _reading = found;
+    }
+    return found;
+  } finally {
+    _finding = null;
+  }
+}
 
 Future<ImageReading> _exactReading() async {
   const side = 128;
@@ -476,11 +502,11 @@ Future<ImageReading> _exactReading() async {
       return ImageReading.drawn;
     }
     try {
-      if (_same(await ImageReading.floats._read(image), noise)) {
-        return ImageReading.floats;
-      }
+      final read = await ImageReading.floats._read(image);
+      if (_same(read, noise)) return ImageReading.floats;
+      _refusals = read == null ? _refusals + 1 : _mostRefusals;
     } on Exception {
-      // A GPU need not draw floats.
+      _refusals++;
     }
     return ImageReading.direct;
   } finally {
@@ -505,7 +531,8 @@ Future<ByteData?> _drawn(ui.Image image) async {
   return _readAndDispose(copy);
 }
 
-Future<ByteData?> _inFloats(ui.Image image) {
+Future<ByteData?> _inFloats(ui.Image image) async {
+  if (_floatsInTests case final read?) return read(image);
   final picture = _pictureOf(image);
   final ui.Image copy;
   try {

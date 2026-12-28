@@ -746,6 +746,7 @@ class VmapEngine extends ChangeNotifier {
     base = derefLayers(base);
     final renamed =
         !_touched &&
+        _sheet != null &&
         _drawn != null &&
         from.url == null &&
         from.sameButNames(_drawn!);
