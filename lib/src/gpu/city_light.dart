@@ -17,6 +17,7 @@ import 'gpu_pipelines.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 import 'make_texture.dart';
 import 'pass_target.dart';
+import 'spares.dart';
 
 /// The light of a style with a [MapLook] on its buildings and flat ground.
 ///
@@ -126,25 +127,21 @@ class CityLight {
       if (_compiling.elapsed < compile) return;
     }
     const size = 4;
+    const depthKey = (size, size), samplesKey = (size, size, #samples);
+    gpu.Texture made(gpu.PixelFormat format, int samples) =>
+        device.scratch(size, size, format, samples);
+    final deep = gpu.gpuContext.defaultDepthStencilFormat;
+    final depth = spares.take(depthKey, () => made(deep, 1));
+    final multisampled = multisample
+        ? spares.take(
+            samplesKey,
+            () => (samples: made(device.color, 4), depth: made(deep, 4)),
+          )
+        : null;
     PassTarget target(gpu.PixelFormat format) => PassTarget(
       makeTexture(gpu.StorageMode.devicePrivate, size, size, format: format),
-      depth: device.scratch(
-        size,
-        size,
-        gpu.gpuContext.defaultDepthStencilFormat,
-        1,
-      ),
-      multisampled: multisample
-          ? (
-              samples: device.scratch(size, size, format, 4),
-              depth: device.scratch(
-                size,
-                size,
-                gpu.gpuContext.defaultDepthStencilFormat,
-                4,
-              ),
-            )
-          : null,
+      depth: depth,
+      multisampled: multisampled,
     );
     const plain = gpu.PixelFormat.r8g8b8a8UNormInt;
     final commands = gpu.gpuContext.createCommandBuffer();
@@ -191,6 +188,9 @@ class CityLight {
         device.heights.bind(pass, p, host, null, null, city: true);
         pass.draw(3);
     }
+    spares
+      ..give(depthKey, depth)
+      ..give(samplesKey, multisampled);
   }
 
   /// Readies the light for frame [f], drawing the light map into [buffers]
@@ -305,6 +305,7 @@ class CityLight {
     _letGoMaking();
     final drop = [_cast!.texture, _soft!.texture, ?_depth];
     _cast = _soft = null;
+    spares.give(_depthKey, _depth);
     _depth = null;
     gpu.forgetFramebuffers(drop: drop);
     _place0 = null;
@@ -339,14 +340,19 @@ class CityLight {
 
   PassTarget _heightMap(GpuDevice device) => PassTarget.asking(
     _texture(width, width ~/ 2, _heights),
-    depth: () => _depth ??= device.scratch(
-      width,
-      width ~/ 2,
-      gpu.gpuContext.defaultDepthStencilFormat,
-      1,
+    depth: () => _depth ??= spares.take(
+      _depthKey,
+      () => device.scratch(
+        width,
+        width ~/ 2,
+        gpu.gpuContext.defaultDepthStencilFormat,
+        1,
+      ),
     ),
     multisampled: () => null,
   );
+
+  static const Object _depthKey = (width, width ~/ 2);
 
   static gpu.Texture _texture(int width, int height, gpu.PixelFormat format) =>
       makeTexture(gpu.StorageMode.devicePrivate, width, height, format: format);
