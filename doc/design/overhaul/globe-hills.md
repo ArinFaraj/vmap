@@ -35,9 +35,9 @@ Nothing here was run on a phone.
   ([phone-gpu.md](phone-gpu.md)). The globe can have a hundred tiles of ground
   in view. Once those drawn take half of that, the rest, which are the
   farthest, get a cell for every eight pixels they cover and no more.
-- No pass is split over hills, on the globe or flat: the second image would not
-  have their depth, and buildings behind a mountain would show. On the flat map
-  a heavy enough frame could be split so before; read, not seen.
+- Over hills, on the globe or flat, only the buildings go into several passes:
+  each lays the depth of the ground first, so buildings behind a mountain stay
+  hidden ([review-3.md](review-3.md)). All else is in one image.
 
 ## Cost
 
