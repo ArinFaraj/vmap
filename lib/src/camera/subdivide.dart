@@ -25,6 +25,25 @@ class Subdivider {
 
   int get vertexCount => vertices.length ~/ width;
 
+  /// Whether a grid line cuts the triangle [add] would be given.
+  bool cuts(Float32List source, int a, int b, int c) {
+    for (var axis = 0; axis < 2; axis++) {
+      final p = source[a * width + axis],
+          q = source[b * width + axis],
+          r = source[c * width + axis];
+      final low = math.min(p, math.min(q, r));
+      if (((low / cell).floor() + 1) * cell < math.max(p, math.max(q, r))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void clear() {
+    vertices.clear();
+    indices.clear();
+  }
+
   /// Adds the triangle of vertices [a], [b] and [c] of [source], each
   /// [width] floats.
   void add(Float32List source, int a, int b, int c) {

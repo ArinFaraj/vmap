@@ -33,6 +33,54 @@ abstract class GpuGeometry {
   /// Whether [vertices] and [indices] are here to draw from.
   bool get held => _vertices != null;
 
+  /// [indices] in 16 bits though they name more vertices than that tells
+  /// apart, with their pages: where each starts among them and the vertex it
+  /// counts from. The first [triangles] go three together, the rest two. Null
+  /// where that takes too many pages to be worth their draws.
+  static (Uint16List, Int32List)? paged(
+    TypedDataList<int> indices,
+    int triangles,
+  ) {
+    final count = indices.length;
+    final short = Uint16List(count);
+    final pages = <int>[];
+    var start = 0, low = 0, high = -1;
+    void close(int end) {
+      pages.addAll([start, low]);
+      for (var i = start; i < end; i++) {
+        short[i] = indices[i] - low;
+      }
+    }
+
+    for (var at = 0; at < count;) {
+      final end = at + (at < triangles ? 3 : 2);
+      var least = indices[at], most = least;
+      for (var i = at + 1; i < end; i++) {
+        final v = indices[i];
+        if (v < least) least = v;
+        if (v > most) most = v;
+      }
+      if (most - least >= shortVertices) return null;
+      final lower = math.min(low, least), upper = math.max(high, most);
+      if (at > start && upper - lower < shortVertices) {
+        low = lower;
+        high = upper;
+      } else {
+        if (at > start) close(at);
+        if (pages.length > count ~/ pagedIndices * 2 + 2) return null;
+        start = at;
+        low = least;
+        high = most;
+      }
+      at = end;
+    }
+    close(count);
+    return (short, Int32List.fromList(pages));
+  }
+
+  /// The indices a page has to have on average, past the first two.
+  static const pagedIndices = 16384;
+
   void letGo() => _vertices = _indices = null;
 
   /// A tile coordinate in 17 bits, in eighths of a tile unit from
