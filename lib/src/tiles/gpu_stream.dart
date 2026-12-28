@@ -43,8 +43,15 @@ class GpuStream extends GpuGeometry {
     this.segments,
     this.layerFirst, {
     Int32List? outlines,
+    Int32List? pages,
     this.wide = false,
-  }) : outlines = outlines ?? Int32List(0);
+  }) : outlines = outlines ?? Int32List(0),
+       pages = pages ?? Int32List(0);
+
+  /// Of a tile of more vertices than 16 bits tell apart, the pages of its
+  /// indices, as [GpuGeometry.paged] gives them. Empty where all count from
+  /// the first vertex.
+  final Int32List pages;
 
   /// Whether each vertex has a fifth float.
   final bool wide;
@@ -166,6 +173,7 @@ class GpuStream extends GpuGeometry {
     outlines,
     wide,
     indexSize,
+    pages,
   ];
 
   static GpuStream fromMessage(List<Object?> m) => GpuStream(
@@ -179,6 +187,7 @@ class GpuStream extends GpuGeometry {
     ownInts(m[4]! as Int32List),
     outlines: ownInts(m[5]! as Int32List),
     wide: m[6]! as bool,
+    pages: ownInts(m[8]! as Int32List),
   );
 
   /// Builds the stream for [shapes] in [sheet]'s layer order, leaving out
@@ -759,6 +768,7 @@ class _StreamWriter implements MeshSink {
     if (out.indexCount == 0) return null;
     _endSegment();
     final outlines = <int>[];
+    final triangles = out.indexCount;
     for (final (layer, segment, edges) in _edged) {
       if (edges.isEmpty) continue;
       outlines.addAll([layer, segment, out.indexCount, edges.length]);
@@ -766,12 +776,17 @@ class _StreamWriter implements MeshSink {
         out.index(edges[i]);
       }
     }
+    final indices = out.takeIndices();
+    final paged = indices is Uint16List
+        ? null
+        : GpuGeometry.paged(indices, triangles);
     return GpuStream(
       out.takeVertices(),
-      out.takeIndices(),
+      paged?.$1 ?? indices,
       _slots,
       Int32List.fromList(_segments),
       layerFirst,
+      pages: paged?.$2,
       outlines: Int32List.fromList(outlines),
       wide: wide,
     );
