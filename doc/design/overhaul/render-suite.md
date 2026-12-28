@@ -4,9 +4,9 @@ What vmap drew differently from MapLibre GL JS 6.23.1 in its render tests, by
 cause. Done on 2026-12-27 on Linux with a software GPU. [M] was measured, [R]
 read in MapLibre's source or the style spec, [J] judged.
 
-1,536 of the 1,778 tests in scope pass, 1,438 before in the same place, and
+1,537 of the 1,778 tests in scope pass, 1,438 before in the same place, and
 none newly fails [M]. Four tests follow a transition by the real clock (`mapbox-gl-js#2762`, `#2769`,
-`#6706`, `background-color/transition`), and one of them is among the 98. The
+`#6706`, `background-color/transition`), and one of them is among the 99. The
 floor is 1,529.
 
 ## Fixed
@@ -37,8 +37,10 @@ of the picture was wrong, 0.003 and 0.015 now, above the tests' 0.00025 [M].
 - **Features vmap lacks.** `font-faces` (3), a pitch beyond 90 degrees (3), the
   `identity` projection (5), blend modes over raised ground (3), and a
   picture inside a text that an icon is fitted to (1).
-- **Faults left.** The globe with raised ground (`vertical-perspective`,
-  `fog-transition`), the globe at zoom 20, where numbers run out of digits,
+- **Not to be passed, 3.** The globe with raised ground in
+  `vertical-perspective`, `fog-transition` and `symbol-circle-zoom-10`: the
+  expected pictures carry a rough sine ([globe-hills.md](globe-hills.md)).
+- **Faults left.** The globe at zoom 20, where numbers run out of digits,
   fog on the skyline of raised ground, dash lengths along lines with an offset,
   dashes from a feature's property, patterns on buildings with raised ground or
   a see-through layer, and labels that lie on a map tilted and turned at once.

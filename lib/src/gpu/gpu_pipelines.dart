@@ -68,6 +68,14 @@ class GpuPipelines {
     globeFrame = _globeVertex.getUniformSlot('FrameInfo');
     globeDrape = _globeFragment.getUniformSlot('drape');
 
+    _globeGroundVertex = shader('GlobeGroundVertex');
+    _globeGroundFragment = shader('GlobeGroundFragment');
+    globeGroundFrame = _globeGroundVertex.getUniformSlot('FrameInfo');
+    globeGroundDem = _globeGroundVertex.getUniformSlot('DemInfo');
+    globeGroundHeights = _globeGroundVertex.getUniformSlot('heights');
+    globeGroundDrape = _globeGroundFragment.getUniformSlot('drape');
+    globeGroundFog = _globeGroundFragment.getUniformSlot('FogInfo');
+
     _stencilVertex = shader('StencilVertex');
     _stencilFragment = shader('StencilFragment');
     stencilFrame = _stencilVertex.getUniformSlot('FrameInfo');
@@ -162,6 +170,8 @@ class GpuPipelines {
       _hillshadeFragment,
       _globeVertex,
       _globeFragment,
+      _globeGroundVertex,
+      _globeGroundFragment,
       _stencilVertex,
       _stencilFragment,
       _heatVertex,
@@ -246,6 +256,12 @@ class GpuPipelines {
     _globeFragment,
   );
 
+  /// The globe's ground where hills raise it.
+  late final gpu.RenderPipeline globeGround = _onPositions(
+    _globeGroundVertex,
+    _globeGroundFragment,
+  );
+
   late final gpu.RenderPipeline stencil = _onPositions(
     _stencilVertex,
     _stencilFragment,
@@ -280,6 +296,9 @@ class GpuPipelines {
   void makeAir() {
     [globeSky, air];
   }
+
+  /// Makes the pipeline of the globe's hills.
+  void makeGlobeGround() => globeGround;
 
   /// Makes the pipeline of the fog over the ground.
   void makeFog() {
@@ -334,6 +353,11 @@ class GpuPipelines {
       hillshadeSlopes,
       globeFrame,
       globeDrape,
+      globeGroundFrame,
+      globeGroundDem,
+      globeGroundHeights,
+      globeGroundDrape,
+      globeGroundFog,
       stencilFrame,
       heatInfo,
       heatDensity,

@@ -165,8 +165,10 @@ class VmapCustomFrame {
     final view = _view;
     final mx = worldX(place.longitude), my = worldY(place.latitude);
     final globe = view.globe;
-    if (globe != null && !_faces(globe, mx, my)) return null;
     final up = groundAt(place) + height;
+    if (globe != null && !_faces(globe, mx, my, _terrain == null ? 0 : up)) {
+      return null;
+    }
     final flat = _flat(mx, my, up, place.latitude);
     if (globe == null) return flat;
     final round = _round(globe, mx, my, up);
@@ -179,9 +181,10 @@ class VmapCustomFrame {
     return flat;
   }
 
-  static bool _faces(Globe globe, double mx, double my) {
+  static bool _faces(Globe globe, double mx, double my, double up) {
     final (x, y, z) = Globe.surface(mx, my);
-    return globe.faces(x, y, z);
+    final lift = 1 + up / Globe.earthRadius;
+    return globe.faces(x * lift, y * lift, z * lift);
   }
 
   Matrix4 _flat(double mx, double my, double up, double latitude) {
@@ -200,7 +203,7 @@ class VmapCustomFrame {
   }
 
   Matrix4 _round(Globe globe, double mx, double my, double up) {
-    const radius = 6371008.8;
+    const radius = Globe.earthRadius;
     final (x, y, z) = Globe.surface(mx, my);
     final lng = mx * 2 * math.pi + math.pi;
     final sin = math.sin(lng), cos = math.cos(lng);

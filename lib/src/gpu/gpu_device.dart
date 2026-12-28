@@ -60,9 +60,11 @@ class GpuDevice {
   /// and may lose the device past that.
   int passBytes = 96 << 20;
 
-  /// What a vertex of map.vert and one of city.vert or building.vert hand
-  /// on, in bytes, their place with it.
-  static const flatVertexBytes = 116, buildingVertexBytes = 80;
+  /// What a vertex of map.vert, one of city.vert or building.vert and one of
+  /// raised ground hand on, in bytes, their place with it.
+  static const flatVertexBytes = 116,
+      buildingVertexBytes = 80,
+      groundVertexBytes = 60;
 
   final UniformArena host = UniformArena();
   final FrameBlocks blocks = FrameBlocks();

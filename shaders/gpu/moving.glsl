@@ -75,7 +75,13 @@ vec4 project(vec2 p, float lift) {
   }
   vec3 s = to_sphere(p);
   vec4 globe = move_frame.globe * vec4(s * (1.0 + lift / 6371008.8), 1.0);
+  float deep = globe.z;
   globe.z = (1.0 - (dot(s, move_frame.globe_plane.xyz) + move_frame.globe_plane.w)) * globe.w;
+  if (move_frame.screen.w > 0.5) {
+    // Over hills the depth buffer holds the globe itself.
+    globe.z = deep;
+    return amount >= 0.999 ? globe : mix(flat_pos, globe, amount);
+  }
   if (amount >= 0.999) {
     return globe;
   }
