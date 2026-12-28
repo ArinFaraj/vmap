@@ -83,3 +83,13 @@ void onGpuLost(
 
 /// Has [gpuContext] answer a new context where the old one was taken back.
 bool renewGpu() => true;
+
+/// As the native weighTexture: here nothing.
+Texture weighTexture(Texture texture) => texture;
+
+/// As the native collectSoon, for the same reason nothing.
+void collectSoon(Object gone) {}
+
+/// As the native counts, which are not kept here.
+int get gpuHeld => 0;
+int get gpuHeldInPasses => 0;

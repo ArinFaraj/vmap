@@ -28,16 +28,19 @@ PixelFormat get reversedDepthStencilFormat {
 /// this is the single shared buffer it always was, indices after vertices.
 ({DeviceBuffer vertex, DeviceBuffer index, int indexBaseOffset})
 createGeometryBuffers(int vertexBytes, int indexBytes) {
-  final buffer = gpuContext.createDeviceBuffer(
-    StorageMode.hostVisible,
-    vertexBytes + indexBytes,
+  final buffer = weighBuffer(
+    gpuContext.createDeviceBuffer(
+      StorageMode.hostVisible,
+      vertexBytes + indexBytes,
+    ),
   );
   return (vertex: buffer, index: buffer, indexBaseOffset: vertexBytes);
 }
 
 /// A host-visible buffer for uniform data rewritten every frame.
-DeviceBuffer createUniformBuffer(int sizeInBytes) =>
-    gpuContext.createDeviceBuffer(StorageMode.hostVisible, sizeInBytes);
+DeviceBuffer createUniformBuffer(int sizeInBytes) => weighBuffer(
+  gpuContext.createDeviceBuffer(StorageMode.hostVisible, sizeInBytes),
+);
 
 /// Writes mesh data into a buffer from [createGeometryBuffers] (or an arena's).
 /// The web backend uses [source]'s element type; here bytes are bytes.
