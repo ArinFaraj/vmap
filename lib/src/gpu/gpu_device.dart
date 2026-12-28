@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import '../moving/pipelines.dart';
 import '../tiles/tiles.dart' show TileDraw;
 import 'gpu_buffers.dart';
@@ -110,8 +112,20 @@ class GpuDevice {
 
   bool _transient = true;
 
+  /// Whether this looks like OpenGL ES, by the two values Impeller fixes for
+  /// it. Few Vulkan drivers have both; one that does only loses tile memory.
+  static final bool gles =
+      !kIsWeb &&
+      gpu.gpuContext.defaultDepthStencilFormat ==
+          gpu.PixelFormat.d24UnormS8Uint &&
+      gpu.gpuContext.minimumUniformByteAlignment == 256;
+
   /// A texture only the GPU touches within a pass: kept in tile memory where
   /// the GPU has it, which desktop GPUs do not.
+  ///
+  /// On OpenGL ES a depth of one sample is one shaders may read, which makes
+  /// it a texture there and not a renderbuffer: Android's emulator can give a
+  /// renderbuffer the size of another, and what is drawn with it is cut.
   gpu.Texture scratch(
     int width,
     int height,
@@ -129,7 +143,7 @@ class GpuDevice {
           height,
           format: format,
           sampleCount: samples,
-          enableShaderReadUsage: false,
+          enableShaderReadUsage: gles && samples == 1,
         );
       } catch (_) {
         _transient = false;
