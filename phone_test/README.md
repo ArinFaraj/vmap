@@ -2,8 +2,9 @@
 
 A guided check of vmap on a real Android phone, for what a software GPU and an
 emulator cannot show. It goes through steps, each with a map and a line on what
-to look at, and takes an answer: fine, wrong, a word. The short tour has the 11
-that went wrong on a phone before and takes three minutes, the full one has 25.
+to look at, and takes an answer: fine, wrong, a word. The short tour has 11,
+those that went wrong on a phone before and those that are new, and takes three
+minutes, the full one has 27.
 
 Meanwhile it measures the time of each frame on Flutter's two threads, frames
 the GPU was late for, patches without a tile, memory, heat, and the time to
@@ -27,8 +28,10 @@ builds for an emulator, and `LONG=1` makes the long run one minute.
   one of the GPU also with what the app and the driver logged, and a native
   crash with what Android kept of it.
 - Memory is also read before the first map, with the first flat and the first
-  tilted map at rest, and once the map is gone: what is there without a map is
-  Flutter's and the driver's.
+  tilted map at rest, and 5 and 30 seconds after the map is gone: what is there
+  without a map is Flutter's and the driver's. Beside each figure stands what
+  vmap holds on the GPU. At last a few images are made and freed, to tell
+  whether the driver gives memory back.
 - A step that the canvas renderer drew is marked, and says nothing of the GPU
   renderer.
 - The camera moves in steps that play by themselves, also where the system asks
