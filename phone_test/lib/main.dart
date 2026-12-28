@@ -162,7 +162,9 @@ class _PhoneTestState extends State<PhoneTest> {
 
     await Future<void>.delayed(const Duration(seconds: 5));
     tell('Memory 5 s after the map was gone: ${await memoryNow()}');
-    await Future<void>.delayed(const Duration(seconds: 25));
+    await Future<void>.delayed(const Duration(seconds: 3));
+    tell('Memory 8 s after the map was gone: ${await memoryNow()}');
+    await Future<void>.delayed(const Duration(seconds: 22));
     tell('Memory 30 s after the map was gone: ${await memoryNow()}');
     if (!mounted || !_settling) return;
     try {
