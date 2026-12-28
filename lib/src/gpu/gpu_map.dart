@@ -544,7 +544,7 @@ class GpuMap extends MapRenderer {
         device,
         buffers,
         compile: kIsWeb ? const Duration(milliseconds: 600) : Duration.zero,
-        multisample: _frames.multisamples,
+        multisample: _frames.multisamples && !GpuDevice.gles,
       );
     }
     final lightWaits =
