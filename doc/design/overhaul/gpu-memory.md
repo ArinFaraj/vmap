@@ -155,14 +155,27 @@ them Flutter's. What fades at that moment moves it by up to 60 MB.
   for a whole pass. Kinds that never meet share a place. The estimate behind the
   limit of a pass follows: 116 bytes, not 148.
 
-**After the map is closed** nothing of it stays on the GPU: 96 MB of blocks are
-left, Flutter's own, 80 of them samples and depth. Dart holds no object of the
-map after a collection. The process still has 230 MB more than as the first map
-opened, in a debug build, and 40 seconds later as much. Judged: the system's
-allocator and Dart's heap keep room they once had, the software driver among
-their users. How much a release build on a phone keeps is not measured.
-An app that keeps its engine after the map is gone also
-kept the last frame's image and samples; now about 2 MB of small images stay.
+**After the map is closed** everything it held stayed, in a release build.
+Flutter GPU frees a texture or a buffer with its Dart object, and does not tell
+Dart how much memory that is. An app at rest allocates nothing, so Dart had no
+reason to collect. Measured on Linux in release, after the eleven scenes: 199 MB
+of textures and buffers, all still there 30 seconds after the map was gone. So
+were 167 to 187 MB in three runs of the last three scenes; in two runs of New
+York alone all was freed within a second. A debug build collects more often and hid this: an earlier
+version of this text, from one, said that nothing stays.
+
+- Each larger texture and buffer now tells Dart its size
+  (`gpu_shim/impeller/weight.dart`). While the map moves, blocks let go are
+  collected sooner; at rest it changes nothing.
+- A closed map makes garbage in steps of 4 MB, 50 ms apart, until Dart has
+  collected what it drew into. 194 MB went to 0 within a second, in 16 steps
+  of at most 2.4 ms.
+- `gpuHeld` counts the bytes Dart has not collected, and `gpuHeldInPasses` those
+  of samples and depth. After the scenes: 123 and 89 MB.
+
+What Flutter keeps for its commands is small. Counted over the eleven scenes on
+software Vulkan: 20 command pools that together once held 2,063 draws, and 17
+descriptor pools, none given back. Most indices in one pass: 3.9 million.
 
 What a phone adds, judged from two runs on an Arm GPU with Vulkan:
 
@@ -172,6 +185,11 @@ What a phone adds, judged from two runs on an Arm GPU with Vulkan:
 - The rest over what is counted here is then what the driver keeps, most likely
   the vertices of its largest passes. That it keeps this at the most it ever
   needed is judged, no source was found.
+- A third run, with the room for tiles cut: 50 MB before the first map, 552 over
+  New York, 466 at the end, 435 five seconds after the map was gone. By the
+  counts here the map held some 120 of those 435, or 210 if samples and depth
+  take memory. The rest, over 170 MB more than before the first map, is
+  Flutter's or the driver's.
 - The same tour reported 397 MB after the first scene, up to 632, and 551 at the
   end. By the counts here 30 to 100 of that should go, and
   what fewer numbers in a vertex save in the driver.

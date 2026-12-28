@@ -364,6 +364,8 @@ after this one.
 - Heights are right on phones whose GPU stores what it draws compressed with a
   loss. Hills would be dotted with flecks and spikes there.
 - Buildings that come in over a dense city hand the GPU half as much in a pass.
+- A closed map gives its GPU memory back within a second or so. An app at
+  rest kept all of it, as Dart was not told how much it was.
 - The room tiles take on the GPU is given back once they go. It stayed at the
   most it ever was, 190 MB after a look at New York and 95 to 130 now. Phones
   keep fewer tiles that are out of view.

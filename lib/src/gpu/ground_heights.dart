@@ -8,6 +8,7 @@ import '../tiles/tile_id.dart';
 import 'gpu_buffers.dart';
 import 'gpu_pipelines.dart';
 import 'gpu_shim/gpu.dart' as gpu;
+import 'make_texture.dart';
 
 /// The raised ground's heights on the GPU, tile by tile, and where a tile
 /// lies in its tile of heights, as the shaders' DemInfo reads it.
@@ -24,7 +25,7 @@ class GroundHeights {
   /// filled its border since.
   final Expando<_Sent> _uploaded = Expando();
   Terrain? _last;
-  late final gpu.Texture _flat = gpu.gpuContext.createTexture(
+  late final gpu.Texture _flat = makeTexture(
     gpu.StorageMode.hostVisible,
     1,
     1,
@@ -169,7 +170,7 @@ class GroundHeights {
           ..setRange(2 * from + across, 2 * from + 2 * across, before, from);
       }
     }
-    return gpu.gpuContext.createTexture(
+    return makeTexture(
       gpu.StorageMode.hostVisible,
       before == null ? across : 2 * across,
       across,

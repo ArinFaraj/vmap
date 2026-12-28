@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'gpu_shim/gpu.dart' as gpu;
+import 'make_texture.dart';
 
 /// A texture of the premultiplied RGBA [pixels].
 gpu.Texture pixelTexture(int width, int height, ByteData pixels) {
@@ -10,7 +11,7 @@ gpu.Texture pixelTexture(int width, int height, ByteData pixels) {
     debugPixelRefusals--;
     throw StateError('refused');
   }
-  return gpu.gpuContext.createTexture(
+  return makeTexture(
     gpu.StorageMode.hostVisible,
     width,
     height,
