@@ -227,7 +227,8 @@ class FrameLayers {
   /// they are drawn once instead: apart, and laid over the image as much as
   /// they show, or where they have to share its depth with what stands beside
   /// them, as [alone] says they do not, at once wholly there. As that shows,
-  /// it waits until they come near what a GPU can hold.
+  /// it waits until they come near what a GPU can hold, with all else that has
+  /// to share their image.
   void buildings(
     ExtrusionLayer layer,
     double opacity, {
@@ -239,7 +240,10 @@ class FrameLayers {
     final twice = _pass.drawsTwice(layer, opacity, whole: false);
     final heavy =
         twice &&
-        once * 2 > (alone ? most : most * _atWorst) &&
+        (alone
+            ? once * 2 > most
+            : (cuts ? 0 : _pass.bytes + _queued) + once * 2 >
+                  most * _atWorst) &&
         !_pass.drawsTwice(layer, 1, whole: true);
     if (heavy && alone && opacity * shown < 1) {
       apart(opacity * shown, (into) => into.drawBuildings(layer, whole: true));

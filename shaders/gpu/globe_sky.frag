@@ -58,7 +58,8 @@ void main() {
             color = sky_info.top;
         }
     } else if (sky_info.screen.z > 0.5) {
-        color = sky_info.low;
+        // Late, as past the rim of what is still a globe is space.
+        color = sky_info.low * pow(1.0 - u_sky_blend, 8.0);
     }
     frag_color = color * mix(1.0, opacity, u_sky_blend);
 }
