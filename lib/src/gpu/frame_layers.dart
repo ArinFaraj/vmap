@@ -221,6 +221,10 @@ class FrameLayers {
     _below.add(StyleRun.vector(run.source, from, run.end));
   }
 
+  /// Lays the depth of raised ground in a pass, which hides what stands behind
+  /// it, or null where the ground hides nothing.
+  void Function(MapPass pass)? ground;
+
   /// Draws [layer]'s buildings at [opacity], in an image of their own where
   /// they would take this one past [most]. Those that come in, [shown] of
   /// them, or show through, are drawn twice. Where that is more than [most]
@@ -238,15 +242,18 @@ class FrameLayers {
     if (opacity <= 0) return;
     final once = _pass.bytesOfBuildings(layer);
     final twice = _pass.drawsTwice(layer, opacity, whole: false);
+    final canOnce = !_pass.drawsTwice(layer, 1, whole: true);
+    final beside = cuts ? 0 : _pass.bytes + _queued;
+    final here = alone && ground == null ? 0 : beside;
     final heavy =
-        twice &&
-        (alone
-            ? once * 2 > most
-            : (cuts ? 0 : _pass.bytes + _queued) + once * 2 >
-                  most * _atWorst) &&
-        !_pass.drawsTwice(layer, 1, whole: true);
-    if (heavy && alone && opacity * shown < 1) {
-      apart(opacity * shown, (into) => into.drawBuildings(layer, whole: true));
+        canOnce &&
+        here + (twice ? once * 2 : once) > (alone ? most : most * _atWorst);
+    if (heavy &&
+        alone &&
+        (opacity * shown < 1 ||
+            ground != null ||
+            once > most && _pass.buildingParts(layer, most).length > 1)) {
+      _inParts(layer, opacity * shown);
       return;
     }
     final times = twice && !(heavy && opacity == 1) ? 2 : 1;
@@ -260,6 +267,43 @@ class FrameLayers {
       (into) => into.drawBuildings(layer, opacity: opacity, whole: heavy),
     );
   }
+
+  /// Draws [layer]'s buildings once, apart, in as many passes as keep each
+  /// under [most], and lays them over the image at [opacity]. The farthest
+  /// come first, and each pass draws over what the one before it drew.
+  void _inParts(ExtrusionLayer layer, double opacity) {
+    flush();
+    if (opacity <= 0) return;
+    void lay(MapPass onto, {required bool before}) {
+      final under = _groundBytes(onto);
+      final targets = <PassTarget>[];
+      PassTarget? last;
+      for (final part in onto.buildingParts(layer, most - under)) {
+        final PassTarget next;
+        if (targets.length < 2) {
+          targets.add(next = _textures.nextFed());
+        } else {
+          next = identical(last, targets[0]) ? targets[1] : targets[0];
+        }
+        final open = _open(next, before: before);
+        if (last != null) open.pass.composite(last.texture, 1);
+        ground?.call(open.pass);
+        open.pass
+          ..only = part
+          ..drawBuildings(layer, whole: true)
+          ..only = null;
+        _count(open.pass);
+        images.last.before.add(open.commands);
+        last = next;
+      }
+      if (last != null) onto.composite(last.texture, opacity);
+    }
+
+    lay(_pass, before: false);
+    if (_before case final before?) lay(before.open.pass, before: true);
+  }
+
+  double _groundBytes(MapPass pass) => ground == null ? 0 : pass.groundBytes;
 
   /// Draws the runs queued so far.
   void flush() {

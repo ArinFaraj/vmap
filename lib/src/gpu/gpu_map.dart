@@ -593,6 +593,21 @@ class GpuMap extends MapRenderer {
         terrain == null &&
         fog == null &&
         (air == null || sheet.look != null);
+    void layGround(MapPass into, {required bool unseen}) {
+      into
+        ..groundBytes = drape.drawGround(
+          into.renderPass,
+          terrain!,
+          view,
+          origin,
+          clip,
+          toned: sheet.look != null,
+          fog: fogOnHills,
+          unseen: unseen,
+        )
+        ..bytes += into.groundBytes;
+    }
+
     traced('vmap.gpu.draw', () {
       if (!raised) return _layOut(layers, f, heats, _Layout.flat, custom, fog);
       // The flat layers are in the drape; the ground and buildings stand
@@ -605,17 +620,12 @@ class GpuMap extends MapRenderer {
         if (globe != null && terrain == null) {
           drape.drawGlobe(pass, globe, view, origin, clip);
         } else {
-          into.bytes += drape.drawGround(
-            pass,
-            terrain!,
-            view,
-            origin,
-            clip,
-            toned: sheet.look != null,
-            fog: fogOnHills,
-          );
+          layGround(into, unseen: false);
         }
       });
+      if (terrain != null) {
+        layers.ground = (into) => layGround(into, unseen: true);
+      }
       if (!drape.holdsVectors) {
         layers.setUpPasses((pass) => pass.globe = globe);
         _layOut(layers, f, heats, _Layout.globe, null, fog);
@@ -639,7 +649,7 @@ class GpuMap extends MapRenderer {
       }
       for (final building in sheet.extrusions) {
         if (!layers.showsBuildings(building)) continue;
-        layers.buildings(building, _opacityOf(building, context));
+        _addBuildings(layers, f, building, custom);
       }
       custom?.drawAll(layers);
     });
@@ -675,6 +685,18 @@ class GpuMap extends MapRenderer {
         (f.labelsVisible && sdf.unbuilt) ||
         !_warm;
   }
+
+  static void _addBuildings(
+    FrameLayers layers,
+    RenderFrame f,
+    ExtrusionLayer building,
+    CustomDraws? custom,
+  ) => layers.buildings(
+    building,
+    _opacityOf(building, f.context),
+    shown: f.looksAfter(building) ? f.shown : 1,
+    alone: !kIsWeb && custom == null && f.sheet.extrusions.length == 1,
+  );
 
   static double _opacityOf(ExtrusionLayer building, EvalContext context) =>
       (asNumber(building.opacity(context)) ?? 1).clamp(0.0, 1.0);
@@ -767,14 +789,8 @@ class GpuMap extends MapRenderer {
       if (!vector) continue;
       if (building != null) {
         if (!layers.showsBuildings(building)) continue;
-        layers
-          ..buildings(
-            building,
-            _opacityOf(building, context),
-            shown: f.looksAfter(building) ? f.shown : 1,
-            alone: !kIsWeb && custom == null && sheet.extrusions.length == 1,
-          )
-          ..cuts = false;
+        _addBuildings(layers, f, building, custom);
+        layers.cuts = false;
       } else if (heat != null) {
         layers.heat(heat);
       } else if (layout != _Layout.standing &&

@@ -56,8 +56,8 @@ At the bytes above, hills took 500 to 616 MB in one pass and now take at most
 - **A pass has a limit of 96 MB.** Past it a flat map goes on in another image,
   buildings go into one of their own, and the ground's slots into several
   passes; slots that something else can stand in for wait a frame. The limit
-  is about half of Arm's, as the count goes by averages. What shares its depth
-  with the ground is not split. Buildings on their way in were drawn twice all
+  is about half of Arm's, as the count goes by averages. Over
+  hills only the buildings are split ([review-3.md](review-3.md)). Buildings on their way in were drawn twice all
   the same, 263 MB over Paris; they are drawn once there now, 132 MB
   ([review-2.md](review-2.md)).
 - **Large layers hidden at the zoom are left out** of the draws.

@@ -398,6 +398,11 @@ after this one.
 - Fixed: a region downloaded from a vector PMTiles archive was blank without a
   network when the style gave no `maxzoom`. An archive last opened with an
   older version has to be opened once with a network.
+- Fixed: a dense city over hills, on the flat map or the globe, could ask more of
+  a phone's GPU in one pass than it can hold. Its buildings are now drawn in
+  several.
+- Fixed: one refused read of a height tile no longer changes how heights are read
+  for the rest of the run.
 
 **The API**
 

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show Offset;
 
 import '../apart.dart';
 import '../camera/globe.dart';
@@ -106,6 +107,9 @@ class MapPass {
   /// About what the vertices drawn so far hand on, in bytes.
   double bytes = 0;
 
+  /// What those of the raised ground under it all do.
+  double groundBytes = 0;
+
   /// About what drawing layers [from] to [to] of [source] would add to
   /// [bytes].
   double bytesOf(int source, int from, int to) {
@@ -145,16 +149,77 @@ class MapPass {
 
   /// About what drawing [layer]'s buildings once would add to [bytes].
   double bytesOfBuildings(ExtrusionLayer layer) {
-    var vertices = 0;
+    var bytes = 0.0;
     for (final sources in [_ideal, _fallback, ?_far]) {
       for (final d in sources.expand((tiles) => tiles)) {
-        if (!_stands(layer, d)) continue;
-        for (final e in d.tile.extrusions) {
-          if (e.bucket == layer.bucket) vertices += e.vertexCount;
-        }
+        if (_stands(layer, d)) bytes += _bytesIn(layer, d);
       }
     }
+    return bytes;
+  }
+
+  static double _bytesIn(ExtrusionLayer layer, TileDraw d) {
+    var vertices = 0;
+    for (final e in d.tile.extrusions) {
+      if (e.bucket == layer.bucket) vertices += e.vertexCount;
+    }
     return vertices * GpuDevice.buildingVertexBytes.toDouble();
+  }
+
+  /// The tiles whose buildings are drawn, or null for all of them.
+  Set<TileDraw>? only;
+
+  /// The tiles that show [layer]'s buildings in parts that each hand on at
+  /// most [room] bytes, where a tile alone does not, from the farthest to the
+  /// nearest: what is in one part hides nothing of those after it.
+  List<Set<TileDraw>> buildingParts(ExtrusionLayer layer, double room) {
+    final tiles = [
+      for (final sources in [_ideal, _fallback, ?_far])
+        for (final d in sources.expand((tiles) => tiles))
+          if (_stands(layer, d)) d,
+    ]..sort((a, b) => b.size.compareTo(a.size));
+    // A tile that stands in for others stays with them.
+    final places = <List<TileDraw>>[];
+    for (final d in tiles) {
+      final over = places.where((place) => place.first.overlaps(d)).firstOrNull;
+      over == null ? places.add([d]) : over.add(d);
+    }
+    places.sort((a, b) => _nearer(b.first, a.first));
+    final parts = <Set<TileDraw>>[];
+    var left = 0.0;
+    for (final place in places) {
+      final bytes = place.fold(0.0, (sum, d) => sum + _bytesIn(layer, d));
+      if (parts.isEmpty || bytes > left) {
+        parts.add({});
+        left = room;
+      }
+      parts.last.addAll(place);
+      left -= bytes;
+    }
+    return parts;
+  }
+
+  /// Below zero when nothing in [b] stands before what is in [a], above it
+  /// the other way round, for tiles that do not overlap: of the four quarters
+  /// of the smallest square of the world with both, the eye's comes first and
+  /// the one across from it last.
+  int _nearer(TileDraw a, TileDraw b) {
+    final world = _view.worldSize, eye = _view.eye;
+    final Offset(dx: ox, dy: oy) = _frame.origin;
+    int across(double size) => (world / size).round();
+    final least = math.min(across(a.size), across(b.size));
+    for (var n = 1; n <= least; n *= 2) {
+      final cell = world / n;
+      int at(double v) => (v / cell).floor();
+      final ax = at(a.left + a.size / 2 + ox), ay = at(a.top + a.size / 2 + oy);
+      final bx = at(b.left + b.size / 2 + ox), by = at(b.top + b.size / 2 + oy);
+      if (ax == bx && ay == by) continue;
+      final ex = at(eye.x), ey = at(eye.y);
+      final far = (ax - ex).abs() + (ay - ey).abs();
+      final other = (bx - ex).abs() + (by - ey).abs();
+      return far != other ? far - other : (ay != by ? ay - by : ax - bx);
+    }
+    return 0;
   }
 
   /// Draws add up, as a heatmap's density does.
@@ -938,6 +1003,7 @@ class MapPass {
   /// Whether [d] has buildings of [layer] to stand, at the zoom its layers
   /// are shown by.
   bool _stands(ExtrusionLayer layer, TileDraw d) =>
+      (only?.contains(d) ?? true) &&
       (_frame.shown > 0 || !_frame.looksAfter(layer)) &&
       d.tile.extrusions.isNotEmpty &&
       layer.showsAt(d.gate(_styleZoom));
@@ -997,7 +1063,7 @@ class MapPass {
           renderPass.setStencilConfig(gpu.StencilConfig());
         case _Walls.depth:
           renderPass
-            ..setColorBlendEquation(_keepColour)
+            ..setColorBlendEquation(keepColour)
             ..setStencilConfig(gpu.StencilConfig());
         case _Walls.colour:
           renderPass
@@ -1055,14 +1121,6 @@ class MapPass {
   /// above every tile's number.
   static const _drawnBit = 0x80;
 
-  /// Leaves the colour as it is, for drawing depth alone.
-  static final _keepColour = gpu.ColorBlendEquation(
-    sourceColorBlendFactor: gpu.BlendFactor.zero,
-    destinationColorBlendFactor: gpu.BlendFactor.one,
-    sourceAlphaBlendFactor: gpu.BlendFactor.zero,
-    destinationAlphaBlendFactor: gpu.BlendFactor.one,
-  );
-
   /// Clip space from a tile's square, stretched over the whole screen.
   static final _wholeScreen = () {
     const k = 2 / tileExtent;
@@ -1085,7 +1143,7 @@ class MapPass {
       ..setDepthWriteEnable(false)
       ..setDepthCompareOperation(gpu.CompareFunction.always)
       ..setColorBlendEnable(true)
-      ..setColorBlendEquation(_keepColour)
+      ..setColorBlendEquation(keepColour)
       ..setStencilReference(0)
       ..setStencilConfig(
         gpu.StencilConfig(
