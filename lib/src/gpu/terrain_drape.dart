@@ -19,6 +19,7 @@ import '../tiles/tiles.dart';
 import 'gpu_device.dart';
 import 'gpu_map_pass.dart';
 import 'gpu_shim/gpu.dart' as gpu;
+import 'make_texture.dart';
 import 'pass_target.dart';
 import 'pixel_texture.dart';
 import 'terrain_grid.dart';
@@ -342,7 +343,7 @@ class Drape {
   /// where a page would have to be made.
   static const _stays = 30;
 
-  gpu.Texture _texture() => gpu.gpuContext.createTexture(
+  gpu.Texture _texture() => makeTexture(
     gpu.StorageMode.devicePrivate,
     _width,
     _pageHeight,
