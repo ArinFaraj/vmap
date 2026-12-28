@@ -29,7 +29,7 @@ Nothing here ran on a phone: Linux, a software GPU, Flutter 3.50.4.
 
    Old and new pictures of Paris differ by a trace along edges and in a few
    small walls and roofs. One name was still fading in, in one of the two.
-   `test/hills_in_parts_gpu_test.dart` compares both ways on hills, on the globe
+   `test/city_in_parts_gpu_test.dart` compares both ways on hills, on the globe
    and on the flat map.
 2. **One refused read could settle how heights are read for the rest of the
    run** [R]. Where a GPU draws with a loss, heights are read through floats. If
@@ -43,8 +43,8 @@ Nothing here ran on a phone: Linux, a software GPU, Flutter 3.50.4.
 ## Left as it is, the weightiest first
 
 - **With layers of the app's own beside the buildings, or with several layers
-  of buildings, there is no split** [R]. The buildings are then drawn once, not
-  twice, from 160 MB on. A very dense city can still go past that in one pass.
+  of buildings, there is no split** [R]. Mended since:
+  [city-with-layers.md](city-with-layers.md).
 - **One tile is never split**, and models are not counted [R].
 - **Cost of the split**: up to two more pictures of the screen's size, about 10
   MB each at 1080x2400, and the ground's depth once more for each pass [R]. What
