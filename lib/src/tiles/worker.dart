@@ -159,6 +159,9 @@ class TilePool {
   /// How many workers are running.
   int get workerCount => _workers.length;
 
+  /// Whether a worker has not begun to read what it was sent.
+  bool get starting => _workers.any((w) => w.starting);
+
   /// The credit the source's TileJSON asks for, once it has been read.
   String? attribution;
 
@@ -177,6 +180,9 @@ class TilePool {
 
   /// Whether any tile is being loaded.
   bool get loading => _inflight.isNotEmpty;
+
+  /// Whether any tile wanted has yet to come.
+  bool get awaits => _wanted.isNotEmpty;
 
   /// Tiles to load, most urgent first: [now] are needed now, and [later]
   /// take no more than half the places a worker has, so one needed now

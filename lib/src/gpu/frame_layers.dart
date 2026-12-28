@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import '../style/style_model.dart' show ExtrusionLayer, LayerBlend, StyleRun;
@@ -78,7 +79,12 @@ class FrameImage {
 /// the frame's tiles, and beside it from the tiles it fades from, which
 /// the image then takes its share of as it ends.
 class FrameLayers {
-  FrameLayers(this._textures, {required this._passOn, this._mix}) {
+  FrameLayers(
+    this._textures, {
+    required this._passOn,
+    this._mix,
+    this.most = double.infinity,
+  }) {
     _show(_textures.map);
   }
 
@@ -88,6 +94,32 @@ class FrameLayers {
   /// How far the frame's tiles have taken over from those before them, or
   /// null when none fade in.
   final double? _mix;
+
+  /// The most bytes an image's vertices should hand on, past which what comes
+  /// next goes into another image where [cuts] allows.
+  final double most;
+
+  /// How far past [most] a pass may go at worst: to 160 MB of Arm's 180.
+  static const _atWorst = 5 / 3;
+
+  /// Whether an image may end between any two layers.
+  bool cuts = false;
+
+  /// What the runs queued add to the image, and what the images before it
+  /// took.
+  double _queued = 0, _taken = 0;
+
+  /// What the vertices of all images drawn so far hand on, in bytes.
+  double get bytes => _taken + _pass.bytes;
+
+  /// The most that those of one pass hand on.
+  double get mostBytes => math.max(_most, _pass.bytes);
+  double _most = 0;
+
+  void _count(MapPass pass) {
+    _taken += pass.bytes;
+    _most = math.max(_most, pass.bytes);
+  }
 
   /// The picture the image drawn now fades from.
   ({OpenPass open, gpu.Texture texture})? _before;
@@ -157,22 +189,86 @@ class FrameLayers {
   /// Queues [run], or with a [whole] opacity draws it [apart].
   void add(StyleRun run, double? whole) {
     if (whole == null) {
-      _below.add(run);
+      _addWithin(run);
     } else {
       apart(whole, (into) => into.drawRuns([run]));
     }
+  }
+
+  void _addWithin(StyleRun run) {
+    if (!cuts) {
+      _below.add(run);
+      return;
+    }
+    final all = _pass.bytesOf(run.source, run.first, run.end);
+    if (_pass.bytes + _queued + all <= most) {
+      _queued += all;
+      _below.add(run);
+      return;
+    }
+    var from = run.first;
+    for (var at = run.first; at < run.end; at++) {
+      final more = _pass.bytesOf(run.source, at, at + 1);
+      final held = _pass.bytes + _queued;
+      if (held > 0 && held + more > most) {
+        if (at > from) _below.add(StyleRun.vector(run.source, from, at));
+        flush();
+        split();
+        from = at;
+      }
+      _queued += more;
+    }
+    _below.add(StyleRun.vector(run.source, from, run.end));
+  }
+
+  /// Draws [layer]'s buildings at [opacity], in an image of their own where
+  /// they would take this one past [most]. Those that come in, [shown] of
+  /// them, or show through, are drawn twice. Where that is more than [most]
+  /// they are drawn once instead: apart, and laid over the image as much as
+  /// they show, or where they have to share its depth with what stands beside
+  /// them, as [alone] says they do not, at once wholly there. As that shows,
+  /// it waits until they come near what a GPU can hold.
+  void buildings(
+    ExtrusionLayer layer,
+    double opacity, {
+    double shown = 1,
+    bool alone = false,
+  }) {
+    if (opacity <= 0) return;
+    final once = _pass.bytesOfBuildings(layer);
+    final twice = _pass.drawsTwice(layer, opacity, whole: false);
+    final heavy =
+        twice &&
+        once * 2 > (alone ? most : most * _atWorst) &&
+        !_pass.drawsTwice(layer, 1, whole: true);
+    if (heavy && alone && opacity * shown < 1) {
+      apart(opacity * shown, (into) => into.drawBuildings(layer, whole: true));
+      return;
+    }
+    final times = twice && !(heavy && opacity == 1) ? 2 : 1;
+    if (cuts &&
+        _pass.bytes + _queued > 0 &&
+        _pass.bytes + _queued + once * times > most) {
+      split();
+    }
+    within(
+      opacity,
+      (into) => into.drawBuildings(layer, opacity: opacity, whole: heavy),
+    );
   }
 
   /// Draws the runs queued so far.
   void flush() {
     final runs = _below;
     _below = [];
+    _queued = 0;
     each((pass) => pass.drawRuns(runs));
   }
 
   /// Ends the image being drawn: what comes next goes into a new one.
   void split() {
     close();
+    _count(_pass);
     _show(_textures.nextShown());
   }
 
@@ -190,6 +286,7 @@ class FrameLayers {
       final fed = _textures.nextFed();
       final open = _open(fed, before: before);
       draw(open.pass);
+      _count(open.pass);
       images.last.before.add(open.commands);
       onto.composite(fed.texture, opacity);
     }

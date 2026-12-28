@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import '../apart.dart';
 import 'expr.dart';
 import 'style_model.dart';
 import '../tiles/tessellate.dart';
@@ -71,6 +72,7 @@ class VectorLayers {
     _ => _fill(vector),
   };
 
+  @apart
   void _symbol(VectorLayerJson vector) {
     final VectorLayerJson(:layer, :source, :sourceLayer) = vector;
     final (filter, cameraFilter) = splitByCamera(vector.filter);
@@ -82,7 +84,14 @@ class VectorLayers {
     final hasIcon = image != null && image != '';
     if (!hasText && !hasIcon) return;
     final nameKeys = this.nameKeys;
-    if (hasText && nameKeys != null && jsonText(field).contains('name')) {
+    final metadata = switch (layer.raw['metadata']) {
+      final Map metadata => metadata,
+      _ => const <String, Object?>{},
+    };
+    if (hasText &&
+        nameKeys != null &&
+        metadata[SymbolLayer.ownNamesKey] != true &&
+        jsonText(field).contains('name')) {
       field = [
         'coalesce',
         for (final k in nameKeys) ['get', k],
@@ -273,11 +282,7 @@ class VectorLayers {
         final offset => compileExpr(offset),
       },
       heightFromSea: layout['symbol-height-anchor'] == 'absolute',
-      hiddenByBuildings: switch (layer.raw['metadata']) {
-        final Map metadata =>
-          metadata[SymbolLayer.hiddenByBuildingsKey] == true,
-        _ => false,
-      },
+      hiddenByBuildings: metadata[SymbolLayer.hiddenByBuildingsKey] == true,
       maxBend: switch (asNumber(layout['text-max-angle'])) {
         final degrees? => degrees * math.pi / 180,
         null => null,
@@ -303,6 +308,7 @@ class VectorLayers {
     shape.write(jsonText(['s', build.signature]));
   }
 
+  @apart
   void _heatmap(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -331,6 +337,7 @@ class VectorLayers {
     );
   }
 
+  @apart
   void _circle(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -373,6 +380,7 @@ class VectorLayers {
     );
   }
 
+  @apart
   void _line(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -472,6 +480,7 @@ class VectorLayers {
     );
   }
 
+  @apart
   void _fill(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -612,6 +621,7 @@ class VectorLayers {
 
   /// The bucket that builds what [vector] draws, shared with every other
   /// layer that draws the same features the same way.
+  @apart
   int _bucket(
     VectorLayerJson vector,
     BucketKind kind,

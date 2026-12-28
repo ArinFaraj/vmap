@@ -9,7 +9,7 @@ void main() => runApp(const MaterialApp(home: LookPage()));
 const styles = {
   'Day': VmapStyle.light,
   'Night': VmapStyle.dark,
-  'English names': VmapStyle.builtIn(languages: ['en']),
+  'Local names': VmapStyle.builtIn(languages: []),
   'My own': VmapStyle.builtIn(
     edits: [
       VmapStyleEdit.paint('water', 'fill-color', Color(0xFF2A6FDB)),
@@ -107,9 +107,36 @@ For another style look at the `id`s in its document.
 
 ## Names
 
-`languages` are tried in order, and a place with a name in none of them keeps
-its local one: `languages: ['ckb', 'en']`. An empty list writes every name as
-it is locally.
+The built in style writes names in the language of the app, the locale around
+the map, and changes with it. A place without a name in that language keeps
+its local one. `languages` says otherwise:
+
+| Write | For names |
+| --- | --- |
+| nothing | in the app's language |
+| `languages: []` | as they are locally |
+| `languages: ['ar', 'en']` | in Arabic, else in English, else as they are locally |
+
+Flutter takes an app that lists no `supportedLocales` for an English one, in
+whatever language its texts are. Give such an app its locales, or the map its
+`languages`.
+
+A style by address or as JSON keeps the names it asks for until `languages` are
+given: what it writes, and in which order, is its author's choice.
+
+Which languages there are is up to the tiles. Those of the built in style have
+about 80, with `name:zh-Hans`, `name:zh-Hant` and `name:sr-Latn` for the
+scripts a locale names. In a city most shops and streets have the local name
+alone, and often an English one.
+
+Kurdish names are all tagged `name:ku` in them: countries and cities in
+Kurmanji, in the Latin script, and many shops and schools of the Kurdistan
+Region in the Arabic one. An app in `ckb`, or in `ku` that runs right to left,
+takes those in the Arabic script and is otherwise local. One in `ku` or `kmr`
+takes them all.
+
+Tiles hold all their languages at once, so a change of language asks for no tile
+again, and a [region kept offline](offline.md) reads in any of them.
 
 Arabic script and Syriac work with no setup. To write names in the app's own
 font, which has to have TrueType outlines (`.ttf`):

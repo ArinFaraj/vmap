@@ -11,6 +11,7 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
+import 'platform.dart' show WorkerBody;
 import 'platform/web_codec.dart';
 import 'raster/raster_dem.dart' show ShadeWorker, shadeWorkerMain;
 import 'text/glyphs/glyph_worker.dart' show GlyphRasterWorker, glyphWorkerMain;
@@ -29,6 +30,9 @@ void runVmapWorker() {
   }
 
   scope.onmessage = ((web.MessageEvent event) {
+    if (event.data.isA<web.MessagePort>()) {
+      return _runBeside(event.data! as web.MessagePort);
+    }
     if (!event.data.isA<JSArray>()) {
       final told = event.data.dartify()! as Map;
       if (told case {'url': final String url, 'text': final String text}) {
@@ -51,11 +55,35 @@ void runVmapWorker() {
       }());
       return;
     }
-    final main = switch (init.isEmpty ? null : init[0]) {
-      GlyphRasterWorker.glyphWorkerTag => glyphWorkerMain,
-      ShadeWorker.tag => shadeWorkerMain,
-      _ => tileWorkerMain,
-    };
-    unawaited(main(init, send, box.stream));
+    unawaited(_mainOf(init)(init, send, box.stream));
+  }).toJS;
+}
+
+WorkerBody _mainOf(List<Object?> init) => switch (init.firstOrNull) {
+  GlyphRasterWorker.glyphWorkerTag => glyphWorkerMain,
+  ShadeWorker.tag => shadeWorkerMain,
+  _ => tileWorkerMain,
+};
+
+/// Runs what the first message on [port] asks for beside what this worker
+/// does already, until a null one ends it.
+void _runBeside(web.MessagePort port) {
+  StreamController<Object?>? inbox;
+  void send(Object? answer) {
+    final moved = <JSObject>[];
+    port.postMessage(encodeMessage(answer, moved), moved.toJS);
+  }
+
+  port.onmessage = ((web.MessageEvent event) {
+    final message = decodeMessage(event.data);
+    if (message == null) {
+      inbox?.close();
+      port.close();
+      return;
+    }
+    if (inbox case final open?) return open.add(message);
+    final box = inbox = StreamController<Object?>();
+    final init = message as List<Object?>;
+    unawaited(_mainOf(init)(init, send, box.stream));
   }).toJS;
 }

@@ -19,15 +19,18 @@ class SdfAtlas {
   /// Whether a glyph did not fit since the last [empty].
   bool full = false;
 
-  /// Lets go of every glyph, and is twice as tall while it can be. What is
-  /// drawn next is placed again.
-  void empty() {
-    if (height < side) height *= 2;
+  /// Lets go of every glyph for a new texture, twice as tall while it can be.
+  /// What is drawn next is placed again.
+  gpu.Texture empty() {
+    final tall = height < side ? height * 2 : height;
+    final texture = createTexture(tall);
+    height = tall;
     full = _dirty = false;
     _filled.clear();
     _texels.fillRange(0, _texels.length, 0);
     _shelfX = _shelfY = _shelfH = 0;
     _placed.clear();
+    return texture;
   }
 
   /// The atlas's one channel is alpha on native: Flutter's OpenGL ES
@@ -52,13 +55,18 @@ class SdfAtlas {
   /// ink.
   final GlyphTable<int> _placed = GlyphTable();
 
-  /// A texture the size of the atlas, which [send] fills.
-  gpu.Texture createTexture() => gpu.gpuContext.createTexture(
-    gpu.StorageMode.hostVisible,
-    side,
-    height,
-    format: _format,
-  );
+  /// A texture for the atlas, [height] texels tall, which [send] fills. Icons are drawn with
+  /// it before the first glyph comes, and Vulkan reads only what was written.
+  static gpu.Texture createTexture(int height) {
+    final texture = gpu.gpuContext.createTexture(
+      gpu.StorageMode.hostVisible,
+      side,
+      height,
+      format: _format,
+    );
+    gpu.overwriteTextureRows(texture, ByteData(side), top: 0, rows: 1);
+    return texture;
+  }
 
   /// The corner of [codePoint] of [face] as x plus y times the side,
   /// placing it the first time; -1 when it has no ink or does not fit.
@@ -120,7 +128,7 @@ class SdfAtlas {
     }
     _filled.clear();
     if (!_dirty) return;
-    _dirty = false;
     write(_texels, _shelfY, _shelfH);
+    _dirty = false;
   }
 }

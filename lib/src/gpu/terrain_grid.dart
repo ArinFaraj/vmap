@@ -71,6 +71,9 @@ class GroundGrid {
   int get flatCount => cells * cells * 6;
   int get count => flatCount + 4 * cells * 6;
 
+  /// The corners [count]'s indices name.
+  int get vertexCount => (cells + 1) * (cells + 1) + 4 * cells;
+
   /// The indices of each pole's part, the north's first after [count].
   int get poleCount => cells * 3;
 

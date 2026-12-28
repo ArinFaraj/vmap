@@ -62,6 +62,13 @@ sets still counts.
   an edit of a layer that is not there reaches `onError`, once, and is printed
   in debug builds. Only the app's own data and edits are checked, not the
   style.
+- **Names are in the app's language** in the built in style, where the tiles
+  have one, and local elsewhere. They were all local.
+  `VmapStyle.builtIn(languages: [])` keeps them so, and
+  `VmapStyle.dark.copyWith(languages: [])` in the dark. An app that gives
+  Flutter no `supportedLocales` counts as English, so give it those or the map
+  its `languages`. Styles by address or as JSON, the app's own data and maps
+  that give `languages` are as they were.
 - **Markers stand on raised ground** and on the globe. One behind a hill is
   drawn faintly, one on the far side of the globe is not.
 - **The map opens within its limits.** An `initialCamera` past `minZoom`,

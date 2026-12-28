@@ -65,6 +65,20 @@ class GpuStream extends GpuGeometry {
   /// its last.
   final Int32List layerFirst;
 
+  /// The layers that are worth a draw more to leave out where they do not
+  /// show.
+  late final List<int> heavyLayers = [
+    for (var l = 0; l < layerFirst.length - 1; l++)
+      if (layerFirst[l + 1] - layerFirst[l] >= heavyIndices) l,
+  ];
+  static const heavyIndices = 6000;
+
+  /// How many of its vertices an index stands for: a vertex is in several
+  /// triangles.
+  late final double verticesPerIndex = indexCount == 0
+      ? 0
+      : vertexBytes / stride / indexCount;
+
   static const floatsPerVertex = 4, wideFloats = 5;
 
   /// The codes of a y at a pole, below and above every other.

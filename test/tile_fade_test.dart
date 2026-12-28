@@ -230,6 +230,63 @@ void main() {
     expect(tilesOf(source.shown), contains(tile));
   });
 
+  TileSource renamed(TileSource before, Set<int> changed) => reconcileSources(
+    [before],
+    [before.def],
+    keep: false,
+    renamed: changed,
+    make: (_) => TileSource(
+      before.def,
+      TilePool(
+        const VmapNetworkOptions(workers: 1),
+        style: style,
+        nameKeys: null,
+        sheet: sheet,
+        source: 0,
+        onLoaded: (_, _) {},
+        shared: SharedFetches().fetch,
+        onFailed: (_, _) {},
+      ),
+    ),
+  ).single;
+
+  test('a renamed map shows each tile until its own is built', () {
+    final camera = _frame(5.2);
+    step(camera);
+    for (final (id, _) in [...source.missing]) {
+      ready(id);
+    }
+    step(camera);
+    step(camera, nowMs: 1000);
+    expect(fade.running, isFalse);
+    final old = [...tilesOf(source.shown)];
+    expect(old.length, greaterThan(1));
+    ready(const TileId(9, 3, 3));
+
+    source = renamed(source, {0});
+    addTearDown(source.dispose);
+    expect(source.previous.values, unorderedEquals(old));
+    step(camera, nowMs: 1000);
+    expect(tilesOf(source.shown), unorderedEquals(old));
+    expect(source.missing, hasLength(old.length));
+
+    final first = old.first.id;
+    final built = ready(first);
+    source.tiles.remove(first);
+    source.put(built);
+    step(camera, nowMs: 1000);
+    expect(source.previous.keys, unorderedEquals(old.skip(1).map((t) => t.id)));
+    expect(tilesOf(source.shown), unorderedEquals([built, ...old.skip(1)]));
+    expect(fade.running, isFalse);
+  });
+
+  test('a source without a name that changed keeps its tiles', () {
+    step(_frame(5.2));
+    final tile = ready(source.missing.first.$1);
+    expect(renamed(source, {}), same(source));
+    expect(source.tiles.values, [tile]);
+  });
+
   test('a tile at a place the view has just reached shows at once', () {
     step(_frame(5.2));
     final far = _frame(5.2, x: 0.9, y: 0.3);
@@ -250,6 +307,24 @@ void main() {
     expect(tilesOf(source.shown), contains(arrived));
     expect(fade.running, isFalse);
     expect(arrived.joined, 0);
+  });
+
+  test('a map farther out than a whole world asks for no tile above it', () {
+    cover(
+      _frame(
+        -2.2,
+        y: 0.1,
+        soon: cameraAt(x: 0.5, y: 0.1, zoom: 2.5),
+        ahead: cameraAt(x: 0.5, y: 0.1, zoom: 2.5),
+      ),
+    );
+    final asked = [
+      ...source.wantedFirst,
+      ...source.wantedNow,
+      ...source.wantedLater,
+    ];
+    expect(asked, isNotEmpty);
+    expect(asked.map((id) => id.z), everyElement(greaterThanOrEqualTo(0)));
   });
 
   test('with no fade every tile joins at once', () {
@@ -621,8 +696,32 @@ void main() {
     ];
     expect(step(camera, nowMs: 1000).rising, isFalse);
     expect(fade.picture, 1);
-    expect(finer.every((t) => t.stoodSinceMs == 650), isTrue);
+    expect(finer.every((t) => t.sunkAt(1000) == 0), isTrue);
   });
+
+  for (final (fades, name) in [(true, 'fading in'), (false, 'at once')]) {
+    test('buildings go on rising in the tiles that come $name', () {
+      const over = TileId(5, 16, 16);
+      final coarse = built(over);
+      final camera = _frame(6.4, x: 16.5 / 32, y: 16.5 / 32);
+      step(camera, nowMs: 1000, fades: fades);
+      coarse.stoodSinceMs = 1000;
+      step(camera, nowMs: 1100, fades: false);
+      final sunk = coarse.sunkAt(1100);
+      expect(sunk, inExclusiveRange(0.5, 1));
+      final finer = [
+        for (final (id, _) in [...source.missing])
+          if (id.overlaps(over)) built(id),
+      ];
+      expect(step(camera, nowMs: 1100, fades: fades).rising, isTrue);
+      final drawn = [
+        for (final d in source.shown.ideal)
+          if (finer.contains(d.tile)) d.sunk,
+      ];
+      expect(drawn, isNotEmpty);
+      expect(drawn, everyElement(sunk));
+    });
+  }
 
   test('the tiles the view will need by the time they come go first', () {
     const here = 6.2;

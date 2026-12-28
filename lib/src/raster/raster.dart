@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show protected;
+import 'package:flutter/foundation.dart' show listEquals, protected;
 
 import '../style/expr.dart';
 import '../render/map_renderer.dart' show RasterPiece, onGpu;
@@ -52,7 +52,7 @@ class RasterTile {
   /// the first failure, twice as long after each one more, up to about five
   /// minutes.
   bool resting(int nowMs) =>
-      failedAtMs >= 0 && nowMs - failedAtMs < 5000 << math.min(failures - 1, 6);
+      failures > 0 && nowMs - failedAtMs < 5000 << math.min(failures - 1, 6);
 
   /// The server has no such tile, which a sparse source leaves out: the
   /// tile above it is drawn in its place.
@@ -70,6 +70,10 @@ class RasterTile {
   /// The two rows or columns of heights along the top, bottom, left and
   /// right edge, which the tiles around this one shade their own edge with.
   List<Uint8List>? edges;
+
+  /// The last frame that asked for the tile, which waits for others while
+  /// many are loading.
+  int askedFrame = -2;
   bool shading = false;
   bool shadeAgain = false;
 
@@ -300,25 +304,30 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
     }
   }
 
-  /// The picture as it lies on the map, in the box round its corners, for a
-  /// picture at an angle on raised ground or the globe: tiles are draped
-  /// there upright.
-  ui.Image? _upright;
+  /// The picture as it lies on the map, in the box round the corners it was
+  /// drawn for, for a picture at an angle on raised ground or the globe: tiles
+  /// are draped there upright.
+  ({ui.Image image, ui.Rect box, Float64List corners})? _upright;
+
+  /// The one before it, shown until the GPU has the new one.
+  (ui.Image, ui.Rect)? _replaced;
   bool _turning = false;
   static const _uprightMost = 2048.0;
 
-  late final ui.Rect _box = ui.Rect.fromLTRB(
-    [for (var i = 0; i < 8; i += 2) layer.corners[i]].reduce(math.min),
-    [for (var i = 1; i < 8; i += 2) layer.corners[i]].reduce(math.min),
-    [for (var i = 0; i < 8; i += 2) layer.corners[i]].reduce(math.max),
-    [for (var i = 1; i < 8; i += 2) layer.corners[i]].reduce(math.max),
-  );
+  static ui.Rect _whole(ui.Image image) =>
+      ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
 
   Future<void> _turn(ui.Image image) async {
-    if (_turning || _box.isEmpty) return;
+    final c = layer.corners;
+    final box = ui.Rect.fromLTRB(
+      [for (var i = 0; i < 8; i += 2) c[i]].reduce(math.min),
+      [for (var i = 1; i < 8; i += 2) c[i]].reduce(math.min),
+      [for (var i = 0; i < 8; i += 2) c[i]].reduce(math.max),
+      [for (var i = 1; i < 8; i += 2) c[i]].reduce(math.max),
+    );
+    if (_turning || box.isEmpty) return;
     _turning = true;
     final w = image.width.toDouble(), h = image.height.toDouble();
-    final c = layer.corners;
     double side(int a, int b) => math.sqrt(
       math.pow(c[a * 2] - c[b * 2], 2) +
           math.pow(c[a * 2 + 1] - c[b * 2 + 1], 2),
@@ -330,13 +339,13 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
       w / side(2, 3),
       h / side(3, 0),
     ].where((v) => v.isFinite).fold(0.0, math.max);
-    final scale = math.min(fine, _uprightMost / _box.longestSide);
+    final scale = math.min(fine, _uprightMost / box.longestSide);
     final recorder = ui.PictureRecorder();
     final quad = warpedQuad(
       Float64List.fromList([
         for (var i = 0; i < 8; i += 2) ...[
-          (c[i] - _box.left) * scale,
-          (c[i + 1] - _box.top) * scale,
+          (c[i] - box.left) * scale,
+          (c[i + 1] - box.top) * scale,
         ],
       ]),
       w,
@@ -346,14 +355,24 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
         .drawVertices(quad, ui.BlendMode.srcOver, ui.Paint()..shader = _shader);
     quad.dispose();
     final picture = recorder.endRecording();
-    final turned = await picture.toImage(
-      math.max(1, (_box.width * scale).round()),
-      math.max(1, (_box.height * scale).round()),
-    );
-    picture.dispose();
-    if (closed) return turned.dispose();
-    _upright = turned;
-    onLoaded();
+    try {
+      final turned = await picture.toImage(
+        math.max(1, (box.width * scale).round()),
+        math.max(1, (box.height * scale).round()),
+      );
+      if (closed) return turned.dispose();
+      if (_upright?.image case final before?) {
+        if (onGpu[before] ?? false) _replaced = (before, _whole(before));
+        before.dispose();
+      }
+      _upright = (image: turned, box: box, corners: c);
+      _turning = false;
+      onLoaded();
+    } catch (e) {
+      if (!closed) onError?.call(e);
+    } finally {
+      picture.dispose();
+    }
   }
 
   /// Draws the picture once for every copy of the world in view, or over
@@ -384,24 +403,20 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
         corners[0] == corners[6] &&
         corners[2] == corners[4];
     if (drape) {
-      final upright = northUp ? image : _upright;
-      if (upright == null) {
+      if (!northUp && !listEquals(_upright?.corners, corners)) {
         unawaited(_turn(image));
-        return;
       }
+      final upright = northUp ? image : _upright?.image;
+      if (upright == null) return;
+      if (northUp || (onGpu[upright] ?? false)) _replaced = null;
       // A picture turned over keeps its corners' order, which flips it.
       final box = northUp
           ? ui.Rect.fromLTRB(corners[0], corners[1], corners[2], corners[5])
-          : _box;
+          : _upright!.box;
       for (var copy = first; copy <= last; copy++) {
         drawn.add((
           image: upright,
-          source: ui.Rect.fromLTWH(
-            0,
-            0,
-            upright.width.toDouble(),
-            upright.height.toDouble(),
-          ),
+          source: _whole(upright),
           target: ui.Rect.fromLTRB(
             (box.left + copy) * world - origin.dx,
             box.top * world - origin.dy,
@@ -411,7 +426,7 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
           opacity: layerPaint.color.a,
           filter: layerPaint.colorFilter,
           smooth: !layer.nearestAt(context),
-          meanwhile: null,
+          meanwhile: _replaced,
           shade: null,
         ));
       }
@@ -452,7 +467,7 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
     super.close();
     _shader?.dispose();
     _picture?.dispose();
-    _upright?.dispose();
+    _upright?.image.dispose();
   }
 }
 
@@ -663,6 +678,15 @@ abstract class TileDrawing<L extends TiledRasterLayer>
           loadTile(tile, z, x % n, y);
           final covered = tileStore?.cover.has(z, x % n, y) ?? false;
           if (covered && !failed) waiting++;
+        }
+        if (drape && z > standsInFrom) {
+          final up = standsInFrom;
+          final over = heldTiles[tileKey(z - up, (x % n) >> up, y >> up)] ??=
+              RasterTile();
+          over.usedFrame = frameNumber;
+          if (over.image == null) {
+            loadTile(over, z - up, (x % n) >> up, y >> up);
+          }
         }
         final stand = _standIn(z, x % n, y, ask: tile.missing || failed);
         if (keepsFiner && _finerUnder(z, x % n, y, _finerZooms)) {
@@ -884,6 +908,11 @@ abstract class TileDrawing<L extends TiledRasterLayer>
       }
     }
   }
+
+  /// How many zooms over a tile of raised ground on its way another is asked
+  /// for too, to stand in for it.
+  @protected
+  int get standsInFrom => 99;
 
   /// Whether ground whose own tile is on its way keeps the finer tiles
   /// there, rather than showing one above it, which may be far coarser.

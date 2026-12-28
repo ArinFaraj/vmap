@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/widgets.dart';
 
+import 'app_language.dart';
+
 /// The words the map and its controls say to screen readers and write on the
 /// scale bar, and their digits.
 ///
@@ -119,24 +121,19 @@ class VmapWords {
   /// vmap's own words in the language of [locale]. `ku` names Sorani as well
   /// as Kurmanji: it is taken for Sorani in the Arabic script, in Iraq and
   /// Iran, and in an app that runs [rightToLeft].
-  static VmapWords forLocale(Locale? locale, {bool rightToLeft = false}) =>
-      switch (locale?.languageCode) {
-        'ckb' => _sorani,
-        'kmr' => _kurmanji,
-        'ku' =>
-          rightToLeft ||
-                  locale!.scriptCode == 'Arab' ||
-                  const {'IQ', 'IR'}.contains(locale.countryCode)
-              ? _sorani
-              : _kurmanji,
-        'ar' =>
-          _easternDigits.contains(locale!.countryCode)
-              ? _arabicEastern
-              : _arabic,
-        'fa' => _persian,
-        'tr' => _turkish,
-        _ => const VmapWords(),
-      };
+  static VmapWords forLocale(
+    Locale? locale, {
+    bool rightToLeft = false,
+  }) => switch (locale?.languageCode) {
+    'ckb' => _sorani,
+    'kmr' => _kurmanji,
+    'ku' => isSorani(locale!, rightToLeft: rightToLeft) ? _sorani : _kurmanji,
+    'ar' =>
+      _easternDigits.contains(locale!.countryCode) ? _arabicEastern : _arabic,
+    'fa' => _persian,
+    'tr' => _turkish,
+    _ => const VmapWords(),
+  };
 
   /// Gives the app's own words, for the map and all its controls.
   static LocalizationsDelegate<VmapWords> delegate(

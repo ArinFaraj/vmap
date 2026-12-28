@@ -492,6 +492,37 @@ void main() {
     expect(casing.width(at(14)), isA<double>());
   });
 
+  test('the built in styles fill no footpaths and runways that are lines', () {
+    for (final (layer, kind) in [
+      ('transportation', 'path'),
+      ('aeroway', 'runway'),
+    ]) {
+      final fills = [
+        for (final each in VmapStyle.light.document!['layers']! as List)
+          if (each case {'type': 'fill', 'source-layer': final from}
+              when from == layer)
+            {...each as Map<String, Object?>, 'source': 'omt'},
+      ];
+      int filled(int type) =>
+          build(
+            fills,
+            tile(layer, [
+              (
+                type,
+                {'class': kind},
+                [
+                  [1000, 1000, 2000, 1000, 2000, 2000, 1000, 2000],
+                ],
+              ),
+            ]),
+            gpu: true,
+          ).gpu?.indexCount ??
+          0;
+      expect(filled(polygon), greaterThan(0), reason: layer);
+      expect(filled(line), 0, reason: layer);
+    }
+  });
+
   test('a polygon is named at a point inside it', () {
     final built = build(
       [

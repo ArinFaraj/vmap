@@ -103,6 +103,7 @@ cache too, so it shows nothing about the region.
 - Give the region the **same style** as the map. A region is the tiles, names
   and icons of one style, the light one unless you say; one with
   `hills` keeps their heights too. To keep day and night, download two regions.
+  The language of names needs no second one in the built in style.
 - Give the region the `data` of the map if it loads GeoJSON or tiles by address.
 - Take `getApplicationSupportDirectory`. The system empties the one for
   temporary files.

@@ -18,7 +18,9 @@ class PassTarget {
     ({gpu.Texture samples, gpu.Texture depth})? multisampled,
     this.keeps = false,
   }) : _depth = (() => depth),
-       _multisampled = (() => multisampled);
+       _multisampled = (() => multisampled) {
+    if (keeps) gpu.readyToKeep(texture);
+  }
 
   /// A target whose depth and samples are asked for as the first pass that
   /// draws with them begins, the same ones each time.
