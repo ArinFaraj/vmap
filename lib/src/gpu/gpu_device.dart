@@ -8,6 +8,14 @@ import 'gpu_uniforms.dart';
 import 'ground_heights.dart';
 import 'line_ramps.dart';
 
+/// Leaves the colour as it is, for drawing depth alone.
+final keepColour = gpu.ColorBlendEquation(
+  sourceColorBlendFactor: gpu.BlendFactor.zero,
+  destinationColorBlendFactor: gpu.BlendFactor.one,
+  sourceAlphaBlendFactor: gpu.BlendFactor.zero,
+  destinationAlphaBlendFactor: gpu.BlendFactor.one,
+);
+
 /// Premultiplied source over, which also leaves the colour untouched where
 /// the stencil pass writes its transparent squares.
 final overBlend = gpu.ColorBlendEquation(

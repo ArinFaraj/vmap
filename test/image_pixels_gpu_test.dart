@@ -60,4 +60,43 @@ void main() {
     readImagesAnew();
     await tester.runAsync(_readsAll);
   });
+
+  testWidgets('floats refused once are asked for again', (tester) async {
+    var asked = 0;
+    readImagesAnew(readWithLoss, (image) async {
+      if (asked++ == 0) throw Exception('refused');
+      return image.toByteData();
+    });
+    await tester.runAsync(() async {
+      await _readsAll();
+      expect(imageReading, isNull);
+      await _readsAll();
+    });
+    expect(imageReading, ImageReading.floats);
+  });
+
+  testWidgets('a GPU without floats is asked three times', (tester) async {
+    var asked = 0;
+    readImagesAnew(readWithLoss, (_) async {
+      asked++;
+      throw Exception('refused');
+    });
+    await tester.runAsync(() async {
+      for (var i = 0; i < 5; i++) {
+        await _readsAll();
+      }
+    });
+    expect(asked, 3);
+    expect(imageReading, ImageReading.direct);
+  });
+
+  testWidgets('pictures read at once wait for one search', (tester) async {
+    var searched = 0;
+    readImagesAnew((image) {
+      if (image.width == 128) searched++;
+      return image.toByteData();
+    });
+    await tester.runAsync(() => Future.wait([_readsAll(), _readsAll()]));
+    expect(searched, 1);
+  });
 }
