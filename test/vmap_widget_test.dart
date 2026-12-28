@@ -848,6 +848,26 @@ void main() {
     expect(engine.drawingWith, VmapRenderer.canvas);
   });
 
+  testWidgets('a style on its way is no canvas that leaves layers out', (
+    tester,
+  ) async {
+    final errors = <VmapError>[];
+    final engine = VmapEngine(
+      style: const VmapStyle.url('http://127.0.0.1:1/style'),
+    )..onError = errors.add;
+    engine.customLayers = [VmapFleet()];
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Vmap(engine: engine),
+      ),
+    );
+    await tester.pump();
+    expect(errors.where((e) => '$e'.contains('customLayers')), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    engine.dispose();
+  });
+
   testWidgets('an app is told once that the canvas leaves its layers out', (
     tester,
   ) async {

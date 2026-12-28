@@ -198,6 +198,7 @@ void main() {
     ('', false, null),
     (' where twice is too much for a pass', false, 400000),
     (' beside things of the app where twice is a lot', true, 400000),
+    (' beside things of the app where once is too much', true, 100000),
   ]) {
     testWidgets(
       'as the map tilts and back, buildings come and go over their plans$name',
