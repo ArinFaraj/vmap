@@ -199,7 +199,7 @@ if [ "${TO:-$count}" -lt $count ]; then
   fi
   exit 0
 fi
-sleep 25
+sleep 65
 picture result
 adb shell cat $file
 echo
@@ -214,9 +214,9 @@ print("\n".join(f for f in json.load(sys.stdin)["faults"]
 [ -z "$faults" ] || give_up "Faults: $faults"
 adb shell cat $file | python3 -c '
 import json, sys
-told = [f for f in json.load(sys.stdin)["facts"] if f.startswith(("Memory", "Heights"))]
+told = [f for f in json.load(sys.stdin)["facts"] if f.startswith(("Memory", "Heights", "Ten plain", "One image", "The graphics"))]
 print("\n".join(told))
-sys.exit(not any("before" in f for f in told) or not any("gone" in f for f in told))' || give_up "The memory is not told"
+sys.exit(not any("before" in f for f in told) or not any("30 s after" in f for f in told) or not any("freed" in f for f in told))' || give_up "The memory is not told"
 if [ -n "${OLD:-}" ]; then
   adb shell cat $file | python3 -c '
 import json, sys
