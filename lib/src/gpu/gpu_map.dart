@@ -28,7 +28,6 @@ import 'gpu_pipelines.dart';
 import 'sdf_text_gpu.dart';
 import 'shader_bundle.dart';
 import 'slow_gpu.dart';
-import 'spares.dart';
 import 'terrain_drape.dart';
 
 /// What the renderer draws with once the device has made its pipelines.
@@ -402,7 +401,6 @@ class GpuMap extends MapRenderer {
     _made?.drape.forget();
     _made?.city.rest();
     _frames.trim();
-    spares.clear();
     _releaseUndrawn();
   }
 
@@ -546,7 +544,7 @@ class GpuMap extends MapRenderer {
         device,
         buffers,
         compile: kIsWeb ? const Duration(milliseconds: 600) : Duration.zero,
-        multisample: _frames.multisamples,
+        multisample: _frames.multisamples && !GpuDevice.gles,
       );
     }
     final lightWaits =
@@ -1036,7 +1034,6 @@ class GpuMap extends MapRenderer {
     _in = null;
     final frame = _frames.anyTarget;
     _frames.dispose();
-    spares.closed();
     if (frame != null) gpu.collectSoon(frame);
   }
 }
