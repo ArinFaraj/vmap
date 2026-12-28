@@ -57,7 +57,8 @@ At the bytes above, hills took 500 to 616 MB in one pass and now take at most
   buildings go into one of their own, and the ground's slots into several
   passes; slots that something else can stand in for wait a frame. The limit
   is about half of Arm's, as the count goes by averages. Over
-  hills only the buildings are split ([review-3.md](review-3.md)). Buildings on their way in were drawn twice all
+  hills only the buildings are split ([review-3.md](review-3.md)), and beside an
+  app's layers they are too ([city-with-layers.md](city-with-layers.md)). Buildings on their way in were drawn twice all
   the same, 263 MB over Paris; they are drawn once there now, 132 MB
   ([review-2.md](review-2.md)).
 - **Large layers hidden at the zoom are left out** of the draws.
