@@ -298,7 +298,7 @@ final fullTour = <CheckStep>[
     'A thousand moving things',
     'A thousand arrows drive through Paris, paler where a house hides them. '
         'They should glide evenly. Move the map too.',
-    camera: const VmapCamera(center: _paris, zoom: 14.5, pitch: 50),
+    camera: _overParis,
     scene: () => Crowd(_paris),
   ),
   CheckStep(
