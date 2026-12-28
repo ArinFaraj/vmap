@@ -403,6 +403,8 @@ after this one.
   several.
 - Fixed: one refused read of a height tile no longer changes how heights are read
   for the rest of the run.
+- Fixed: on OpenGL ES a map opened soon after another could be drawn only in part,
+  cut to the size of the buildings' light map. Seen on Android's emulator.
 
 **The API**
 
