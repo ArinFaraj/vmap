@@ -229,15 +229,16 @@ class FrameLayers {
   /// they would take this one past [most]. Those that come in, [shown] of
   /// them, or show through, are drawn twice. Where that is more than [most]
   /// they are drawn once instead: apart, and laid over the image as much as
-  /// they show, or where they have to share its depth with what stands beside
-  /// them, as [alone] says they do not, at once wholly there. As that shows,
-  /// it waits until they come near what a GPU can hold, with all else that has
-  /// to share their image.
+  /// they show, with their depth where they share it with what stands beside
+  /// them, as [alone] says they do not. Without [parts] they are at once
+  /// wholly there. As that shows, it waits until they come near what a GPU can
+  /// hold, with all else that has to share their image.
   void buildings(
     ExtrusionLayer layer,
     double opacity, {
     double shown = 1,
     bool alone = false,
+    bool parts = false,
   }) {
     if (opacity <= 0) return;
     final once = _pass.bytesOfBuildings(layer);
@@ -247,13 +248,13 @@ class FrameLayers {
     final here = alone && ground == null ? 0 : beside;
     final heavy =
         canOnce &&
-        here + (twice ? once * 2 : once) > (alone ? most : most * _atWorst);
+        here + (twice ? once * 2 : once) > (parts ? most : most * _atWorst);
     if (heavy &&
-        alone &&
+        parts &&
         (opacity * shown < 1 ||
-            ground != null ||
+            beside > 0 ||
             once > most && _pass.buildingParts(layer, most).length > 1)) {
-      _inParts(layer, opacity * shown);
+      _inParts(layer, opacity * shown, alone: alone);
       return;
     }
     final times = twice && !(heavy && opacity == 1) ? 2 : 1;
@@ -270,12 +271,15 @@ class FrameLayers {
 
   /// Draws [layer]'s buildings once, apart, in as many passes as keep each
   /// under [most], and lays them over the image at [opacity]. The farthest
-  /// come first, and each pass draws over what the one before it drew.
-  void _inParts(ExtrusionLayer layer, double opacity) {
+  /// come first, and each pass draws over what the one before it drew. Where
+  /// they are not [alone] their depth is laid in the image too, which costs a
+  /// fifth of drawing them and hides what the ground does without laying it
+  /// in each part.
+  void _inParts(ExtrusionLayer layer, double opacity, {required bool alone}) {
     flush();
     if (opacity <= 0) return;
     void lay(MapPass onto, {required bool before}) {
-      final under = _groundBytes(onto);
+      final under = alone ? _groundBytes(onto) : 0;
       final targets = <PassTarget>[];
       PassTarget? last;
       for (final part in onto.buildingParts(layer, most - under)) {
@@ -287,7 +291,7 @@ class FrameLayers {
         }
         final open = _open(next, before: before);
         if (last != null) open.pass.composite(last.texture, 1);
-        ground?.call(open.pass);
+        if (alone) ground?.call(open.pass);
         open.pass
           ..only = part
           ..drawBuildings(layer, whole: true)
@@ -296,7 +300,12 @@ class FrameLayers {
         images.last.before.add(open.commands);
         last = next;
       }
-      if (last != null) onto.composite(last.texture, opacity);
+      if (last == null) return;
+      if (alone) {
+        onto.composite(last.texture, opacity);
+      } else {
+        onto.compositeBuildings(last.texture, layer, opacity);
+      }
     }
 
     lay(_pass, before: false);

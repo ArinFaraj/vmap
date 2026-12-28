@@ -19,6 +19,10 @@
     "type": "fragment",
     "file": "shaders/gpu/building.frag"
   },
+  "StandVertex": {
+    "type": "vertex",
+    "file": "shaders/gpu/stand.vert"
+  },
   "StencilVertex": {
     "type": "vertex",
     "file": "shaders/gpu/stencil.vert"
