@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show Offset;
 
+import '../terrain/terrain.dart' show perMetreAt;
 import 'view.dart';
 
 /// Whether the ground, [height] world pixels high at fractions of the world,
@@ -15,6 +16,7 @@ bool hiddenByGround(
   double wy,
   double at,
 ) {
+  if (view.globe != null) return _hiddenOnGlobe(view, height, wx, wy, at);
   final w = view.worldSize;
   final (x: ex, y: ey, height: eh) = view.eye;
   final dx = wx * w - ex, dy = wy * w - ey, dh = at - eh;
@@ -24,6 +26,48 @@ bool hiddenByGround(
     final t = i / steps;
     final x = ex + dx * t, y = ey + dy * t;
     if (height(x / w, y / w) > eh + dh * t + margin) return true;
+  }
+  return false;
+}
+
+/// [hiddenByGround] on the globe, or on the way to it.
+bool _hiddenOnGlobe(
+  MapView view,
+  double Function(double wx, double wy) height,
+  double wx,
+  double wy,
+  double at,
+) {
+  final w = view.worldSize;
+  view.projectAt(wx * w, wy * w, at);
+  final sx = view.outX, sy = view.outY, far = view.outDepth;
+  if (sx < -1e5 || !(far > 0) || !sx.isFinite || !sy.isFinite) return false;
+  final margin = 0.002 * far * view.cameraToCenterDistance;
+  // The line of sight is long only where it is far above every hill. Of what
+  // is left of it, the ground's bend is a parabola.
+  final top = math.max(view.groundHighest - view.groundElevation, 0);
+  final ceiling = top * perMetreAt(view) + margin;
+  final eye = view.alongSight(sx, sy, 0).height;
+  var from = 1 / 16;
+  if (top > 0 && eye > ceiling && ceiling > at) {
+    from = math.max(from, (eye - ceiling) / (eye - at) * 0.9);
+  }
+  final a = view.alongSight(sx, sy, far * from);
+  final b = view.alongSight(sx, sy, far * (from + 1) / 2);
+  final c = view.alongSight(sx, sy, far);
+  const steps = 32;
+  final last = (29 / 32 - from) / (1 - from);
+  if (last <= 0) return false;
+  for (var i = 0; i <= steps; i++) {
+    final t = last * i / steps, u = 2 * t - 1;
+    final p = -u * (1 - u) / 2, q = 1 - u * u, r = u * (1 + u) / 2;
+    if (height(
+          (a.x * p + b.x * q + c.x * r) / w,
+          (a.y * p + b.y * q + c.y * r) / w,
+        ) >
+        a.height * p + b.height * q + c.height * r + margin) {
+      return true;
+    }
   }
   return false;
 }
@@ -57,15 +101,13 @@ class GroundView {
   /// How much of what stands at [wx], [wy] shows: a hill in front leaves a
   /// trace of it, as MapLibre's markers.
   double showing(double wx, double wy) => switch (_height) {
-    final height?
-        when view.globe == null &&
-            hiddenByGround(view, height, wx, wy, height(wx, wy)) =>
+    final height? when hiddenByGround(view, height, wx, wy, height(wx, wy)) =>
       0.2,
     _ => 1,
   };
 
   /// Whether hills raise the ground.
-  bool get isRaised => _height != null && view.globe == null;
+  bool get isRaised => _height != null;
 
   /// The height of the ground at [wx], [wy] above the ground at the centre,
   /// in world pixels.
@@ -80,8 +122,8 @@ class GroundView {
   /// The place under screen point [at], in fractions of the world, or null
   /// where the sky is.
   ({double x, double y})? toGround(Offset at) {
-    if (view.globe != null) return _onGlobe(at);
     if (_height != null) return _onHills(at);
+    if (view.globe != null) return _onGlobe(at);
     final flat = view.unproject(at.dx, at.dy);
     if (flat == null) return null;
     return (x: flat.x / view.worldSize, y: flat.y / view.worldSize);

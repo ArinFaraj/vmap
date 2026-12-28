@@ -54,7 +54,7 @@ class MountainPage extends StatelessWidget {
 - To have a mountain without a network, see [Offline](offline.md#the-area).
 - Markers, labels and lines stand on the raised ground.
 - **The globe** shows when the built in style is zoomed far out, as with any
-  style whose `projection` is `globe`.
+  style whose `projection` is `globe`. Hills stand on it as well.
 
 Something of your own among the buildings is on the page
 [Your own 3D](own-3d.md).
