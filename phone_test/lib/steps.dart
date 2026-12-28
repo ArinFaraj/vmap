@@ -49,6 +49,9 @@ const _matterhorn = VmapCamera(
   bearing: 222,
 );
 
+const _alps = VmapCamera(center: LatLng(46.4, 9.2), zoom: 4.6, pitch: 45);
+const _overParis = VmapCamera(center: _paris, zoom: 14.6, pitch: 60);
+
 final sulaymaniyah = VmapRegion(
   name: 'sulaymaniyah',
   bounds: const VmapBounds(LatLng(35.53, 45.38), LatLng(35.59, 45.48)),
@@ -193,6 +196,40 @@ final fullTour = <CheckStep>[
       await d.ease(_matterhorn, 3);
     },
   ),
+  CheckStep(
+    'Hills on the globe',
+    'The globe comes closer to the Alps, turns and goes back by itself. The '
+        'mountains should stand on it and grow evenly, with no gaps, gray '
+        'stripes or flicker.',
+    camera: _alps,
+    style: _hills,
+    play: (d) async {
+      const near = VmapCamera(
+        center: LatLng(46.2, 8.2),
+        zoom: 9,
+        pitch: 65,
+        bearing: 40,
+      );
+      await d.rest(3);
+      await d.ease(near, 7);
+      await d.turn(50, 6);
+      await d.ease(_alps, 6);
+    },
+  ),
+  CheckStep(
+    'A city over hills',
+    'Paris on raised ground turns by itself. It should turn evenly, and no '
+        'houses should flicker, go missing or show through others.',
+    camera: _overParis,
+    style: _hills,
+    play: (d) async {
+      await d.rest(4);
+      for (var i = 0; i < 4; i++) {
+        await d.turn(60, 6);
+      }
+      await d.ease(_overParis, 6);
+    },
+  ),
   const CheckStep(
     'Hills under a finger',
     'Drag and pinch with a finger on a peak. The peak should stay under the '
@@ -307,19 +344,19 @@ final fullTour = <CheckStep>[
   ),
 ];
 
-/// What went wrong on a phone before, in about three minutes.
+/// What went wrong on a phone before and what is new, in about three minutes.
 final shortTour = [
   for (final title in const [
     'Tilt',
     'New York by day',
     'Dive to Erbil',
     'Hills going flat',
-    'Outlines of names',
+    'Hills on the globe',
+    'A city over hills',
     'A route',
     'A thousand moving things',
     '3D cars',
     'A crowd of people',
-    'Quick pinch',
     'Globe',
   ])
     fullTour.firstWhere((step) => step.title == title),
