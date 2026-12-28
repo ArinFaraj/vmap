@@ -69,7 +69,8 @@ runs; vmap / MapLibre:
 | GPU textures and frame buffers, MB | 149 / 148 | 150 / 138 | 69 / 35 | 142 / 119 |
 
 So a moving frame is about even, and the first picture and the buffers of tiles
-are behind, with hills as without.
+are behind, with hills as without. The buffers have been halved since:
+[globe-tiles.md](globe-tiles.md).
 
 ## Against MapLibre's pictures
 
