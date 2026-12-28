@@ -56,7 +56,7 @@ value() {
 
 gl_errors() {
   echo "OpenGL errors:"
-  adb logcat -d | grep -iE "gl error|GL_INVALID|framebuffer.*(incomplete|error)" | cut -c1-240 | sort | uniq -c | head -20 || true
+  timeout 30 adb logcat -d | grep -iE "gl error|GL_INVALID|framebuffer.*(incomplete|error)" | cut -c1-240 | sort | uniq -c | head -20 || true
 }
 give_up() {
   gl_errors
@@ -151,7 +151,11 @@ else
 fi
 sleep 12
 for step in $(seq "$from" "${TO:-$count}"); do
-  now=$(value '["step"]')
+  for _ in 1 2 3 4 5 6; do
+    now=$(value '["step"]')
+    [ "$now" = $((step - 2)) ] || break
+    sleep 4 # A frame can take seconds here, and a tap waits for it.
+  done
   [ "$now" = $((step - 1)) ] || give_up "Step $step expected, the app is at $now"
   case ${TOUR:-full}-$step in
     full-2) for x in 900 200; do adb shell input swipe 540 1400 $x 900 80; sleep 2; done ;;

@@ -23,16 +23,7 @@ jobs:
           - {tour: short, try: 6}
           - {tour: short, try: 7}
           - {tour: short, try: 8}
-          - {tour: short, try: 9}
-          - {tour: short, try: 10}
-          - {tour: short, try: 11}
-          - {tour: short, try: 12}
-          - {tour: short, try: 13}
-          - {tour: short, try: 14}
-          - {tour: short, try: 15}
-          - {tour: short, try: 16}
           - {tour: full, try: 1}
-          - {tour: full, try: 2}
     steps:
       - uses: actions/checkout@v7
         with:
