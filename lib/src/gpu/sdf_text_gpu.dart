@@ -12,6 +12,7 @@ import 'gpu_buffers.dart' show framesInFlight;
 import 'gpu_device.dart';
 import 'frame_show.dart' show TextPass;
 import 'gpu_shim/gpu.dart' as gpu;
+import 'make_texture.dart';
 import 'pass_target.dart';
 import 'sdf_atlas.dart';
 import 'sdf_quad.dart';
@@ -950,7 +951,7 @@ class SdfTextGpu implements SdfText {
       _dropTargets();
     }
     while (_targets.length < (kIsWeb ? 1 : 3)) {
-      final texture = gpu.gpuContext.createTexture(
+      final texture = makeTexture(
         gpu.StorageMode.devicePrivate,
         width,
         height,

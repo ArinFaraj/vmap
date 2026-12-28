@@ -15,6 +15,7 @@ import '../tiles/tiles.dart';
 import 'gpu_device.dart';
 import 'gpu_pipelines.dart';
 import 'gpu_shim/gpu.dart' as gpu;
+import 'make_texture.dart';
 import 'pass_target.dart';
 
 /// The light of a style with a [MapLook] on its buildings and flat ground.
@@ -126,12 +127,7 @@ class CityLight {
     }
     const size = 4;
     PassTarget target(gpu.PixelFormat format) => PassTarget(
-      gpu.gpuContext.createTexture(
-        gpu.StorageMode.devicePrivate,
-        size,
-        size,
-        format: format,
-      ),
+      makeTexture(gpu.StorageMode.devicePrivate, size, size, format: format),
       depth: device.scratch(
         size,
         size,
@@ -353,12 +349,7 @@ class CityLight {
   );
 
   static gpu.Texture _texture(int width, int height, gpu.PixelFormat format) =>
-      gpu.gpuContext.createTexture(
-        gpu.StorageMode.devicePrivate,
-        width,
-        height,
-        format: format,
-      );
+      makeTexture(gpu.StorageMode.devicePrivate, width, height, format: format);
 
   @apart
   void _make(

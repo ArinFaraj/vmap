@@ -1001,7 +1001,9 @@ class GpuMap extends MapRenderer {
     _custom.clear();
     _made = null;
     _in = null;
+    final frame = _frames.anyTarget;
     _frames.dispose();
+    if (frame != null) gpu.collectSoon(frame);
   }
 }
 
