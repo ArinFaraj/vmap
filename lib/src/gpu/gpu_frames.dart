@@ -11,6 +11,7 @@ import 'gpu_buffers.dart';
 import 'gpu_device.dart';
 import 'gpu_map_pass.dart';
 import 'gpu_shim/gpu.dart' as gpu;
+import 'make_texture.dart';
 import 'pass_target.dart';
 
 /// The textures frames are drawn into and the screen's size: a ring of
@@ -144,6 +145,9 @@ class GpuFrames {
     _ => false,
   };
 
+  /// One of what the frames are drawn into, to tell when they are collected.
+  Object? get anyTarget => _ring.firstOrNull;
+
   /// Whether the samples of multisampled frames are there.
   @visibleForTesting
   bool get holdsSamples => _multisampled != null;
@@ -198,7 +202,7 @@ class GpuFrames {
     }
   }
 
-  gpu.Texture _texture(GpuDevice device) => gpu.gpuContext.createTexture(
+  gpu.Texture _texture(GpuDevice device) => makeTexture(
     gpu.StorageMode.devicePrivate,
     width,
     height,
@@ -255,7 +259,7 @@ class GpuFrames {
     while (_densities.length <= index) {
       _densities.add(
         PassTarget(
-          gpu.gpuContext.createTexture(
+          makeTexture(
             gpu.StorageMode.devicePrivate,
             w,
             h,

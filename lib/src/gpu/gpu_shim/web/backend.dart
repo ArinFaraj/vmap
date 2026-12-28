@@ -387,3 +387,13 @@ void onGpuLost(
 /// Returns whether it is one to draw with. Shaders are loaded again, as is
 /// all else made in the old one.
 bool renewGpu() => _backend.renewGpu();
+
+/// As the native weighTexture: a browser counts for itself.
+Texture weighTexture(Texture texture) => texture;
+
+/// As the native collectSoon, for the same reason nothing.
+void collectSoon(Object gone) {}
+
+/// As the native counts, which are not kept here.
+int get gpuHeld => 0;
+int get gpuHeldInPasses => 0;
