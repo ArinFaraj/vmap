@@ -698,6 +698,7 @@ class GpuMap extends MapRenderer {
     _opacityOf(building, f.context),
     shown: f.looksAfter(building) ? f.shown : 1,
     alone: !kIsWeb && custom == null && f.sheet.extrusions.length == 1,
+    parts: !kIsWeb,
   );
 
   static double _opacityOf(ExtrusionLayer building, EvalContext context) =>
@@ -939,6 +940,20 @@ class GpuMap extends MapRenderer {
       pass
         ..setStencilConfig(config)
         ..draw(3);
+    }
+    if (!kIsWeb) {
+      pass
+        ..clearBindings()
+        ..bindPipeline(p.stand)
+        ..setColorBlendEquation(keepColour)
+        ..setStencilConfig(gpu.StencilConfig())
+        ..bindVertexBuffer(p.nothing)
+        ..bindUniform(
+          p.standFrame,
+          host.emplace(ByteData(blocks.buildingBytes.lengthInBytes)),
+        );
+      device.heights.bind(pass, p, host, null, null, stand: true);
+      pass.draw(3);
     }
     _frames.submit(commands, _heap);
   }

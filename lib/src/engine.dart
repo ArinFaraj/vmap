@@ -266,6 +266,7 @@ class VmapEngine extends ChangeNotifier {
   /// Tells the app once that its own layers are not drawn, where the canvas
   /// draws the map: without a word they would only be missing.
   void _tellLeftOut() {
+    if (_sheet == null) return;
     if (_painter.drawsWithCanvas && (_renderer?.loading ?? false)) return;
     final leftOut = _painter.drawsWithCanvas && customLayers.isNotEmpty;
     if (leftOut == _leftOutTold) return;
