@@ -15,24 +15,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {tour: short, try: 1, vmap: 2cfc0cc}
-          - {tour: short, try: 2, vmap: 2cfc0cc}
-          - {tour: short, try: 3, vmap: 2cfc0cc}
-          - {tour: short, try: 4, vmap: 2cfc0cc}
-          - {tour: short, try: 5, vmap: 2cfc0cc}
-          - {tour: short, try: 6, vmap: 2cfc0cc}
-          - {tour: short, try: 1, vmap: 2605a28}
-          - {tour: short, try: 2, vmap: 2605a28}
-          - {tour: short, try: 3, vmap: 2605a28}
-          - {tour: short, try: 4, vmap: 2605a28}
-          - {tour: short, try: 5, vmap: 2605a28}
-          - {tour: short, try: 6, vmap: 2605a28}
-          - {tour: short, try: 1, vmap: 7baa42e}
-          - {tour: short, try: 2, vmap: 7baa42e}
-          - {tour: short, try: 3, vmap: 7baa42e}
-          - {tour: short, try: 4, vmap: 7baa42e}
-          - {tour: short, try: 5, vmap: 7baa42e}
-          - {tour: short, try: 6, vmap: 7baa42e}
+          - {tour: short, try: 1}
+          - {tour: short, try: 2}
+          - {tour: short, try: 3}
+          - {tour: short, try: 4}
+          - {tour: short, try: 5}
+          - {tour: short, try: 6}
+          - {tour: short, try: 7}
+          - {tour: short, try: 8}
+          - {tour: full, try: 1}
+          - {tour: full, try: 2}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -47,9 +39,7 @@ jobs:
       - name: Build for the emulator and for phones
         run: |
           key="$RUNNER_TEMP/key.jks"
-          git worktree add ../tried ${{ matrix.vmap }}
-          cp -r phone_test ../tried/
-          ABI=android-x64 LONG=1 ../tried/phone_test/build.sh "$RUNNER_TEMP/x64" "$key"
+          ABI=android-x64 LONG=1 phone_test/build.sh "$RUNNER_TEMP/x64" "$key"
           git worktree add ../old 9c9f18f
           ABI=android-x64 LONG=1 ../old/phone_test/build.sh "$RUNNER_TEMP/old" "$key"
       - name: Let the emulator use the processor
