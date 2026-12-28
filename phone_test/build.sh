@@ -5,7 +5,7 @@
 #
 # The key is made when the file is missing. Keep it: a phone takes an update
 # only when it is signed with the same key. ABI=android-x64 builds for an
-# emulator. Needs the Android SDK, and network for the first build.
+# emulator, LIGHT_MAP=1024 with a light map that wide. Needs the Android SDK, and network for the first build.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -28,6 +28,7 @@ flutter clean >/dev/null
 flutter pub get >/dev/null
 flutter build apk --release --target-platform "$abi" \
   --build-number "$(git rev-list --count HEAD)" \
-  --dart-define=COMMIT="$commit" ${LONG:+--dart-define=LONG="$LONG"}
+  --dart-define=COMMIT="$commit" ${LONG:+--dart-define=LONG="$LONG"} \
+  ${LIGHT_MAP:+--dart-define=VMAP_LIGHT_MAP="$LIGHT_MAP"}
 cp build/app/outputs/flutter-apk/app-release.apk "$out/vmap-phone-test-$commit-${abi#android-}.apk"
 ls -l "$out/vmap-phone-test-$commit-${abi#android-}.apk"
