@@ -6,7 +6,7 @@ read in MapLibre's source or the style spec, [J] judged.
 
 1,537 of the 1,778 tests in scope pass, 1,438 before in the same place, and
 none newly fails [M]. Four tests follow a transition by the real clock (`mapbox-gl-js#2762`, `#2769`,
-`#6706`, `background-color/transition`), and one of them is among the 98. The
+`#6706`, `background-color/transition`), and one of them is among the 99. The
 floor is 1,529.
 
 ## Fixed
