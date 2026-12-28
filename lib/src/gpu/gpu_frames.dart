@@ -13,6 +13,7 @@ import 'gpu_map_pass.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 import 'make_texture.dart';
 import 'pass_target.dart';
+import 'spares.dart';
 
 /// The textures frames are drawn into and the screen's size: a ring of
 /// two, so one is drawn while the canvas shows the other, which [shown]
@@ -70,9 +71,14 @@ class GpuFrames {
     _forgetAsked();
   }
 
-  void _forgetAsked() {
+  void _forgetAsked({bool spare = true}) {
     _letGo?.cancel();
     _letGo = null;
+    if (spare) {
+      spares
+        ..give(_depthKey, _fedDepth)
+        ..give(_depthKey, _beforeDepth);
+    }
     final drop = [
       for (final target in _fed) target.texture,
       for (final target in _before) target.texture,
@@ -183,7 +189,7 @@ class GpuFrames {
     for (final frame in old) {
       frame.dispose();
     }
-    _forgetAsked();
+    _forgetAsked(spare: false);
     _densities.clear();
     _densityDepth = null;
     _depth = null;
@@ -209,7 +215,13 @@ class GpuFrames {
     format: device.color,
   );
 
-  gpu.Texture _depthOf(GpuDevice device, {int samples = 1}) => device.scratch(
+  Object get _depthKey => (width, height);
+  Object get _samplesKey => (width, height, #samples);
+
+  gpu.Texture _depthOf(GpuDevice device) =>
+      spares.take(_depthKey, () => _makeDepth(device, 1));
+
+  gpu.Texture _makeDepth(GpuDevice device, int samples) => device.scratch(
     width,
     height,
     gpu.gpuContext.defaultDepthStencilFormat,
@@ -218,9 +230,12 @@ class GpuFrames {
 
   ({gpu.Texture samples, gpu.Texture depth})? _samples(GpuDevice device) =>
       _msaa
-      ? _multisampled ??= (
-          samples: device.scratch(width, height, device.color, 4),
-          depth: _depthOf(device, samples: 4),
+      ? _multisampled ??= spares.take(
+          _samplesKey,
+          () => (
+            samples: device.scratch(width, height, device.color, 4),
+            depth: _makeDepth(device, 4),
+          ),
         )
       : null;
 
@@ -437,6 +452,9 @@ class GpuFrames {
     _settling?.cancel();
     _settling = null;
     _forgetAsked();
+    spares
+      ..give(_depthKey, _depth)
+      ..give(_samplesKey, _multisampled);
     _depth = null;
     _multisampled = null;
   }
