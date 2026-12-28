@@ -37,7 +37,7 @@
 
 ---
 
-- **MapLibre styles.** vmap passes 1,536 of the 1,778 render tests of
+- **MapLibre styles.** vmap passes 1,537 of the 1,778 render tests of
   MapLibre GL JS 6.23.1 that apply to it, 86%, and draws real styles within
   a few percent of MapLibre GL JS.
 - **3D.** Buildings with depth that stand to the far edge of a tilted view,
@@ -299,7 +299,7 @@ Vmap(
 or that of a `VmapData.json`. Markers and labels stand on the raised ground.
 
 A style with `"projection": {"type": "globe"}` draws the globe at low zooms
-and the flat map up close.
+and the flat map up close, both with raised ground if the style has it.
 
 ## Your own 3D
 

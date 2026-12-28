@@ -95,5 +95,5 @@ into its fog colour past 60 degrees of pitch. An
 image source at an angle other than north up still lies flat.
 
 Hills beyond the flat ground's far edge are covered too, up to just under
-the horizon, so far mountains stand into the view as in MapLibre. Still to
-come: the `setTerrain` test operation.
+the horizon, so far mountains stand into the view as in MapLibre. They stand on
+the globe too ([globe-hills.md](overhaul/globe-hills.md)). Still to come: the `setTerrain` test operation.
