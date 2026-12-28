@@ -351,6 +351,10 @@ after this one.
   their size on a tilted map.
 - On the globe, heatmaps and circles that lie on the map bend with it. An
   `image` source at an angle lies on the globe and on raised ground.
+- Hills stand on the globe, and as it turns into the flat map. They were left
+  out there until the map was flat. They are still off until asked for.
+- Where hills end below the horizon the sky goes on down to them, in place of a
+  strip of what is behind the map.
 
 **Loading and failures**
 

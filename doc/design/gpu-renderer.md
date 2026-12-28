@@ -131,6 +131,10 @@ changed, a few a frame, so a map at rest or turning over the same ground
 costs next to nothing. Buildings, circles and labels stand on the ground
 in the frame's own pass. More in [terrain.md](terrain.md).
 
+On the globe the same grids and slots are laid on the sphere, each corner
+raised from it, with depth and the fog in the same draw
+([globe-hills.md](overhaul/globe-hills.md)).
+
 The globe without raised ground draws its flat vector layers in the frame's
 pass, over the atlas. If the style shows a raster or a background above one
 of them, all go into the atlas instead, in the style's order.
