@@ -54,7 +54,12 @@ value() {
   done
 }
 
+gl_errors() {
+  echo "OpenGL errors:"
+  adb logcat -d | grep -iE "gl error|GL_INVALID|framebuffer.*(incomplete|error)" | cut -c1-240 | sort | uniq -c | head -20 || true
+}
 give_up() {
+  gl_errors
   echo "$1"
   if ! timeout 20 adb shell true; then
     echo "The emulator does not answer any more. Its own OpenGL translator can"
@@ -187,7 +192,7 @@ if [ "${TO:-$count}" -lt $count ]; then
   echo
   [ -n "$(adb shell pidof $app)" ] || give_up "The app is gone"
   echo "Came through step $TO"
-  adb logcat -d | grep -iE "framebuffer|gl error|GL_INVALID|E emugl|impeller.*(error|fail)" | cut -c1-240 | sort | uniq -c | head -20 || true
+  gl_errors
   if [ -n "${CRASH:-}" ]; then
     crash
     open
@@ -202,6 +207,7 @@ if [ "${TO:-$count}" -lt $count ]; then
 fi
 sleep 65
 picture result
+gl_errors
 adb shell cat $file
 echo
 adb logcat -d | grep -iE "rendering backend|F DEBUG|FATAL|flutter *:" | head -40
