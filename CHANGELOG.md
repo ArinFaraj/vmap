@@ -403,6 +403,8 @@ after this one.
   several.
 - Fixed: one refused read of a height tile no longer changes how heights are read
   for the rest of the run.
+- Fixed: on Android's emulator, which draws with OpenGL ES, a map opened after
+  another could be drawn only in part, cut to the size of the buildings' light map.
 - Fixed: a dense city beside routes, moving things, models or a second layer of
   buildings could ask more of a phone's GPU in one pass than it can hold. It is
   drawn in several now, and its buildings no longer pop up.
