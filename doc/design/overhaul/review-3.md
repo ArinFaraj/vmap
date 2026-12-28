@@ -29,7 +29,7 @@ Nothing here ran on a phone: Linux, a software GPU, Flutter 3.50.4.
 
    Old and new pictures of Paris differ by a trace along edges and in a few
    small walls and roofs. One name was still fading in, in one of the two.
-   `test/hills_in_parts_gpu_test.dart` compares both ways on hills, on the globe
+   `test/city_in_parts_gpu_test.dart` compares both ways on hills, on the globe
    and on the flat map.
 2. **One refused read could settle how heights are read for the rest of the
    run** [R]. Where a GPU draws with a loss, heights are read through floats. If
