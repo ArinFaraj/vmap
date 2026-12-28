@@ -131,7 +131,7 @@ if [ -n "${OLD:-}" ]; then
   sleep 6
 fi
 picture start
-[ "${TOUR:-full}" = short ] && begin="Short tour" count=11 || begin="Full tour" count=25
+[ "${TOUR:-full}" = short ] && begin="Short tour" count=11 || begin="Full tour" count=27
 from="${FROM:-1}"
 if [ "$from" -gt 1 ]; then
   tap "$begin" || give_up "No start"
@@ -158,13 +158,13 @@ for step in $(seq "$from" "${TO:-$count}"); do
       tap "Go on" || exit 1
       sleep 6
       ;;
-    full-23)
+    full-25)
       tap "Keep the map" || exit 1
       sleep 25
       adb shell cmd connectivity airplane-mode enable
       sleep 10
       ;;
-    full-24)
+    full-26)
       adb shell cmd connectivity airplane-mode disable
       sleep 8
       leave || give_up "The app did not leave the screen"
@@ -174,8 +174,8 @@ for step in $(seq "$from" "${TO:-$count}"); do
       open
       sleep 3
       ;;
-    full-6 | full-9 | full-17 | full-19 | full-21 | full-22 | short-*) sleep 25 ;;
-    full-25) sleep 65 ;;
+    full-6 | full-9 | full-13 | full-14 | full-19 | full-21 | full-23 | full-24 | short-*) sleep 25 ;;
+    full-27) sleep 65 ;;
   esac
   sleep 5
   picture "$(printf %02d "$step")"

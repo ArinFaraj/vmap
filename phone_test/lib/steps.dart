@@ -49,7 +49,7 @@ const _matterhorn = VmapCamera(
   bearing: 222,
 );
 
-const _alps = VmapCamera(center: LatLng(46.4, 9.2), zoom: 4.6, pitch: 45);
+const _alps = VmapCamera(center: LatLng(46.4, 9.2), zoom: 3.6, pitch: 60);
 const _overParis = VmapCamera(center: _paris, zoom: 14.6, pitch: 60);
 
 final sulaymaniyah = VmapRegion(
@@ -199,15 +199,15 @@ final fullTour = <CheckStep>[
   CheckStep(
     'Hills on the globe',
     'The globe comes closer to the Alps, turns and goes back by itself. The '
-        'mountains should stand on it and grow evenly, with no gaps, gray '
-        'stripes or flicker.',
+        'mountains should stand on it and grow evenly, with no gaps, jumps or '
+        'flicker.',
     camera: _alps,
     style: _hills,
     play: (d) async {
       const near = VmapCamera(
         center: LatLng(46.2, 8.2),
         zoom: 9,
-        pitch: 65,
+        pitch: 74,
         bearing: 40,
       );
       await d.rest(3);
