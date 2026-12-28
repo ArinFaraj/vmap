@@ -274,6 +274,8 @@ after this one.
 
 **Memory and tiles**
 
+- Tiles on a globe take half the GPU memory: 83 MB instead of 151 over the Alps
+  with hills in Chrome. Large tiles on the flat map take a little less too.
 - The globe takes 34 MB less for textures while its ground is one colour, and
   up to 67 MB less further in.
 - A moving frame takes fewer draws and uniform writes: a flat Paris in Chrome
@@ -351,6 +353,10 @@ after this one.
   their size on a tilted map.
 - On the globe, heatmaps and circles that lie on the map bend with it. An
   `image` source at an angle lies on the globe and on raised ground.
+- Hills stand on the globe, and as it turns into the flat map. They were left
+  out there until the map was flat. They are still off until asked for.
+- Where hills end below the horizon the sky goes on down to them, in place of a
+  strip of what is behind the map.
 
 **Loading and failures**
 
@@ -392,6 +398,11 @@ after this one.
 - Fixed: a region downloaded from a vector PMTiles archive was blank without a
   network when the style gave no `maxzoom`. An archive last opened with an
   older version has to be opened once with a network.
+- Fixed: a dense city over hills, on the flat map or the globe, could ask more of
+  a phone's GPU in one pass than it can hold. Its buildings are now drawn in
+  several.
+- Fixed: one refused read of a height tile no longer changes how heights are read
+  for the rest of the run.
 
 **The API**
 

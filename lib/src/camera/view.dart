@@ -87,6 +87,7 @@ class MapView {
     this.groundElevation = 0,
     this.groundLowest = 0,
     this.groundHighest = 0,
+    this.isRaised = false,
     this.latitude,
   }) : pitch = pitch.clamp(0, maxPitch) {
     final b = bearing * math.pi / 180;
@@ -179,6 +180,9 @@ class MapView {
   /// ground.
   final double groundElevation, groundLowest, groundHighest;
 
+  /// Whether hills raise the ground.
+  final bool isRaised;
+
   /// The centre's latitude when the camera was given one: past the flat
   /// map's edge, the globe can still be centred nearer the pole.
   final double? latitude;
@@ -204,6 +208,7 @@ class MapView {
     groundElevation: groundElevation,
     groundLowest: groundLowest,
     groundHighest: groundHighest,
+    isRaised: isRaised,
     latitude: latitude,
   );
 
@@ -226,6 +231,7 @@ class MapView {
         groundElevation: elevation,
         groundLowest: lowest,
         groundHighest: highest,
+        isRaised: true,
         latitude: latitude,
       );
 
@@ -287,6 +293,7 @@ class MapView {
     groundElevation: groundElevation,
     groundLowest: groundLowest,
     groundHighest: groundHighest,
+    isRaised: isRaised,
     latitude: latitude,
   );
 
@@ -450,6 +457,7 @@ class MapView {
   ) {
     final dx = sx - _sx, dy = sy - _sy;
     final rx = dx * _cosR - dy * _sinR, ry = dx * _sinR + dy * _cosR;
+    if (globe case final globe?) return _overGlobe(globe, rx, ry, t);
     final eyeV = cameraToCenterDistance * _sinP;
     final eyeH = cameraToCenterDistance * _cosP;
     final u = rx * t;
@@ -459,6 +467,39 @@ class MapView {
       y: _cy + _sinB * u + _cosB * v,
       height: eyeH + (-ry * _sinP - eyeH) * t,
     );
+  }
+
+  /// [alongSight] on [globe]. Part of the way to the flat map each place is
+  /// that far between where the two put it as the camera sees them, so the
+  /// place is found by correcting a first guess by what it misses.
+  ({double x, double y, double height}) _overGlobe(
+    Globe globe,
+    double rx,
+    double ry,
+    double t,
+  ) {
+    final (px, py, pz) = globe.alongSight(rx, ry, t);
+    final far = math.sqrt(px * px + py * py + pz * pz);
+    final under = Globe.toWorld(px / far, py / far, pz / far);
+    final aside = under.x - centerX;
+    var x = (centerX + aside - aside.roundToDouble()) * worldSize;
+    var y = under.y * worldSize, height = (far - 1) * globe.radius;
+    final amount = globe.transition;
+    if (amount >= 1) return (x: x, y: y, height: height);
+    final (east, north, up) = globe.fromMiddle(px, py, pz);
+    for (var i = 0; i < 6; i++) {
+      final (gx, gy, gz) = Globe.surface(x / worldSize, y / worldSize);
+      final lift = 1 + height / globe.radius;
+      final (e, n, u) = globe.fromMiddle(gx * lift, gy * lift, gz * lift);
+      final offX = east - (x - _cx) * (1 - amount) - e * amount;
+      final offY = north - (_cy - y) * (1 - amount) - n * amount;
+      final offUp = up - height * (1 - amount) - u * amount;
+      x += offX;
+      y -= offY;
+      height += offUp;
+      if (offX.abs() + offY.abs() + offUp.abs() < 1e-3) break;
+    }
+    return (x: x, y: y, height: height);
   }
 
   /// How many pixels of ground a drag moves for one pixel of the finger, at

@@ -45,8 +45,12 @@ class RaisedGround {
   /// where that was not known.
   (double, double, double)? _stood;
 
-  /// The heights the last [raise] asked for.
+  /// The heights the last [raise] asked for, whose highest lets the globe
+  /// find the hills that stand into view over its edge.
   List<TileId>? _wanted;
+
+  /// How high the highest ground in view stands, in metres.
+  double highest = 0;
 
   /// Whether the map's middle keeps the height it has while the ground under
   /// it rises and falls, so a drag moves the map alone. Heights still on
@@ -134,7 +138,9 @@ class RaisedGround {
       }
     }
     final perMetre = perMetreAt(view);
-    final eye = view.eye;
+    final globe = view.globe;
+    final (x: middleX, y: middleY) = view.screenCenter;
+    final eye = globe == null ? view.eye : view.alongSight(middleX, middleY, 0);
     final eyeX = eye.x / view.worldSize, eyeY = eye.y / view.worldSize;
     // The ground under the map's middle, raised further when a hill would
     // otherwise reach the camera's near plane: everything sinks instead, as
@@ -160,19 +166,27 @@ class RaisedGround {
     final easing =
         growing || blending || fixed == null && (under - centre).abs() > 0.5;
     if (!holds) _stands = centreTile != null && !easing;
-    var highest = centreTile?.$1.max ?? 0;
-    for (final p in [(x: eye.x, y: eye.y), ...view.ground().skip(2)]) {
-      final near = heights.locate(
-        p.x / view.worldSize,
-        p.y / view.worldSize,
-        zoom,
-      );
-      if (near != null) highest = math.max(highest, near.$1.max);
+    var top = centreTile?.$1.max ?? 0;
+    if (globe != null) {
+      for (final id in _wanted!) {
+        final n = 1 << id.z;
+        final here = heights.locate((id.x + 0.5) / n, (id.y + 0.5) / n, id.z);
+        if (here != null) top = math.max(top, here.$1.max);
+      }
+    } else {
+      for (final p in [(x: eye.x, y: eye.y), ...view.ground().skip(2)]) {
+        final near = heights.locate(
+          p.x / view.worldSize,
+          p.y / view.worldSize,
+          zoom,
+        );
+        if (near != null) top = math.max(top, near.$1.max);
+      }
     }
     final raised = view.withGround(
       centre,
       (centreTile?.$1.min ?? 0) * exaggeration,
-      highest * exaggeration,
+      highest = top * exaggeration,
     );
     terrain.want(_wanted = _under(raised, terrain));
     this.terrain = Terrain(
@@ -191,7 +205,7 @@ class RaisedGround {
   bool _grow(MapView view, TerrainTiles terrain, double dt) {
     var known = 0, awaited = 0;
     var wanted = _wanted;
-    if (wanted == null) terrain.want(wanted = _under(view, terrain));
+    if (wanted == null) terrain.want(_wanted = wanted = _under(view, terrain));
     for (final id in wanted) {
       final n = 1 << id.z;
       final x = (id.x + 0.5) / n, y = (id.y + 0.5) / n;

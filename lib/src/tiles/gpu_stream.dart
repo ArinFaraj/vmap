@@ -43,8 +43,15 @@ class GpuStream extends GpuGeometry {
     this.segments,
     this.layerFirst, {
     Int32List? outlines,
+    Int32List? pages,
     this.wide = false,
-  }) : outlines = outlines ?? Int32List(0);
+  }) : outlines = outlines ?? Int32List(0),
+       pages = pages ?? Int32List(0);
+
+  /// Of a tile of more vertices than 16 bits tell apart, the pages of its
+  /// indices, as [GpuGeometry.paged] gives them. Empty where all count from
+  /// the first vertex.
+  final Int32List pages;
 
   /// Whether each vertex has a fifth float.
   final bool wide;
@@ -166,6 +173,7 @@ class GpuStream extends GpuGeometry {
     outlines,
     wide,
     indexSize,
+    pages,
   ];
 
   static GpuStream fromMessage(List<Object?> m) => GpuStream(
@@ -179,6 +187,7 @@ class GpuStream extends GpuGeometry {
     ownInts(m[4]! as Int32List),
     outlines: ownInts(m[5]! as Int32List),
     wide: m[6]! as bool,
+    pages: ownInts(m[8]! as Int32List),
   );
 
   /// Builds the stream for [shapes] in [sheet]'s layer order, leaving out
@@ -415,6 +424,12 @@ class _StreamWriter implements MeshSink {
       ..repeatIndices(before.index, before.indexEnd, shift);
   }
 
+  static int _row(double y) => y == FillMesher.northPole
+      ? GpuStream.northPole
+      : y == FillMesher.southPole
+      ? GpuStream.southPole
+      : GpuGeometry.packPosition(y);
+
   void _vertex(
     double x,
     double y,
@@ -423,14 +438,9 @@ class _StreamWriter implements MeshSink {
     double fourth, [
     double fifth = 0,
   ]) {
-    final row = y == FillMesher.northPole
-        ? GpuStream.northPole
-        : y == FillMesher.southPole
-        ? GpuStream.southPole
-        : GpuGeometry.packPosition(y);
     out.add4(
       GpuGeometry.packPosition(x) + _slotWord,
-      (row + code * GpuGeometry.positionCodes).toDouble(),
+      (_row(y) + code * GpuGeometry.positionCodes).toDouble(),
       third,
       fourth,
     );
@@ -673,28 +683,84 @@ class _StreamWriter implements MeshSink {
       for (final x in _bent) GpuStream.packPair(x, y),
   ];
 
-  /// Writes the fills of [group] cut along a grid of [cell] tile units.
+  /// Writes the fills of [group] cut along a grid of [cell] tile units, each
+  /// corner once.
   void cutFills(int p, int kind, Bucket bucket, TileShapes group, double cell) {
+    final before = _written[group] ?? _like(group, bucket);
+    if (before != null && before.kind == kind) {
+      return _drawAgain(p, group.props, before);
+    }
     _settleAgain();
+    _slot(p, group.props);
+    if (before != null) return _repeat(before, kind);
+    final segment = _segments.length ~/ GpuStream.segmentLength;
+    final vertex = out.vertexCount, index = out.indexCount;
+    final placed = <int, int>{};
+    int place(double x, double y) {
+      final at = out.vertexCount;
+      final column = GpuGeometry.packPosition(x), row = _row(y);
+      final known = placed[column * GpuGeometry.positionCodes + row] ??= at;
+      if (known == at) _vertex(x, y, kind, 0, 0);
+      return known;
+    }
+
+    void triangle(int a, int b, int c) {
+      if (a != b && b != c && a != c) out.triangle(a, b, c);
+    }
+
     final cut = Subdivider(2, cell);
+    final pieces = <int>[];
     for (final MeshChunk(:positions, :indices) in group.chunks(
       bucket,
       north: north,
       south: south,
     )) {
+      final corners = Int32List(positions.length ~/ 2)
+        ..fillRange(0, positions.length ~/ 2, -1);
+      int corner(int i) => corners[i] >= 0
+          ? corners[i]
+          : corners[i] = place(positions[i * 2], positions[i * 2 + 1]);
       for (var i = 0; i + 2 < indices.length; i += 3) {
-        cut.add(positions, indices[i], indices[i + 1], indices[i + 2]);
+        final a = indices[i], b = indices[i + 1], c = indices[i + 2];
+        if (!cut.cuts(positions, a, b, c)) {
+          triangle(corner(a), corner(b), corner(c));
+          continue;
+        }
+        cut
+          ..clear()
+          ..add(positions, a, b, c);
+        pieces.clear();
+        for (var o = 0; o < cut.vertices.length; o += 2) {
+          pieces.add(place(cut.vertices[o], cut.vertices[o + 1]));
+        }
+        for (var o = 0; o < cut.indices.length; o += 3) {
+          triangle(
+            pieces[cut.indices[o]],
+            pieces[cut.indices[o + 1]],
+            pieces[cut.indices[o + 2]],
+          );
+        }
       }
     }
-    if (cut.indices.isEmpty) return;
-    _slot(p, group.props);
-    final base = out.vertexCount;
-    for (var o = 0; o < cut.vertices.length; o += 2) {
-      _vertex(cut.vertices[o], cut.vertices[o + 1], kind, 0, 0);
+    if (out.indexCount == index) {
+      out.dropVertices(vertex);
+      _slots.removeLast();
+      return;
     }
-    for (final i in cut.indices) {
-      out.index(base + i);
-    }
+    _written[group] = _Written(
+      kind: kind,
+      ramp: false,
+      segment: segment,
+      slot: _slots.length - 1 - _firstSlot,
+      vertex: vertex,
+      vertexEnd: out.vertexCount,
+      index: index,
+      indexEnd: out.indexCount,
+      edges: null,
+      edge: 0,
+      edgeEnd: 0,
+    );
+    (_byPoints[group.pointCount] ??= []).add((group, bucket));
   }
 
   GpuStream? finish(Int32List layerFirst) {
@@ -702,6 +768,7 @@ class _StreamWriter implements MeshSink {
     if (out.indexCount == 0) return null;
     _endSegment();
     final outlines = <int>[];
+    final triangles = out.indexCount;
     for (final (layer, segment, edges) in _edged) {
       if (edges.isEmpty) continue;
       outlines.addAll([layer, segment, out.indexCount, edges.length]);
@@ -709,12 +776,17 @@ class _StreamWriter implements MeshSink {
         out.index(edges[i]);
       }
     }
+    final indices = out.takeIndices();
+    final paged = indices is Uint16List
+        ? null
+        : GpuGeometry.paged(indices, triangles);
     return GpuStream(
       out.takeVertices(),
-      out.takeIndices(),
+      paged?.$1 ?? indices,
       _slots,
       Int32List.fromList(_segments),
       layerFirst,
+      pages: paged?.$2,
       outlines: Int32List.fromList(outlines),
       wide: wide,
     );
