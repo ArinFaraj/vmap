@@ -250,7 +250,9 @@ class FrameLayers {
         here + (twice ? once * 2 : once) > (alone ? most : most * _atWorst);
     if (heavy &&
         alone &&
-        (opacity * shown < 1 || ground != null || once > most)) {
+        (opacity * shown < 1 ||
+            ground != null ||
+            once > most && _pass.buildingParts(layer, most).length > 1)) {
       _inParts(layer, opacity * shown);
       return;
     }
