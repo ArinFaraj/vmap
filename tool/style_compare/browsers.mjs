@@ -37,6 +37,7 @@ const scenes = [
   {name: 'globe'}, {name: 'globe', night: 1},
   // Chinese and Hindi names, drawn with the browser's own fonts.
   {name: 'flat', as: 'scripts', at: '27.5,84,4,0,0'}, {name: 'globe', as: 'globe-scripts', at: '30,95,2.6,0,0'},
+  {name: 'above', as: 'globe-hills', at: '45.5,8.5,5.4,60,0'},
   {name: 'box'}, {name: 'moving'}, {name: 'models'},
   {name: 'data', act: tapsData}, {name: 'controls', act: turnsNorth},
   {name: 'two'},
