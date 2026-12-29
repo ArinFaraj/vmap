@@ -80,7 +80,7 @@ void main() {
       ..zoom = 9
       ..props = {'class': 'motorway', 'ref': 'A 1'};
     final plate = _layer('road-sign', other).iconColor(road);
-    expect(plate, '#3366cc');
+    expect(plate, '#1b356a');
     expect(plate, isNot(_layer('road-sign').iconColor(road)));
     expect(
       _layer('poi', other).iconHaloColor!(_place('cafe', 'cafe')),
@@ -103,5 +103,25 @@ void main() {
     expect(edge, isNot(building.color(at)));
     final water = sheet.layers.where((l) => l.id == 'water').single;
     expect((water as FillLayer).outline!(at), water.color(at));
+  });
+
+  test('the number on a sign can be read, by day and by night', () {
+    double light(Object? css) {
+      final hex = int.parse('$css'.substring(1), radix: 16);
+      return Color(0xFF000000 | hex).computeLuminance();
+    }
+
+    for (final palette in [VmapPalette.light, VmapPalette.dark]) {
+      final layer = _layer('road-sign', palette);
+      for (final kind in ['motorway', 'trunk', 'primary']) {
+        final road = EvalContext()
+          ..zoom = 12
+          ..props = {'class': kind, 'ref': 'A 1'};
+        final text = light(layer.color(road)),
+            plate = light(layer.iconColor(road));
+        final (high, low) = text > plate ? (text, plate) : (plate, text);
+        expect((high + 0.05) / (low + 0.05), greaterThan(4.5), reason: kind);
+      }
+    }
   });
 }
