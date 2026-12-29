@@ -10,6 +10,10 @@ class Phone {
 
   static Future<Phone> read() async => Phone._(await _ask('about'));
 
+  /// How often the app was opened in this process, this time with it. Android
+  /// may keep the process of an app that was left, with what it holds.
+  int get opened => about['opened'] as int? ?? 1;
+
   static Future<Map<String, Object?>> _ask(String what) async =>
       await _channel.invokeMapMethod<String, Object?>(what) ?? const {};
 
@@ -51,6 +55,9 @@ class Phone {
   /// or worse, the last [lines] of it.
   static Future<List<String>> log({int lines = 25}) async =>
       await _channel.invokeListMethod<String>('log', lines) ?? const [];
+
+  /// Ends the app and its process.
+  static Future<void> close() => _channel.invokeMethod('close');
 
   static Future<void> share(String text) =>
       _channel.invokeMethod('share', text);
