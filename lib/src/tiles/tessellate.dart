@@ -511,9 +511,13 @@ class LineMesher {
       var jx = pnx + nnx;
       var jy = pny + nny;
       final jl = math.sqrt(jx * jx + jy * jy);
-      if (jl > 0) {
+      // Of a line that turns straight back, rounding may leave next to nothing
+      // in place of nothing, which points anywhere.
+      if (jl > 1e-9) {
         jx /= jl;
         jy /= jl;
+      } else {
+        jx = jy = 0;
       }
       final cosAngle = pnx * nnx + pny * nny;
       final cosHalf = jx * nnx + jy * nny;
