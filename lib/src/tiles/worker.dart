@@ -389,31 +389,39 @@ class TilePool {
   /// server for the current one meanwhile.
   Future<void> _startFromTileJson(String tileJsonUrl) async {
     final file = _templateFile(tileJsonUrl);
-    String? remembered;
+    TileJson? remembered;
     if (file != null && fileExists(file)) {
       final saved = utf8.decode(await readFile(file)).split('\n');
-      remembered = saved.first;
-      if (saved.length > 1) maxZoom = int.tryParse(saved[1]) ?? maxZoom;
-      if (saved.length > 2 && saved[2].isNotEmpty) attribution = saved[2];
-    } else if (await _keptTileJson(tileJsonUrl) case final kept?) {
-      remembered = kept.template;
-      maxZoom = kept.maxZoom ?? maxZoom;
-      attribution = kept.attribution;
+      remembered = (
+        template: saved.first,
+        maxZoom: int.tryParse(saved.elementAtOrNull(1) ?? ''),
+        attribution: switch (saved.elementAtOrNull(2)) {
+          null || '' => null,
+          final credit => credit,
+        },
+        cover: _savedCover(saved.elementAtOrNull(3)),
+      );
+    } else {
+      remembered = await _keptTileJson(tileJsonUrl);
     }
+    if (remembered != null) _take(remembered);
     // The workers start while the TileJSON is asked for, and are told
     // the address once it is known.
-    final spawned = _spawnWorkers(remembered ?? '');
-    final fetched = _fetchTemplate(tileJsonUrl);
+    final spawned = _spawnWorkers(
+      remembered?.template ?? '',
+      remembered?.cover ?? const TileCover(),
+    );
+    final fetched = _fetchTileJson(tileJsonUrl);
     // Still awaited below; this keeps an early failure from going uncaught.
     fetched.ignore();
     await spawned;
     if (_closed) return;
     if (remembered != null) {
-      _use(remembered);
+      _use(remembered.template, remembered.cover);
       _dispatch();
     }
 
-    String? current;
+    TileJson? current;
     try {
       current = await fetched;
     } catch (e) {
@@ -421,21 +429,39 @@ class TilePool {
       if (!_closed && e is HttpFailure) onStartFailed?.call(e);
     }
     if (_closed) return;
-    if (current != null && current != remembered) {
+    if (current != null &&
+        (current.template != remembered?.template ||
+            current.cover.signature != remembered?.cover.signature)) {
       _stale.addAll(_inflight.keys);
       for (final w in _workers) {
-        w.send(UseTemplate(current));
+        w.send(UseTemplate(current.template, current.cover));
       }
-      _use(current);
+      _use(current.template, current.cover);
       final directory = config.cacheDirectory;
-      if (remembered != null && directory != null) {
-        final stale = TileStore.vectorFolder(remembered);
+      if (remembered != null &&
+          remembered.template != current.template &&
+          directory != null) {
+        final stale = TileStore.vectorFolder(remembered.template);
         unawaited(deleteCached(directory, (name) => name == stale));
       }
     }
     _confirmed = true;
     _notOnDisk.clear();
     _dispatch();
+  }
+
+  /// Takes what [read] says and the style leaves out.
+  void _take(TileJson read) {
+    maxZoom = _def.maxZoom ?? read.maxZoom ?? maxZoom;
+    attribution = read.attribution ?? attribution;
+  }
+
+  static TileCover _savedCover(String? line) {
+    try {
+      return TileCover.fromWire(jsonDecode(line ?? '[]') as List);
+    } catch (_) {
+      return const TileCover();
+    }
   }
 
   /// The TileJSON a downloaded region holds, or null.
@@ -451,13 +477,13 @@ class TilePool {
     }
   }
 
-  void _use(String template) {
+  void _use(String template, [TileCover told = const TileCover()]) {
     _store?.close();
     _store = switch (_def) {
       GeoJsonSource() => null,
       final TiledSource def => TileStore.vector(
         template,
-        cover: def.cover,
+        cover: def.cover.or(told),
         config: config,
         perHost: 6,
         source: def.address,
@@ -465,7 +491,10 @@ class TilePool {
     };
   }
 
-  Future<void> _spawnWorkers(String template) async {
+  Future<void> _spawnWorkers(
+    String template, [
+    TileCover cover = const TileCover(),
+  ]) async {
     final data = switch (_def) {
       GeoJsonSource(:final data) => data,
       TiledSource() => null,
@@ -474,7 +503,8 @@ class TilePool {
       if (_def is GeoJsonSource)
         _open(template, data: data)
       else
-        for (var i = 0; i < _host.count; i++) _open(template, on: i),
+        for (var i = 0; i < _host.count; i++)
+          _open(template, cover: cover, on: i),
     ]);
     final died = workers.map((w) => w.died).nonNulls.firstOrNull;
     if (_closed || died != null) {
@@ -489,7 +519,12 @@ class TilePool {
 
   /// Has a worker build this source's tiles, the one numbered [on] or the
   /// least taken.
-  Future<TileSession> _open(String template, {Object? data, int? on}) async {
+  Future<TileSession> _open(
+    String template, {
+    TileCover cover = const TileCover(),
+    Object? data,
+    int? on,
+  }) async {
     final gpu = _gpu;
     final worker = await _host.open(
       WorkerSetup(
@@ -505,6 +540,7 @@ class TilePool {
         source: source,
         data: data,
         gpu: gpu,
+        cover: cover,
       ),
       _onReply,
       onDied: _onDied,
@@ -536,22 +572,27 @@ class TilePool {
   /// while it is.
   void Function()? _stopAsking;
 
-  Future<String> _fetchTemplate(String tileJsonUrl) async {
+  Future<TileJson> _fetchTileJson(String tileJsonUrl) async {
     final client = Net(userAgent: config.userAgent);
     _stopAsking = client.close;
     try {
-      final (:template, maxZoom: deepest, attribution: credit) =
-          await readTileJson(client, tileJsonUrl, config.headers);
-      if (deepest != null) maxZoom = deepest;
-      if (credit != null) attribution = credit;
+      final read = await readTileJson(client, tileJsonUrl, config.headers);
+      _take(read);
       final file = _templateFile(tileJsonUrl);
       if (file != null) {
         await writeFile(
           file,
-          utf8.encode('$template\n$maxZoom\n${attribution ?? ''}'),
+          utf8.encode(
+            [
+              read.template,
+              read.maxZoom ?? '',
+              read.attribution ?? '',
+              jsonEncode(read.cover.toWire()),
+            ].join('\n'),
+          ),
         );
       }
-      return template;
+      return read;
     } finally {
       _stopAsking = null;
       client.close();

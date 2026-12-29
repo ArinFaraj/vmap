@@ -302,7 +302,8 @@ class RegionDownload {
           (text) => parseTileJson(address, text),
         );
         template = json.template;
-        deepest = json.maxZoom ?? deepest;
+        deepest ??= json.maxZoom;
+        cover = cover.or(json.cover);
       }
       final wanted = to(deepest ?? otherwise);
       if (wanted < cover.minZoom) return;
