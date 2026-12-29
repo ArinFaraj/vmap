@@ -2,6 +2,8 @@ import 'dart:collection' show MapBase;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../apart.dart';
 import '../style/format.dart';
 import '../style/expr.dart';
@@ -23,7 +25,15 @@ class LabelStyle {
   final LabelView _view;
 
   VmapTextStyle text;
-  List<SymbolLayer> symbols = const [];
+  List<SymbolLayer> get symbols => _symbols;
+  List<SymbolLayer> _symbols = const [];
+  set symbols(List<SymbolLayer> value) {
+    if (identical(value, _symbols)) return;
+    _symbols = value;
+    _sizes.clear();
+    _otherSizes.clear();
+    _inks.clear();
+  }
 
   /// The style's sprite sheet: its icons, and the images formatted text
   /// shows inline. Null until it has loaded.
@@ -100,6 +110,11 @@ class LabelStyle {
   Map<SymbolLayer, double> _sizes = Map.identity();
   Map<SymbolLayer, double> _otherSizes = Map.identity();
   double _sizesZoom = -1, _otherZoom = -1;
+
+  /// How many style layers something is remembered of.
+  @visibleForTesting
+  int get remembered =>
+      {..._sizes.keys, ..._otherSizes.keys, ..._inks.keys}.length;
 
   bool inRange(LabelCandidate c, double styleZoom) => switch (symbolOf(c)) {
     null => true,

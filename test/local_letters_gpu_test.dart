@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/gpu/sdf_text_gpu.dart';
 import 'package:vmap/src/labels/sdf_text.dart';
+import 'package:vmap/src/text/glyphs/font_fields.dart';
 import 'package:vmap/src/text/glyphs/glyph_layout.dart';
 import 'package:vmap/src/text/glyphs/glyph_pbf.dart';
 import 'package:vmap/src/text/glyphs/glyph_worker.dart';
@@ -109,6 +110,26 @@ void main() {
       final ink = await drawn(glyphs, 600, [9999]);
       expect(ink[(10 * _side + 30).toInt()], greaterThan(200));
       expect(text.loading, isFalse);
+    },
+  );
+
+  test(
+    "a style's letters are not drawn with the last style's fonts",
+    skip: gpuSkip,
+    () async {
+      final fonts = GlyphFonts(const []);
+      final worker = GlyphRasterWorker(fonts);
+      addTearDown(worker.dispose);
+      final fields = FieldGlyphs(worker, () {})..ranges = SquareGlyphs(20);
+      const letter = [0x6C];
+      const face = GlyphPbf.firstFace;
+      const inBoth = 20 * 64 + 20, inFirst = 20 * 64 + 26;
+      var ink = await drawn(fields, face, letter);
+      expect(ink[inBoth] > 200 && ink[inFirst] > 200, isTrue);
+      fields.ranges = SquareGlyphs(8);
+      ink = await drawn(fields, face, letter);
+      expect(ink[inBoth], greaterThan(200));
+      expect(ink[inFirst], 0);
     },
   );
 }

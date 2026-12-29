@@ -1207,8 +1207,7 @@ class Drape {
     _device.heights.setDrapeBounds(0, 0, 1, 1);
   }
 
-  /// One pixel textures of the background colours drawn, by colour.
-  final Map<int, gpu.Texture> _colours = {};
+  final PlainTextures _colours = PlainTextures();
 
   /// Each background pattern on its own, by name, cut from the sprite
   /// sheet's pixels [_patternPixels] held.
@@ -1301,17 +1300,7 @@ class Drape {
     }
     final color = layer.colorAt(context);
     if (color == null || color.a <= 0) return;
-    final argb = color.toArgb();
-    final texture = _colours[argb] ??= () {
-      final a = color.a.clamp(0.0, 1.0);
-      int byte(double v) => (v.clamp(0.0, 1.0) * a * 255).round();
-      final pixel = ByteData(4)
-        ..setUint8(0, byte(color.r))
-        ..setUint8(1, byte(color.g))
-        ..setUint8(2, byte(color.b))
-        ..setUint8(3, (a * 255).round());
-      return pixelTexture(1, 1, pixel);
-    }();
+    final texture = _colours.of(color);
     _bindFlatGround(pass);
     _device.blocks.times(clip, span / tileExtent, 0, left, top, 0);
     _device.blocks.frame
