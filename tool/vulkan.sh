@@ -41,7 +41,8 @@ if [ "${BUILD:-on}" = on ]; then
 fi
 
 python3 "$root/tool/fixed_views/tile_server.py" "$port" \
-  "${VMAP_TILE_CACHE:-$HOME/.cache/vmap_fixed_views}" 2>"$out/server.log" &
+  "${VMAP_TILE_CACHE:-$HOME/.cache/vmap_fixed_views}" \
+  "$root/vmap_scene/example/assets" 2>"$out/server.log" &
 server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
 until curl -s -o /dev/null "http://127.0.0.1:$port/"; do sleep 0.2; done
@@ -53,8 +54,7 @@ try() {
     2>"$out/$kind.server.log" &
   faults=$!
   until curl -s -o /dev/null "http://127.0.0.1:$port/mode/well"; do sleep 0.2; done
-  CAR="$root/vmap_scene/example/assets/car.glb" \
-    KIND=$kind SERVER="http://127.0.0.1:$port" ROUNDS="${ROUNDS:-2}" \
+  KIND=$kind SERVER="http://127.0.0.1:$port" ROUNDS="${ROUNDS:-2}" \
     SYNC="${SYNC:-off}" LIMIT="${LIMIT:-600}" \
     "$out/host" "$root/bench/build/linux/x64/debug/bundle" 1080 2400 3 \
     >"$log" 2>&1 || status=$?

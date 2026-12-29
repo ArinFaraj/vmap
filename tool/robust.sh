@@ -30,7 +30,8 @@ if [ "${BUILD:-on}" = on ]; then
   }
 fi
 python3 "$root/tool/fixed_views/tile_server.py" "$port" \
-  "${VMAP_TILE_CACHE:-$HOME/.cache/vmap_fixed_views}" 2>"$out/server.log" &
+  "${VMAP_TILE_CACHE:-$HOME/.cache/vmap_fixed_views}" \
+  "$root/vmap_scene/example/assets" 2>"$out/server.log" &
 server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
 until curl -s -o /dev/null "http://127.0.0.1:$port/"; do sleep 0.2; done
@@ -50,7 +51,7 @@ try() {
   mkdir -p "$out/$kind"
   rm -f "$out/$kind"/*.png
   KIND=$kind SERVER="http://127.0.0.1:$port" PICTURES="$out/$kind" \
-    CAR="$root/vmap_scene/example/assets/car.glb" MALLOC_MMAP_THRESHOLD_=262144 \
+    MALLOC_MMAP_THRESHOLD_=262144 \
     timeout "${LIMIT:-900}" "${run[@]}" >"$log" 2>&1 || status=$?
   kill $faults
   held=$(awk '/^memory_mb/ {print $7 - $5}' "$log")

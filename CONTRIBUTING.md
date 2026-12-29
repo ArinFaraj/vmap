@@ -44,7 +44,8 @@ code. `tool/check.sh` builds it too.
 | measure the table of target numbers, with that checkout | `tool/targets.sh` |
 | check that every name in the MapLibre style spec is read or listed | `dart run tool/check_spec.dart` |
 | measure what moving many points of an app's own costs | `tool/data_updates.sh` |
-| try to break the map on Linux: cut flights, fingers, odd sizes, swapped styles, the background, damaged tiles | `tool/robust.sh` |
+| try to break the map on Linux: cut flights, fingers, odd sizes, swapped styles, the background, damaged tiles, layers and languages of the app; and compare the picture afterwards | `tool/robust.sh` |
+| do the same on an Android emulator or a phone | `tool/robust_android.sh <device>` |
 | open every kind of scene in Firefox, WebKit and Safari and compare it with Chrome: pictures, gestures, taps, a lost WebGL context, the console | `tool/browsers.sh` |
 | draw real styles next to MapLibre GL JS | `tool/compare_style.sh` |
 | draw the pictures in the README | `tool/readme_shots.sh` |
