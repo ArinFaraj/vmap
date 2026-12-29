@@ -1,4 +1,9 @@
 in vec4 v_color;
+#ifdef VMAP_PLAIN
+// As map.vert packs them.
+in vec4 v_shape;
+in vec2 v_rest;
+#else
 // The colour of a circle's ring or a distance field pattern, which have no
 // dashes.
 in vec3 v_dash;
@@ -17,8 +22,10 @@ frag_info;
 
 uniform sampler2D sprite_sheet;
 uniform sampler2D gradient_ramp;
+#endif
 out vec4 frag_color;
 
+#ifndef VMAP_PLAIN
 // The signed distance to a dashed line's nearest dash end, in device
 // pixels: dash.x is how many repeats along, dash.y the ramp row, which
 // holds the distance as a share of a repeat, and dash.z the repeat in
@@ -31,8 +38,16 @@ float dash_distance(vec3 dash) {
 vec2 wrapped(vec2 i, vec2 size) {
   return i - size * floor((i + 0.5) / size);
 }
+#endif
 
 void main() {
+#ifdef VMAP_PLAIN
+  vec3 v_edge = v_shape.xyz;
+  vec2 v_line = vec2(v_shape.w, v_rest.x);
+  float v_gap = v_rest.y;
+  vec3 v_outline = v_shape.w > 5.0 ? vec3(v_shape.w * 0.1, v_rest) : vec3(0.0);
+#else
+  float v_gap = v_dash.y;
   if (v_clip.z > 0.5 && (v_clip.x < 0.0 || v_clip.y < 0.0 || v_clip.x > 4096.0 || v_clip.y > 4096.0)) {
     discard;
   }
@@ -43,7 +58,9 @@ void main() {
     frag_color = vec4(v_color.r * 0.3989422804014327 * exp(d), 1.0, 1.0, 1.0);
     return;
   }
+#endif
   vec4 color = v_color;
+#ifndef VMAP_PLAIN
   if (circle) {
     float radius = v_pattern.x;
     float ring = v_pattern.y;
@@ -95,6 +112,7 @@ void main() {
       color = texel * v_color.a;
     }
   }
+#endif
   if (v_outline.x > 0.5) {
     if (v_outline.x > 1.5) {
       // As a one pixel line falls: the pixel on either axis whose centre is
@@ -122,6 +140,7 @@ void main() {
     }
     float across = length(v_edge.xy);
     color *= clamp(v_edge.z * (1.0 - across) * v_line.y, 0.0, 1.0);
+#ifndef VMAP_PLAIN
     if (v_dash.z > 0.0) {
       float cap = floor(v_dash.y / 2.0);
       float half_width = v_edge.z - 0.5;
@@ -140,10 +159,11 @@ void main() {
       // As MapLibre's dash atlas: smoothed over a device pixel either side.
       color *= smoothstep(-255.0 / 256.0, 255.0 / 256.0, inside);
     }
-    // A line drawn as two: -v_dash.y is the gap's share of the half width,
+#endif
+    // A line drawn as two: -v_gap is the gap's share of the half width,
     // its inner edge faded the same way.
-    if (v_dash.y < 0.0) {
-      float inner = across * v_edge.z + v_dash.y * (v_edge.z - 0.5);
+    if (v_gap < 0.0) {
+      float inner = across * v_edge.z + v_gap * (v_edge.z - 0.5);
       color *= clamp((inner - 0.5) * v_line.y + 1.0, 0.0, 1.0);
     }
   }

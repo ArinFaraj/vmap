@@ -131,9 +131,9 @@ class FramePainter {
   /// The camera of the last frame, raised onto the ground or the globe.
   MapFrame? lastCamera;
 
-  /// What draws the flat layers and buildings now: the GPU renderer where
-  /// it runs and supports the style, else the canvas.
-  late MapRenderer current = _canvas;
+  /// What draws the flat layers and buildings now, or will in the first frame:
+  /// the GPU renderer where it runs and supports the style, else the canvas.
+  late MapRenderer current = _gpu ?? _canvas;
 
   /// Whether the canvas draws the map now, not the GPU.
   bool get drawsWithCanvas => identical(current, _canvas);
@@ -846,6 +846,7 @@ class FramePainter {
             'glyphs=${_labels.glyphs.rasterized}/${_labels.glyphs.rasterMicros} '
             'pages=${_labels.glyphs.pageCount} '
             'buildings=$_buildingMicros '
+            'shadows=${_stats.shadowsDrawn} '
             'z=${f.camera.zoom.toStringAsFixed(2)} '
             'tiles=$ideal+$fallback cached=$cached',
       );

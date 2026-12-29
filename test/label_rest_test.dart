@@ -181,6 +181,35 @@ void main() {
     expect(engine.placedKeys, isNotEmpty);
   });
 
+  test('a road shows its number on the screen, not only beside it', () {
+    LabelCandidate sign(String key, double x) => TileLabel(
+      key,
+      BuiltLabel(
+        0,
+        5,
+        'A 5',
+        x / _world / _span * tileExtent,
+        200 / _world / _span * tileExtent,
+        null,
+        spaced: true,
+      ),
+      0,
+      0,
+      _span,
+    );
+    List<bool> placed(List<LabelCandidate> places) {
+      final engine = _engine();
+      for (var i = 0; i < 3; i++) {
+        _paint(engine, places);
+      }
+      return [for (final c in places) c.state?.placed ?? false];
+    }
+
+    expect(placed([sign('beside', -40), sign('shown', 60)]), [false, true]);
+    expect(placed([sign('one', 60), sign('near', 180)]), [true, false]);
+    expect(placed([sign('one', 60), sign('next', 240)]), [true, true]);
+  });
+
   test('names flush with their points in a crowd come to rest', () async {
     for (var seed = 0; seed < 3; seed++) {
       final random = math.Random(seed);
