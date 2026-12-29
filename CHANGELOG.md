@@ -451,6 +451,7 @@ after this one.
   1.0 s, from 1.26.
 - Fixed: in a style with a sky, fog lay over far buildings in a dense, steeply
   tilted city, and came and went as the map turned.
+- Fixed: a tile was lost where one of its lines turns straight back on itself.
 
 **The API**
 
