@@ -116,10 +116,10 @@ bool readsAny(Object? json) {
 
 void collectReads(Object? json, Set<String> into) {
   if (json is List) {
-    if (json.length == 2 &&
-        (json[0] == 'get' || json[0] == 'has') &&
-        json[1] is String) {
-      into.add(json[1] as String);
+    if (json
+        case ['get' || 'has', final String name] ||
+            ['get' || 'has', final String name, ['properties']]) {
+      into.add(name);
     }
     if (json.isNotEmpty && (json[0] == 'feature-state' || json[0] == 'id')) {
       into.add(r'$id');

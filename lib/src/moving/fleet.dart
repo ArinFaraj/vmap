@@ -414,11 +414,12 @@ class VmapFleet<T extends Object> extends MapLayer {
       );
     _seen = true;
     if (view.globe != null) {
+      _seen = !things.moving || things.goesOver(null);
       _draws.add(device.host.emplace(_block.bytes));
       return;
     }
     final ground = groundInView(view).inflate(64 / view.worldSize);
-    _seen = terrain != null || !things.moving || things.goesOver(ground);
+    _seen = !things.moving || things.goesOver(terrain == null ? ground : null);
     final over = things.crossed ? 0.5 : 0.0;
     for (final world in worldsOf(ground, -over, 1 + over)) {
       _block.world(view, world);

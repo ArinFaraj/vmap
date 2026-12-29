@@ -370,6 +370,13 @@ after this one.
 - Heights are right on phones whose GPU stores what it draws compressed with a
   loss. Hills would be dotted with flecks and spikes there.
 - Buildings that come in over a dense city hand the GPU half as much in a pass.
+- Fixed: an Android app left with a map on screen and opened again, while the
+  system kept its process, held on to all of the old map's GPU memory, some
+  hundreds of megabytes each time.
+- On OpenGL ES an app left while its map moved, and closed then, kept the buffers
+  of the last frame, some 50 MB. The map no longer draws once the app is left.
+- A phone lets go of 80 MB of a tilted map's GPU memory once the map has been
+  flat for a while, as desktops did.
 - A closed map gives its GPU memory back within a second or so. An app at
   rest kept all of it, as Dart was not told how much it was.
 - The room tiles take on the GPU is given back once they go. It stayed at the
@@ -403,11 +410,47 @@ after this one.
   several.
 - Fixed: one refused read of a height tile no longer changes how heights are read
   for the rest of the run.
+- Fixed: on Android's emulator, which draws with OpenGL ES, a map opened after
+  another could be drawn only in part, cut to the size of the buildings' light map.
 - Fixed: a dense city beside routes, moving things, models or a second layer of
   buildings could ask more of a phone's GPU in one pass than it can hold. It is
   drawn in several now, and its buildings no longer pop up.
 - Fixed: an app was told that its own layers are not drawn while the style was
   still loading.
+- Fixed: in a tile with more than 64 different values of a property, the
+  features past them took the paint of another. The limit is 4,096.
+- Fixed: one odd value in an expression, such as a number without end, could
+  lose a whole tile.
+- Fixed: a sprite sheet or a range of letters lost to a bad connection is asked
+  for again, and a lost sheet reaches onError.
+- Fixed: controller.stop() and a jump of the camera end the zoom of a mouse
+  wheel; the map went on to another zoom.
+- Fixed: an ease after a jump or over the 180th meridian could shoot off;
+  padding was dropped while following; onCameraIdle did not come after a held
+  double tap.
+- Fixed: a paint change made while another ran jumped.
+- Fixed: with a marker on the map, texts that may overlap, such as counts on
+  circles, moved or went missing.
+- Fixed: scheme, bounds and minzoom of a TileJSON are read.
+- Fixed: a cluster of a thousand reads 1k, and clusters with minPoints or a
+  radius of 0 gather as MapLibre's.
+- Only the buildings in view are drawn, not every one of a tile that shows a
+  corner. A turning map of Paris over hills draws 1.3 million indices a frame,
+  from 3.4, and hills on the globe 0.7, from 2.6.
+- A new tile redraws its own part of the shadows' map, not the whole of it, and
+  raised ground draws a picture again only when it changed.
+- Fixed: over hills and on the globe a map with moving things did not come to
+  rest until the longest way ever told was over.
+- Fixed: shadows stayed where new data took their buildings away.
+- Fixed: a custom layer taken off and put back while it loaded lost what it had
+  made.
+- Fixed: thin bright lines could show under names.
+- Fixed: dashes and gradients stayed away once the GPU had refused their
+  texture.
+- With hills, the first whole picture is there sooner: Zermatt in Chrome after
+  1.0 s, from 1.26.
+- Fixed: in a style with a sky, fog lay over far buildings in a dense, steeply
+  tilted city, and came and went as the map turned.
 
 **The API**
 

@@ -670,7 +670,7 @@ Future<Worker> startWorker(
   try {
     isolate = await Isolate.spawn(
       _run,
-      [inbox.sendPort, body, init],
+      [inbox.sendPort, body, init, Isolate.current],
       onError: died?.sendPort,
       onExit: died?.sendPort,
       debugName: debugName,
@@ -702,6 +702,11 @@ Future<Worker> startWorker(
 Future<void> _run(List<Object?> args) async {
   final out = args[0]! as SendPort;
   final inbox = ReceivePort();
+  // An app left and opened again starts Flutter anew in the same process. The
+  // old one ends without a word, and a worker that lives on keeps its whole
+  // heap, with all the map held on the GPU.
+  final left = RawReceivePort(Isolate.exit);
+  (args[3]! as Isolate).addOnExitListener(left.sendPort);
   out.send(inbox.sendPort);
   await (args[1]! as WorkerBody)(args[2]! as List<Object?>, out.send, inbox);
 }

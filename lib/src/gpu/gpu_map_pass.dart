@@ -21,6 +21,7 @@ import 'gpu_device.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 import 'ground_fog.dart';
 import 'gpu_uniforms.dart' show FillEdges, FrameBlocks;
+import 'parts_in_view.dart';
 
 /// One frame's render pass: the style's runs in order, then the buildings.
 class MapPass {
@@ -158,12 +159,64 @@ class MapPass {
     return bytes;
   }
 
-  static double _bytesIn(ExtrusionLayer layer, TileDraw d) {
+  int _wallBytes(ExtrusionLayer layer) => _cityOf(layer) == null
+      ? GpuDevice.buildingVertexBytes
+      : GpuDevice.cityVertexBytes;
+
+  double _bytesIn(ExtrusionLayer layer, TileDraw d) {
+    final data = _device.drawn(d);
+    if (data == null) return 0;
     var vertices = 0;
-    for (final e in d.tile.extrusions) {
-      if (e.bucket == layer.bucket) vertices += e.vertexCount;
+    for (final b in data.buildings) {
+      if (b.extrusion.bucket == layer.bucket) {
+        vertices += _seenOf(layer, d, b).vertices;
+      }
     }
-    return vertices * GpuDevice.buildingVertexBytes.toDouble();
+    return vertices * _wallBytes(layer).toDouble();
+  }
+
+  static final PartSight _sight = PartSight();
+
+  /// The parts of [b], the buildings of [layer] in [d], that are in view.
+  PartsInView _seenOf(ExtrusionLayer layer, TileDraw d, BuildingGpu b) {
+    final (mx, my) = _moved(layer);
+    final left = d.left + mx, top = d.top + my, seen = b.seen;
+    if (seen.foundFor(_device.heap.frame, left, top, d.size)) return seen;
+    if (globe != null || _view.globe != null) return seen..all(b.extrusion);
+    final unit = d.size / tileExtent, terrain = _frame.terrain;
+    final (low, high) = terrain == null
+        ? (0.0, 0.0)
+        : _device.heights.feetOf(d.tile.id, terrain);
+    _sight.through(
+      _clip,
+      left: left,
+      top: top,
+      scale: unit,
+      perMetre: _perMetre,
+      low: low,
+      high: high,
+    );
+    if (_frame.farBuildings?.reach.distance case final reach? when reach > 0) {
+      final eye = _view.eye, origin = _frame.origin;
+      _sight.within(
+        (eye.x - origin.dx - left) / unit,
+        (eye.y - origin.dy - top) / unit,
+        reach / unit + _middlesOff,
+      );
+    }
+    return seen..look(b.extrusion, _sight);
+  }
+
+  /// How far a building's middle may be written from where it is, in tile
+  /// units.
+  static const _middlesOff = 64;
+
+  ExtrusionLayer? _movedLayer;
+  late (double, double) _movedBy;
+  (double, double) _moved(ExtrusionLayer layer) {
+    if (identical(layer, _movedLayer)) return _movedBy;
+    _movedLayer = layer;
+    return _movedBy = layer.moved(_context, _view.bearing);
   }
 
   /// The tiles whose buildings are drawn, or null for all of them.
@@ -1173,19 +1226,6 @@ class MapPass {
   /// above every tile's number.
   static const _drawnBit = 0x80;
 
-  /// Clip space from a tile's square, stretched over the whole screen.
-  static final _wholeScreen = () {
-    const k = 2 / tileExtent;
-    final m = Float32List(16);
-    m[0] = k;
-    m[5] = k;
-    m[10] = 1;
-    m[12] = -1;
-    m[13] = -1;
-    m[15] = 1;
-    return ByteData.sublistView(m);
-  }();
-
   /// Zeroes the stencil over the whole screen, so tiles mark it again.
   void _clearStencil() {
     renderPass
@@ -1211,7 +1251,7 @@ class MapPass {
       )
       ..bindUniform(
         _device.pipelines.stencilFrame,
-        _device.host.emplace(_wholeScreen),
+        _device.host.emplace(FrameBlocks.wholeScreen),
       )
       ..draw(6)
       ..clearBindings();
@@ -1233,7 +1273,7 @@ class MapPass {
     final perMetre = perMetreAt(view);
     final host = _device.host;
     final standing = _frame.looksAfter(layer) ? _frame.standing : 1.0;
-    final (mx, my) = layer.moved(_context, view.bearing);
+    final (mx, my) = _moved(layer);
     final eye = view.eye, origin = _frame.origin;
     final reach = _frame.farBuildings?.reach;
     final terrain = _frame.terrain;
@@ -1244,7 +1284,11 @@ class MapPass {
     for (final d in tiles) {
       final data = _device.drawn(d);
       if (data == null) continue;
-      if (data.buildings.every((b) => b.extrusion.bucket != layer.bucket)) {
+      if (data.buildings.every(
+        (b) =>
+            b.extrusion.bucket != layer.bucket ||
+            _seenOf(layer, d, b).runs.isEmpty,
+      )) {
         continue;
       }
       if (terrain != null || !grounded) {
@@ -1309,12 +1353,11 @@ class MapPass {
             ),
           );
         }
-        b.draw(renderPass, data);
+        final seen = _seenOf(layer, d, b);
+        b.draw(renderPass, data, seen);
         bytes +=
-            b.vertexCount *
-            (stand
-                ? GpuDevice.standVertexBytes
-                : GpuDevice.buildingVertexBytes);
+            seen.vertices *
+            (stand ? GpuDevice.standVertexBytes : _wallBytes(layer));
       }
     }
   }

@@ -104,11 +104,12 @@ class Things {
   }
 
   /// Whether a thing still on its way passes over [ground], in fractions of
-  /// the world with x running on past its edges.
-  bool goesOver(ui.Rect ground) {
+  /// the world with x running on past its edges, or anywhere with null.
+  bool goesOver(ui.Rect? ground) {
     for (var i = 0; i < count; i++) {
       final w = i * _wayFloats;
       if (_ways[w + 4] + _ways[w + 5] <= _now) continue;
+      if (ground == null) return true;
       final top = math.min(_ways[w + 1], _ways[w + 3]);
       if (top > ground.bottom) continue;
       if (math.max(_ways[w + 1], _ways[w + 3]) < ground.top) continue;

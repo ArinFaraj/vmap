@@ -83,6 +83,14 @@ class Drape {
   /// they had a frame or two longer.
   static const _staleBudget = 4;
 
+  /// The part of a slot's width that what is beside it may reach into it: a
+  /// picture's edges may be at whole pixels of the screen.
+  static const _touches = 4e-3;
+
+  /// The most that those drawn again for the zoom alone hand on from vertices
+  /// to pixels in a frame, in bytes: about what a flat map does.
+  static const _restyleBytes = 24 << 20;
+
   /// The grids tiles of ground are drawn with, raised in the vertex shader
   /// from their tiles of heights, by their cells; one cell for flat ones.
   final Map<int, GroundGrid> _grids = {};
@@ -112,7 +120,7 @@ class Drape {
   /// pixels wide, [across] heights in it: none smaller than eight pixels,
   /// or than a height.
   @visibleForTesting
-  static int cellsFor(double across, int size) {
+  static int cellsFor(double across, num size) {
     final most = math.min(across, size / 8);
     var cells = 8;
     while (cells * 2 <= most && cells < _mostCells) {
@@ -120,6 +128,14 @@ class Drape {
     }
     return cells;
   }
+
+  /// About how many device pixels [t] covers on a side.
+  static double _widthOf(CoverTile t, MapView view, double dpr) =>
+      view.worldSize /
+      (1 << t.z) *
+      view.cameraToCenterDistance /
+      t.distance *
+      dpr;
 
   /// The size in [_sizes] each of [tiles] gets: as many device pixels on
   /// a side as it covers on the screen, rounded up, so the map laid over
@@ -131,14 +147,7 @@ class Drape {
     double dpr, {
     required bool toned,
   }) {
-    final widths = [
-      for (final t in tiles)
-        view.worldSize /
-            (1 << t.z) *
-            view.cameraToCenterDistance /
-            t.distance *
-            dpr,
-    ];
+    final widths = [for (final t in tiles) _widthOf(t, view, dpr)];
     final want = [
       for (final width in widths)
         math.max(0, _sizes.lastIndexWhere((s) => s >= width * 0.85)),
@@ -478,6 +487,9 @@ class Drape {
     sending = false;
     if (_tiles.isEmpty) return;
 
+    // What only touches the slot is not in it, whichever way its place is
+    // rounded: counted in one frame and not in the next, the slot would be
+    // drawn again in every frame.
     bool overlaps(
       double l,
       double t,
@@ -486,7 +498,14 @@ class Drape {
       double left,
       double top,
       double span,
-    ) => l < left + span && l + w > left && t < top + span && t + h > top;
+    ) {
+      final edge = span * _touches;
+      return l < left + span - edge &&
+          l + w > left + edge &&
+          t < top + span - edge &&
+          t + h > top + edge;
+    }
+
     // The part of the slot at [left], [top] this covers.
     double partOf(
       double l,
@@ -506,8 +525,13 @@ class Drape {
     }
 
     int slotOf(CoverTile t) => _kept[(t.z, t.x, t.y)]!.size;
+    // The style at this zoom, to a sixteenth of a level.
+    final style = Object.hash(
+      (frame.styleZoom * 16).floor(),
+      (frame.dashFade.mix * 32).round(),
+    );
     // What slot [i] is drawn from: the tiles and pictures in it, as they
-    // stand, and the style at this zoom, to a sixteenth of a level. Not
+    // stand. Not
     // ready while a picture in it is still on its way to the GPU. Tiles are
     // laid only where the screen shows them, so a slot at its edge holds
     // part of them: how much of it they fill, summed over the sources, and
@@ -520,8 +544,6 @@ class Drape {
       final left = t.x * span - origin.dx, top = t.y * span - origin.dy;
       var h = Object.hash(
         identityHashCode(sheet),
-        (frame.styleZoom * 16).floor(),
-        (frame.dashFade.mix * 32).round(),
         identityHashCode(_device.sprites.sheet),
         identityHashCode(_device.sprites.texture),
         Object.hashAll([for (final s in frame.states) identityHashCode(s)]),
@@ -654,6 +676,7 @@ class Drape {
         (s.x.toDouble(), s.y.toDouble(), s.size.toDouble()),
     ];
     var stale = 0;
+    final restyled = <int>[];
     // What the vertices of the slots drawn this frame hand on, in bytes. Past
     // what a pass should, a slot waits where an ancestor's covers it, or
     // keeps what it shows.
@@ -705,6 +728,7 @@ class Drape {
           (key, ready, filled, known) = keyOf(t, slot.drawn);
         }
       } else if (slot.key == key) {
+        if (slot.style != style && ready) restyled.add(i);
         continue;
       } else if (known <= slot.filled + 0.01) {
         if (full) sending = true;
@@ -715,8 +739,26 @@ class Drape {
       bytes += costs[i] = costOf(t);
       slot
         ..key = key
+        ..style = style
         ..drawn = _frame
         ..filled = filled;
+    }
+    // While the map zooms, every slot is of a zoom a little behind at some
+    // time. A few a frame are drawn again for it, those longest behind first.
+    restyled.sort((a, b) => chosen[a].$2.drawn - chosen[b].$2.drawn);
+    for (final i in restyled) {
+      final cost = costOf(chosen[i].$1);
+      if (redraw.isNotEmpty &&
+          (stale >= _staleBudget || bytes + cost > _restyleBytes)) {
+        sending = true;
+        break;
+      }
+      stale++;
+      redraw.add(i);
+      bytes += costs[i] = cost;
+      chosen[i].$2
+        ..style = style
+        ..drawn = _frame;
     }
     // A picture still on its way keeps the frames coming until it is here.
     for (final pieces in frame.rasters) {
@@ -775,10 +817,7 @@ class Drape {
     ) {
       if (!vectorsInAtlas) return null;
       bool inSlot(TileDraw d) =>
-          d.left < left + span &&
-          d.left + d.size > left &&
-          d.top < top + span &&
-          d.top + d.size > top;
+          overlaps(d.left, d.top, d.size, d.size, left, top, span);
       final slotIdeal = [
         for (final tiles in ideal) tiles.where(inSlot).toList(),
       ];
@@ -1433,7 +1472,7 @@ class Drape {
     final height = _pageHeight.toDouble();
     // The globe can have a hundred tiles in view. Past half of what a pass
     // may take, those left, the farthest, get no more cells than they show.
-    final many = _device.passBytes / 2;
+    final many = _device.passBytes / 2, dpr = _device.blocks.frame[26];
     var bytes = 0.0;
     GroundGrid? bound;
     PassTarget? page;
@@ -1458,7 +1497,10 @@ class Drape {
       final heights = _device.heights.heightsFor(t.z, t.x, t.y, terrain, 0);
       final grid = _grid(
         toned || bytes > many
-            ? cellsFor(_device.heights.across, _slots[i].$3)
+            ? cellsFor(
+                _device.heights.across,
+                math.min(_slots[i].$3, _widthOf(t, view, dpr) * 1.5),
+              )
             : _mostCells,
       );
       bytes += grid.vertexCount * GpuDevice.groundVertexBytes;
@@ -1613,6 +1655,9 @@ class _Slot {
   final int x, y, size;
   int? key;
   int used = 0;
+
+  /// The zoom's style it was drawn in.
+  int style = 0;
 
   /// The frame it was drawn in, and how much of it that filled.
   int drawn = 0;

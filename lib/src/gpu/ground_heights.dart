@@ -56,7 +56,7 @@ class GroundHeights {
   }) {
     final heights = terrain == null || id == null
         ? this.flat(0, 0)
-        : heightsFor(id.z, id.x, id.y, terrain, 10);
+        : heightsFor(id.z, id.x, id.y, terrain, buildingSink);
     pass
       ..bindTexture(
         stand
@@ -147,6 +147,29 @@ class GroundHeights {
     final drawn = sent.before ?? sent;
     if (drawn.wide) _info[3] = -(_info[3] + math.min(dem.share, 0.999));
     return drawn.texture;
+  }
+
+  /// How far below the ground a building's foot goes, in metres.
+  static const buildingSink = 10.0;
+
+  /// The lowest and highest the buildings on tile [id] have their feet, in
+  /// metres.
+  (double, double) feetOf(TileId id, Terrain terrain) {
+    final n = 1 << id.z;
+    final wx = (id.x % n + 0.5) / n, wy = (id.y + 0.5) / n;
+    final found = terrain.heights.locate(wx, wy, terrain.zoomFor(id.z));
+    if (found == null) {
+      final off = terrain.centre.abs();
+      return (-off - buildingSink, off);
+    }
+    final dem = found.$1;
+    if (dem.before != null) return (-2e4, 2e4);
+    // Its border holds what lies beside it.
+    final more = 50 + (dem.max - dem.min) / 4;
+    return (
+      (dem.min - more) * terrain.exaggeration - terrain.centre - buildingSink,
+      (dem.max + more) * terrain.exaggeration - terrain.centre,
+    );
   }
 
   _Sent _sent(DemTile dem, Terrain terrain) {

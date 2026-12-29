@@ -192,42 +192,51 @@ void main() {
     );
   }
 
-  test(
-    'a desktop lets go of the samples once no frame is multisampled',
-    skip: gpuSkip,
-    () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      final heap = GpuHeap();
-      final (_, device) = await gpuDevice(heap);
-      final frame = blankFrame(squareView(_side));
-      final frames = GpuFrames(multisample: true);
-      addTearDown(frames.dispose);
-      var asked = Completer<void>();
-      void draw({required bool sampled}) {
-        frames
-          ..size(device, _side.toInt(), _side.toInt())
-          ..sample(device, sampled, onSettled: () => asked.complete());
-        final layers = frames.begin(
-          passOn: (pass, {required before}) =>
-              MapPass(device, pass, frame, Float64List(16)),
-        );
-        frames.finish(layers, frame.view, const [], heap, textRun: 0);
-        frames.shown.sendText();
-      }
+  for (final platform in [TargetPlatform.linux, TargetPlatform.android]) {
+    test(
+      '${platform.name} lets go of the samples once no frame is multisampled',
+      skip: gpuSkip,
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+        final waits = GpuFrames.phoneSettles;
+        GpuFrames.phoneSettles = const Duration(seconds: 1);
+        addTearDown(() => GpuFrames.phoneSettles = waits);
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final heap = GpuHeap();
+        final (_, device) = await gpuDevice(heap);
+        final frame = blankFrame(squareView(_side));
+        final frames = GpuFrames(multisample: true);
+        addTearDown(frames.dispose);
+        var asked = Completer<void>();
+        void draw({required bool sampled}) {
+          frames
+            ..size(device, _side.toInt(), _side.toInt())
+            ..sample(device, sampled, onSettled: () => asked.complete());
+          final layers = frames.begin(
+            passOn: (pass, {required before}) =>
+                MapPass(device, pass, frame, Float64List(16)),
+          );
+          frames.finish(layers, frame.view, const [], heap, textRun: 0);
+          frames.shown.sendText();
+        }
 
-      draw(sampled: true);
-      if (!frames.multisamples) return;
-      expect(frames.holdsSamples, isTrue);
-      draw(sampled: false);
-      expect(frames.holdsSamples, isTrue, reason: 'it may tilt again at once');
-      await asked.future.timeout(const Duration(seconds: 10));
-      draw(sampled: false);
-      expect(frames.holdsSamples, isFalse);
-      asked = Completer();
-      draw(sampled: true);
-      expect(frames.holdsSamples, isTrue);
-      await gpuFinished();
-    },
-  );
+        draw(sampled: true);
+        if (!frames.multisamples) return;
+        expect(frames.holdsSamples, isTrue);
+        draw(sampled: false);
+        expect(
+          frames.holdsSamples,
+          isTrue,
+          reason: 'it may tilt again at once',
+        );
+        await asked.future.timeout(const Duration(seconds: 10));
+        draw(sampled: false);
+        expect(frames.holdsSamples, isFalse);
+        asked = Completer();
+        draw(sampled: true);
+        expect(frames.holdsSamples, isTrue);
+        await gpuFinished();
+      },
+    );
+  }
 }

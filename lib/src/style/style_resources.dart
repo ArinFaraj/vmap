@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import '../text/glyphs/glyph_files.dart';
 import '../text/glyphs/glyph_layout.dart';
+import '../text/glyphs/glyph_ranges.dart';
 import '../text/glyphs/vmap_font.dart';
 import '../errors.dart';
 import '../labels/labels.dart';
@@ -146,7 +147,9 @@ class StyleResources {
       () {
         if (!_closed) onChange();
       },
-      onError: (e) => onError(VmapError(VmapErrorKind.fonts, e)),
+      onError: (e) => onError(
+        VmapError(VmapErrorKind.fonts, e, willRetry: GlyphRanges.passing(e)),
+      ),
       fetch: shared.fetch,
     );
   }
@@ -203,48 +206,72 @@ class StyleResources {
   /// Makes the next [useSprites] load again whatever it is given.
   void forgetSprites() => _spriteUrl = null;
 
+  /// Asks again for the sheets that could not be had.
+  RetryTimer _spriteRetry = RetryTimer();
+
   Future<void> _loadSprites(String? url, List<(String, String)> sheets) async {
     _spriteUrl = url;
+    _spriteRetry.stop();
+    final retry = _spriteRetry = RetryTimer();
     _styleSprites?.dispose();
     _styleSprites = null;
     _join();
     if (url == null) return;
-    SpriteSheet? loaded;
-    _spritesLoading++;
-    try {
-      final each = await Future.wait([
-        for (final (_, address) in sheets)
-          SpriteSheet.load(
+    var most = 0;
+    Future<void> ask() async {
+      var again = false;
+      Future<(String, SpriteSheet)?> load(String prefix, String address) async {
+        try {
+          final sheet = await SpriteSheet.load(
             address,
             cacheDirectory: _config.cacheDirectory,
             userAgent: _config.userAgent,
             headers: _config.headers,
             pixelRatio: _config.spritePixelRatio,
-          ),
-      ]);
-      loaded = each.length == 1 && sheets.single.$1.isEmpty
-          ? each.single
-          : SpriteSheet.merge([
-              for (var i = 0; i < each.length; i++)
-                if (each[i] case final sheet?) (sheets[i].$1, sheet),
-            ]);
-    } catch (e) {
-      onError(VmapError(VmapErrorKind.sprite, e));
-    } finally {
+          );
+          return (prefix, sheet);
+        } catch (e) {
+          final passing = e is! HttpFailure || e.passing;
+          again = again || passing;
+          if (!_closed && retry == _spriteRetry) {
+            onError(VmapError(VmapErrorKind.sprite, e, willRetry: passing));
+          }
+          return null;
+        }
+      }
+
+      _spritesLoading++;
+      final loaded = [
+        ...(await Future.wait([
+          for (final (prefix, address) in sheets) load(prefix, address),
+        ])).nonNulls,
+      ];
       _spritesLoading--;
+      final wanted = !_closed && retry == _spriteRetry;
+      if (!wanted || loaded.length <= most) {
+        for (final (_, sheet) in loaded) {
+          sheet.dispose();
+        }
+      } else {
+        most = loaded.length;
+        _styleSprites?.dispose();
+        _styleSprites = switch (loaded) {
+          [('', final only)] => only,
+          _ => SpriteSheet.merge(loaded),
+        };
+        _join();
+      }
+      if (!wanted) return;
+      onChange();
+      if (again) retry.later(ask);
     }
-    if (loaded == null) return;
-    if (_closed || url != _spriteUrl) {
-      loaded.dispose();
-      return;
-    }
-    _styleSprites = loaded;
-    _join();
-    onChange();
+
+    await ask();
   }
 
   void dispose() {
     _closed = true;
+    _spriteRetry.stop();
     shared.close();
     _labels.useRanges(null, _config, () {});
     _joined?.dispose();
