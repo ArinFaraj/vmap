@@ -1375,6 +1375,11 @@ class LabelEngine {
           st.glyphsAsked = _askGlyphs(c);
         }
         c.state = st;
+        // A road's sign off the screen gives way to its next one on it.
+        final away =
+            c is TileLabel &&
+            c.tile.spaced &&
+            (sx < 0 || sy < 0 || sx > size.width || sy > size.height);
         st
           ..seenPass = _placing
           ..seenPerspective = _view.ratio
@@ -1385,7 +1390,11 @@ class LabelEngine {
           // places features.
           ..rank =
               c.rank -
-              (st.placed && !_points.anew ? _style.rules.placedLead : 0)
+              (away
+                  ? -_style.rules.placedLead
+                  : st.placed && !_points.anew
+                  ? _style.rules.placedLead
+                  : 0)
           ..listed = states.length;
         states.add(st);
       }
