@@ -191,7 +191,8 @@ class ExtrusionBuilder {
   /// from the walls beside it, as the ribs of a front do. From afar such a
   /// wall is a line of single pixels, and lit windows on it would sparkle.
   final _bare = DoubleBuffer(4096);
-  Float64List _perps = Float64List(256);
+  Float64List _perps = Float64List(256), _lengths = Float64List(128);
+  Uint8List _isNarrow = Uint8List(128);
 
   /// The middle of the polygon each wall, and each roof corner, belongs
   /// to, as MapLibre's `a_centroid`: the mean of its rings' corners in
@@ -199,6 +200,13 @@ class ExtrusionBuilder {
   final _wallMiddles = DoubleBuffer(4096);
   final _roofMiddles = DoubleBuffer(4096);
   final List<int> _patternOf = [];
+
+  /// The polygon being added: the first point of each of its holes, its first
+  /// wall and roof index, and what its middle is found from.
+  final List<int> _holes = [];
+  int _polygonWalls = 0, _polygonRoof = 0, _corners = 0;
+  bool _inPolygon = false;
+  double _middleX = 0, _middleY = 0, _seedX = 0, _seedY = 0;
 
   /// What each building's heights are lowered by to hold its opacity.
   final _opacities = DoubleBuffer();
@@ -225,74 +233,17 @@ class ExtrusionBuilder {
   }) {
     // As MapLibre, a building no taller than its base still has its roof.
     if (height < base) return;
-    var polygonStart = -1;
     final ring = _ring..clear();
-    final holes = <int>[];
+    _holes.clear();
     final wallsFrom = _walls.length ~/ 4;
     final roofFrom = _indices.length;
     final building = _info.length / BuiltExtrusion.stride;
-    var polygonRoof = roofFrom;
+    _polygonWalls = wallsFrom;
+    _polygonRoof = roofFrom;
+    _inPolygon = false;
+    _corners = 0;
+    _middleX = _middleY = _seedX = _seedY = 0;
     var sx = 0.0, sy = 0.0, area = 0.0;
-    var middleX = 0.0, middleY = 0.0, corners = 0;
-    var polygonWalls = _walls.length ~/ 4;
-    var (seedX, seedY) = (0.0, 0.0);
-
-    void closePolygon() {
-      final walls = _walls.length ~/ 4, corners = _indices.length;
-      if (walls > polygonWalls || corners > polygonRoof) {
-        _polygons
-          ..add(building)
-          ..add4(
-            polygonWalls.toDouble(),
-            walls.toDouble(),
-            polygonRoof.toDouble(),
-            corners.toDouble(),
-          );
-      }
-      polygonWalls = walls;
-      polygonRoof = corners;
-    }
-
-    void roof() {
-      if (corners > 0) {
-        final mx = windowed == null
-            ? (middleX / corners).floorToDouble()
-            : seedX;
-        final my = windowed == null
-            ? (middleY / corners).floorToDouble()
-            : seedY;
-        for (var w = polygonWalls; w < _walls.length ~/ 4; w++) {
-          _wallMiddles.add2(mx, my);
-        }
-        if (polygonStart >= 0 && ring.length >= 6) {
-          for (var v = 0; v < ring.length ~/ 2; v++) {
-            _roofMiddles.add2(mx, my);
-          }
-        }
-      }
-      middleX = middleY = 0;
-      corners = 0;
-      if (polygonStart < 0 || ring.length < 6) {
-        closePolygon();
-        ring.clear();
-        holes.clear();
-        polygonStart = -1;
-        return;
-      }
-      final tris = triangulate(
-        Float64List.sublistView(ring.data, 0, ring.length),
-        holes,
-      );
-      final at = _roof.length ~/ 2;
-      _roof.addBuffer(ring);
-      for (final t in tris) {
-        _indices.add((at + t).toDouble());
-      }
-      closePolygon();
-      ring.clear();
-      holes.clear();
-      polygonStart = -1;
-    }
 
     for (var r = 0; r < starts.length; r++) {
       final start = starts[r], end = ends[r];
@@ -322,8 +273,8 @@ class ExtrusionBuilder {
       if (a.abs() < 1) continue;
       final outer = a > 0;
       if (outer) {
-        roof();
-        polygonStart = 0;
+        _endPolygon(building);
+        _inPolygon = true;
         area += a;
         if (windowed != null) {
           var x = 0.0, y = 0.0;
@@ -338,22 +289,22 @@ class ExtrusionBuilder {
             x = middles[r * 2];
             y = middles[r * 2 + 1];
           }
-          (seedX, seedY) = _seeded(x, y, cut, height);
+          _seed(x, y, cut, height);
         }
         for (var i = 0; i < count; i++) {
           sx += pts[o + i * 2] * a / count;
           sy += pts[o + i * 2 + 1] * a / count;
         }
-      } else if (polygonStart >= 0) {
-        holes.add(ring.length ~/ 2);
+      } else if (_inPolygon) {
+        _holes.add(ring.length ~/ 2);
       } else {
         continue;
       }
       for (var i = 0; i < count; i++) {
-        middleX += pts[o + i * 2];
-        middleY += pts[o + i * 2 + 1];
+        _middleX += pts[o + i * 2];
+        _middleY += pts[o + i * 2 + 1];
       }
-      corners += count;
+      _corners += count;
       if (_perps.length < count * 2) _perps = Float64List(count * 4);
       final perps = _perps..fillRange(0, count * 2, 0);
       for (var i = 0; i < count; i++) {
@@ -376,7 +327,7 @@ class ExtrusionBuilder {
       for (var i = 0; i < count; i++) {
         final nx = perps[i * 2], ny = perps[i * 2 + 1];
         if (nx == 0 && ny == 0) continue;
-        _bare.add(bare != null && bare[i] ? 1 : 0);
+        _bare.add(bare != null && bare[i] == 1 ? 1 : 0);
         final j = i + 1 == count ? 0 : i + 1;
         _walls.add4(
           pts[o + i * 2],
@@ -402,7 +353,7 @@ class ExtrusionBuilder {
         }
       }
     }
-    roof();
+    _endPolygon(building);
     final walls = _walls.length ~/ 4 - wallsFrom;
     if (walls == 0 || area == 0) {
       while (_polygons.length > 0 &&
@@ -428,46 +379,98 @@ class ExtrusionBuilder {
     _info
       ..add4(height, base, sx / area, sy / area)
       ..add4(
-        wallsFrom.toDouble(),
-        walls.toDouble(),
-        roofFrom.toDouble(),
-        (_indices.length - roofFrom).toDouble(),
+        real(wallsFrom),
+        real(walls),
+        real(roofFrom),
+        real(_indices.length - roofFrom),
       )
       // As MapLibre, the colour's alpha darkens it and is dropped:
       // fill-extrusion-opacity alone sees through buildings.
       ..add4(color.r * color.a, color.g * color.a, color.b * color.a, 1);
   }
 
+  /// Closes the polygon of [building] whose rings were added last: its roof,
+  /// and the middle its walls and its roof are lifted from.
+  void _endPolygon(double building) {
+    final ring = _ring;
+    final roofed = _inPolygon && ring.length >= 6;
+    if (_corners > 0) {
+      final seeded = windowed != null;
+      final mx = seeded ? _seedX : (_middleX / _corners).floorToDouble();
+      final my = seeded ? _seedY : (_middleY / _corners).floorToDouble();
+      for (var w = _polygonWalls; w < _walls.length ~/ 4; w++) {
+        _wallMiddles.add2(mx, my);
+      }
+      if (roofed) {
+        for (var v = 0; v < ring.length ~/ 2; v++) {
+          _roofMiddles.add2(mx, my);
+        }
+      }
+    }
+    if (roofed) {
+      final tris = triangulate(ring.data, 0, ring.length ~/ 2, _holes);
+      final at = _roof.length ~/ 2;
+      _roof.addBuffer(ring);
+      for (var t = 0; t < tris.length; t++) {
+        _indices.add(real(at + tris[t]));
+      }
+    }
+    final walls = _walls.length ~/ 4, roof = _indices.length;
+    if (walls > _polygonWalls || roof > _polygonRoof) {
+      _polygons
+        ..add(building)
+        ..add4(
+          real(_polygonWalls),
+          real(walls),
+          real(_polygonRoof),
+          real(roof),
+        );
+    }
+    _polygonWalls = walls;
+    _polygonRoof = roof;
+    _middleX = _middleY = 0;
+    _corners = 0;
+    _inPolygon = false;
+    ring.clear();
+    _holes.clear();
+  }
+
   /// Which of a ring's [count] walls, by the normals in [perps] as long as
   /// they are, belong to a front under four metres wide. Walls that turn
   /// by less than 30 degrees, as around a tower, are one front.
-  static List<bool> _narrow(Float64List perps, int count, double metre) {
-    final lengths = List<double>.generate(count, (i) {
+  Uint8List _narrow(Float64List perps, int count, double metre) {
+    if (_lengths.length < count) {
+      _lengths = Float64List(count * 2);
+      _isNarrow = Uint8List(count * 2);
+    }
+    final lengths = _lengths;
+    final narrow = _isNarrow..fillRange(0, count, 0);
+    for (var i = 0; i < count; i++) {
       final x = perps[i * 2], y = perps[i * 2 + 1];
-      return math.sqrt(x * x + y * y);
-    });
-    bool bends(int i, int j) {
-      final dot =
-          perps[i * 2] * perps[j * 2] + perps[i * 2 + 1] * perps[j * 2 + 1];
-      return dot < 0.866 * lengths[i] * lengths[j];
+      lengths[i] = math.sqrt(x * x + y * y);
     }
 
-    final narrow = List<bool>.filled(count, false);
     var first = 0;
-    while (first < count && !bends(first == 0 ? count - 1 : first - 1, first)) {
+    while (first < count &&
+        !_bends(perps, lengths, first == 0 ? count - 1 : first - 1, first)) {
       first++;
     }
     if (first == count) return narrow;
     for (var i = 0; i < count;) {
       var width = lengths[(first + i) % count], n = 1;
       while (i + n < count &&
-          !bends((first + i + n - 1) % count, (first + i + n) % count)) {
+          !_bends(
+            perps,
+            lengths,
+            (first + i + n - 1) % count,
+            (first + i + n) % count,
+          )) {
         width += lengths[(first + i + n) % count];
         n++;
       }
       if (width < 4 * metre) {
         for (var k = i; k < i + n; k++) {
-          narrow[(first + k) % count] = true;
+          narrow[(first + k) % count] = 1;
         }
       }
       i += n;
@@ -475,19 +478,49 @@ class ExtrusionBuilder {
     return narrow;
   }
 
+  static bool _bends(Float64List perps, Float64List lengths, int i, int j) {
+    final dot =
+        perps[i * 2] * perps[j * 2] + perps[i * 2 + 1] * perps[j * 2 + 1];
+    return dot < 0.866 * lengths[i] * lengths[j];
+  }
+
   /// The middle to write for a building with windows about ([x], [y]). Its
   /// windows are placed from it and drawn by the number in it, so both are
   /// the same in every tile the building is in, however deep: the nearest
   /// point of a grid 32 units of the tile it was [cut] from wide, and past
   /// it a number from 0 to 7, in fours of a tile unit, on each axis.
-  static (double, double) _seeded(double x, double y, int cut, double height) {
+  void _seed(double x, double y, int cut, double height) {
     final grid = 32.0 * cut;
     final gx = (x / grid + 0.5).floor(), gy = (y / grid + 0.5).floor();
     final dx = (x / cut).floor() - gx * 32 + 16;
     final dy = (y / cut).floor() - gy * 32 + 16;
     final seed = (dx * 37 + dy * 101 + height.round() * 59) ~/ 3 % 64;
-    double at(int g) => (g * grid).clamp(-2048, 6112).toDouble();
-    return (at(gx) + seed % 8 * 4, at(gy) + seed ~/ 8 * 4);
+    _seedX = _onGrid(gx, grid) + real(seed % 8 * 4);
+    _seedY = _onGrid(gy, grid) + real(seed ~/ 8 * 4);
+  }
+
+  static double _onGrid(int g, double grid) =>
+      math.min(math.max(real(g) * grid, -2048.0), 6112.0);
+
+  /// Gives the lists the buildings were collected in back, once [finish] has
+  /// made of them what it does.
+  void release() {
+    for (final buffer in [
+      _walls,
+      _roof,
+      _indices,
+      _info,
+      _polygons,
+      _ring,
+      _normals,
+      _edges,
+      _bare,
+      _wallMiddles,
+      _roofMiddles,
+      _opacities,
+    ]) {
+      buffer.release();
+    }
   }
 
   /// The buildings collected. Without [vertices] they carry no vertices
@@ -587,7 +620,7 @@ class ExtrusionBuilder {
     final parts = Float64List(walls * 5);
     for (var i = 0; i < walls; i++) {
       parts
-        ..[i * 5] = i.toDouble()
+        ..[i * 5] = real(i)
         ..[i * 5 + 2] = 1
         ..[i * 5 + 3] = feet[i]
         ..[i * 5 + 4] = tops[i];
@@ -652,7 +685,6 @@ class ExtrusionBuilder {
       bounds,
       parts.length ~/ 5 * 4 + _roof.length ~/ 2,
     );
-    double level(double z) => metre == null ? z : _eighths(z);
     void wallsOf(int n) {
       final p = n * _polygonStride;
       final i = _polygons[p].toInt() * BuiltExtrusion.stride;
@@ -662,14 +694,7 @@ class ExtrusionBuilder {
       final top = _info[i], bottom = _info[i + 1];
       final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1;
       final rgb = pattern > 0 ? 0.0 : _rgb(i);
-      double shade(double z) => light.gradient(
-        t: top > bottom ? (z - bottom) / (top - bottom) : 0,
-        base: bottom,
-        height: top,
-        on: gradient,
-      );
-      final low = shade(bottom),
-          high = light.gradient(t: 1, base: bottom, height: top, on: gradient);
+      final low = _shade(bottom, bottom, top), high = _lit(1, bottom, top);
       final wallsEnd = _polygons[p + 2];
       for (; part < parts.length && parts[part] < wallsEnd; part += 5) {
         final j = parts[part].toInt();
@@ -700,11 +725,6 @@ class ExtrusionBuilder {
         final reach = metre == null || _bare[j] == 1
             ? 0
             : _BuildingWriter.windows(x0, y0, x1, y1, metre);
-        double tall(double z, int end) => own > 0
-            ? _faded(z, own)
-            : reach == 0
-            ? level(z)
-            : -level(z) - (reach + end) * 2048.0;
         final behind = _behind((x0 + x1) / 2, (y0 + y1) / 2);
         if (metre != null && behind > 0) {
           final by = behind * metre / math.sqrt(dx * dx + dy * dy);
@@ -719,11 +739,13 @@ class ExtrusionBuilder {
           _wallMiddles[j * 2],
           _wallMiddles[j * 2 + 1],
         );
-        final l = foot == bottom ? low : shade(foot);
-        final h = head == top ? high : shade(head);
+        final l = foot == bottom ? low : _shade(foot, bottom, top);
+        final h = head == top ? high : _shade(head, bottom, top);
         final bare = _bare[j] == 1;
-        final f0 = tall(foot, 0), f1 = tall(foot, 1);
-        final h0 = tall(head, 0), h1 = tall(head, 1);
+        final f0 = _tall(foot, own, reach, 0);
+        final f1 = _tall(foot, own, reach, 1);
+        final h0 = _tall(head, own, reach, 0);
+        final h1 = _tall(head, own, reach, 1);
         final a = writer.vertex(x0, y0, f0, l, pattern, e0, middle, n0, bare);
         final b = writer.vertex(x1, y1, f1, l, pattern, e1, middle, n1, bare);
         final c = writer.vertex(x1, y1, h1, h, pattern, e1, middle, n1, bare);
@@ -749,7 +771,7 @@ class ExtrusionBuilder {
           roofVertex[v] = writer.vertex(
             _roof[v * 2],
             _roof[v * 2 + 1],
-            own > 0 ? _faded(top, own) : level(top),
+            _tall(top, own, 0, 0),
             1,
             pattern,
             rgb,
@@ -789,21 +811,39 @@ class ExtrusionBuilder {
     return writer;
   }
 
+  /// What the walls' vertical gradient keeps of the light at [z] metres of a
+  /// building from [bottom] to [top], and at [t] of its height.
+  double _shade(double z, double bottom, double top) =>
+      _lit(top > bottom ? (z - bottom) / (top - bottom) : 0, bottom, top);
+
+  double _lit(double t, double bottom, double top) =>
+      light.gradient(t: t, base: bottom, height: top, on: gradient);
+
+  /// The height [z] as a vertex holds it, with the building's [own] opacity or
+  /// the [reach] of its wall's windows, at the wall's first [end] or its
+  /// second.
+  double _tall(double z, double own, int reach, int end) {
+    if (own > 0) return _faded(z, own);
+    final level = windowed == null ? z : _eighths(z);
+    return reach == 0 ? level : -level - (reach + end) * 2048.0;
+  }
+
   /// How far a wall at [x], [y] stands back, in metres, for the same
   /// wall of the tile whose ground it is on to hide it: nothing on this
   /// tile's own, and past a corner, where three tiles draw it, a way of its
   /// own in each.
   static double _behind(double x, double y) =>
-      (x < 0 || x > tileExtent ? 0.7 : 0) + (y < 0 || y > tileExtent ? 1.4 : 0);
+      (x < 0 || x > tileExtent ? 0.7 : 0.0) +
+      (y < 0 || y > tileExtent ? 1.4 : 0.0);
 
-  double _rgb(int info) =>
-      ((_info[info + 8] * 255).round() +
-              (_info[info + 9] * 255).round() * 256 +
-              (_info[info + 10] * 255).round() * 65536)
-          .toDouble();
+  double _rgb(int info) => real(
+    (_info[info + 8] * 255).round() +
+        (_info[info + 9] * 255).round() * 256 +
+        (_info[info + 10] * 255).round() * 65536,
+  );
 
   static double _eighths(double z) =>
-      (z * 8).roundToDouble().clamp(0, 16383).toDouble() / 8;
+      math.min(math.max((z * 8).roundToDouble(), 0.0), 16383.0) / 8;
 
   static double _faded(double z, double own) => -_eighths(z) - own;
 
@@ -1039,8 +1079,8 @@ class _BuildingWriter {
     final row = GpuGeometry.packPosition(y) + (turn & 127) * codes;
     out
       ..add4(
-        (bare ? -column : column).toDouble(),
-        (turn >= 512 ? -row : row).toDouble(),
+        real(bare ? -column : column),
+        real(turn >= 512 ? -row : row),
         z,
         pattern == 0
             ? fourth
@@ -1048,7 +1088,7 @@ class _BuildingWriter {
                   (fourth * 8).round() -
                   (math.min(pattern, 63) - 1) * 262144,
       )
-      ..add((middle + (turn >> 7 & 3) * 4194304).toDouble());
+      ..add(real(middle + (turn >> 7 & 3) * 4194304));
     return out.vertexCount - 1;
   }
 }
