@@ -545,6 +545,20 @@ class VmapEngine extends ChangeNotifier {
     return color == null ? null : ui.Color(color.toArgb());
   }
 
+  /// Whether the background is dark, and what lies over the map light.
+  @internal
+  bool get darkBackground {
+    final color = backgroundColor;
+    if (color != _darkOf) {
+      _darkOf = color;
+      _dark = color != null && color.computeLuminance() < 0.2;
+    }
+    return _dark;
+  }
+
+  ui.Color? _darkOf;
+  bool _dark = false;
+
   /// Uses the style right away when it is at hand. One named by address is
   /// drawn from the copy kept from the last run while the current one
   /// downloads. One that fails is asked for again after a rest.
