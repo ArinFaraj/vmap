@@ -507,8 +507,8 @@ class _CheckPageState extends State<CheckPage>
   static Future<Mappings> _mappings() => Isolate.run(() {
     try {
       return Mappings.of(File('/proc/self/smaps').readAsLinesSync());
-    } on Object {
-      return Mappings.of(const []);
+    } on Object catch (e) {
+      return Mappings.of(const [])..fault = '$e';
     }
   });
 

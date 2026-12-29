@@ -23,9 +23,12 @@ class Mappings {
 
   final Map<String, _Group> _byName = {};
 
+  /// Why the list could not be read, or null.
+  String? fault;
+
   /// Whether [name] is not a file the app only reads.
   static bool _isMemory(String name) =>
-      !name.startsWith('/') ||
+      !name.startsWith('/') && name != '[vsyscall]' ||
       _isDriver(name) ||
       _isShared(name) ||
       name.startsWith('/dev/') && !name.contains('__properties__');
@@ -46,6 +49,7 @@ class Mappings {
 
   /// The driver's own mappings and the images it shares, in one line.
   String summary() {
+    if (fault case final fault?) return 'mappings not read: $fault';
     String told(String what, bool Function(String) belongs) {
       final all = _Group();
       _byName.forEach((name, group) {
