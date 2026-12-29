@@ -1497,7 +1497,10 @@ class Drape {
       final heights = _device.heights.heightsFor(t.z, t.x, t.y, terrain, 0);
       final grid = _grid(
         toned || bytes > many
-            ? cellsFor(_device.heights.across, _widthOf(t, view, dpr))
+            ? cellsFor(
+                _device.heights.across,
+                math.min(_slots[i].$3, _widthOf(t, view, dpr) * 1.5),
+              )
             : _mostCells,
       );
       bytes += grid.vertexCount * GpuDevice.groundVertexBytes;
