@@ -53,7 +53,7 @@ end. The question was whether the map holds on to something.
   3 to 24 MB of the software GPU's lists of triangles.
 - The limit of the test stays as it is, and it still gives false alarms: with the
   mends sleep, fingers, styles and jumps pass, and pages (136 MB), moves (62) and
-  layers (67) go over 60. Pages and moves are level in the longer runs above. A run that fails is best repeated
+  layers (67) go over 60. Pages and moves are level in the longer runs above, but moves was not in five later ones: see late-frames.md. A run that fails is best repeated
   with `ROUNDS=40 COMPARE=off`, where a leak shows as a line that keeps going up.
 
 ## What was held
