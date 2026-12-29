@@ -573,6 +573,9 @@ ByteData? imagePixelsNow(ui.Image image) => null;
 /// Runs [work] off the UI thread where the platform can.
 Future<T> runAside<T>(FutureOr<T> Function() work) => Isolate.run(work);
 
+/// Whether [pack] copies, so that the list may be written to again.
+const bool packCopies = true;
+
 /// Wraps a buffer so it moves to another isolate without a copy.
 Object pack(TypedData data) => TransferableTypedData.fromList([data]);
 

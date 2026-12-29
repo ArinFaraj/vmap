@@ -430,6 +430,9 @@ Uint8ClampedList _straight(Uint8List pixels) {
 /// A browser page has one thread for Dart, so the work runs where it is.
 Future<T> runAside<T>(FutureOr<T> Function() work) async => work();
 
+/// As on other platforms: a list that fills its buffer goes as it is.
+const bool packCopies = false;
+
 /// [data] to post to another worker, in a buffer of its own: posting part of
 /// one sends the whole buffer.
 Object pack(TypedData data) => data.lengthInBytes == data.buffer.lengthInBytes
