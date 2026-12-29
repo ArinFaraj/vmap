@@ -529,16 +529,20 @@ class LineMesher {
       final cosAngle = pnx * nnx + pny * nny;
       final cosHalf = jx * nnx + jy * nny;
       final miterLength = cosHalf != 0 ? 1 / cosHalf : double.infinity;
-      final approxAngle = 2 * math.sqrt(math.max(0, 2 - 2 * cosHalf));
+      final approxAngle = 2 * math.sqrt(math.max(0.0, 2 - 2 * cosHalf));
       final sharp = cosHalf < _cosHalfSharpCorner && hasPrev && hasFollowing;
       final turnsLeft = pnx * nny - pny * nnx > 0;
       final reach = math.min(miterLength, _maxOffsetMiter);
       final ojx = jx * reach;
       final ojy = jy * reach;
-      final fallback =
-          ((miterLength - _offsetFallbackStart) /
-                  (_offsetFallbackEnd - _offsetFallbackStart))
-              .clamp(0.0, 1.0);
+      final fallback = math.min(
+        math.max(
+          (miterLength - _offsetFallbackStart) /
+              (_offsetFallbackEnd - _offsetFallbackStart),
+          0.0,
+        ),
+        1.0,
+      );
 
       if (sharp && i > 0) {
         final ddx = cx - px;
@@ -598,7 +602,7 @@ class LineMesher {
                 miterLength *
                 math.sqrt(sx * sx + sy * sy) /
                 math.sqrt(dx * dx + dy * dy);
-            final k = bevel * (turnsLeft ? -1 : 1);
+            final k = bevel * (turnsLeft ? -1.0 : 1.0);
             bx = -jy * k;
             by = jx * k;
           }
@@ -629,7 +633,7 @@ class LineMesher {
               var ex = (nnx - pnx) * t + pnx;
               var ey = (nny - pny) * t + pny;
               final el = math.sqrt(ex * ex + ey * ey);
-              final k = (turnsLeft ? -1 : 1) / el;
+              final k = (turnsLeft ? -1.0 : 1.0) / el;
               ex *= k;
               ey *= k;
               _ox = turnsLeft ? -ojx : ojx;

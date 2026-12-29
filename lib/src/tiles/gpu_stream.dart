@@ -594,9 +594,10 @@ class _StreamWriter implements MeshSink {
     }
   }
 
+  static const double _codes = GpuGeometry.positionCodes + 0.0;
+
   void _edgeQuad(int a, int b) {
-    double low(int vertex, int part) =>
-        out.at(vertex, part) % GpuGeometry.positionCodes;
+    double low(int vertex, int part) => out.at(vertex, part) % _codes;
     final ya = low(a, 1), yb = low(b, 1);
     if (_atPole(ya) || _atPole(yb)) return;
     final dx = low(b, 0) - low(a, 0), dy = yb - ya;

@@ -334,7 +334,7 @@ class _Session {
       try {
         return def is TiledSource && def.mlt
             ? decodeMltTile(bytes)
-            : MvtTile.decode(bytes).layers.values;
+            : MvtTile.decode(bytes, wants: _builder.reads).layers.values;
       } on FormatException {
         return null;
       } on RangeError {

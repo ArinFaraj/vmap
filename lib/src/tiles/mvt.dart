@@ -49,16 +49,20 @@ class MvtTile {
 
   final Map<String, MvtLayer> layers;
 
-  static MvtTile decode(Uint8List bytes) {
+  /// Reads the layers of a tile, or only those whose name [wants] says so.
+  static MvtTile decode(Uint8List bytes, {bool Function(String)? wants}) {
     final layers = <String, MvtLayer>{};
     final r = _Reader(bytes, 0, bytes.length);
     while (r.hasMore) {
       final tag = r.varint();
       if (tag == 26) {
         final len = r.length();
-        final layer = MvtLayer._decode(bytes, r.pos, r.pos + len);
-        layers[layer.name] = layer;
-        r.pos += len;
+        final end = r.pos + len;
+        if (wants == null || wants(MvtLayer._nameIn(bytes, r.pos, end))) {
+          final layer = MvtLayer._decode(bytes, r.pos, end);
+          layers[layer.name] = layer;
+        }
+        r.pos = end;
       } else {
         r.skip(tag & 7);
       }
@@ -109,6 +113,16 @@ class MvtLayer implements TileLayer {
       _places.length == keys.length && !_places.containsKey(r'$id');
 
   int keyIndex(String key) => keys.indexOf(key);
+
+  static String _nameIn(Uint8List bytes, int start, int end) {
+    final r = _Reader(bytes, start, end);
+    while (r.hasMore) {
+      final tag = r.varint();
+      if (tag == 10) return r.string();
+      r.skip(tag & 7);
+    }
+    return '';
+  }
 
   static MvtLayer _decode(Uint8List bytes, int start, int end) {
     var name = '';
