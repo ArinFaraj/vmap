@@ -105,16 +105,32 @@ between two styles whose first fonts differ, letters drawn before kept the old
 font's shape in the new style's place. A test shows it without the change. The
 atlas and the pages now start over when the style's fonts are others.
 
-With the map moving as well, a single run of 30 rounds does not settle it: three
-after the mends gave +0.48, +1.73 and, without the third, +2.98 MB a round, give or
-take 0.6. Over the same 43 rounds side by side the process changes by -0.03 +- 0.30
-MB a round now and by +0.48 +- 0.26 before [M]. Standing still is where vmap's
-own part shows.
+**With the map moving as well the mends do not show** [M]: moving let go of the
+text layers anyway. Over 82 rounds side by side the process climbs by +0.85 +-
+0.10 MB a round now and by +0.60 +- 0.09 before; what Dart holds, by 0.13 and 0.30.
+Shorter runs contradict each other, from +0.5 to +3.0 over 30 rounds and level
+over 43, so nothing under 80 rounds says much.
 
-**Not explained yet**: `tool/robust.sh moves`, which changes no style, climbs in the
-C library's memory, by 7 +- 1 MB a round over 38 rounds in one run and by 1.0 +-
-1.4 over 26 in another [M]. Dart and the textures and buffers vmap holds stay
-level.
+## What climbs while the map only moves
+
+`tool/robust.sh moves`, which changes no style, climbs by +4.38 +- 0.35 MB a round
+over 60 rounds, from about 560 to 800 MB. Dart, and the textures and buffers vmap
+holds, stay level [M].
+
+A profile of every allocation over 36 rounds, summed at the moments the test
+reads, over the last 31 of them [M]:
+
+| who asked | in use, MB a round | mean |
+| --- | --- | --- |
+| all | +2.22 +- 0.82 | 588 MB |
+| the software GPU driver (libgallium) | +2.39 +- 0.77 | 259 MB |
+| Flutter's engine, vmap's buffers with it | -0.17 +- 0.19 | 71 MB |
+
+So the climb is in the driver, and more than half of it in one place that grew
+from 10 to 75 MB and kept between 49 and 75 after. The driver came without names
+for its functions; that these are its lists of triangles is judged from the
+earlier profile. Another driver need not do the same, so this says nothing of a
+phone. Not followed further: the profile covers 36 of the 60 rounds.
 
 ## Checks of the changes of style
 
