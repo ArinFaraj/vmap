@@ -90,11 +90,24 @@ class VmapController extends ChangeNotifier {
   /// Where the map looks.
   VmapCamera get camera => _camera;
 
-  /// Jumps to [to] at once, stopping any animation.
+  /// Jumps to [to] at once, stopping any animation. A wheel the user turns
+  /// goes on zooming only where [to] is a step away at the zoom the camera
+  /// has, as when an app follows a place frame by frame.
   set camera(VmapCamera to) {
-    _keepsFollowing(to) ? _halt() : stop();
+    if (!_keepsFollowing(to)) _unfollow();
+    _halt();
+    final takesOver = to.zoom != _camera.zoom || _isJump(_camera, to);
+    final interrupts = takesOver && (_stopZoom() || _holds);
+    if (takesOver) _letGo();
     _set(to, VmapMoveReason.code);
+    if (interrupts) notifyListeners();
   }
+
+  /// Ends the zoom of a mouse wheel, which has frames of its own. Returns
+  /// whether one was under way.
+  bool Function() _stopZoom = _noZoom;
+
+  static bool _noZoom() => false;
 
   /// What moved the camera last, so an app that follows something can stop
   /// once the user takes the map: read it in `Vmap.onCameraMove`, or hear of
@@ -131,7 +144,7 @@ class VmapController extends ChangeNotifier {
     final dt = (t1 - t0) / 1e6;
     if (dt < 0.008) return _still;
     return (
-      x: (last.worldX - first.worldX) / dt,
+      x: eastward(first.worldX, last.worldX) / dt,
       y: (last.worldY - first.worldY) / dt,
       zoom: (last.zoom - first.zoom) / dt,
       bearing: _turn(first.bearing, last.bearing) / dt,
@@ -302,6 +315,10 @@ class VmapController extends ChangeNotifier {
     _unplaced = false;
     final clamped = _allowed(to);
     final now = _clock.elapsedMicroseconds;
+    if (_samples.isNotEmpty) {
+      final (then, last) = _samples.last;
+      if (now - then > 100000 || _isJump(last, clamped)) _samples.clear();
+    }
     _samples.add((now, clamped));
     while (_samples.length > 2 && now - _samples.first.$1 > 100000) {
       _samples.removeAt(0);
@@ -310,6 +327,15 @@ class VmapController extends ChangeNotifier {
     _camera = clamped;
     _reason = reason;
     notifyListeners();
+  }
+
+  /// Whether [from] to [to] is further than one frame of a movement goes.
+  bool _isJump(VmapCamera from, VmapCamera to) {
+    final world = 512 * math.pow(2, math.min(from.zoom, to.zoom));
+    final across = eastward(from.worldX, to.worldX) * world;
+    final down = (to.worldY - from.worldY) * world;
+    return (to.zoom - from.zoom).abs() > 1 ||
+        math.max(across.abs(), down.abs()) > _size.longestSide;
   }
 
   /// Flies to [to] along a path that rises over long distances, as
@@ -509,6 +535,7 @@ class VmapController extends ChangeNotifier {
   void stop() {
     _unfollow();
     _halt();
+    if (_stopZoom()) notifyListeners();
   }
 
   void _halt({bool quietly = false}) {
@@ -569,7 +596,7 @@ class VmapController extends ChangeNotifier {
 
   /// [camera] moved as the animation's path moved from [from] to [to] in
   /// one frame: a slide by as many screen pixels at [camera]'s zoom, and
-  /// the same change of zoom, bearing and pitch.
+  /// the same change of all else.
   static VmapCamera _movedBy(
     VmapCamera camera,
     VmapCamera from,
@@ -583,9 +610,9 @@ class VmapController extends ChangeNotifier {
       zoom: camera.zoom + to.zoom - from.zoom,
       bearing: normalBearing(camera.bearing + to.bearing - from.bearing),
       pitch: camera.pitch + to.pitch - from.pitch,
-      roll: camera.roll,
-      padding: camera.padding,
-      fieldOfView: camera.fieldOfView,
+      roll: camera.roll + to.roll - from.roll,
+      padding: to.padding == from.padding ? camera.padding : to.padding,
+      fieldOfView: camera.fieldOfView + to.fieldOfView - from.fieldOfView,
     );
   }
 
@@ -604,7 +631,9 @@ extension VmapControllerHost on VmapController {
     required VmapLimits limits,
     required bool animates,
     required VmapEngine? engine,
+    bool Function() stopZoom = VmapController._noZoom,
   }) {
+    _stopZoom = stopZoom;
     if (!identical(ticker, _ticker)) {
       _ticker?.stop();
       if (_motion case final motion?) {
@@ -638,6 +667,7 @@ extension VmapControllerHost on VmapController {
     _unfollow(quietly: true);
     _halt(quietly: true);
     _letGo();
+    _stopZoom = VmapController._noZoom;
     _ticker = null;
     _engine = null;
   }

@@ -41,4 +41,17 @@ void main() {
     expect(joined.entries['pin']!.source, const ui.Rect.fromLTWH(0, 0, 8, 4));
     expect([joined.image.width, joined.image.height], [8, 4]);
   });
+
+  test('many images join in a sheet about as wide as tall', () {
+    final joined = SpriteSheet.join(null, {
+      for (var i = 0; i < 100; i++) 'pin$i': VmapImage(_square(64, 64)),
+    });
+    expect([joined.image.width, joined.image.height], [640, 640]);
+    final all = [for (final e in joined.entries.values) e.source];
+    expect(all.toSet(), hasLength(100));
+    expect(
+      all.every((r) => r.right <= 640 && r.bottom <= 640 && r.width == 64),
+      isTrue,
+    );
+  });
 }

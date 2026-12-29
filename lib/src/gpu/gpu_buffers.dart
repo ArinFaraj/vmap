@@ -12,6 +12,7 @@ import '../tiles/gpu_stream.dart';
 import '../render/map_renderer.dart';
 import '../tiles/tiles.dart';
 import '../trace.dart';
+import 'parts_in_view.dart';
 
 /// Frames the GPU may still be reading while the next one is written.
 const framesInFlight = 4;
@@ -610,32 +611,38 @@ class BuildingGpu {
   final BuiltExtrusion extrusion;
   final int offset, indexOffset;
 
-  /// Draws every piece of the buildings of [data] in [pass].
-  void draw(gpu.RenderPass pass, TileGpu data) {
-    final pieces = extrusion.pieces;
-    for (var p = 0; p < pieces.length; p += 3) {
-      final skipped = pieces[p] * stride;
-      pass
-        ..bindVertexBuffer(
+  /// The parts of them in view.
+  final PartsInView seen = PartsInView();
+
+  /// Draws the [parts] of the buildings of [data] in [pass].
+  void draw(gpu.RenderPass pass, TileGpu data, PartsInView parts) {
+    final pieces = extrusion.pieces, runs = parts.runs;
+    var bound = -1;
+    for (var r = 0; r < runs.length; r += 3) {
+      final piece = runs[r], count = runs[r + 2];
+      if (piece != bound) {
+        bound = piece;
+        final skipped = pieces[piece * 3] * stride;
+        pass.bindVertexBuffer(
           gpu.BufferView(
             data.buildingBuffer!,
             offsetInBytes: offset + skipped,
             lengthInBytes: extrusion.vertexBytes - skipped,
           ),
-        )
+        );
+      }
+      pass
         ..bindIndexBuffer(
           gpu.BufferView(
             data.buildingIndexBuffer!,
-            offsetInBytes: indexOffset + pieces[p + 1] * extrusion.indexSize,
-            lengthInBytes: pieces[p + 2] * extrusion.indexSize,
+            offsetInBytes: indexOffset + runs[r + 1] * extrusion.indexSize,
+            lengthInBytes: count * extrusion.indexSize,
           ),
           extrusion.indexSize == 2 ? gpu.IndexType.int16 : gpu.IndexType.int32,
         )
-        ..drawIndexed(pieces[p + 2]);
+        ..drawIndexed(count);
     }
   }
 
   static const stride = BuiltExtrusion.floatsPerVertex * 4;
-
-  int get vertexCount => extrusion.vertexCount;
 }

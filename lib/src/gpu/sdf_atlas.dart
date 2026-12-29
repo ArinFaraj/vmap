@@ -87,8 +87,9 @@ class SdfAtlas {
       full = true;
       return -1;
     }
-    if (_texels.length < (h + 2 * pad) * side) {
-      _texels = Uint8List((h + 2 * pad) * side)..setAll(0, _texels);
+    final room = (h + 2 * pad + 1) * side;
+    if (_texels.length < room) {
+      _texels = Uint8List(room)..setAll(0, _texels);
     }
     final x = _shelfX, y = _shelfY;
     for (var row = 0; row < h; row++) {
@@ -116,7 +117,9 @@ class SdfAtlas {
     _shelfH = 0;
   }
 
-  /// Sends [texture] the shelves that got a glyph since it was last sent.
+  /// Sends [texture] the shelves that got a glyph since it was last sent,
+  /// and an empty row under the last one: a glyph's lower edge is blended with
+  /// it, and a new texture may hold anything.
   void send(gpu.Texture texture) {
     void write(Uint8List texels, int top, int rows) => gpu.overwriteTextureRows(
       texture,
@@ -129,7 +132,7 @@ class SdfAtlas {
     }
     _filled.clear();
     if (!_dirty) return;
-    write(_texels, _shelfY, _shelfH);
+    write(_texels, _shelfY, math.min(_shelfH + 1, height - _shelfY));
     _dirty = false;
   }
 }

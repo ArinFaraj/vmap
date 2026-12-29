@@ -569,12 +569,11 @@ abstract class TileDrawing<L extends TiledRasterLayer>
   }
 
   Future<void> _resolve(String tileJsonUrl, TileCover cover) async {
-    final (:template, maxZoom: deepest, attribution: credit) =
-        await readTileJson(_client, tileJsonUrl, config.headers);
+    final read = await readTileJson(_client, tileJsonUrl, config.headers);
     if (closed) return;
-    if (deepest != null) deepestZoom = deepest;
-    if (credit != null) attribution = credit;
-    _use(template, cover);
+    deepestZoom = layer.sourceMaxZoom ?? read.maxZoom ?? deepestZoom;
+    attribution = read.attribution ?? attribution;
+    _use(read.template, cover.or(read.cover));
   }
 
   /// The zoom of the tiles drawn at map zoom [zoom].
@@ -616,7 +615,7 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     // raster tiles, tiles nearer the camera going deeper.
     for (final t in view.cover(
       maxZoom: spread ? deepestZoom : z,
-      minZoom: spread ? math.min(layer.cover.minZoom, z) : z,
+      minZoom: spread ? math.min(tileStore!.cover.minZoom, z) : z,
       hold: spread
           ? math.log(512 / layer.tileSize) / math.ln2 + 0.5
           : z + 0.5 - view.zoom,

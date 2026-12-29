@@ -455,6 +455,7 @@ class _VmapState extends State<Vmap>
     limits: _limits,
     animates: _animates,
     engine: _engine,
+    stopZoom: _gestures.stopZoom,
   );
 
   @override

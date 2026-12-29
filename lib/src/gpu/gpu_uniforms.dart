@@ -15,6 +15,7 @@ import '../style/sprites.dart';
 import '../style/style_model.dart';
 import '../tiles/extrusion.dart';
 import '../tiles/gpu_stream.dart';
+import '../tiles/built_tile.dart' show tileExtent;
 import '../tiles/tile_id.dart';
 import '../tiles/tiles.dart';
 import 'gpu_buffers.dart';
@@ -70,7 +71,7 @@ class SpriteTextures {
     } catch (e) {
       if (identical(from, image) && _retry.refused()) _onFailure(e);
     } finally {
-      loading = false;
+      if (identical(from, image)) loading = false;
     }
   }
 
@@ -82,6 +83,7 @@ class SpriteTextures {
       image = now;
       texture = null;
       pixels = null;
+      loading = false;
       _retry.done();
       if (now != null) _load(now);
     } else if (!loading && now != null && _retry.due) {
@@ -203,6 +205,19 @@ class FrameBlocks {
   /// Under the style's own light, what lights every face.
   static const place = 76;
   final Float32List _ambient = Float32List(4);
+
+  /// Clip space from a tile's square, stretched over the whole screen.
+  static final wholeScreen = () {
+    const k = 2 / tileExtent;
+    final m = Float32List(16);
+    m[0] = k;
+    m[5] = k;
+    m[10] = 1;
+    m[12] = -1;
+    m[13] = -1;
+    m[15] = 1;
+    return ByteData.sublistView(m);
+  }();
 
   /// How far one screen pixel reaches across clip space, each way.
   (double, double) clipPerPixel = (0, 0);
@@ -487,6 +502,7 @@ class LayerSlots {
     final key = _PaintKey(
       sheet,
       f.sprites,
+      _ramps.texture,
       f.styleZoom,
       _turns ? f.view.bearing : 0,
       f.dashFade,
@@ -581,6 +597,7 @@ class _PaintKey {
   _PaintKey(
     this.sheet,
     this.sprites,
+    this.ramps,
     this.zoom,
     this.bearing,
     this.dashFade,
@@ -589,6 +606,7 @@ class _PaintKey {
 
   final StyleSheet sheet;
   final SpriteSheet? sprites;
+  final gpu.Texture? ramps;
   final double zoom, bearing;
   final DashFade dashFade;
   final List<Map<Object, Map<String, Object?>>?> states;
@@ -596,6 +614,7 @@ class _PaintKey {
   bool same(_PaintKey other) {
     if (!identical(sheet, other.sheet) ||
         !identical(sprites, other.sprites) ||
+        !identical(ramps, other.ramps) ||
         zoom != other.zoom ||
         bearing != other.bearing ||
         dashFade != other.dashFade ||

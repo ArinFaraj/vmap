@@ -32,6 +32,7 @@ TilePool _poolOf(
   void Function(TileId id)? loaded,
   void Function(TileId id)? failed,
   Duration Function(int failures) rest = restAfter,
+  Map<String, Object?> given = const {},
 }) {
   final style = <String, Object?>{
     'version': 8,
@@ -39,6 +40,7 @@ TilePool _poolOf(
       'roads': {
         'type': 'vector',
         'url': 'http://127.0.0.1:${server.port}/tiles.json',
+        ...given,
       },
     },
     'layers': [
@@ -304,6 +306,63 @@ void main() {
     );
     addTearDown(pool.close);
     await _until(() => !stale.parent.existsSync());
+  });
+
+  test('a TileJSON says which tiles there are and how rows count', () async {
+    final asked = <String>[];
+    late final HttpServer server;
+    server = await _serve((request) {
+      if (request.uri.path == '/tiles.json') {
+        request.response
+          ..write(
+            '{"tiles":["http://127.0.0.1:${server.port}/{z}/{x}/{y}"],'
+            '"minzoom":1,"maxzoom":3,"scheme":"tms","bounds":[-170,5,-5,80]}',
+          )
+          ..close();
+        return;
+      }
+      asked.add(request.uri.path);
+      request.response.close();
+    });
+    final loaded = <TileId>{};
+    final pool = _poolOf(server, loaded: loaded.add);
+    const wanted = [
+      TileId(0, 0, 0),
+      TileId(3, 1, 1),
+      TileId(3, 6, 1),
+      TileId(3, 1, 6),
+    ];
+    pool.want(wanted);
+    await _until(() => loaded.length == wanted.length);
+    expect(asked, ['/3/1/6']);
+  });
+
+  test('what a style says of its source wins over its TileJSON', () async {
+    final asked = <String>[];
+    late final HttpServer server;
+    server = await _serve((request) {
+      if (request.uri.path == '/tiles.json') {
+        request.response
+          ..write(
+            '{"tiles":["http://127.0.0.1:${server.port}/{z}/{x}/{y}"],'
+            '"minzoom":2,"maxzoom":14,"scheme":"tms"}',
+          )
+          ..close();
+        return;
+      }
+      asked.add(request.uri.path);
+      request.response.close();
+    });
+    final loaded = <TileId>{};
+    final pool = _poolOf(
+      server,
+      loaded: loaded.add,
+      given: const {'minzoom': 0, 'maxzoom': 3, 'scheme': 'xyz'},
+    );
+    pool.want(const [TileId(1, 0, 0), TileId(4, 2, 2)]);
+    await _until(() => loaded.length == 2);
+    expect(pool.maxZoom, 3);
+    expect(asked, unorderedEquals(['/1/0/0', '/3/1/1']));
   });
 
   test('a cache name is the same in every run', () {

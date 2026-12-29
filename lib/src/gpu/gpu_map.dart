@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../apart.dart';
 import 'gpu_shim/gpu.dart' as gpu;
@@ -488,10 +489,23 @@ class GpuMap extends MapRenderer {
       if (sheet.look == null) p.makeFog();
     }
     if (_frame >= 3 && f.labelsVisible) sdf.build();
-    final again = _frames.showAgain(view, _frame, planes: f.planes != null);
-    if (_effects == VmapEffects.auto && city.mapped) _slow.count(late: again);
+    final left = GpuFrames.left;
+    final again = _frames.showAgain(
+      view,
+      _frame,
+      planes: f.planes != null,
+      left: left,
+    );
+    if (_effects == VmapEffects.auto && city.mapped) {
+      _slow.count(late: again && !left);
+    }
     if (again) {
       f.stats.gpuFramesReused++;
+      if (left) {
+        SchedulerBinding.instance.scheduleFrameCallback(
+          (_) => onNeedsFrame?.call(),
+        );
+      }
       return true;
     }
     // A render pass encodes into a command buffer of its own: Metal allows
@@ -690,12 +704,17 @@ class GpuMap extends MapRenderer {
     FrameLayers layers,
     RenderFrame f,
     ExtrusionLayer building,
-    CustomDraws? custom,
-  ) => layers.buildings(
+    CustomDraws? custom, {
+    bool fogToCome = false,
+  }) => layers.buildings(
     building,
     _opacityOf(building, f.context),
     shown: f.looksAfter(building) ? f.shown : 1,
-    alone: !kIsWeb && custom == null && f.sheet.extrusions.length == 1,
+    alone:
+        !kIsWeb &&
+        !fogToCome &&
+        custom == null &&
+        f.sheet.extrusions.length == 1,
     parts: !kIsWeb,
   );
 
@@ -721,7 +740,9 @@ class GpuMap extends MapRenderer {
     final (fogRun, fogLayer) = fog == null
         ? (-1, -1)
         : sheet.lastOnGround(f.styleZoom);
+    var fogToCome = fogRun >= 0;
     void layFog(int index) {
+      fogToCome = false;
       splits?.drawn(index);
       layers
         ..flush()
@@ -790,7 +811,7 @@ class GpuMap extends MapRenderer {
       if (!vector) continue;
       if (building != null) {
         if (!layers.showsBuildings(building)) continue;
-        _addBuildings(layers, f, building, custom);
+        _addBuildings(layers, f, building, custom, fogToCome: fogToCome);
         layers.cuts = false;
       } else if (heat != null) {
         layers.heat(heat);

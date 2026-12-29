@@ -20,7 +20,7 @@ EvalContext _place(String kind, String subclass) => EvalContext()
 
 void main() {
   test('the signs come with the package, and nothing is asked for', () async {
-    final sheet = (await SpriteSheet.load(builtInSigns))!;
+    final sheet = (await SpriteSheet.load(builtInSigns));
     addTearDown(sheet.dispose);
     expect(sheet.entries.keys, containsAll(['road-sign', 'cafe', 'muslim']));
     final sizes = await spriteSizes([
@@ -36,7 +36,7 @@ void main() {
   });
 
   test('every icon is a disc with a shape in it, clear at its edges', () async {
-    final sheet = (await SpriteSheet.load(builtInSigns))!;
+    final sheet = (await SpriteSheet.load(builtInSigns));
     addTearDown(sheet.dispose);
     final pixels = (await imagePixels(sheet.image))!;
     int field(double x, double y) =>
@@ -60,7 +60,7 @@ void main() {
   });
 
   test('a place has the icon of its class, or of its faith, or none', () async {
-    final sheet = (await SpriteSheet.load(builtInSigns))!;
+    final sheet = (await SpriteSheet.load(builtInSigns));
     addTearDown(sheet.dispose);
     final icon = _layer('poi').build.icon!;
     SpriteImage? of(String kind, String subclass) =>
