@@ -90,11 +90,24 @@ class VmapController extends ChangeNotifier {
   /// Where the map looks.
   VmapCamera get camera => _camera;
 
-  /// Jumps to [to] at once, stopping any animation.
+  /// Jumps to [to] at once, stopping any animation. A wheel the user turns
+  /// goes on zooming only where [to] is a step away at the zoom the camera
+  /// has, as when an app follows a place frame by frame.
   set camera(VmapCamera to) {
-    _keepsFollowing(to) ? _halt() : stop();
+    if (!_keepsFollowing(to)) _unfollow();
+    _halt();
+    final takesOver = to.zoom != _camera.zoom || _isJump(_camera, to);
+    final interrupts = takesOver && (_stopZoom() || _holds);
+    if (takesOver) _letGo();
     _set(to, VmapMoveReason.code);
+    if (interrupts) notifyListeners();
   }
+
+  /// Ends the zoom of a mouse wheel, which has frames of its own. Returns
+  /// whether one was under way.
+  bool Function() _stopZoom = _noZoom;
+
+  static bool _noZoom() => false;
 
   /// What moved the camera last, so an app that follows something can stop
   /// once the user takes the map: read it in `Vmap.onCameraMove`, or hear of
@@ -522,6 +535,7 @@ class VmapController extends ChangeNotifier {
   void stop() {
     _unfollow();
     _halt();
+    if (_stopZoom()) notifyListeners();
   }
 
   void _halt({bool quietly = false}) {
@@ -617,7 +631,9 @@ extension VmapControllerHost on VmapController {
     required VmapLimits limits,
     required bool animates,
     required VmapEngine? engine,
+    bool Function() stopZoom = VmapController._noZoom,
   }) {
+    _stopZoom = stopZoom;
     if (!identical(ticker, _ticker)) {
       _ticker?.stop();
       if (_motion case final motion?) {
@@ -651,6 +667,7 @@ extension VmapControllerHost on VmapController {
     _unfollow(quietly: true);
     _halt(quietly: true);
     _letGo();
+    _stopZoom = VmapController._noZoom;
     _ticker = null;
     _engine = null;
   }
