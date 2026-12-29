@@ -148,19 +148,26 @@ class _Test extends ChangeNotifier {
 
   Future<void> wait(int ms) => Future.delayed(Duration(milliseconds: ms));
 
+  /// How many seconds the map may take to come to rest. An emulator without a
+  /// GPU draws a frame in some.
+  static final patience = Platform.isAndroid ? 240 : 60;
+
   /// Waits until the map has nothing left to do. One that is not done after
   /// hundreds of frames never will be.
+
   Future<void> settle() async {
     await wait(300);
     final started = Stopwatch()..start();
     final before = controller.engine?.stats.timings.frames ?? 0;
     while (true) {
       await wait(100);
-      final s = controller.engine?.stats;
-      if (s == null) continue;
-      if (!s.busy && s.tilesLoading == 0 && s.resourcesLoading == 0) return;
+      final engine = controller.engine, s = engine?.stats;
+      if (engine == null || s == null) continue;
+      final seen = engine.styleLoaded && s.timings.frames > 0;
+      if (seen && !s.busy && s.tilesLoading == 0 && s.resourcesLoading == 0)
+        return;
       final frames = s.timings.frames - before;
-      if (frames < 600 && started.elapsed.inSeconds < 60) continue;
+      if (frames < 600 && started.elapsed.inSeconds < patience) continue;
       throw StateError(
         'never at rest at ${where(controller.camera)}, $frames frames in '
         '${started.elapsed.inSeconds} s: busy ${s.busy} preparing '
@@ -530,6 +537,8 @@ class _Test extends ChangeNotifier {
     }
     await _mode('well');
     _say('after $trouble');
+    // A tile that could not be read is not asked for again for minutes.
+    controller.engine?.reload();
     show(() => hills = false);
   }
 

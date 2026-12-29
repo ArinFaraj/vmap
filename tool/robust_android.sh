@@ -31,7 +31,7 @@ trap 'kill $server $faults 2>/dev/null || true' EXIT
 on() { timeout 60 adb -s "$device" "$@"; }
 
 play() {
-  local kind=$1 log="$out/$1.log" abi until
+  local kind=$1 log="$out/$1.log" abi until reads
   abi=$(on shell getprop ro.product.cpu.abi | tr -d '\r')
   (cd "$root/bench" && flutter build apk --profile -t lib/robust.dart \
     --target-platform "$([ "$abi" = x86_64 ] && echo android-x64 || echo android-arm64)" \
@@ -48,18 +48,22 @@ play() {
   on reverse "tcp:$((port + 1))" "tcp:$((port + 1))" >/dev/null
   curl -s -o /dev/null "http://127.0.0.1:$((port + 1))/mode/well"
   on logcat -c
+  adb -s "$device" logcat -v raw -s flutter:V AndroidRuntime:E DEBUG:F libc:F \
+    >"$log" 2>/dev/null &
+  reads=$!
   on shell am start -W -n "$app/.MainActivity" >/dev/null
   until=$((SECONDS + ${LIMIT:-900}))
   while [ $SECONDS -lt $until ]; do
     sleep 5
-    on logcat -d -v raw -s flutter:V AndroidRuntime:E DEBUG:F libc:F >"$log"
     grep -q '^done' "$log" && break
-    [ -n "$(on shell pidof "$app")" ] || break
+    [ -n "$(on shell pidof "$app" 2>/dev/null)" ] || break
   done
+  kill $reads
   grep -E '^(round|  after|FAULT|told|memory_mb|done)' "$log"
   if ! grep -q '^done' "$log"; then
     echo "FAIL  $kind: no end, see $log"
     tail -40 "$log"
+    on shell true || echo "The device is gone."
     return 1
   elif ! grep -q '^done faults 0' "$log"; then
     echo "FAIL  $kind: see $log"

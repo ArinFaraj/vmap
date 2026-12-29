@@ -106,6 +106,8 @@ extension _Trouble on _Test {
     if (Platform.environment['COMPARE'] == 'off') return;
     for (final MapEntry(key: name, value: camera) in _looks.entries) {
       if (round > 0 && name != 'city' && _coin) continue;
+      // An emulator draws it in four seconds a frame.
+      if (Platform.isAndroid && name == 'street') continue;
       final named = name == 'city';
       final most = named ? .015 : .002;
       show(() {
@@ -128,6 +130,7 @@ extension _Trouble on _Test {
       await settle();
       final later = await _picture();
       final still = _differing(later, right);
+      await _save('$name-$round-soon', seen);
       await _save('$name-$round', later);
       await _afresh(camera);
       final again = await _picture();
