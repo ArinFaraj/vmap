@@ -71,7 +71,7 @@ class SpriteTextures {
     } catch (e) {
       if (identical(from, image) && _retry.refused()) _onFailure(e);
     } finally {
-      loading = false;
+      if (identical(from, image)) loading = false;
     }
   }
 
@@ -83,6 +83,7 @@ class SpriteTextures {
       image = now;
       texture = null;
       pixels = null;
+      loading = false;
       _retry.done();
       if (now != null) _load(now);
     } else if (!loading && now != null && _retry.due) {
@@ -501,6 +502,7 @@ class LayerSlots {
     final key = _PaintKey(
       sheet,
       f.sprites,
+      _ramps.texture,
       f.styleZoom,
       _turns ? f.view.bearing : 0,
       f.dashFade,
@@ -595,6 +597,7 @@ class _PaintKey {
   _PaintKey(
     this.sheet,
     this.sprites,
+    this.ramps,
     this.zoom,
     this.bearing,
     this.dashFade,
@@ -603,6 +606,7 @@ class _PaintKey {
 
   final StyleSheet sheet;
   final SpriteSheet? sprites;
+  final gpu.Texture? ramps;
   final double zoom, bearing;
   final DashFade dashFade;
   final List<Map<Object, Map<String, Object?>>?> states;
@@ -610,6 +614,7 @@ class _PaintKey {
   bool same(_PaintKey other) {
     if (!identical(sheet, other.sheet) ||
         !identical(sprites, other.sprites) ||
+        !identical(ramps, other.ramps) ||
         zoom != other.zoom ||
         bearing != other.bearing ||
         dashFade != other.dashFade ||

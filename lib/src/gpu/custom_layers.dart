@@ -137,7 +137,10 @@ class CustomLayers {
       bool current() => identical(_tokens[layer], token);
       loading.then(
         (_) {
-          if (!current()) return _letGo(layer);
+          if (!current()) {
+            if (!_held.containsKey(layer)) _letGo(layer);
+            return;
+          }
           loaded();
           ready();
         },
@@ -169,7 +172,7 @@ class CustomLayers {
   }
 
   /// Which load of each layer counts: one that was unloaded meanwhile lets go
-  /// of what it made as it ends.
+  /// of what it made as it ends, unless the layer is back by then.
   final Expando<Object> _tokens = Expando();
 
   void _unload(VmapCustomLayer layer, {bool quietly = false}) {
