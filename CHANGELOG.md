@@ -467,6 +467,11 @@ after this one.
   of the picture laid over them while it drew no more frames.
 - Memory given back when the system asks for it goes at once, without another
   frame.
+- Tiles are built in lists kept from the tile before, so Dart stops the map for
+  its memory less often while tiles load: 104 times in place of 171 in the same
+  flight.
+- A map that has just stopped spends less time on labels in one frame.
+- A slow paint in the stats names its parts and the CPU time it took.
 
 **The API**
 
