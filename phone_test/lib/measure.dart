@@ -47,7 +47,7 @@ class Frames {
 /// What the map itself spent on the UI thread, and its ten slowest paints.
 /// Late frames with a long ui time and no slow paint waited for something
 /// else: garbage collection or the app's own widgets.
-String paintsOf(VmapTimings t) {
+String paintsOf(VmapTimings t, {int shadows = 0}) {
   if (t.frames == 0) return 'the map painted nothing';
   String ms(num micros) => (micros / 1000).toStringAsFixed(1);
   int took(String line) =>
@@ -59,7 +59,8 @@ String paintsOf(VmapTimings t) {
         '(labels ${ms(t.labelMicros / t.frames)}, '
         'of it placing ${ms(t.placeMicros / t.frames)}), '
         'most ${ms(t.maxPaintMicros)} (labels ${ms(t.maxLabelMicros)}, '
-        'tiles ${ms(t.maxPrepMicros)}), ${t.paintsOver8ms} over 8 ms',
+        'tiles ${ms(t.maxPrepMicros)}), ${t.paintsOver8ms} over 8 ms, '
+        'shadows drawn $shadows times',
     for (final line in slow.take(10)) line.trim().replaceAll(nothing, ''),
   ].join('\n      ');
 }

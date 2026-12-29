@@ -3,8 +3,8 @@
 A guided check of vmap on a real Android phone, for what a software GPU and an
 emulator cannot show. It goes through steps, each with a map and a line on what
 to look at, and takes an answer: fine, wrong, a word. The short tour has 11,
-those that went wrong on a phone before and those that are new, and takes three
-minutes, the full one has 27.
+those that went wrong on a phone before and those that are new, and takes four
+minutes, the full one has 28. Both end with a long run of six minutes.
 
 Meanwhile it measures the time of each frame on Flutter's two threads, frames
 the GPU was late for, patches without a tile, memory, heat, and the time to

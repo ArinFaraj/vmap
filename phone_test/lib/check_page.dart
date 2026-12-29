@@ -71,7 +71,7 @@ class _CheckPageState extends State<CheckPage>
 
   final List<FrameTiming> _frames = [];
   double _interval = 1000000 / 60;
-  int _began = 0, _reused = 0, _holes = 0;
+  int _began = 0, _reused = 0, _holes = 0, _shadows = 0;
   int? _firstDrawn, _firstShown, _whole;
   late final int _opened = Timeline.now;
 
@@ -241,6 +241,7 @@ class _CheckPageState extends State<CheckPage>
     _controller.engine?.stats.resetTimers();
     _reused = _controller.engine?.stats.gpuFramesReused ?? 0;
     _holes = 0;
+    _shadows = _controller.engine?.stats.shadowsDrawn ?? 0;
   }
 
   void _play() {
@@ -280,7 +281,7 @@ class _CheckPageState extends State<CheckPage>
     final reused = (stats?.gpuFramesReused ?? 0) - _reused;
     final holes = _holes + (stats?.timings.framesWithHoles ?? 0);
     final paints = _step.paints && stats != null
-        ? paintsOf(stats.timings)
+        ? paintsOf(stats.timings, shadows: stats.shadowsDrawn - _shadows)
         : null;
     _watchRenderer();
     final canvas = switch (_canvasFrom) {
@@ -448,6 +449,7 @@ class _CheckPageState extends State<CheckPage>
         _began = now;
         if (_controller.engine?.stats case final stats?) {
           _holes += stats.timings.framesWithHoles;
+          _shadows = stats.shadowsDrawn;
           stats.resetTimers();
         }
       }
@@ -486,8 +488,10 @@ class _CheckPageState extends State<CheckPage>
 
   Future<void> _noteHeat(int? minuteEnd) async {
     final frames = minuteEnd == null ? null : _measuredTo(minuteEnd);
-    final timings = _controller.engine?.stats.timings;
-    final paints = frames == null || timings == null ? null : paintsOf(timings);
+    final stats = _controller.engine?.stats;
+    final paints = frames == null || stats == null
+        ? null
+        : paintsOf(stats.timings, shadows: stats.shadowsDrawn - _shadows);
     final heat = await Phone.heat();
     final memory = await memoryNow();
     _heat.add(
