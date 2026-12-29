@@ -3,6 +3,8 @@ import 'package:vmap/src/style/expr.dart';
 import 'package:vmap/src/style/raster_style.dart';
 import 'package:vmap/src/style/style.dart';
 import 'package:vmap/src/style/style_model.dart';
+import 'package:vmap/src/tiles/geojson.dart';
+import 'package:vmap/src/tiles/tile_builder.dart';
 
 import 'support/mvt_fixture.dart';
 
@@ -350,6 +352,60 @@ void main() {
         Rgba.of(sheet.layers[0].color(at(10, {'class': 'motorway'})))!.toArgb(),
         0xFFFF0000,
       );
+    });
+
+    test('a feature keeps its own value however many there are', () {
+      final sheet = StyleSheet.compile({
+        'version': 8,
+        'sources': {
+          'mine': {'type': 'geojson', 'data': const <String, Object?>{}},
+        },
+        'layers': [
+          {
+            'id': 'quakes',
+            'type': 'circle',
+            'source': 'mine',
+            'paint': {
+              'circle-radius': ['get', 'size'],
+            },
+          },
+        ],
+      });
+      final tiles = GeoJsonTiles({
+        'type': 'FeatureCollection',
+        'features': [
+          for (var i = 0; i < 300; i++)
+            {
+              'type': 'Feature',
+              'properties': {'size': i.isEven ? i : '$i'},
+              'geometry': {
+                'type': 'Point',
+                'coordinates': [i * 0.1, 0],
+              },
+            },
+          {
+            'type': 'Feature',
+            'properties': {'size': '0'},
+            'geometry': {
+              'type': 'Point',
+              'coordinates': [40, 0],
+            },
+          },
+        ],
+      });
+      for (final gpu in [false, true]) {
+        final built = TileBuilder(
+          sheet,
+          gpu: gpu,
+        ).buildLayers(tiles.tile(0, 0, 0), 0);
+        final sizes = gpu
+            ? [
+                for (final (layer, props) in built.gpu!.slots)
+                  if (layer >= 0) props!['size'],
+              ]
+            : [for (final m in built.meshes) m.props!['size']];
+        expect(sizes.toSet(), hasLength(301));
+      }
     });
 
     test('the layers after the last symbol layer are drawn over labels', () {

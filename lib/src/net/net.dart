@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../platform.dart';
 import '../platform/kept_files.dart';
+import '../style/style_model.dart' show TileCover;
 
 export '../platform.dart' show HttpFailure, Net, Reply;
 export '../platform/kept_files.dart' show cacheKey;
@@ -25,9 +26,14 @@ String? tileTemplate(Object? tiles) {
 }
 
 /// What a TileJSON document says: the addresses of its tiles as one
-/// template, the deepest zoom it has tiles for, and the credit it asks for
-/// on one line.
-typedef TileJson = ({String template, int? maxZoom, String? attribution});
+/// template, the deepest zoom it has tiles for, which tiles it has, and the
+/// credit it asks for on one line.
+typedef TileJson = ({
+  String template,
+  int? maxZoom,
+  TileCover cover,
+  String? attribution,
+});
 
 /// Fetches the TileJSON document at [url]. A [client] with a cache
 /// directory keeps it there, for when the server cannot be reached.
@@ -73,6 +79,7 @@ TileJson parseTileJson(String url, String text) {
       final num deepest => deepest.toInt(),
       _ => null,
     },
+    cover: TileCover.of(json),
     attribution: switch (json['attribution']) {
       final String credit => credit.replaceAll('\n', ' '),
       _ => null,

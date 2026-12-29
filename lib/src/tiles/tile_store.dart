@@ -209,8 +209,10 @@ class TileStore {
     final file = fileOf(z, x, y);
     if (!fresh && file != null && fileExists(file)) {
       if (_limited) unawaited(fileUsed(file));
-      final bytes = await readFile(file);
-      if (bytes.isNotEmpty) return bytes;
+      // The cache may have been trimmed or cleared since.
+      final bytes = await readFile(file)
+          .then<Uint8List?>((bytes) => bytes, onError: (_) => null);
+      if (bytes != null && bytes.isNotEmpty) return bytes;
     }
     final bytes = await _fetch(z, x, y, cancel: cancel);
     if (file != null && bytes != null && bytes.isNotEmpty) {
@@ -279,7 +281,9 @@ class TileStore {
   }
 
   Future<Uint8List?> _fetch(int z, int x, int y, {Cancel? cancel}) async {
-    if (archive case final archive?) return archive.tile(z, x, y);
+    if (archive case final archive?) {
+      return archive.tile(z, x, y, cancel: cancel);
+    }
     final (url, reply) = await getTile(
       client,
       template,

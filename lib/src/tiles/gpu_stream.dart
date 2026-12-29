@@ -327,8 +327,12 @@ class _StreamWriter implements MeshSink {
   /// What each group was written as, for the next layer that draws it.
   final Map<TileShapes, _Written> _written = Map.identity();
 
-  /// The groups written, by how many points they have.
-  final Map<int, List<(TileShapes, Bucket)>> _byPoints = {};
+  /// The groups written, by how many points they have and the first of
+  /// them.
+  final Map<(int, double, double), List<(TileShapes, Bucket)>> _alike = {};
+
+  static (int, double, double) _shapeOf(TileShapes group) =>
+      group.isEmpty ? (0, 0, 0) : (group.pointCount, group.x(0), group.y(0));
   int _start = 0, _firstSlot = 0;
 
   /// Groups to be drawn again, not yet written: a run of them whose indices
@@ -563,14 +567,14 @@ class _StreamWriter implements MeshSink {
       edge: edge,
       edgeEnd: edges?.length ?? 0,
     );
-    (_byPoints[group.pointCount] ??= []).add((group, bucket));
+    (_alike[_shapeOf(group)] ??= []).add((group, bucket));
   }
 
   /// What was written of shapes the same as [group]'s: layers whose filters
   /// differ in words alone take the same features.
   _Written? _like(TileShapes group, Bucket bucket) {
     for (final (other, its)
-        in _byPoints[group.pointCount] ?? const <(TileShapes, Bucket)>[]) {
+        in _alike[_shapeOf(group)] ?? const <(TileShapes, Bucket)>[]) {
       if (bucket.meshesAs(its) && group.sameAs(other)) {
         return _written[group] = _written[other]!;
       }
@@ -760,7 +764,7 @@ class _StreamWriter implements MeshSink {
       edge: 0,
       edgeEnd: 0,
     );
-    (_byPoints[group.pointCount] ??= []).add((group, bucket));
+    (_alike[_shapeOf(group)] ??= []).add((group, bucket));
   }
 
   GpuStream? finish(Int32List layerFirst) {
