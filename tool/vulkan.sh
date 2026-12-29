@@ -41,7 +41,8 @@ if [ "${BUILD:-on}" = on ]; then
 fi
 
 python3 "$root/tool/fixed_views/tile_server.py" "$port" \
-  "${VMAP_TILE_CACHE:-$HOME/.cache/vmap_fixed_views}" 2>"$out/server.log" &
+  "${VMAP_TILE_CACHE:-$HOME/.cache/vmap_fixed_views}" \
+  "$root/vmap_scene/example/assets" 2>"$out/server.log" &
 server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
 until curl -s -o /dev/null "http://127.0.0.1:$port/"; do sleep 0.2; done

@@ -8,9 +8,17 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:vmap/custom_layer.dart' show VmapCustomLayer;
 import 'package:vmap/vmap.dart';
+import 'package:vmap_scene/vmap_scene.dart';
+
+import 'custom_layer.dart' show BoxLayer;
+import 'traffic.dart';
+
+part 'robust_more.dart';
 
 /// Tries to break the map the ways an app and its users can, and tells of
 /// every error and of the memory held after each round. Run by
@@ -20,7 +28,7 @@ Future<void> main() async {
   void fault(Object error, StackTrace? stack) {
     final text = '$error'.split('\n').take(3).join(' ');
     final times = faults[text] = (faults[text] ?? 0) + 1;
-    if (times == 1) stdout.writeln('FAULT $text\n$stack');
+    if (times == 1) _say('FAULT $text\n$stack');
   }
 
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,33 +37,50 @@ Future<void> main() async {
     fault(error, stack);
     return true;
   };
-  final test = _Test(_env('SEED', 1));
+  final test = _Test(_env('SEED', 1), fault);
   runApp(_App(test));
   try {
-    await test.run(Platform.environment['KIND'] ?? 'moves');
+    await test.run(_asked('KIND') ?? 'moves');
   } catch (error, stack) {
     fault(error, stack);
   }
   for (final MapEntry(:key, :value) in test.told.entries) {
-    stdout.writeln('told $value times: $key');
+    _say('told $value times: $key');
   }
   final memory = test.memory;
   if (memory.length > 2) {
     // The first round fills caches that are kept on purpose.
     final half = memory.sublist(memory.length ~/ 2);
-    stdout.writeln(
+    _say(
       'memory_mb first ${memory.first} middle ${half.first} '
       'last ${memory.last} rounds ${memory.length}',
     );
   }
-  stdout.writeln('done faults ${faults.length}');
+  _say('done faults ${faults.length}');
   exit(faults.isEmpty ? 0 : 1);
 }
 
-int _env(String name, int or) =>
-    int.tryParse(Platform.environment[name] ?? '') ?? or;
+/// What an app on a phone is told as it is built, having no environment.
+const _built = {
+  'KIND': String.fromEnvironment('KIND'),
+  'ROUNDS': String.fromEnvironment('ROUNDS'),
+  'SEED': String.fromEnvironment('SEED'),
+  'SERVER': String.fromEnvironment('SERVER'),
+};
 
-String get _server => Platform.environment['SERVER']!;
+String? _asked(String name) => switch (_built[name] ?? '') {
+  '' => Platform.environment[name],
+  final given => given,
+};
+
+int _env(String name, int or) => int.tryParse(_asked(name) ?? '') ?? or;
+
+String get _server => _asked('SERVER')!;
+
+/// Android keeps what is printed in its log, and nothing of stdout.
+void _say(String what) =>
+    // ignore: avoid_print
+    Platform.isAndroid ? print(what) : stdout.writeln(what);
 
 const _places = [
   LatLng(36.191, 44.009),
@@ -70,15 +95,20 @@ const _places = [
 ];
 
 /// Hands what was freed back to the system, so that only what is held counts.
-final _trim = ffi.DynamicLibrary.process()
-    .lookupFunction<ffi.Int Function(ffi.Size), int Function(int)>(
+final int Function(int) _trim = switch (ffi.DynamicLibrary.process()) {
+  final libc when libc.providesSymbol('malloc_trim') =>
+    libc.lookupFunction<ffi.Int Function(ffi.Size), int Function(int)>(
       'malloc_trim',
-    );
+    ),
+  _ => (_) => 0,
+};
 
 class _Test extends ChangeNotifier {
-  _Test(int seed) : random = math.Random(seed);
+  _Test(int seed, this.fault) : random = math.Random(seed);
 
   final math.Random random;
+  final void Function(Object error, StackTrace? stack) fault;
+  final more = _More();
   final rounds = _env('ROUNDS', 12);
   VmapController controller = VmapController();
   Size size = const Size(700, 450);
@@ -88,7 +118,7 @@ class _Test extends ChangeNotifier {
   final memory = <int>[];
 
   VmapStyle get style => own
-      ? VmapStyle.url('$_server/style/liberty/globe')
+      ? VmapStyle.url('$_server/style/liberty/${more.changes}')
       : VmapStyle.builtIn(
           palette: night ? VmapPalette.dark : VmapPalette.light,
           tileJsonUrl: '$_server/planet',
@@ -102,7 +132,17 @@ class _Test extends ChangeNotifier {
       LatLng(random.nextDouble() * 160 - 80, random.nextDouble() * 360 - 180),
   ];
 
+  /// What no server or network can bring about: an error of the engine's own,
+  /// told of a tile that then stays away.
+  static final _own = RegExp(
+    'Unsupported operation|Null check|NoSuchMethod|is not a subtype|'
+    'LateInitialization|Stack Overflow|Infinity|NaN',
+  );
+
   void error(VmapError e) {
+    if (_own.hasMatch('${e.cause}')) {
+      fault('told of ${e.kind}: ${e.cause}', null);
+    }
     final text = '${e.kind}: ${e.cause}'
         .replaceAll(RegExp(r'https?://\S+'), '<url>')
         .replaceAll(RegExp(r'\d+'), 'n')
@@ -118,19 +158,27 @@ class _Test extends ChangeNotifier {
 
   Future<void> wait(int ms) => Future.delayed(Duration(milliseconds: ms));
 
+  /// How many seconds the map may take to come to rest. An emulator without a
+  /// GPU draws a frame in some.
+  static final patience = Platform.isAndroid ? 240 : 60;
+
   /// Waits until the map has nothing left to do. One that is not done after
   /// hundreds of frames never will be.
+
   Future<void> settle() async {
     await wait(300);
     final started = Stopwatch()..start();
     final before = controller.engine?.stats.timings.frames ?? 0;
     while (true) {
       await wait(100);
-      final s = controller.engine?.stats;
-      if (s == null) continue;
-      if (!s.busy && s.tilesLoading == 0 && s.resourcesLoading == 0) return;
+      final engine = controller.engine, s = engine?.stats;
+      if (engine == null || s == null) continue;
+      final seen = engine.styleLoaded && s.timings.frames > 0;
+      if (seen && !s.busy && s.tilesLoading == 0 && s.resourcesLoading == 0) {
+        return;
+      }
       final frames = s.timings.frames - before;
-      if (frames < 600 && started.elapsed.inSeconds < 60) continue;
+      if (frames < 600 && started.elapsed.inSeconds < patience) continue;
       throw StateError(
         'never at rest at ${where(controller.camera)}, $frames frames in '
         '${started.elapsed.inSeconds} s: busy ${s.busy} preparing '
@@ -170,8 +218,10 @@ class _Test extends ChangeNotifier {
     show(() {
       open = true;
       hills = false;
+      more.reset(this);
     });
     await wait(100);
+    await compare(round);
     controller.camera = home;
     await settle();
     controller.engine?.trimMemory();
@@ -184,7 +234,7 @@ class _Test extends ChangeNotifier {
     final mb = ProcessInfo.currentRss >> 20;
     memory.add(mb);
     final s = controller.engine!.stats;
-    stdout.writeln(
+    _say(
       'round $round memory $mb MB, Dart $dart MB, tiles ${s.tilesCached} labels '
       '${s.labelStates}/${s.labelSprites} with ${controller.engine!.drawingWith.name}',
     );
@@ -227,6 +277,12 @@ class _Test extends ChangeNotifier {
         'sizes' => sizes(),
         'sleep' => sleep(),
         'tiles' => tiles(round),
+        'layers' => layers(),
+        'words' => words(),
+        'asks' => asks(),
+        'shared' => shared(),
+        'offline' => offline(),
+        'mixed' => mixed(),
         _ => throw ArgumentError(kind),
       };
       await measure(round);
@@ -491,7 +547,9 @@ class _Test extends ChangeNotifier {
       await wait(200 + random.nextInt(900));
     }
     await _mode('well');
-    stdout.writeln('after $trouble');
+    _say('after $trouble');
+    // A tile that could not be read is not asked for again for minutes.
+    controller.engine?.reload();
     show(() => hills = false);
   }
 
@@ -526,28 +584,9 @@ class _App extends StatelessWidget {
                 maxHeight: double.infinity,
                 child: SizedBox.fromSize(
                   size: test.size,
-                  child: Vmap(
-                    key: ValueKey(test.openings),
-                    controller: test.controller,
-                    style: test.style,
-                    initialCamera: _Test.home,
-                    onError: test.error,
-                    markers: [
-                      for (final (i, p) in _places.indexed)
-                        VmapMarker(
-                          point: p,
-                          name: 'Place $i',
-                          child: const ColoredBox(color: Color(0xFFE03050)),
-                        ),
-                    ],
-                    data: [
-                      if (test.data)
-                        VmapData.points<LatLng>(
-                          'points',
-                          test.points,
-                          at: (p) => p,
-                        ),
-                    ],
+                  child: RepaintBoundary(
+                    key: test.more.picture,
+                    child: _Maps(test),
                   ),
                 ),
               ),
