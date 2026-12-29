@@ -41,6 +41,11 @@ class RaisedGround {
   /// takes to follow the ground it moves over, in seconds.
   static const _growing = 0.5, _following = 0.1;
 
+  /// How many times faster finer heights blend in while the map has not been
+  /// whole yet, for its first picture to be there sooner, and the longest
+  /// step in seconds that makes: a slow device would see a jump.
+  static const _opening = 2.5, _step = 1 / 24;
+
   /// Where the map's middle was, and how high the ground was there; null
   /// where that was not known.
   (double, double, double)? _stood;
@@ -87,7 +92,8 @@ class RaisedGround {
   /// Asks for the heights under [view] and keeps them in [terrain]. Returns
   /// the view over that ground, and whether the ground still moves, [dt]
   /// seconds after the last frame; without [ease] it is at once where it
-  /// ends. The ground has [rise] of its height, and is flat at 0.
+  /// ends. The ground has [rise] of its height, and is flat at 0. The map is
+  /// [opening] until its first whole picture.
   ///
   /// The map's middle keeps its place on the screen while heights arrive and
   /// while the ground grows: only what is known of the ground changes then,
@@ -96,6 +102,7 @@ class RaisedGround {
     MapView view, {
     double rise = 1,
     bool ease = true,
+    bool opening = false,
     double dt = 1 / 60,
   }) {
     final terrain = tiles;
@@ -113,7 +120,10 @@ class RaisedGround {
     final heights = terrain.heights;
     final growing = _grow(view, terrain, ease ? dt : double.infinity);
     heights.eases = ease && _grown > 0;
-    final blending = heights.advance(dt, _scale > 0 ? _centre / _scale : 0);
+    final blending = heights.advance(
+      opening ? math.max(dt, math.min(dt * _opening, _step)) : dt,
+      _scale > 0 ? _centre / _scale : 0,
+    );
     final exaggeration =
         terrain.layer.exaggeration * rise * _grown * _grown * (3 - 2 * _grown);
     final shallower = terrain.shallower;

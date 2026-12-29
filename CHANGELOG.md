@@ -447,6 +447,8 @@ after this one.
 - Fixed: thin bright lines could show under names.
 - Fixed: dashes and gradients stayed away once the GPU had refused their
   texture.
+- With hills, the first whole picture is there sooner: Zermatt in Chrome after
+  1.0 s, from 1.26.
 
 **The API**
 

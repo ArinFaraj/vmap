@@ -60,10 +60,14 @@ scale 3 [M]:
 8. **Dashes and gradients stayed away** when the GPU had refused their texture
    once, and **icons could wait for ever** when the sprite sheet changed while
    one was loading [R]. No test shows these two.
-9. **Buildings in a style without vmap's look were counted too small** [R]: 80
-   bytes a vertex where the shader hands on 100. The limit on what one pass may
-   hold was passed by a quarter there, still under the 180 MB that Arm's GPUs
-   keep.
+9. **The first picture of a map with hills was at rest late** [M]. Finer heights
+   blend in over 0.4 s each, on a map that nobody had seen whole too. They come
+   in up to 2.5 times faster until then, in steps no longer than 1/24 s.
+   Zermatt in Chrome is at rest after 1.0 s, from 1.26. MapLibre takes 0.7.
+10. **Buildings in a style without vmap's look were counted too small** [R]: 80
+    bytes a vertex where the shader hands on 100. The limit on what one pass may
+    hold was passed by a quarter there, still under the 180 MB that Arm's GPUs
+    keep.
 
 ## Left as it is
 
