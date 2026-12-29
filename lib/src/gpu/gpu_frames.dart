@@ -103,12 +103,16 @@ class GpuFrames {
   bool get sampled => _sampled;
   bool _sampled = false;
 
-  /// Runs once [sampled] has not changed for [_settles], where the GPU has no
-  /// tile memory: what frames of the other kind were drawn with is let go
-  /// then, some 130 MB for multisampled ones on a large screen.
+  /// Runs once [sampled] has not changed for a while: what frames of the other
+  /// kind were drawn with is let go then, some 130 MB for multisampled ones on
+  /// a large screen. A phone was seen to give samples and depth memory too, 80
+  /// MB for a multisampled frame. Making it anew may cost it a frame, so it
+  /// waits longer, and keeps the little a flat map needs.
   Timer? _settling;
   bool _settled = false;
   static const _settles = Duration(seconds: 3);
+  @visibleForTesting
+  static Duration phoneSettles = const Duration(seconds: 20);
 
   /// Whether what no frame is drawn with now is there.
   bool get _holdsOther => (_sampled ? _depth : _multisampled) != null;
@@ -123,9 +127,9 @@ class GpuFrames {
       _sampled = sampled;
       _settling?.cancel();
       _settled = false;
-      _settling = !_msaa || !_desktop
+      _settling = !_msaa || sampled && !_desktop
           ? null
-          : Timer(_settles, () {
+          : Timer(_desktop ? _settles : phoneSettles, () {
               if (!_holdsOther) return;
               _settled = true;
               onSettled();
