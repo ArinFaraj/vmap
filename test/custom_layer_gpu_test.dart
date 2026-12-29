@@ -345,6 +345,17 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect([left.unloads, left.draws], [1, 0]);
 
+      final slow = Completer<void>();
+      final back = _Pane(_place(2050, 2100), loaded: slow.future);
+      await map.paint([back]);
+      await map.paint(const []);
+      await map.paint([back]);
+      slow.complete();
+      await Future<void>.delayed(Duration.zero);
+      await map.paint([back]);
+      expect([back.loads, back.unloads], [2, 0]);
+      expect(back.draws, greaterThan(0));
+
       await map.paint([pane]);
       expect(pane.loads, 2);
       map.map.dispose();

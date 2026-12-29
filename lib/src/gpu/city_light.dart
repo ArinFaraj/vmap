@@ -13,6 +13,7 @@ import '../style/style_model.dart';
 import '../terrain/terrain.dart' show perMetreAt;
 import '../tiles/built_tile.dart' show tileExtent;
 import '../tiles/extrusion.dart' show BuiltExtrusion;
+import '../tiles/tile_id.dart';
 import '../tiles/tiles.dart';
 import 'gpu_device.dart';
 import 'gpu_pipelines.dart';
@@ -311,6 +312,18 @@ class CityLight {
                   device.drawn(d) != null)
                 d: source,
     };
+    _bare.clear();
+    for (final source in {
+      for (final e in layers) sheet.buckets[e.bucket].source,
+    }) {
+      for (final all in [f.ideal, f.fallback]) {
+        for (final d in all[source]) {
+          if (d.tile.extrusions.isEmpty && !d.tile.wantsBuildings) {
+            _bare.add((d.tile.id, _heldAs(d, source, sheet)));
+          }
+        }
+      }
+    }
     _mapped = casts && width > 0 && tiles.isNotEmpty;
     _idle = _mapped ? 0 : _idle + 1;
     if (!casts || _idle > 60) _letGo();
@@ -446,8 +459,27 @@ class CityLight {
       if (d.sunk > 0 && !square.rising.contains(d.tile)) return true;
       if (!_holds(square, d, source, sheet)) return true;
     }
+    if (_bare.isEmpty) return false;
+    for (final MapEntry(key: tile, value: held) in square.held.entries) {
+      if (_isBared(tile, held) && !tiles.keys.any((d) => d.tile == tile)) {
+        return true;
+      }
+    }
     return false;
   }
+
+  /// The tiles in view that have no buildings.
+  final List<(TileId, _Held)> _bare = [];
+
+  /// Whether one of [_bare] took the place of [tile], whose buildings are
+  /// [held], with its own data and not a part of the same.
+  bool _isBared(LoadedTile tile, _Held held) => _bare.any((bare) {
+    final (id, at) = bare;
+    if (at.source != held.source) return false;
+    if (at.deep && held.deep && id != tile.id) return false;
+    final (across, down) = _shared(at, held);
+    return across > held.size * 1e-3 && down > held.size * 1e-3;
+  });
 
   _Held _heldAs(TileDraw d, int source, StyleSheet sheet) {
     final from = sheet.sources[source];
@@ -507,6 +539,7 @@ class CityLight {
     for (final MapEntry(key: tile, value: held) in square.held.entries) {
       if (inView.contains(tile) || !identical(tile.sheet, sheet)) continue;
       if (square.rising.contains(tile) || tile.extrusions.isEmpty) continue;
+      if (_isBared(tile, held)) continue;
       if (own.any((o) {
         final (across, down) = _shared(o, held);
         return o.source == held.source &&

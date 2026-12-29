@@ -224,6 +224,26 @@ void main() {
   );
 
   test(
+    'shadows of tiles that come and go are as those of a map drawn at once',
+    skip: gpuSkip,
+    () async {
+      final alone = await _picture(west: 0);
+      final both = await _picture(west: 0, east: 0);
+      final scene = await _Scene.open();
+      final held = CityLight.remakesMs;
+      addTearDown(() => CityLight.remakesMs = held);
+      CityLight.remakesMs = 0;
+      final west = scene.draw(_west, 3820, 2010, 76, 0);
+      final east = scene.draw(_east, 200, 2010, 76, 0);
+      expect(_apart(await scene.picture([west]), alone).$1, 0);
+      expect(_apart(await scene.picture([west, east]), both).$1, 0);
+      final bare = scene.draw(_east, 200, 2010, 0, 0);
+      expect(bare.tile.extrusions, isEmpty);
+      expect(_apart(await scene.picture([west, bare]), alone).$1, 0);
+    },
+  );
+
+  test(
     'sharper tiles in place of rising ones keep the shadow waiting',
     skip: gpuSkip,
     () async {
