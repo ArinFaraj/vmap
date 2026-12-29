@@ -16,6 +16,7 @@ import 'gpu_device.dart';
 import 'gpu_pipelines.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 import 'make_texture.dart';
+import 'parts_in_view.dart';
 import 'pass_target.dart';
 
 /// The light of a style with a [MapLook] on its buildings and flat ground.
@@ -414,16 +415,33 @@ class CityLight {
           ..[5] = sun == null ? 0 : sun.$2 / sun.$3
           ..[6] = d.sunk > 0 ? 1 : 0
           ..[7] = 0;
-        pass.bindUniform(p.castInfo, host.emplace(_infoBytes));
-        final data = device.drawn(d)!;
+        final data = device.drawn(d);
+        if (data == null) continue;
+        _sight.onto(
+          left: left,
+          top: top,
+          unit: unit,
+          leanX: -_info[4] * _info[3],
+          leanY: -_info[5] * _info[3],
+        );
+        var bound = false;
         for (final b in data.buildings) {
           final e = b.extrusion;
           if (!buckets.contains(e.bucket)) continue;
-          b.draw(pass, data);
+          _parts.look(e, _sight);
+          if (_parts.runs.isEmpty) continue;
+          if (!bound) {
+            bound = true;
+            pass.bindUniform(p.castInfo, host.emplace(_infoBytes));
+          }
+          b.draw(pass, data, _parts);
         }
       }
     }
   }
+
+  final PartSight _sight = PartSight();
+  final PartsInView _parts = PartsInView();
 
   static gpu.RenderPass _castPass(GpuPipelines p, gpu.RenderPass pass) => pass
     ..bindPipeline(p.cast)
