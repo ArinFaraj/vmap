@@ -452,6 +452,10 @@ after this one.
 - Fixed: in a style with a sky, fog lay over far buildings in a dense, steeply
   tilted city, and came and went as the map turned.
 - Fixed: a tile was lost where one of its lines turns straight back on itself.
+- Fixed: `engine.drawingWith` said the canvas until the shaders of a new map had
+  loaded.
+- A frame that moves the wide shadows over a city sends 211 draws, from 717.
+- `VmapStats.shadowsDrawn` counts how often the map of shadows was drawn.
 
 **The API**
 
