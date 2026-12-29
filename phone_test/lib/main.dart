@@ -62,7 +62,7 @@ class PhoneTest extends StatefulWidget {
 
 class _PhoneTestState extends State<PhoneTest> {
   late final Record _record = widget.record;
-  bool _running = false, _preparing = false, _settling = false;
+  bool _running = false, _settling = false;
   final Future<String> _memoryAtOpening = memoryNow();
   Heat? _heat;
   int? _appStart;
@@ -114,19 +114,14 @@ class _PhoneTestState extends State<PhoneTest> {
           'Before this run it ended: ${end.join('\n   ')}',
       ])
       ..save();
-    setState(() => _preparing = true);
     void tell(String fact) => _record
       ..facts.add(fact)
       ..save();
     _tellOfOpening();
     tell('Memory when the app opened: ${await _memoryAtOpening}');
     tell('Memory before the first map: ${await memoryNow()}');
-    await _probe(size, (fact) => tell('Before the first map. $fact'));
     if (!mounted) return;
-    setState(() {
-      _preparing = false;
-      _running = true;
-    });
+    setState(() => _running = true);
   }
 
   void _tellOfOpening() {
@@ -138,23 +133,6 @@ class _PhoneTestState extends State<PhoneTest> {
         'compare. Please close the app fully and go through it again.',
       )
       ..save();
-  }
-
-  Future<void> _probe(
-    Size size,
-    void Function(String fact) tell, {
-    bool images = false,
-  }) async {
-    try {
-      await probeGpuMemory(
-        size.width.round(),
-        size.height.round(),
-        tell,
-        images: images,
-      );
-    } catch (error) {
-      tell('The graphics memory was not tried: $error');
-    }
   }
 
   void _resume() {
@@ -202,7 +180,11 @@ class _PhoneTestState extends State<PhoneTest> {
     await Future<void>.delayed(const Duration(seconds: 20));
     tell('Memory 30 s after the map was gone: ${await memoryNow()}');
     if (!mounted || !_settling) return;
-    await _probe(size, tell, images: true);
+    try {
+      await probeGpuMemory(size.width.round(), size.height.round(), tell);
+    } catch (error) {
+      tell('The graphics memory was not tried: $error');
+    }
   }
 
   @override
@@ -215,10 +197,6 @@ class _PhoneTestState extends State<PhoneTest> {
             phone: widget.phone,
             record: _record,
             onDone: () => unawaited(_finished()),
-          )
-        : _preparing
-        ? _measuring(
-            'Measuring memory before the first map.\nThis takes 12 seconds.',
           )
         : _settling
         ? _measuring(

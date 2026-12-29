@@ -20,6 +20,11 @@ const _longRun = Duration(
   minutes: int.fromEnvironment('LONG', defaultValue: 5),
 );
 
+/// After the long run the map moves lightly for a while, over nothing but sea,
+/// and then rests: whether the driver gives its room back in either.
+const _light = Duration(seconds: 30), _restAfter = Duration(seconds: 10);
+const _sea = VmapCamera(center: LatLng(-30, -130), zoom: 6);
+
 /// The steps, one after the other, over one map.
 class CheckPage extends StatefulWidget {
   const CheckPage({
@@ -290,7 +295,7 @@ class _CheckPageState extends State<CheckPage>
     // Flutter tells of frames up to a second after they were shown.
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     final long = _step.kind == StepKind.long;
-    if (long) await _noteHeat(end);
+    if (long && _longLeft > 0) await _noteHeat(end);
     final memory = await memoryNow();
     if (!mounted) return;
     _record.answers[_at] = Answer(
@@ -437,7 +442,8 @@ class _CheckPageState extends State<CheckPage>
       _longLeft--;
       if (_longLeft % 60 == 0 || _longLeft == 0) {
         final now = Timeline.now;
-        unawaited(_noteHeat(now));
+        final noted = _noteHeat(now);
+        if (_longLeft == 0) unawaited(noted.then((_) => _afterLong()));
         _frames.clear();
         _began = now;
         if (_controller.engine?.stats case final stats?) {
@@ -445,14 +451,37 @@ class _CheckPageState extends State<CheckPage>
           stats.resetTimers();
         }
       }
-      if (_longLeft == 0) {
-        timer.cancel();
-        _longDone = true;
-        _director?.stop();
-        _controller.stop();
-      }
+      if (_longLeft == 0) timer.cancel();
       if (mounted) setState(() {});
     });
+  }
+
+  Future<void> _afterLong() async {
+    bool over() => !mounted || _closing;
+    if (over()) return;
+    _director?.stop();
+    _controller.stop();
+    _controller.camera = _sea;
+    final director = _director = Director(_controller);
+    unawaited(
+      director.play((d) async {
+        await d.ease(_sea.copyWith(center: const LatLng(-30, -128)), 3);
+        await d.ease(_sea, 3);
+      }),
+    );
+    await Future<void>.delayed(_light);
+    if (over()) return;
+    final moving = await memoryNow();
+    if (over()) return;
+    _heat.add('\n   after ${_light.inSeconds} s of light moving: $moving');
+    director.stop();
+    _controller.stop();
+    await Future<void>.delayed(_restAfter);
+    if (over()) return;
+    final resting = await memoryNow();
+    if (over()) return;
+    _heat.add('\n   then ${_restAfter.inSeconds} s at rest: $resting');
+    setState(() => _longDone = true);
   }
 
   Future<void> _noteHeat(int? minuteEnd) async {
@@ -461,7 +490,6 @@ class _CheckPageState extends State<CheckPage>
     final paints = frames == null || timings == null ? null : paintsOf(timings);
     final heat = await Phone.heat();
     final memory = await memoryNow();
-    if (_longDone && minuteEnd != null && frames == 'no frames') return;
     _heat.add(
       '\n   ${frames == null ? 'start' : 'next minute $frames'}; '
       '$heat, $memory${paints == null ? '' : '\n      $paints'}',
@@ -518,6 +546,9 @@ class _CheckPageState extends State<CheckPage>
       'You were away for ${_away!.round()} seconds. Is the map whole?',
     StepKind.long when _longDone =>
       'Done. How does the back of the phone feel?',
+    StepKind.long when _longLeft == 0 =>
+      'Two readings of the memory are left, over the sea. They take 40 '
+          'seconds.',
     StepKind.long =>
       '${_step.text}\n\n${_longLeft ~/ 60}:'
           '${(_longLeft % 60).toString().padLeft(2, '0')} left',
@@ -615,7 +646,7 @@ class _CheckPageState extends State<CheckPage>
             TextButton(onPressed: _keep, child: const Text('Keep the map')),
           if (_offline == _Offline.loading)
             LinearProgressIndicator(value: _share),
-          if ((_director?.stopped ?? false) && !_closing && !_longDone)
+          if ((_director?.stopped ?? false) && !_closing && _longLeft > 0)
             TextButton(onPressed: _play, child: const Text('Play it again')),
         ],
       ),

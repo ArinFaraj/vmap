@@ -20,14 +20,15 @@ class Phone {
   String get folder => about['folder']! as String;
 
   /// The app's memory in words. Android tells the graphics part to some apps
-  /// only through a figure that may be five minutes old.
-  static Future<String> memory() async {
+  /// only through a figure that may be five minutes old. [held] is what vmap
+  /// holds of it, in megabytes.
+  static Future<String> memory(int held) async {
     final m = await _ask('memory');
     final now = m['graphics'] as int? ?? 0;
     final before = m['graphicsBefore'] as int? ?? 0;
     return '${m['all']} MB${switch ((now, before)) {
-      (> 0, _) => ', $now for graphics',
-      (_, > 0) => ', lately $before for graphics',
+      (> 0, _) => ', $now for graphics, ${now - held} beside vmap',
+      (_, > 0) => ', lately $before for graphics, ${before - held} beside vmap',
       _ => '',
     }}';
   }

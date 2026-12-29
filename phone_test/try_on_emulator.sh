@@ -228,7 +228,7 @@ if [ "$from" -gt 1 ]; then
   tap "Go on" || give_up "No way to go on"
 else
   tap "$begin" || give_up "No start"
-  sleep 15 # Memory is measured before the first map.
+  sleep 3
 fi
 sleep 12
 for step in $(seq "$from" "${TO:-$count}"); do
@@ -275,7 +275,7 @@ for step in $(seq "$from" "${TO:-$count}"); do
       sleep 15
       ;;
     full-6 | full-9 | full-13 | full-14 | full-19 | full-21 | full-23 | full-24 | short-*) sleep 25 ;;
-    full-27) sleep 65 ;;
+    full-27) sleep 110 ;;
   esac
   sleep 5
   picture "$(printf %02d "$step")"

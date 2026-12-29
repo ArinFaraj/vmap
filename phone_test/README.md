@@ -35,8 +35,10 @@ builds for an emulator, and `LONG=1` makes the long run one minute.
   tilted map at rest, and 10 and 30 seconds after the map is gone: what is there
   without a map is Flutter's and the driver's. Beside each figure stands what
   vmap holds on the GPU. At last a few images are made and freed, to tell
-  whether the driver gives memory back, and one with samples and depth also
-  before the first map.
+  whether the driver gives memory back.
+- After the long run the map moves lightly over empty sea for 30 seconds, then
+  rests for 10. The memory is read after each, to tell when the driver gives
+  back what the run made it take.
 - Android may keep the process of an app that was left. The app then says so on
   its first page and in the result, as memory does not compare.
 - A step that the canvas renderer drew is marked, and says nothing of the GPU
