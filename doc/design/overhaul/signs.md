@@ -8,8 +8,9 @@ and by night, on flat, tilted and globe maps.
 ## What it draws
 
 - **Road signs.** The numbers of motorways from zoom 7, of trunk roads from 8
-  and of primary roads from 11, on a small plate in the colour of the road.
-  They are placed after every name, so a sign only takes room no name wants.
+  and of primary roads from 11. By day motorways have a dark plate and the other
+  roads a pale one with a dark rim; by night all have a dark one. They are placed
+  after every name, so a sign only takes room no name wants.
 - **Place icons.** 26 shapes, each a disc in the colour of its kind of
   place with the shape cut out of it. The name goes under the icon, or beside
   or over it where there is no room under it. A place with no room for its name
@@ -73,3 +74,29 @@ instead of 41, and a tilted Paris 71 instead of 74 with 15 icons alone [M].
   raised ground and among standing buildings.
 - Signs have one plate for all countries. The tiles name the network of a road
   only in some of them.
+
+## More signs that are easier to see, 2026-12-29
+
+On a phone few signs were noticed. The same style drawn by MapLibre GL JS, at
+the same places, showed more [M]. Three causes, all mended:
+
+- A number kept 260 points from itself, the distance meant for street names.
+  Signs now keep 160.
+- A sign just off the screen could keep the next one on the screen away. Now
+  signs on the screen are placed first.
+- The plates had the colour of their road and were lost on it. They now stand
+  out, and are slightly larger. Every number has a contrast of 4.5 or more.
+
+Signs placed, those up to 100 points off the screen included, at 360 by 800
+points [M]:
+
+| | Before | After |
+| --- | --- | --- |
+| Frankfurt, zoom 11.5 | 14 | 18 |
+| Frankfurt, zoom 10 | 14 | 19 |
+| Frankfurt, zoom 11.5, tilted | 14 | 20 |
+| New Jersey, zoom 12 | 11 | 15 |
+| Erbil, zoom 11.5 | 12 | 17 |
+
+The number of other names is the same in all of them. Central Paris has no signs
+because the tiles hold no road numbers there [R].

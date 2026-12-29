@@ -37,6 +37,7 @@ slot_info;
 // The raised ground under the tile, laid out as terrain.vert's DemInfo:
 // circles and heatmap points stand on it, as MapLibre draws them over
 // terrain. Flat at sea level off raised ground.
+#ifndef VMAP_PLAIN
 uniform DemInfo {
   vec4 place;
   vec4 scale;
@@ -44,6 +45,7 @@ uniform DemInfo {
 dem_info;
 
 uniform sampler2D heights;
+#endif
 
 // As GpuStream packs them: x and the slot; y, the kind and, times 7, where
 // a line vertex sits across its line or which way a circle faces, and 49
@@ -57,6 +59,17 @@ in float extra;
 // A phone's GPU keeps all of these for every vertex of a pass, so kinds that
 // need different things share a place.
 out vec4 v_color;
+#ifdef VMAP_PLAIN
+// Fills and lines of one colour on the flat map need few of them. A line's
+// v_edge and v_line.x, or for an outline v_edge and ten times v_outline.x, as
+// past a line's corners v_line.x goes on past 1;
+// then v_line.y and the gap of a line drawn as two, or v_outline.yz.
+out vec4 v_shape;
+out vec2 v_rest;
+vec3 v_dash, v_uv, v_edge, v_clip, v_outline;
+vec4 v_pattern;
+vec2 v_line;
+#else
 out vec3 v_dash;
 // A pattern's place, a circle's radii and ring, or the dashes a dashed line
 // fades from.
@@ -75,6 +88,7 @@ out vec3 v_clip;
 // where the vertex, or the edge beside it, lands in device pixels; x 3 where
 // that is not known.
 out vec3 v_outline;
+#endif
 
 const float PI = 3.141592653589793;
 const float HEAT_ZERO = 1.0 / 255.0 / 16.0;
@@ -84,11 +98,13 @@ const float GAUSS_COEF = 0.3989422804014327;
 // metres.
 float lift = 0.0;
 
+#ifndef VMAP_PLAIN
 #include "heights.glsl"
 
 float ground_at(vec2 p) {
   return height_at(dem_info.place.xy + p / 4096.0 * dem_info.place.z) - dem_info.scale.z;
 }
+#endif
 
 // MapLibre's projectToSphere, the latitude's sine and cosine from exp alone.
 vec3 to_sphere(vec2 p) {
@@ -352,9 +368,11 @@ void main() {
   if (circle) {
     pos += q.xy;
   }
+#ifndef VMAP_PLAIN
   if ((circle || heat) && dem_info.scale.x > 0.0) {
     lift = ground_at(pos);
   }
+#endif
   // What lies on the map about a centre, and how far from it the vertex is
   // in tile units at the centre of the view.
   vec2 centre = pos;
@@ -482,4 +500,8 @@ void main() {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     }
   }
+#ifdef VMAP_PLAIN
+  v_shape = vec4(v_edge, v_outline.x > 0.5 ? v_outline.x * 10.0 : v_line.x);
+  v_rest = v_outline.x > 0.5 ? v_outline.yz : vec2(v_line.y, min(v_dash.y, 0.0));
+#endif
 }

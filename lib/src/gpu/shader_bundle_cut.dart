@@ -16,12 +16,19 @@ const webBundle = 'vmap_web.shaderbundle';
 const metalBundle = 'vmap_metal.shaderbundle';
 const vulkanBundle = 'vmap_vulkan.shaderbundle';
 
+/// What a browser never draws with, so its bundle has the names alone.
+const notOnTheWeb = {'MapPlainVertex', 'MapPlainFragment'};
+
 /// Format 3, of Flutter 3.52, adds to 2 what compute shaders alone have.
 const _formats = {2, 3};
 
-/// [bundle] with its shaders in [languages] alone, or [bundle] as it is when
-/// it has a format this package does not know.
-Uint8List cutShaderBundle(Uint8List bundle, Set<ShaderLanguage> languages) {
+/// [bundle] with its shaders in [languages] alone, those named in [without] in
+/// none, or [bundle] as it is when it has a format this package does not know.
+Uint8List cutShaderBundle(
+  Uint8List bundle,
+  Set<ShaderLanguage> languages, {
+  Set<String> without = const {},
+}) {
   final whole = ShaderBundle(bundle);
   if (!_formats.contains(whole.formatVersion)) return bundle;
   BackendShaderObjectBuilder? kept(ShaderLanguage language, BackendShader? s) =>
@@ -30,13 +37,19 @@ Uint8List cutShaderBundle(Uint8List bundle, Set<ShaderLanguage> languages) {
     formatVersion: whole.formatVersion,
     shaders: [
       for (final shader in whole.shaders!)
-        ShaderObjectBuilder(
-          name: shader.name,
-          metalIos: kept(ShaderLanguage.metalIos, shader.metalIos),
-          metalDesktop: kept(ShaderLanguage.metalDesktop, shader.metalDesktop),
-          openglEs: kept(ShaderLanguage.openglEs, shader.openglEs),
-          vulkan: kept(ShaderLanguage.vulkan, shader.vulkan),
-        ),
+        if (without.contains(shader.name))
+          ShaderObjectBuilder(name: shader.name)
+        else
+          ShaderObjectBuilder(
+            name: shader.name,
+            metalIos: kept(ShaderLanguage.metalIos, shader.metalIos),
+            metalDesktop: kept(
+              ShaderLanguage.metalDesktop,
+              shader.metalDesktop,
+            ),
+            openglEs: kept(ShaderLanguage.openglEs, shader.openglEs),
+            vulkan: kept(ShaderLanguage.vulkan, shader.vulkan),
+          ),
     ],
   ).toBytes('IPSB');
 }
