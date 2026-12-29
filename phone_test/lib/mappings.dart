@@ -11,7 +11,7 @@ class Mappings {
       final match = head.firstMatch(line);
       if (match == null) continue;
       final name = match[3]!;
-      group = _isDevice(name)
+      group = _isMemory(name)
           ? _byName.putIfAbsent(_kindOf(name), _Group.new)
           : null;
       group?.add(
@@ -23,11 +23,12 @@ class Mappings {
 
   final Map<String, _Group> _byName = {};
 
-  static bool _isDevice(String name) =>
-      name.startsWith('/dev/') ||
+  /// Whether [name] is not a file the app only reads.
+  static bool _isMemory(String name) =>
+      !name.startsWith('/') ||
       _isDriver(name) ||
       _isShared(name) ||
-      name.contains('anon_inode');
+      name.startsWith('/dev/') && !name.contains('__properties__');
 
   /// Not the driver's library, whose name can hold the same word.
   static bool _isDriver(String name) =>
@@ -59,11 +60,15 @@ class Mappings {
     ].join('; ');
   }
 
-  /// The ten kinds of device mappings that take the most room, one a line.
+  /// The ten kinds of mappings that take the most room, files left out, for a
+  /// driver that names its own in another way.
   List<String> largest() {
     final all = _byName.entries.toList()
       ..sort((a, b) => b.value.size.compareTo(a.value.size));
-    return [for (final MapEntry(:key, :value) in all.take(10)) '$key: $value'];
+    return [
+      for (final MapEntry(:key, :value) in all.take(10))
+        '${key.isEmpty ? 'no name' : key}: $value',
+    ];
   }
 }
 
