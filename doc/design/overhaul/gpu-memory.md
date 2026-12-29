@@ -303,6 +303,10 @@ This costs some 10 more draws a frame (91 to 107 over New York, from 71 to 97),
 and no processor time that shows in runs taken in turns. The globe, hills and browsers
 draw as before.
 
+MapLibre's render tests are too small to use the new shader. Run once with it
+forced on for every plain layer: no test changes its result. With the shader broken
+on purpose, 154 of 290 fail, so they do draw with it.
+
 Shadows still need up to 38 MB in the single frames that draw a whole map of
 them again.
 
