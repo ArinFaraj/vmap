@@ -1,7 +1,7 @@
 /// What `/proc/self/smaps` tells of the memory drivers mapped into the app.
 class Mappings {
   Mappings.of(Iterable<String> smaps) {
-    final head = RegExp(r'^([0-9a-f]+)-([0-9a-f]+) \S+ \S+ \S+ \d+ *(.*)$');
+    final head = RegExp(r'^([0-9a-f]+)-([0-9a-f]+) (\S+) \S+ \S+ \d+ *(.*)$');
     _Group? group;
     for (final line in smaps) {
       if (line.startsWith('Rss:')) {
@@ -10,8 +10,8 @@ class Mappings {
       }
       final match = head.firstMatch(line);
       if (match == null) continue;
-      final name = match[3]!;
-      group = _isMemory(name)
+      final name = match[4]!;
+      group = match[3] != '---p' && _isMemory(name)
           ? _byName.putIfAbsent(_kindOf(name), _Group.new)
           : null;
       group?.add(
@@ -26,7 +26,8 @@ class Mappings {
   /// Why the list could not be read, or null.
   String? fault;
 
-  /// Whether [name] is not a file the app only reads.
+  /// Whether [name] is not a file the app only reads. Room only set aside,
+  /// which nothing may touch, is left out before.
   static bool _isMemory(String name) =>
       !name.startsWith('/') && name != '[vsyscall]' ||
       _isDriver(name) ||
