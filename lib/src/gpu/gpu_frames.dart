@@ -417,7 +417,7 @@ class GpuFrames {
       _refuse();
       gpu.submitCounted(commands, () {
         _inFlight--;
-        heap.completed++;
+        heap.finished();
       });
     } catch (_) {
       _inFlight--;

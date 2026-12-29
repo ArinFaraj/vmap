@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -316,22 +317,31 @@ class Drape {
     1,
   );
 
-  int _unused = 0;
+  Timer? _resting;
 
   /// Lets go of the atlas once nothing was laid over the ground for
-  /// [_lingers] frames, so a map that went from the globe or from raised
-  /// ground to flat ground does not hold it.
+  /// [_lingers], so a map that went from the globe or from raised ground to
+  /// flat ground does not hold it, whether or not it draws more frames.
   @apart
   void rest() {
     sending = false;
-    if (_pages.isEmpty || ++_unused < _lingers) return;
-    _letGo();
+    if (_pages.isEmpty) return;
+    _resting ??= Timer(_lingers, _letGo);
+  }
+
+  /// Lets go of the atlas at once where the last frame laid nothing over the
+  /// ground.
+  void trim() {
+    if (_resting != null) _letGo();
   }
 
   /// Lets go of the atlas and all in it, to be drawn again.
   void forget() => _letGo();
 
   void _letGo() {
+    final rested = _resting != null;
+    _resting?.cancel();
+    _resting = null;
     final drop = [
       for (final page in _pages) ?page?.texture,
       ?_layerPage?.texture,
@@ -341,13 +351,14 @@ class Drape {
     _layerPage = null;
     _stencil = null;
     if (drop.isNotEmpty) gpu.forgetFramebuffers(drop: drop);
+    if (rested && drop.isNotEmpty) gpu.collectSoon(drop.first);
     _kept.clear();
     for (final free in _free) {
       free.clear();
     }
   }
 
-  static const _lingers = 60;
+  static const _lingers = Duration(seconds: 1);
 
   /// The frames a slot out of view stays before it makes room for another
   /// where a page would have to be made.
@@ -428,7 +439,8 @@ class Drape {
       beyond: view.height,
     );
     _frame++;
-    _unused = 0;
+    _resting?.cancel();
+    _resting = null;
     final dpr = _device.blocks.frame[26];
     final chosen = <(CoverTile, _Slot)>[];
     final vectorsInAtlas = holdsVectors =
