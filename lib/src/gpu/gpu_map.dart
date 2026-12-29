@@ -690,12 +690,17 @@ class GpuMap extends MapRenderer {
     FrameLayers layers,
     RenderFrame f,
     ExtrusionLayer building,
-    CustomDraws? custom,
-  ) => layers.buildings(
+    CustomDraws? custom, {
+    bool fogToCome = false,
+  }) => layers.buildings(
     building,
     _opacityOf(building, f.context),
     shown: f.looksAfter(building) ? f.shown : 1,
-    alone: !kIsWeb && custom == null && f.sheet.extrusions.length == 1,
+    alone:
+        !kIsWeb &&
+        !fogToCome &&
+        custom == null &&
+        f.sheet.extrusions.length == 1,
     parts: !kIsWeb,
   );
 
@@ -721,7 +726,9 @@ class GpuMap extends MapRenderer {
     final (fogRun, fogLayer) = fog == null
         ? (-1, -1)
         : sheet.lastOnGround(f.styleZoom);
+    var fogToCome = fogRun >= 0;
     void layFog(int index) {
+      fogToCome = false;
       splits?.drawn(index);
       layers
         ..flush()
@@ -790,7 +797,7 @@ class GpuMap extends MapRenderer {
       if (!vector) continue;
       if (building != null) {
         if (!layers.showsBuildings(building)) continue;
-        _addBuildings(layers, f, building, custom);
+        _addBuildings(layers, f, building, custom, fogToCome: fogToCome);
         layers.cuts = false;
       } else if (heat != null) {
         layers.heat(heat);
