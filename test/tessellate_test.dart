@@ -44,6 +44,23 @@ void main() {
     expect(sink.finish().single.indices.length, greaterThan(12));
   });
 
+  test('a line that turns straight back has corners at finite places', () {
+    for (final join in LineJoin.values) {
+      final sink = ChunkSink(stroked: true, offsets: true);
+      LineMesher(sink, join: join).addLine(
+        Float64List.fromList([2706, 1671, 2696, 1646, 2698, 1651]),
+        0,
+        3,
+        0,
+        cap: LineCap.butt,
+      );
+      final chunk = sink.finish().single;
+      expect(chunk.extrusions!.every((v) => v.isFinite), isTrue);
+      final widest = chunk.extrusions!.reduce((a, b) => a > b ? a : b);
+      expect(widest, lessThan(2), reason: '$join');
+    }
+  });
+
   test('a square fills with two triangles', () {
     final sink = ChunkSink();
     FillMesher(sink).addPolygon(
