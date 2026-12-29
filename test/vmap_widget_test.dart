@@ -12,7 +12,6 @@ import 'package:vmap/src/tiles/tiles.dart' show LoadedTile;
 import 'package:vmap/moving.dart' show VmapFleet;
 import 'package:vmap/vmap.dart';
 
-/// A renderer whose device gives out on the first frame it draws.
 /// A GPU whose shaders load until it is told.
 class _LoadingRenderer extends _FailingRenderer {
   @override
@@ -22,6 +21,7 @@ class _LoadingRenderer extends _FailingRenderer {
   bool paint(ui.Canvas canvas, RenderFrame frame) => false;
 }
 
+/// A renderer whose device gives out on the first frame it draws.
 class _FailingRenderer extends MapRenderer {
   bool _failed = false;
 
