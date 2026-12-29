@@ -114,6 +114,28 @@ void main() {
     expect((c.isFollowing, c.camera.zoom), (true, 13));
   });
 
+  testWidgets('the app makes room for a sheet while the map follows', (
+    tester,
+  ) async {
+    final (c, _) = await _pump(tester);
+    final place = ValueNotifier(_start);
+    c.follow(place).ignore();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    const room = EdgeInsets.only(bottom: 200);
+    c.easeTo(c.camera.copyWith(padding: room, roll: 10)).ignore();
+    for (var i = 0; i < 40; i++) {
+      place.value = LatLng(_start.latitude + i * 1e-5, _start.longitude);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(c.isMoving, isFalse);
+    expect(c.camera.center, _near(place.value));
+    expect(c.camera.padding, room);
+    expect(c.camera.roll, closeTo(10, 1e-6));
+    c.stop();
+  });
+
   testWidgets('a map that goes ends it while others listen', (tester) async {
     final (c, _) = await _pump(tester);
     var ended = false;
@@ -127,6 +149,51 @@ void main() {
     await tester.pump();
     expect((ended, c.isFollowing), (true, false));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a jump is no speed that the next move leaves with', (
+    tester,
+  ) async {
+    final (c, _) = await _pump(tester);
+    c.camera = const VmapCamera(center: LatLng(48, 2), zoom: 15);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    const tokyo = VmapCamera(center: LatLng(35.6, 139.7), zoom: 15);
+    c.camera = tokyo;
+    c.easeTo(tokyo.copyWith(zoom: 16)).ignore();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(c.camera.center.longitude, closeTo(139.7, 1e-6));
+    c.stop();
+  });
+
+  testWidgets('a move over the 180th meridian carries its speed on', (
+    tester,
+  ) async {
+    final (c, _) = await _pump(tester);
+    for (final east in [179.8, 179.9, 180.0, -179.9]) {
+      c.camera = VmapCamera(center: LatLng(0, east), zoom: 5);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    c.easeTo(c.camera.copyWith(zoom: 6)).ignore();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(c.camera.center.longitude, inExclusiveRange(-179.9, -175));
+    c.stop();
+  });
+
+  testWidgets('a flight that only turns takes its time', (tester) async {
+    final (c, _) = await _pump(tester);
+    c.flyTo(c.camera.copyWith(bearing: 90, pitch: 40)).ignore();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(c.camera.bearing, inExclusiveRange(0, 80));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(c.camera.bearing, closeTo(90, 1e-6));
+    expect(c.isMoving, isFalse);
   });
 
   testWidgets('another move, or a touch on the way, ends it', (tester) async {

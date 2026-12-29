@@ -294,7 +294,9 @@ class FlyPath {
       s = (_w0 - _w1).abs() < 0.000001 ? 0 : (math.log(_w1 / _w0)).abs() / _rho;
     }
     length = s;
-    duration = Duration(milliseconds: (1000 * s / speed).round());
+    duration = Duration(
+      milliseconds: s == 0 && from != to ? 500 : (1000 * s / speed).round(),
+    );
   }
 
   final VmapCamera from;
@@ -316,7 +318,7 @@ class FlyPath {
 
   /// The camera at fraction [t] of the flight, already eased.
   VmapCamera at(double t) {
-    if (t >= 1 || length == 0) return to;
+    if (t >= 1) return to;
     final s = t * length;
     final double w, u;
     if (_straight) {

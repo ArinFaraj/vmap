@@ -131,7 +131,7 @@ class VmapController extends ChangeNotifier {
     final dt = (t1 - t0) / 1e6;
     if (dt < 0.008) return _still;
     return (
-      x: (last.worldX - first.worldX) / dt,
+      x: eastward(first.worldX, last.worldX) / dt,
       y: (last.worldY - first.worldY) / dt,
       zoom: (last.zoom - first.zoom) / dt,
       bearing: _turn(first.bearing, last.bearing) / dt,
@@ -302,6 +302,10 @@ class VmapController extends ChangeNotifier {
     _unplaced = false;
     final clamped = _allowed(to);
     final now = _clock.elapsedMicroseconds;
+    if (_samples.isNotEmpty) {
+      final (then, last) = _samples.last;
+      if (now - then > 100000 || _isJump(last, clamped)) _samples.clear();
+    }
     _samples.add((now, clamped));
     while (_samples.length > 2 && now - _samples.first.$1 > 100000) {
       _samples.removeAt(0);
@@ -310,6 +314,15 @@ class VmapController extends ChangeNotifier {
     _camera = clamped;
     _reason = reason;
     notifyListeners();
+  }
+
+  /// Whether [from] to [to] is further than one frame of a movement goes.
+  bool _isJump(VmapCamera from, VmapCamera to) {
+    final world = 512 * math.pow(2, math.min(from.zoom, to.zoom));
+    final across = eastward(from.worldX, to.worldX) * world;
+    final down = (to.worldY - from.worldY) * world;
+    return (to.zoom - from.zoom).abs() > 1 ||
+        math.max(across.abs(), down.abs()) > _size.longestSide;
   }
 
   /// Flies to [to] along a path that rises over long distances, as
@@ -569,7 +582,7 @@ class VmapController extends ChangeNotifier {
 
   /// [camera] moved as the animation's path moved from [from] to [to] in
   /// one frame: a slide by as many screen pixels at [camera]'s zoom, and
-  /// the same change of zoom, bearing and pitch.
+  /// the same change of all else.
   static VmapCamera _movedBy(
     VmapCamera camera,
     VmapCamera from,
@@ -583,9 +596,9 @@ class VmapController extends ChangeNotifier {
       zoom: camera.zoom + to.zoom - from.zoom,
       bearing: normalBearing(camera.bearing + to.bearing - from.bearing),
       pitch: camera.pitch + to.pitch - from.pitch,
-      roll: camera.roll,
-      padding: camera.padding,
-      fieldOfView: camera.fieldOfView,
+      roll: camera.roll + to.roll - from.roll,
+      padding: to.padding == from.padding ? camera.padding : to.padding,
+      fieldOfView: camera.fieldOfView + to.fieldOfView - from.fieldOfView,
     );
   }
 
