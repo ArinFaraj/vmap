@@ -1050,8 +1050,6 @@ List<(int, String)> _walls(Color building, bool night) {
   ];
 }
 
-/// The ink, plate and edge of the signs of motorways, trunk roads and the
-/// rest, in the colours the roads have.
 /// Text, plate and rim of the signs of motorways, trunk roads and the rest. A
 /// plate in its road's own colour would be lost on the road, so motorways have
 /// a dark one and the others a pale one with a dark rim.

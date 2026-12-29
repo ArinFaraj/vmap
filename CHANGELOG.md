@@ -456,6 +456,8 @@ after this one.
   loaded.
 - A frame that moves the wide shadows over a city sends 211 draws, from 717.
 - `VmapStats.shadowsDrawn` counts how often the map of shadows was drawn.
+- The built in styles show more road signs, on plates that stand out from their
+  roads: 18 in place of 14 over Frankfurt on a phone.
 
 **The API**
 
