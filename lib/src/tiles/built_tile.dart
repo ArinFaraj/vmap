@@ -151,6 +151,14 @@ class BuiltTile {
     labelsFollow,
   ];
 
+  /// Gives back the lists its geometry was written in, once it has been sent.
+  void sent() {
+    gpu?.sent();
+    for (final e in extrusions) {
+      e.sent();
+    }
+  }
+
   /// Every label's shaped glyphs in one buffer, so a tile of hundreds of
   /// labels crosses to the page as one transfer, not one per label.
   Object? _glyphMessage() {

@@ -132,6 +132,7 @@ bool _paint(
   double zoom = _zoom,
   int key = 1,
   bool zooming = false,
+  int budget = 1000000,
 }) {
   final x = _size.width / 2 / _world;
   final y = (middle ?? _size.height / 2) / _world;
@@ -156,15 +157,45 @@ bool _paint(
     sourcesKey: key,
     background: 0xFFFFFFFF,
     dt: 1 / 60,
-    rasterBudgetMicros: 1000000,
+    rasterBudgetMicros: budget,
     zooming: zooming,
   );
   recorder.endRecording().dispose();
   return pending;
 }
 
+/// A clock that is 50 microseconds further each time it is read.
+class _Ticking implements Stopwatch {
+  int _now = 0;
+
+  @override
+  int get elapsedMicroseconds => _now += 50;
+
+  @override
+  int get elapsedMilliseconds => elapsedMicroseconds ~/ 1000;
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('placing and drawing text share one time in a frame at rest', () {
+    final engine = _engine()..clock = _Ticking();
+    final places = [
+      for (var i = 0; i < 400; i++)
+        _place('p$i', 5 + 390 * (i % 20) / 20, 5 + 390 * (i ~/ 20) / 20),
+    ];
+    var most = 0, drawn = 0, frames = 0;
+    while (_paint(engine, places, budget: 1000) && frames++ < 2000) {
+      most = math.max(most, engine.lastPlaceMicros + engine.lastRasterMicros);
+      drawn += engine.lastRasterMicros > 500 ? 1 : 0;
+    }
+    expect(frames, lessThan(2000));
+    expect(drawn, greaterThan(0));
+    expect(most, lessThan(3500));
+  });
 
   test('a map with more labels than it weighs comes to rest', () async {
     final engine = _engine();

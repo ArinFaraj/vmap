@@ -174,6 +174,7 @@ class _Session {
 
   void _answer(WorkerReply reply) {
     if (!_closed) _send(reply.toWire());
+    if (reply is TileBuilt) reply.tile.sent();
   }
 
   void take(WorkerRequest request) => unawaited(

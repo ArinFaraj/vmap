@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../platform.dart' show packCopies;
+import 'typed_buffer.dart';
+
 /// Vertices and the indices of their triangles, built for the GPU. A
 /// renderer that has them on the GPU lets them go: a tile's geometry is
 /// most of its memory, and a second copy here doubles it.
@@ -39,10 +42,11 @@ abstract class GpuGeometry {
   /// where that takes too many pages to be worth their draws.
   static (Uint16List, Int32List)? paged(
     TypedDataList<int> indices,
-    int triangles,
-  ) {
+    int triangles, {
+    Uint16List Function(int) lend = Uint16List.new,
+  }) {
     final count = indices.length;
-    final short = Uint16List(count);
+    final short = lend(count);
     final pages = <int>[];
     var start = 0, low = 0, high = -1;
     void close(int end) {
@@ -75,13 +79,28 @@ abstract class GpuGeometry {
       at = end;
     }
     close(count);
-    return (short, Int32List.fromList(pages));
+    return (Uint16List.sublistView(short, 0, count), Int32List.fromList(pages));
   }
 
   /// The indices a page has to have on average, past the first two.
   static const pagedIndices = 16384;
 
-  void letGo() => _vertices = _indices = null;
+  void letGo() {
+    _vertices = _indices = null;
+    written = null;
+  }
+
+  /// Gives back the lists this was written in, once it has been sent to another
+  /// isolate as a copy. It is not [held] from then on.
+  void sent() {
+    if (!packCopies) return;
+    final writer = written;
+    letGo();
+    writer?.release();
+  }
+
+  /// What it was written with, whose lists it still reads.
+  GeometryWriter? written;
 
   /// A tile coordinate in 17 bits, in eighths of a tile unit from
   /// [_least]: two tiles either way of the tile's corner, where MapLibre
@@ -113,11 +132,42 @@ abstract class GpuGeometry {
 class GeometryWriter {
   /// Expects about [vertices] of [stride] floats and [indices].
   GeometryWriter(this.stride, int vertices, int indices)
-    : _floats = Float32List(vertices * stride),
+    : _floats = _floatsFor(vertices * stride),
       _shorts = vertices > GpuGeometry.shortVertices
           ? null
-          : Uint16List(indices),
-      _words = Uint32List(vertices > GpuGeometry.shortVertices ? indices : 0);
+          : _shortsFor(indices),
+      _words = _wordsFor(vertices > GpuGeometry.shortVertices ? indices : 0);
+
+  // Where what is written goes on as it is, no list is longer than it has to be.
+  static Float32List _floatsFor(int n) =>
+      packCopies ? Spares.floats.take(n) : Float32List(n);
+  static Uint16List _shortsFor(int n) =>
+      packCopies ? Spares.shorts.take(n) : Uint16List(n);
+  static Uint32List _wordsFor(int n) =>
+      packCopies ? Spares.words.take(n) : Uint32List(n);
+
+  final List<Uint16List> _lent = [];
+
+  /// A list for [n] indices kept beside these, given back with them.
+  Uint16List lend(int n) {
+    final list = _shortsFor(n);
+    _lent.add(list);
+    return list;
+  }
+
+  /// Gives the lists back: nothing may still look at what was written.
+  void release() {
+    Spares.floats.give(_floats);
+    if (_shorts case final shorts?) Spares.shorts.give(shorts);
+    Spares.words.give(_words);
+    _lent
+      ..forEach(Spares.shorts.give)
+      ..clear();
+    _floats = Float32List(0);
+    _shorts = Uint16List(0);
+    _words = Uint32List(0);
+    _floatCount = indexCount = 0;
+  }
 
   /// Floats a vertex takes.
   final int stride;
@@ -174,15 +224,19 @@ class GeometryWriter {
         return;
       }
       if (i < GpuGeometry.shortVertices) {
-        (_shorts = Uint16List(_more(indexCount)))
+        (_shorts = _shortsFor(_more(indexCount)))
           ..setRange(0, indexCount, shorts)
           ..[indexCount++] = i;
+        Spares.shorts.give(shorts);
         return;
       }
-      _words = Uint32List(_more(indexCount))..setRange(0, indexCount, shorts);
+      _words = _wordsFor(_more(indexCount))..setRange(0, indexCount, shorts);
       _shorts = null;
+      Spares.shorts.give(shorts);
     } else if (indexCount == _words.length) {
-      _words = Uint32List(_more(indexCount))..setRange(0, indexCount, _words);
+      final old = _words;
+      _words = _wordsFor(_more(indexCount))..setRange(0, indexCount, old);
+      Spares.words.give(old);
     }
     _words[indexCount++] = i;
   }
@@ -214,8 +268,10 @@ class GeometryWriter {
   void dropVertices(int count) => _floatCount = count * stride;
 
   void _growFloats(int more) {
-    _floats = Float32List(math.max(_floatCount + more, _more(_floatCount)))
-      ..setRange(0, _floatCount, _floats);
+    final old = _floats;
+    _floats = _floatsFor(math.max(_floatCount + more, _more(_floatCount)))
+      ..setRange(0, _floatCount, old);
+    Spares.floats.give(old);
   }
 
   static int _more(int count) => math.max(64, count + count ~/ 2);

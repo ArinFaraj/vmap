@@ -547,7 +547,7 @@ class ExtrusionBuilder {
       List.of(_patterns),
       writer.pieces(),
       writer.parts(),
-    );
+    )..written = writer.out;
   }
 
   /// About how many vertices a part should have, and the most squares across
@@ -605,7 +605,7 @@ class ExtrusionBuilder {
 
   /// The parts of the walls to draw, as [CoveredWalls.parts] gives them:
   /// all of each without [windows].
-  Float64List _parts() {
+  DoubleBuffer _parts() {
     final walls = _walls.length ~/ 4;
     final feet = Float64List(walls), tops = Float64List(walls);
     for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
@@ -617,13 +617,11 @@ class ExtrusionBuilder {
     if (metre != null && _patterns.isEmpty) {
       return CoveredWalls(_walls.toFloat32List(), feet, tops, metre).parts();
     }
-    final parts = Float64List(walls * 5);
+    final parts = DoubleBuffer(walls * 5);
     for (var i = 0; i < walls; i++) {
       parts
-        ..[i * 5] = real(i)
-        ..[i * 5 + 2] = 1
-        ..[i * 5 + 3] = feet[i]
-        ..[i * 5 + 4] = tops[i];
+        ..add4(real(i), 0, 1, feet[i])
+        ..add(tops[i]);
     }
     return parts;
   }
@@ -808,6 +806,7 @@ class ExtrusionBuilder {
         roofOf(order[o]);
       }
     }
+    parts.release();
     return writer;
   }
 
@@ -936,13 +935,16 @@ class ExtrusionBuilder {
 
 /// Writes a [BuiltExtrusion]'s packed vertices and its indices.
 class _BuildingWriter {
-  _BuildingWriter(int vertices, int indices, {bool pieced = false})
-    : out = GeometryWriter(
-        BuiltExtrusion.floatsPerVertex,
-        vertices,
-        pieced ? 0 : indices,
-      ),
-      _shorts = pieced ? Uint16List(indices) : null;
+  factory _BuildingWriter(int vertices, int indices, {bool pieced = false}) {
+    final out = GeometryWriter(
+      BuiltExtrusion.floatsPerVertex,
+      vertices,
+      pieced ? 0 : indices,
+    );
+    return _BuildingWriter._(out, pieced ? out.lend(indices) : null);
+  }
+
+  _BuildingWriter._(this.out, this._shorts);
 
   final GeometryWriter out;
 
@@ -1032,7 +1034,7 @@ class _BuildingWriter {
       ? out.takeIndices()
       : _shortCount == _shorts.length
       ? _shorts
-      : _shorts.sublist(0, _shortCount);
+      : Uint16List.sublistView(_shorts, 0, _shortCount);
 
   /// The way the normal ([x], [y]) faces, zero for a roof's.
   static int turn(double x, double y) {
