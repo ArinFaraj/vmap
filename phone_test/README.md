@@ -20,7 +20,11 @@ same key each time, as a phone takes an update only then. `ABI=android-x64`
 builds for an emulator, and `LONG=1` makes the long run one minute.
 
 - Frames are timed as Flutter reports them. The raster time is that of the
-  thread and not of the GPU.
+  thread and not of the GPU. Of the late frames it says which thread they
+  waited for.
+- New York, the city over hills and each minute of the long run also tell what
+  the map's own paints took, with the ten slowest. Late frames without a slow
+  paint waited for something else, such as garbage collection.
 - The app asks for the fastest rate of the screen. The system may give less.
 - A run the app did not survive goes on where it ended, and the result says
   why Android ended it.

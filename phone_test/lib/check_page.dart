@@ -66,7 +66,7 @@ class _CheckPageState extends State<CheckPage>
 
   final List<FrameTiming> _frames = [];
   double _interval = 1000000 / 60;
-  int _began = 0, _reused = 0;
+  int _began = 0, _reused = 0, _holes = 0;
   int? _firstDrawn, _firstShown, _whole;
   late final int _opened = Timeline.now;
 
@@ -235,6 +235,7 @@ class _CheckPageState extends State<CheckPage>
     _began = Timeline.now;
     _controller.engine?.stats.resetTimers();
     _reused = _controller.engine?.stats.gpuFramesReused ?? 0;
+    _holes = 0;
   }
 
   void _play() {
@@ -272,7 +273,10 @@ class _CheckPageState extends State<CheckPage>
     final engine = _controller.engine;
     final stats = engine?.stats;
     final reused = (stats?.gpuFramesReused ?? 0) - _reused;
-    final holes = stats?.timings.framesWithHoles ?? 0;
+    final holes = _holes + (stats?.timings.framesWithHoles ?? 0);
+    final paints = _step.paints && stats != null
+        ? paintsOf(stats.timings)
+        : null;
     _watchRenderer();
     final canvas = switch (_canvasFrom) {
       null => '',
@@ -305,6 +309,7 @@ class _CheckPageState extends State<CheckPage>
           'away ${_away!.toStringAsFixed(0)} s, picture '
               '${_backShown == null ? 'not seen' : 'after ${_ms(_backShown! - _back!)} ms'}',
         ..._heat,
+        if (paints != null && !long) '\n      $paints',
       ].join('; '),
     );
     _heat.clear();
@@ -435,6 +440,10 @@ class _CheckPageState extends State<CheckPage>
         unawaited(_noteHeat(now));
         _frames.clear();
         _began = now;
+        if (_controller.engine?.stats case final stats?) {
+          _holes += stats.timings.framesWithHoles;
+          stats.resetTimers();
+        }
       }
       if (_longLeft == 0) {
         timer.cancel();
@@ -448,12 +457,14 @@ class _CheckPageState extends State<CheckPage>
 
   Future<void> _noteHeat(int? minuteEnd) async {
     final frames = minuteEnd == null ? null : _measuredTo(minuteEnd);
+    final timings = _controller.engine?.stats.timings;
+    final paints = frames == null || timings == null ? null : paintsOf(timings);
     final heat = await Phone.heat();
     final memory = await memoryNow();
     if (_longDone && minuteEnd != null && frames == 'no frames') return;
     _heat.add(
       '\n   ${frames == null ? 'start' : 'next minute $frames'}; '
-      '$heat, $memory',
+      '$heat, $memory${paints == null ? '' : '\n      $paints'}',
     );
   }
 
