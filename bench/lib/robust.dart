@@ -28,7 +28,7 @@ Future<void> main() async {
   void fault(Object error, StackTrace? stack) {
     final text = '$error'.split('\n').take(3).join(' ');
     final times = faults[text] = (faults[text] ?? 0) + 1;
-    if (times == 1) stdout.writeln('FAULT $text\n$stack');
+    if (times == 1) _say('FAULT $text\n$stack');
   }
 
   WidgetsFlutterBinding.ensureInitialized();
@@ -40,30 +40,47 @@ Future<void> main() async {
   final test = _Test(_env('SEED', 1), fault);
   runApp(_App(test));
   try {
-    await test.run(Platform.environment['KIND'] ?? 'moves');
+    await test.run(_asked('KIND') ?? 'moves');
   } catch (error, stack) {
     fault(error, stack);
   }
   for (final MapEntry(:key, :value) in test.told.entries) {
-    stdout.writeln('told $value times: $key');
+    _say('told $value times: $key');
   }
   final memory = test.memory;
   if (memory.length > 2) {
     // The first round fills caches that are kept on purpose.
     final half = memory.sublist(memory.length ~/ 2);
-    stdout.writeln(
+    _say(
       'memory_mb first ${memory.first} middle ${half.first} '
       'last ${memory.last} rounds ${memory.length}',
     );
   }
-  stdout.writeln('done faults ${faults.length}');
+  _say('done faults ${faults.length}');
   exit(faults.isEmpty ? 0 : 1);
 }
 
-int _env(String name, int or) =>
-    int.tryParse(Platform.environment[name] ?? '') ?? or;
+/// What an app on a phone is told as it is built, having no environment.
+const _built = {
+  'KIND': String.fromEnvironment('KIND'),
+  'ROUNDS': String.fromEnvironment('ROUNDS'),
+  'SEED': String.fromEnvironment('SEED'),
+  'SERVER': String.fromEnvironment('SERVER'),
+};
 
-String get _server => Platform.environment['SERVER']!;
+String? _asked(String name) => switch (_built[name] ?? '') {
+  '' => Platform.environment[name],
+  final given => given,
+};
+
+int _env(String name, int or) => int.tryParse(_asked(name) ?? '') ?? or;
+
+String get _server => _asked('SERVER')!;
+
+/// Android keeps what is printed in its log, and nothing of stdout.
+void _say(String what) =>
+    // ignore: avoid_print
+    Platform.isAndroid ? print(what) : stdout.writeln(what);
 
 const _places = [
   LatLng(36.191, 44.009),
@@ -78,10 +95,13 @@ const _places = [
 ];
 
 /// Hands what was freed back to the system, so that only what is held counts.
-final _trim = ffi.DynamicLibrary.process()
-    .lookupFunction<ffi.Int Function(ffi.Size), int Function(int)>(
+final int Function(int) _trim = switch (ffi.DynamicLibrary.process()) {
+  final libc when libc.providesSymbol('malloc_trim') =>
+    libc.lookupFunction<ffi.Int Function(ffi.Size), int Function(int)>(
       'malloc_trim',
-    );
+    ),
+  _ => (_) => 0,
+};
 
 class _Test extends ChangeNotifier {
   _Test(int seed, this.fault) : random = math.Random(seed);
@@ -196,7 +216,7 @@ class _Test extends ChangeNotifier {
     final mb = ProcessInfo.currentRss >> 20;
     memory.add(mb);
     final s = controller.engine!.stats;
-    stdout.writeln(
+    _say(
       'round $round memory $mb MB, Dart $dart MB, tiles ${s.tilesCached} labels '
       '${s.labelStates}/${s.labelSprites} with ${controller.engine!.drawingWith.name}',
     );
@@ -509,7 +529,7 @@ class _Test extends ChangeNotifier {
       await wait(200 + random.nextInt(900));
     }
     await _mode('well');
-    stdout.writeln('after $trouble');
+    _say('after $trouble');
     show(() => hills = false);
   }
 

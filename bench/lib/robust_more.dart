@@ -30,10 +30,14 @@ class _More {
   late final traffic = Traffic(_Test.home, 300)..drive(0);
   late final box = BoxLayer(const AlwaysStoppedAnimation(.1));
   late final models = VmapModelLayer(
-    VmapModel.from(
-      () => File(Platform.environment['CAR']!).readAsBytes(),
-      name: 'car.glb',
-    ),
+    VmapModel.from(() async {
+      final client = HttpClient();
+      final uri = Uri.parse('$_server/car.glb');
+      final answer = await (await client.getUrl(uri)).close();
+      final bytes = await consolidateHttpClientResponseBytes(answer);
+      client.close();
+      return bytes;
+    }, name: 'car.glb'),
   );
 
   late final layerList = <String, VmapCustomLayer>{
@@ -118,7 +122,7 @@ extension _Trouble on _Test {
         continue;
       }
       final off = _differing(seen, right);
-      stdout.writeln('round $round $name differs in ${_percent(off)}');
+      _say('round $round $name differs in ${_percent(off)}');
       if (off < most) continue;
       await wait(1500);
       await settle();
@@ -129,8 +133,9 @@ extension _Trouble on _Test {
       final again = await _picture();
       final fresh = _differing(again, right);
       await _save('$name-$round-fresh', again);
-      stdout.writeln(
-        '  after a wait ${_percent(still)}, made afresh ${_percent(fresh)}',
+      _say(
+        '  after a wait ${_percent(still)}, made afresh ${_percent(fresh)}, '
+        'in ${_where(later, right)}',
       );
       if (still >= most && fresh < most) {
         fault('the picture of $name stayed wrong', StackTrace.empty);
@@ -173,6 +178,22 @@ extension _Trouble on _Test {
       }
     }
     return off * 4 / a.length;
+  }
+
+  /// The part of the picture that differs, as left, top, right and bottom.
+  List<int> _where(Uint8List a, Uint8List b) {
+    var (left, top, right, bottom) = (700, 450, 0, 0);
+    for (var i = 0; i < a.length; i += 4) {
+      if ((a[i] - b[i]).abs() < 25 && (a[i + 2] - b[i + 2]).abs() < 25) {
+        continue;
+      }
+      final x = i ~/ 4 % 700, y = i ~/ 2800;
+      left = math.min(left, x);
+      right = math.max(right, x);
+      top = math.min(top, y);
+      bottom = math.max(bottom, y);
+    }
+    return [left, top, right, bottom];
   }
 
   Future<void> _save(String name, Uint8List pixels) async {
