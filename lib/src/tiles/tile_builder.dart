@@ -116,11 +116,7 @@ class TileBuilder {
 
   /// A bucket whose features differ in more ways than this draws the rest
   /// with the paint of the last combination.
-  static const int _maxVariants = 64;
-
-  /// The same for a bucket painted by feature id or state, where every
-  /// feature is its own combination.
-  static const int _maxFeatures = 4096;
+  static const int _maxVariants = 4096;
 
   /// [maxZoom] is the deepest zoom the source has tiles for; a tile at that
   /// zoom is drawn at every zoom beyond it.
@@ -190,13 +186,17 @@ class TileBuilder {
               ? geometryExpr(k)?.call(context)
               : context.props[k],
       ];
-      final key = '$b|${values.join('\u0001')}';
-      var group = varied[key];
+      // Text is marked, as '1' and 1 are painted apart.
+      final key = StringBuffer('$b');
+      for (final v in values) {
+        key.write(v is String ? '\u0001"$v' : '\u0001$v');
+      }
+      final name = key.toString();
+      var group = varied[name];
       if (group != null) return group;
-      final most = keys.contains(r'$id') ? _maxFeatures : _maxVariants;
-      if (variantCount[b] >= most) return lastVariant[b]!;
+      if (variantCount[b] >= _maxVariants) return lastVariant[b]!;
       variantCount[b]++;
-      group = varied[key] = lastVariant[b] = TileShapes(b, {
+      group = varied[name] = lastVariant[b] = TileShapes(b, {
         for (var i = 0; i < keys.length; i++)
           if (values[i] != null) keys[i]: values[i],
       });
