@@ -278,12 +278,13 @@ final fullTour = <CheckStep>[
   ),
   CheckStep(
     'Road signs and icons',
-    'Frankfurt, then New Jersey, then the middle of Paris. The numbers should '
-        'fit their signs, and the icons of places should be sharp.',
+    'Frankfurt, then New Jersey: signs with road numbers, and the numbers '
+        'should fit them. Then a street in Erbil: icons of shops and places, '
+        'which should be sharp, and no signs. It ends in Frankfurt.',
     camera: const VmapCamera(center: LatLng(50.09, 8.6), zoom: 11.5),
     play: (d) => _through(d, const [
       VmapCamera(center: LatLng(40.74, -74.14), zoom: 12),
-      VmapCamera(center: _paris, zoom: 16.5),
+      VmapCamera(center: LatLng(36.1905, 44.0095), zoom: 17),
       VmapCamera(center: LatLng(50.09, 8.6), zoom: 11.5),
     ]),
   ),
