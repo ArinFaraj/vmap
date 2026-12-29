@@ -58,10 +58,13 @@ const _matterhorn = VmapCamera(
 const _alps = VmapCamera(center: LatLng(46.4, 9.2), zoom: 3.6, pitch: 60);
 const _overParis = VmapCamera(center: _paris, zoom: 14.6, pitch: 60);
 
-/// A plain map with every name in [font], on ground of the colour [land].
+/// A plain map with every name in [font], on ground of the colour [land]. Each
+/// font has an address of its own, so that its style numbers it anew.
 VmapStyle _names(String font, String land) => VmapStyle.json({
   'version': 8,
-  'glyphs': 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  'glyphs':
+      'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf'
+      '?names=${Uri.encodeComponent(font)}',
   'sources': {
     'map': {'type': 'vector', 'url': 'https://tiles.openfreemap.org/planet'},
   },
