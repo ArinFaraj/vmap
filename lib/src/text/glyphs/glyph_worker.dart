@@ -156,6 +156,14 @@ class GlyphRasterWorker {
     _send(request);
   }
 
+  /// Lets go of every glyph [addPbf] handed over: their style has gone.
+  void forgetPbf() {
+    if (_given.isEmpty) return;
+    _given.clear();
+    _queued.removeWhere((request) => request is _AddPbf);
+    _send(const _ForgetPbf());
+  }
+
   /// Hands the rasterizer a font [GlyphFonts.add] took after the first.
   void addFont(Uint8List bytes, String family) {
     if (_started) _send(_AddFont(bytes, family));
@@ -204,6 +212,8 @@ Future<void> glyphWorkerMain(
         for (final g in glyphs) {
           known[g.id] = g;
         }
+      case _ForgetPbf():
+        rasterizer.ranges.clear();
       case _AddFont(:final bytes, :final family):
         rasterizer.fonts.add(bytes, family);
       case _Fields(
@@ -288,6 +298,7 @@ sealed class _Request {
     _Letters.kind => _Letters.fromWire(wire),
     _Forget.kind => _Forget.fromWire(wire),
     _AddPbf.kind => _AddPbf.fromWire(wire),
+    _ForgetPbf.kind => const _ForgetPbf(),
     _AddFont.kind => _AddFont.fromWire(wire),
     _ => null,
   };
@@ -444,6 +455,16 @@ final class _AddPbf extends _Request {
 
   @override
   List<Object?> get wire => [kind, face, _glyphsWire(glyphs)];
+}
+
+/// Lets go of the glyphs of every style glyph range.
+final class _ForgetPbf extends _Request {
+  const _ForgetPbf();
+
+  static const kind = 'g';
+
+  @override
+  List<Object?> get wire => const [kind];
 }
 
 /// Hands over the font file [bytes] of [family].
