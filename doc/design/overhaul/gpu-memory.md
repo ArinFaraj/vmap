@@ -234,7 +234,7 @@ from 8 to 30 seconds after the map was gone, with nothing held by vmap.
   the app opened. A tour held 211 MB at its end, samples and depth with it, and
   an app just started had 50. Together 261. Judged: without it this run would
   have had about 615 at most and 160 at the end.
-- **Samples and depth do take memory there**, against what is said above. Judged
+- **Samples and depth do take memory there** (wrong, see the fifth run), against what is said above. Judged
   from four sums that come out only with them: that start; 44 MB more with the
   first flat map, which held 30 and 9 in passes; 442 MB after the first scene,
   with 82 and 96; and 88 MB for one image of 10 with 79 of samples and depth.
@@ -252,10 +252,67 @@ from 8 to 30 seconds after the map was gone, with nothing held by vmap.
 A phone now lets go of the samples and depth of a multisampled frame too, 80 MB,
 once the map has been flat for 20 seconds. It was desktops only.
 
+## A fifth run, and minutes of moving
+
+The same phone with the leak mended: 44 MB for graphics before the first map and
+109 after it was gone, from 371.
+
+**Samples and depth take no memory there after all.** Read on that phone, before
+the first map and after: 11 MB more for one image of 9 MB with 79 of samples and
+depth. The judgement from the fourth run was wrong. What it put down to them has
+no other explanation yet.
+
+**Five minutes without a rest climbed**: 388, 708, 796, 893, 947 and 881 MB,
+minute by minute, and 361 after a rest. vmap held 166 to 323 of it. The rest was
+424, 473, 705, 654 and 701, so it rose for three minutes and then stayed.
+
+The same five minutes here, every Vulkan call counted:
+
+- Flutter and vmap together ask for 340 to 540 MB, up and down with each city.
+  It does not climb.
+- Little is made and freed, at most 213 MB in 20 seconds. With all that was freed
+  in the last 8 seconds still counted, the most is 550. Using textures and
+  buffers again would not have helped.
+- Command pools, descriptor pools and pipelines stay at 17, 17 and 103.
+
+So the climb is in what the driver keeps. **Judged: its room for the vertices of a
+pass.** A GPU that draws in tiles stores what each vertex hands on until the
+pixels are drawn. In Linux's open driver for Arm GPUs that room grows by chunks
+when a pass needs more, up to a limit, and is not given back while it is used
+(read in `panthor_heap.c`, Linux 6.17). The phone has Arm's own driver, whose
+source was not read. The long run is the step that needs most for longest: a
+median of 119 MB a frame here, where New York by day needs 47 and a globe 7.
+
+It should level off, as the room follows the largest frames and not their
+number, and the last three minutes above agree. Not proven.
+
+**What a frame needs is now about 40% less.** Most of it was flat ground, where
+each vertex handed on 116 bytes for dashes, patterns, gradients and hills it
+mostly did not have. Plain fills and lines on a flat map now have a shader of
+their own with 56 bytes, and a building's walls hand on 72, from 80. Measured
+over the same two minutes, shadows not counted, in MB a frame:
+
+| | median before | after | most before | after |
+| --- | --- | --- | --- | --- |
+| New York | 107 | 66 | 158 | 93 |
+| Paris | 78 | 48 | | 62 |
+| Tokyo | 138 | 81 | 209 | 121 |
+| Flying between them | 46 | 22 | 252 | 116 |
+
+This costs some 10 more draws a frame (91 to 107 over New York, from 71 to 97),
+and no processor time that shows in runs taken in turns. The globe, hills and browsers
+draw as before.
+
+Shadows still need up to 38 MB in the single frames that draw a whole map of
+them again.
+
 ## Needs a device
 
-- Why samples and depth take memory on one phone, and whether they do in an app
-  just started.
+- Whether the long run now climbs less, and by how much. The room of the driver is
+  the phone's figure less what vmap holds, minute by minute.
+- Whether it falls once frames get light or only at rest: after the long run, 30
+  seconds of moving over a flat, empty place, then 10 of rest, with a reading
+  after each.
 - That a map left and opened again no longer leaves memory behind on Android.
 - What making the samples or the light map again costs in the first frame after
   a rest.
