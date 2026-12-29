@@ -20,10 +20,10 @@ class SdfAtlas {
   /// Whether a glyph did not fit since the last [empty].
   bool full = false;
 
-  /// Lets go of every glyph for a new texture, twice as tall while it can be.
-  /// What is drawn next is placed again.
+  /// Lets go of every glyph for a new texture, twice as tall while it can be
+  /// when this one is [full]. What is drawn next is placed again.
   gpu.Texture empty() {
-    final tall = height < side ? height * 2 : height;
+    final tall = full && height < side ? height * 2 : height;
     final texture = createTexture(tall);
     height = tall;
     full = _dirty = false;

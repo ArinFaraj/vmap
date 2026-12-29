@@ -71,6 +71,6 @@ side by side, memory climbs with both [M]:
 - The spread between runs is as large as any difference, so this change is not
   shown to add to it, nor quite cleared.
 - Dart's own memory is level at 121 to 125 MB in all five. What climbs is outside
-  it, and the cause is not found.
+  it. A later profile puts it in the software GPU's driver: memory-at-rest.md.
 - memory-at-rest.md called moves level after one run of the same code. That was
   too early.
