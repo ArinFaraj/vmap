@@ -12,9 +12,6 @@ on:
         default: ''
       rounds:
         default: '8'
-  push:
-    branches: [overhaul/10-deep-checks]
-    paths: [.github/workflows/robust.yml]
 
 permissions:
   contents: read
