@@ -460,6 +460,9 @@ after this one.
 - `VmapStats.shadowsDrawn` counts how often the map of shadows was drawn.
 - The built in styles show more road signs, on plates that stand out from their
   roads: 18 in place of 14 over Frankfurt on a phone.
+- Tiles are built in a third less time, and loading them over a city makes a half
+  to three quarters less garbage, so Dart stops the map less often.
+- vmap no longer depends on `dart_earcut`.
 
 **The API**
 
