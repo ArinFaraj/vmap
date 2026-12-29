@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' show Timeline;
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:ui' show FramePhase, FrameTiming;
 
@@ -10,20 +11,15 @@ import 'package:vmap/vmap.dart';
 
 import 'director.dart';
 import 'gpu_memory.dart';
+import 'mappings.dart';
 import 'measure.dart';
 import 'phone.dart';
 import 'record.dart';
 import 'scenes.dart';
 import 'steps.dart';
 
-const _longRun = Duration(
-  minutes: int.fromEnvironment('LONG', defaultValue: 5),
-);
-
-/// After the long run the map moves lightly for a while, over nothing but sea,
-/// and then rests: whether the driver gives its room back in either.
-const _light = Duration(seconds: 30), _restAfter = Duration(seconds: 10);
-const _sea = VmapCamera(center: LatLng(-30, -130), zoom: 6);
+/// When the memory is read while the map rests after a part of the long run.
+final _restReadings = [for (var i = 1; i <= 4; i++) longPart * (i / 6)];
 
 /// The steps, one after the other, over one map.
 class CheckPage extends StatefulWidget {
@@ -89,8 +85,9 @@ class _CheckPageState extends State<CheckPage>
   double? _away;
   int? _backShown;
 
-  Timer? _clock, _rest;
-  int _longLeft = _longRun.inSeconds;
+  Timer? _rest;
+  int _part = 0;
+  bool _still = false;
   bool _longDone = false;
   final List<String> _heat = [];
 
@@ -112,7 +109,7 @@ class _CheckPageState extends State<CheckPage>
       ..removeTimingsCallback(_timed);
     _director?.stop();
     _poll?.cancel();
-    _clock?.cancel();
+    oneFrameWaits(false);
     _rest?.cancel();
     _download?.cancel();
     _ticker.dispose();
@@ -229,8 +226,8 @@ class _CheckPageState extends State<CheckPage>
       }
     }
     if (_step.kind == StepKind.offline) unawaited(_look());
-    if (_step.kind == StepKind.long) _startLong();
     _measureFrom();
+    if (_step.kind == StepKind.long) unawaited(_runLong());
     setState(() {});
     _play();
   }
@@ -292,11 +289,9 @@ class _CheckPageState extends State<CheckPage>
     _director?.stop();
     _controller.stop();
     _ticker.stop();
-    _clock?.cancel();
     // Flutter tells of frames up to a second after they were shown.
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     final long = _step.kind == StepKind.long;
-    if (long && _longLeft > 0) await _noteHeat(end);
     final memory = await memoryNow();
     if (!mounted) return;
     _record.answers[_at] = Answer(
@@ -433,72 +428,84 @@ class _CheckPageState extends State<CheckPage>
     }
   }
 
-  void _startLong() {
-    _longLeft = _longRun.inSeconds;
+  /// Goes through the parts of the long run. While the map rests nothing on
+  /// the page may change, or the GPU is never idle.
+  Future<void> _runLong() async {
+    bool over() => !mounted || _closing;
     _longDone = false;
     _heat.clear();
-    _clock?.cancel();
-    unawaited(_noteHeat(null));
-    _clock = Timer.periodic(const Duration(seconds: 1), (timer) {
-      _longLeft--;
-      if (_longLeft % 60 == 0 || _longLeft == 0) {
-        final now = Timeline.now;
-        final noted = _noteHeat(now);
-        if (_longLeft == 0) unawaited(noted.then((_) => _afterLong()));
-        _frames.clear();
-        _began = now;
-        if (_controller.engine?.stats case final stats?) {
-          _holes += stats.timings.framesWithHoles;
-          _shadows = stats.shadowsDrawn;
-          stats.resetTimers();
-        }
+    _heat.add('\n   start: ${await Phone.heat()}, ${await _reading()}');
+    final largest = (await _mappings()).largest();
+    _heat.add('\n   largest device mappings: ${largest.join('; ')}');
+    for (final (i, part) in longParts.indexed) {
+      if (over()) return;
+      oneFrameWaits(part.oneFrame);
+      setState(() {
+        _part = i;
+        _still = false;
+      });
+      _controller.camera = part.start;
+      _nextPart();
+      final director = _director = Director(_controller);
+      unawaited(director.play(part.play));
+      await Future<void>.delayed(longPart);
+      if (over()) return;
+      final end = Timeline.now;
+      final frames = _measuredTo(end);
+      final stats = _controller.engine?.stats;
+      final paints = stats == null
+          ? ''
+          : paintsOf(stats.timings, shadows: stats.shadowsDrawn - _shadows);
+      final reading = await _reading();
+      final heat = await Phone.heat();
+      if (over()) return;
+      _heat.add(
+        '\n   Part ${i + 1}, ${part.name}: $frames; $heat'
+        '\n      moving: $reading\n      $paints',
+      );
+      director.stop();
+      _controller
+        ..stop()
+        ..camera = longRest;
+      setState(() => _still = true);
+      final still = Stopwatch()..start();
+      _nextPart();
+      for (final at in _restReadings) {
+        await Future<void>.delayed(at - still.elapsed);
+        if (over()) return;
+        final reading = await _reading();
+        if (over()) return;
+        _heat.add(
+          '\n      still ${at.inSeconds} s: $reading; '
+          '${_frames.length} frames since it stopped',
+        );
       }
-      if (_longLeft == 0) timer.cancel();
-      if (mounted) setState(() {});
-    });
-  }
-
-  Future<void> _afterLong() async {
-    bool over() => !mounted || _closing;
-    if (over()) return;
-    _director?.stop();
-    _controller.stop();
-    _controller.camera = _sea;
-    final director = _director = Director(_controller);
-    unawaited(
-      director.play((d) async {
-        await d.ease(_sea.copyWith(center: const LatLng(-30, -128)), 3);
-        await d.ease(_sea, 3);
-      }),
-    );
-    await Future<void>.delayed(_light);
-    if (over()) return;
-    final moving = await memoryNow();
-    if (over()) return;
-    _heat.add('\n   after ${_light.inSeconds} s of light moving: $moving');
-    director.stop();
-    _controller.stop();
-    await Future<void>.delayed(_restAfter);
-    if (over()) return;
-    final resting = await memoryNow();
-    if (over()) return;
-    _heat.add('\n   then ${_restAfter.inSeconds} s at rest: $resting');
+      oneFrameWaits(false);
+    }
     setState(() => _longDone = true);
   }
 
-  Future<void> _noteHeat(int? minuteEnd) async {
-    final frames = minuteEnd == null ? null : _measuredTo(minuteEnd);
-    final stats = _controller.engine?.stats;
-    final paints = frames == null || stats == null
-        ? null
-        : paintsOf(stats.timings, shadows: stats.shadowsDrawn - _shadows);
-    final heat = await Phone.heat();
-    final memory = await memoryNow();
-    _heat.add(
-      '\n   ${frames == null ? 'start' : 'next minute $frames'}; '
-      '$heat, $memory${paints == null ? '' : '\n      $paints'}',
-    );
+  void _nextPart() {
+    _holes += _controller.engine?.stats.timings.framesWithHoles ?? 0;
+    final holes = _holes, reused = _reused;
+    _measureFrom();
+    _holes = holes;
+    _reused = reused;
   }
+
+  Future<String> _reading() async {
+    final memory = await memoryNow();
+    return '$memory; ${(await _mappings()).summary()}';
+  }
+
+  /// Read apart, as the list can be long and reading it must not hold a frame.
+  static Future<Mappings> _mappings() => Isolate.run(() {
+    try {
+      return Mappings.of(File('/proc/self/smaps').readAsLinesSync());
+    } on Object {
+      return Mappings.of(const []);
+    }
+  });
 
   void _error(VmapError error) {
     final expected =
@@ -550,12 +557,9 @@ class _CheckPageState extends State<CheckPage>
       'You were away for ${_away!.round()} seconds. Is the map whole?',
     StepKind.long when _longDone =>
       'Done. How does the back of the phone feel?',
-    StepKind.long when _longLeft == 0 =>
-      'Two readings of the memory are left, over the sea. They take 40 '
-          'seconds.',
     StepKind.long =>
-      '${_step.text}\n\n${_longLeft ~/ 60}:'
-          '${(_longLeft % 60).toString().padLeft(2, '0')} left',
+      '${_step.text}\n\nPart ${_part + 1} of ${longParts.length}: '
+          '${_still ? 'still' : 'moving'}',
     _ => _step.text,
   };
 
@@ -577,33 +581,36 @@ class _CheckPageState extends State<CheckPage>
         children: [
           MediaQuery(
             data: MediaQuery.of(context).copyWith(disableAnimations: false),
-            child: Vmap(
-              controller: _controller,
-              config: offline ? _offlineConfig : _config,
-              style: _step.style,
-              limits: const VmapLimits(maxPitch: 85),
-              customLayers: _scene?.layers ?? const [],
-              markers: [
-                if (_step.kind == StepKind.pins)
-                  for (final point in _pins)
-                    VmapMarker(
-                      point: point,
-                      width: 44,
-                      height: 44,
-                      alignment: Alignment.topCenter,
-                      onTap: () => setState(() => _taps++),
-                      child: const Icon(
-                        Icons.location_on,
-                        size: 44,
-                        color: Color(0xFFD93025),
+            child: IgnorePointer(
+              ignoring: _step.kind == StepKind.long && !_longDone,
+              child: Vmap(
+                controller: _controller,
+                config: offline ? _offlineConfig : _config,
+                style: _step.style,
+                limits: const VmapLimits(maxPitch: 85),
+                customLayers: _scene?.layers ?? const [],
+                markers: [
+                  if (_step.kind == StepKind.pins)
+                    for (final point in _pins)
+                      VmapMarker(
+                        point: point,
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.topCenter,
+                        onTap: () => setState(() => _taps++),
+                        child: const Icon(
+                          Icons.location_on,
+                          size: 44,
+                          color: Color(0xFFD93025),
+                        ),
                       ),
-                    ),
-              ],
-              onIdle: _idle,
-              onError: _error,
-              onCameraMoveStarted: (reason) {
-                if (reason == VmapMoveReason.gesture) _director?.stop();
-              },
+                ],
+                onIdle: _idle,
+                onError: _error,
+                onCameraMoveStarted: (reason) {
+                  if (reason == VmapMoveReason.gesture) _director?.stop();
+                },
+              ),
             ),
           ),
           SafeArea(
@@ -650,7 +657,9 @@ class _CheckPageState extends State<CheckPage>
             TextButton(onPressed: _keep, child: const Text('Keep the map')),
           if (_offline == _Offline.loading)
             LinearProgressIndicator(value: _share),
-          if ((_director?.stopped ?? false) && !_closing && _longLeft > 0)
+          if ((_director?.stopped ?? false) &&
+              !_closing &&
+              _step.kind != StepKind.long)
             TextButton(onPressed: _play, child: const Text('Play it again')),
         ],
       ),

@@ -1,4 +1,6 @@
 // ignore: implementation_imports
+import 'package:vmap/src/gpu/gpu_frames.dart' show GpuFrames;
+// ignore: implementation_imports
 import 'package:vmap/src/gpu/gpu_shim/gpu.dart' as gpu;
 
 import 'phone.dart';
@@ -7,6 +9,13 @@ import 'phone.dart';
 Future<String> memoryNow() async {
   final held = gpu.gpuHeld >> 20, passes = gpu.gpuHeldInPasses >> 20;
   return '${await Phone.memory(held)}, vmap holds $held, in passes $passes';
+}
+
+/// Lets one frame wait for the GPU instead of two, as vmap does otherwise.
+// ignore: avoid_positional_boolean_parameters
+void oneFrameWaits(bool one) {
+  // ignore: invalid_use_of_visible_for_testing_member
+  GpuFrames.mostInFlight = one ? 1 : 2;
 }
 
 /// Runs without a map, at [width] by [height] pixels. Tells whether the driver

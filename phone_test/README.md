@@ -4,7 +4,7 @@ A guided check of vmap on a real Android phone, for what a software GPU and an
 emulator cannot show. It goes through steps, each with a map and a line on what
 to look at, and takes an answer: fine, wrong, a word. The short tour has 11,
 those that went wrong on a phone before and those that are new, and takes four
-minutes, the full one has 28. Both end with a long run of six minutes.
+minutes, the full one has 28. Both end with a long run of seven minutes.
 
 Meanwhile it measures the time of each frame on Flutter's two threads, frames
 the GPU was late for, patches without a tile, memory, heat, and the time to
@@ -17,7 +17,7 @@ phone_test/build.sh [out-folder] [key.jks]
 
 builds the checkout it stands in as a release app for arm64 phones. Give it the
 same key each time, as a phone takes an update only then. `ABI=android-x64`
-builds for an emulator, and `LONG=1` makes the long run one minute.
+builds for an emulator, and `LONG=12` gives each part of the long run 12 seconds.
 
 - Frames are timed as Flutter reports them. The raster time is that of the
   thread and not of the GPU. Of the late frames it says which thread they
@@ -36,9 +36,11 @@ builds for an emulator, and `LONG=1` makes the long run one minute.
   without a map is Flutter's and the driver's. Beside each figure stands what
   vmap holds on the GPU. At last a few images are made and freed, to tell
   whether the driver gives memory back.
-- After the long run the map moves lightly over empty sea for 30 seconds, then
-  rests for 10. The memory is read after each, to tell when the driver gives
-  back what the run made it take.
+- The long run has four parts: one city, four cities, the four from above, and
+  the four with one frame waiting for the GPU. After each the map stays open and
+  still, with nothing on the page changing, and the memory is read four times,
+  to tell which use of the GPU makes its driver keep memory and when it gives it
+  back. Each reading also sums the driver's mappings in `/proc/self/smaps`.
 - Android may keep the process of an app that was left. The app then says so on
   its first page and in the result, as memory does not compare.
 - A step that the canvas renderer drew is marked, and says nothing of the GPU

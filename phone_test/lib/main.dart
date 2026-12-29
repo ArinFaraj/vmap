@@ -247,7 +247,7 @@ class _PhoneTestState extends State<PhoneTest> {
                 Text(
                   'The short tour has ${shortTour.length} steps, the full one '
                   '${fullTour.length}: about four and eight minutes. Both end '
-                  'with a long run of six minutes, for which the phone is left '
+                  'with a long run of seven minutes, for which the phone is left '
                   'alone. Each step shows a map and says what to look at. Say '
                   'Fine or Wrong, and add a word if you like.\n\n'
                   'The app measures speed, memory and heat meanwhile. It sends '
