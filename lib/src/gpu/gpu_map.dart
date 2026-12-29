@@ -204,7 +204,7 @@ class GpuMap extends MapRenderer {
       _heap = GpuHeap();
       _frames = GpuFrames(multisample: _multisample);
       _frame = 0;
-      _warm = _shrinking = false;
+      _warm = false;
       _renew(_renewals, _firstRenewal);
       onNeedsFrame?.call();
     });
@@ -328,21 +328,20 @@ class GpuMap extends MapRenderer {
   }
 
   @override
-  void trimMemory() => _releaseUndrawn();
+  void trimMemory() {
+    _made?.drape.trim();
+    _releaseUndrawn();
+  }
 
   void _releaseUndrawn() {
     for (final data in [..._heap.tiles]) {
       if (data.drawnFrame < _drawnFrame) data.tile.releaseRenderer();
     }
-    _shrinking = true;
+    _heap.shrink();
   }
 
   /// The last frame that was drawn and not shown again, whose tiles show.
   int _drawnFrame = 0;
-
-  /// Whether slabs freed by [trimMemory] are still to be let go, once the
-  /// GPU finishes the frames that may read them.
-  bool _shrinking = false;
 
   @override
   bool paint(ui.Canvas canvas, RenderFrame f) =>
@@ -456,7 +455,6 @@ class GpuMap extends MapRenderer {
       ..frame = _frame
       ..topUp();
     _trim();
-    if (_shrinking) _shrinking = !_heap.shrink();
     final width = (view.width * devicePixelRatio).round();
     final height = (view.height * devicePixelRatio).round();
     if (width <= 0 || height <= 0) return false;
@@ -532,6 +530,7 @@ class GpuMap extends MapRenderer {
     );
     final globe = view.globe;
     final raised = terrain != null || globe != null;
+    if (terrain == null) device.heights.rest();
     final custom = _custom.begin(
       f,
       device,
@@ -1066,6 +1065,7 @@ class GpuMap extends MapRenderer {
     _heap.clear();
     _made?.sdf.dispose();
     _made?.city.rest();
+    _made?.drape.forget();
     _custom.clear();
     _made = null;
     _in = null;
