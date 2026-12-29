@@ -383,7 +383,7 @@ void main() {
     test('warmth in colours of its own', () {
       expect(
         written(
-          const VmapHeatmapLayer(color: [(0, Color(0x00000000)), (1, _red)]),
+          const VmapHeatmapLayer(color: [(1, _red), (0, Color(0x00000000))]),
         ),
         containsPair('paint', {
           'heatmap-color': [
