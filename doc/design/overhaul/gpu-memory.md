@@ -275,8 +275,8 @@ The same five minutes here, every Vulkan call counted:
   buffers again would not have helped.
 - Command pools, descriptor pools and pipelines stay at 17, 17 and 103.
 
-So the climb is in what the driver keeps. **Judged: its room for the vertices of a
-pass.** A GPU that draws in tiles stores what each vertex hands on until the
+So the climb is in what the driver keeps. **Judged then, and not borne out by the sixth
+run: its room for the vertices of a pass.** A GPU that draws in tiles stores what each vertex hands on until the
 pixels are drawn. In Linux's open driver for Arm GPUs that room grows by chunks
 when a pass needs more, up to a limit, and is not given back while it is used
 (read in `panthor_heap.c`, Linux 6.17). The phone has Arm's own driver, whose
@@ -310,13 +310,58 @@ on purpose, 154 of 290 fail, so they do draw with it.
 Shadows still need up to 38 MB in the single frames that draw a whole map of
 them again.
 
+## A sixth run: what the driver keeps
+
+The same phone with the change above: at most 857 MB for graphics in the long run,
+from 947. Beside what vmap holds, minute by minute: 483, 544, 553, 532 and 659 MB,
+from 222 at its start. After 30 seconds of light moving 607, after 10 at rest 567.
+With the map gone 449 after 10 seconds and 84 after 30.
+
+**The explanation above does not hold.** The short tour was played here again, 60
+frames a second on software Vulkan with a stand-in for the GPU that only takes
+time, and every step's work counted. The most vertex indices waiting for the GPU
+at once, beside what the phone reported at the end of each step:
+
+| | indices, millions | beside vmap on the phone, MB |
+| --- | --- | --- |
+| Tilt | 6.1 | 73 |
+| New York by day | 11.5 | 101 |
+| A city over hills | 11.5 | 246 |
+| A thousand moving things | 14.5 | 248 |
+| Globe | 1.6 | 236 |
+| Long run, first 30 seconds | 11.7 | 483 after a minute |
+
+New York needs as much room for its shapes as the long run and kept 28 MB more than
+a light step. So that room alone is not what grows.
+
+**It is not asked for by vmap or Flutter either.** Counted each second over the long
+run: all images and buffers in Vulkan are what vmap counts, 83 MB of Flutter's own
+samples and depth, and 7 to 8 MB. Blocks hold 4 MB more than what lies in them. The
+most was 534 MB over 200 seconds, with no climb. Command pools stay at 9 and
+descriptor pools at 9. A debug build, so Dart may collect at other times than in a
+release build.
+
+**One fault of vmap's was in it, now mended.** A timer started while a frame was drawn
+kept that whole frame: its passes, and with them its images, samples and depth.
+Frames shown kept their passes too, and these the images a second pass had read,
+after vmap had let go of them. Such images are not in what vmap counts. The most
+seen was 97 MB, in the last step of the tour, 20 in a shorter one, and 0 after. On the
+phone up to 80 of the 97, the samples and depth, may take nothing.
+
+What is left, some 300 to 400 MB, is the driver's, and which use of it makes it keep
+that much is not known. That it falls between 10 and 30 seconds after the last
+drawing, and that no reading was taken later than 10 seconds with a map open, leaves
+it open whether a map at rest gives it back.
+
 ## Needs a device
 
-- Whether the long run now climbs less, and by how much. The room of the driver is
-  the phone's figure less what vmap holds, minute by minute.
-- Whether it falls once frames get light or only at rest: after the long run, 30
-  seconds of moving over a flat, empty place, then 10 of rest, with a reading
-  after each.
+- What makes the driver keep memory: the long run in parts, each followed by a rest
+  with the map open and a reading every 10 seconds until 40. One city only; four
+  cities; the same four flat, which leaves out samples, shadows and walls; the four
+  with one frame waiting for the GPU instead of two (`GpuFrames.mostInFlight`).
+- Which kind of memory it is: `/proc/self/smaps` lists the driver's memory a
+  processor can reach, by size. Command buffers are in it. What the GPU alone
+  uses, such as the room for shapes, should not be.
 - That a map left and opened again no longer leaves memory behind on Android.
 - What making the samples or the light map again costs in the first frame after
   a rest.

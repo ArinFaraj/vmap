@@ -131,6 +131,7 @@ class GpuFrames {
       _settling = !_msaa || sampled && !_desktop
           ? null
           : Timer(_desktop ? _settles : phoneSettles, () {
+              _settling = null;
               if (!_holdsOther) return;
               _settled = true;
               onSettled();
@@ -162,6 +163,10 @@ class GpuFrames {
 
   /// Frames the GPU has been given and not finished.
   int _inFlight = 0;
+
+  /// How many before the last image is shown again instead.
+  @visibleForTesting
+  static int mostInFlight = 2;
 
   /// Shows the last frame again every other frame, as a GPU that cannot
   /// keep up does, to see the map stay with its labels.
@@ -309,7 +314,9 @@ class GpuFrames {
     bool left = false,
   }) {
     if (!shown.hasFrameFor(planes: planes) ||
-        !(_inFlight >= 2 || left || (debugReuseFrames && frame.isOdd))) {
+        !(_inFlight >= mostInFlight ||
+            left ||
+            (debugReuseFrames && frame.isOdd))) {
       return false;
     }
     shown.again(view);
@@ -373,11 +380,14 @@ class GpuFrames {
     before.forEach(_send);
     for (final image in images) {
       image.before.forEach(_send);
-      if (!identical(image, last)) _send(image.commands);
+      if (identical(image, last)) continue;
+      _send(image.commands);
+      image.sent();
     }
     void send() {
       over?.call(last.pass);
       submit(last.commands, heap);
+      last.sent();
       _unsent = false;
     }
 

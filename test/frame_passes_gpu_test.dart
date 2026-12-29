@@ -192,6 +192,36 @@ void main() {
     );
   }
 
+  test('a frame shown keeps no pass once it is sent', skip: gpuSkip, () async {
+    final heap = GpuHeap();
+    final (_, device) = await gpuDevice(heap);
+    final frame = blankFrame(squareView(_side));
+    final frames = GpuFrames(multisample: true);
+    addTearDown(frames.dispose);
+    WeakReference<Object> draw() {
+      frames
+        ..size(device, _side.toInt(), _side.toInt())
+        ..sample(device, true, onSettled: () {});
+      final layers = frames.begin(
+        passOn: (pass, {required before}) =>
+            MapPass(device, pass, frame, Float64List(16)),
+      );
+      final commands = WeakReference<Object>(layers.images.last.commands);
+      frames.finish(layers, frame.view, const [], heap, textRun: 1);
+      frames.shown.sendText();
+      return commands;
+    }
+
+    final commands = draw();
+    await gpuFinished();
+    for (var i = 0; i < 200 && commands.target != null; i++) {
+      Uint8List(4 << 20);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(frames.shown.images, 1);
+    expect(commands.target, isNull);
+  });
+
   for (final platform in [TargetPlatform.linux, TargetPlatform.android]) {
     test(
       '${platform.name} lets go of the samples once no frame is multisampled',
