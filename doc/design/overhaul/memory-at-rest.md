@@ -71,6 +71,77 @@ end. The question was whether the map holds on to something.
   without it. A map at rest draws none, so it stayed, up to 48 MB here. It now
   goes after a second, or at once when memory is asked back.
 
+## Changing styles over and over
+
+`tool/robust.sh styles` climbed by about 2 MB a round. It changes four things and
+moves the map; with one kind of change and the map standing still, the causes
+show. The memory was read as the C library, the kernel and Dart count it, and
+Dart's objects were counted by class in an early and a late round and followed
+to what holds them [M].
+
+| 20 to 35 rounds, the map still | process, MB a round | Dart, MB a round |
+| --- | --- | --- |
+| day and night, before | +7.86 +- 0.87 | +1.47 +- 0.01 |
+| day and night, now | +0.42 +- 0.52 | 0.00 +- 0.00 |
+| all kinds of change, before | +4.70 +- 0.49 | +0.62 +- 0.02 |
+| all kinds of change, now | -1.30 +- 0.85 | see below |
+
+What was held:
+
+- **The text layers of every style shown** [M]. The size of a layer's text is
+  remembered for the zoom it was read at, and those were let go when the zoom
+  changed only. A map that stands still while its style changes kept each style's
+  layers, with all their expressions.
+- **The letters of every style with fonts of its own** [M]. The worker that draws
+  letters, and the list it is started again from, kept all they were given.
+- **A texture for every ground colour drawn over hills or the globe** [M]. A colour
+  that fades, or follows the zoom, is another one in each frame. At most 16 are
+  kept now.
+
+**Found on the way: letters of the wrong font** [M]. Fonts are numbered from the
+same number in each style, and the renderer's atlas of letters, as well as the
+pages the canvas draws from, looks letters up by that number. After a change
+between two styles whose first fonts differ, letters drawn before kept the old
+font's shape in the new style's place. A test shows it without the change. The
+atlas and the pages now start over when the style's fonts are others.
+
+**With the map moving as well the mends do not show** [M]: moving let go of the
+text layers anyway. Over 82 rounds side by side the process climbs by +0.85 +-
+0.10 MB a round now and by +0.60 +- 0.09 before; what Dart holds, by 0.13 and 0.30.
+Shorter runs contradict each other, from +0.5 to +3.0 over 30 rounds and level
+over 43, so nothing under 80 rounds says much.
+
+## What climbs while the map only moves
+
+`tool/robust.sh moves`, which changes no style, climbs by +4.38 +- 0.35 MB a round
+over 60 rounds, from about 560 to 800 MB. Dart, and the textures and buffers vmap
+holds, stay level [M].
+
+A profile of every allocation over 36 rounds, summed at the moments the test
+reads, over the last 31 of them [M]:
+
+| who asked | in use, MB a round | mean |
+| --- | --- | --- |
+| all | +2.22 +- 0.82 | 588 MB |
+| the software GPU driver (libgallium) | +2.39 +- 0.77 | 259 MB |
+| Flutter's engine, vmap's buffers with it | -0.17 +- 0.19 | 71 MB |
+
+So the climb is in the driver, and more than half of it in one place that grew
+from 10 to 75 MB and kept between 49 and 75 after. The driver came without names
+for its functions; that these are its lists of triangles is judged from the
+earlier profile. Another driver need not do the same, so this says nothing of a
+phone. Not followed further: the profile covers 36 of the 60 rounds.
+
+## Checks of the changes of style
+
+- 920 unit tests, one of which fails only when run as root, all 143 GPU tests and
+  the 39 of vmap_scene. New ones cover each thing held and the wrong letters.
+- MapLibre's render tests: 1,537 of 1,778, no test other than before.
+- `tool/robust.sh styles` with pictures compared, `tool/vulkan.sh` with validation
+  layers, and tilted, hills, globe-hills, lost and reopened of
+  `tool/browsers.sh` in Chrome.
+- Not run: Firefox, WebKit, a Mac, a phone.
+
 ## Checks
 
 - All 141 GPU tests, two of them new, and 910 unit tests; one fails only when
