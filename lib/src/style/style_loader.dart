@@ -23,7 +23,12 @@ Future<void> loadStyle(
   final document = style.document;
   if (document != null) {
     await ready;
-    if (!cancel.cancelled) use(document);
+    if (cancel.cancelled) return;
+    try {
+      use(document);
+    } catch (e) {
+      onError(VmapError(VmapErrorKind.style, e), drawn: false);
+    }
     return;
   }
   final url = style.url!;
