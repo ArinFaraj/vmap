@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phone_test/mappings.dart';
 import 'package:phone_test/measure.dart';
 import 'package:phone_test/record.dart';
 import 'package:phone_test/steps.dart';
@@ -56,6 +57,38 @@ void main() {
     );
     expect(lines[1], 't=12 paint=12000 z=15.10 tiles=20+0');
     expect(lines, hasLength(8));
+  });
+
+  test('mappings of the driver are summed by kind and size', () {
+    final mappings = Mappings.of(
+      '''
+7a0000000000-7a0000100000 rw-s 00000000 00:05 71 /dev/mali0
+Size:               1024 kB
+Rss:                 512 kB
+7a0000100000-7a0000110000 rw-s 00000000 00:05 71 /dev/mali0
+Rss:                  64 kB
+7a0000200000-7a0000210000 rw-s 00000000 00:05 71 /dev/mali0
+Rss:                   0 kB
+7a0001000000-7a0001800000 rw-s 00000000 00:0c 90011 /dmabuf:gralloc_90011
+Rss:                8192 kB
+7a0002000000-7a0002001000 r--p 00000000 00:0c 9 /system/lib64/libGLES_mali.so
+Rss:                   4 kB
+7a0003000000-7a0004000000 rw-p 00000000 00:00 0 [anon:scudo:primary]
+Rss:               16000 kB
+'''
+          .split('\n'),
+    );
+    expect(
+      mappings.summary(),
+      'mali 1 MB in 3, 0 MB of it resident (2 x 64 KB, 1 x 1024 KB); '
+      'dmabuf and gralloc 8 MB in 1, 8 MB of it resident (1 x 8192 KB)',
+    );
+    expect(mappings.largest(), hasLength(2));
+    expect(mappings.largest().first, startsWith('/dmabuf:gralloc_'));
+    expect(
+      Mappings.of(const []).summary(),
+      'mali none; dmabuf and gralloc none',
+    );
   });
 
   test('a run goes on where the app ended', () {

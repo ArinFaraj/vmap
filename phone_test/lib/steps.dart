@@ -87,19 +87,59 @@ Future<void> _through(Director d, List<VmapCamera> cameras) async {
   await d.rest(3.5);
 }
 
-Future<void> _long(Director d) async {
+/// How long each part of the long run moves. Tests shorten it.
+const longPart = Duration(
+  seconds: int.fromEnvironment('LONG', defaultValue: 60),
+);
+
+/// A part of the long run, after which the map stays open and still.
+class LongPart {
+  const LongPart(
+    this.name,
+    this.play, {
+    this.start = _newYork,
+    this.oneFrame = false,
+  });
+
+  final String name;
+  final Future<void> Function(Director) play;
+  final VmapCamera start;
+
+  /// Whether only one frame may wait for the GPU, not two.
+  final bool oneFrame;
+}
+
+/// The same drive with one thing changed each time, to tell which use of the
+/// GPU makes its driver keep memory.
+final longParts = [
+  LongPart('New York alone', (d) => d.turn(60, longPart.inSeconds / 10)),
+  LongPart('four cities', _cities),
+  LongPart(
+    'four cities, flat',
+    (d) => _cities(d, flat: true),
+    start: _newYork.copyWith(pitch: 0),
+  ),
+  LongPart('four cities, one frame waiting', _cities, oneFrame: true),
+];
+
+/// Flies through four cities and turns over each, all in one [longPart].
+Future<void> _cities(Director d, {bool flat = false}) async {
   const places = [
-    _newYork,
     VmapCamera(center: _paris, zoom: 15.5, pitch: 65, bearing: 40),
     _citadel,
     VmapCamera(center: LatLng(35.6812, 139.7671), zoom: 15.3, pitch: 68),
+    _newYork,
   ];
+  final second = longPart.inSeconds / 60;
   for (final place in places) {
-    await d.fly(place, seconds: 8);
-    await d.turn(120, 12);
-    await d.turn(-90, 8);
+    await d.fly(flat ? place.copyWith(pitch: 0) : place, seconds: 5 * second);
+    await d.turn(60, 6 * second);
+    await d.turn(-40, 4 * second);
   }
 }
+
+/// Where the map stays still after each part.
+const longRest = VmapCamera(center: LatLng(-30, -130), zoom: 6);
 
 /// Every step, about eight minutes and a long run.
 final fullTour = <CheckStep>[
@@ -362,10 +402,10 @@ final fullTour = <CheckStep>[
   ),
   const CheckStep(
     'Long run',
-    'Leave the phone alone for five minutes. Then feel the back: warm is '
-        'fine, hot is wrong.',
+    'Leave the phone alone for about seven minutes. Four times the map moves '
+        'for a minute and then stands still over the sea, as it should. Then '
+        'feel the back: warm is fine, hot is wrong.',
     camera: _newYork,
-    play: _long,
     kind: StepKind.long,
   ),
 ];

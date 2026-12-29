@@ -39,7 +39,7 @@ jobs:
       - name: Build for the emulator and for phones
         run: |
           key="$RUNNER_TEMP/key.jks"
-          ABI=android-x64 LONG=1 phone_test/build.sh "$RUNNER_TEMP/x64" "$key"
+          ABI=android-x64 LONG=12 phone_test/build.sh "$RUNNER_TEMP/x64" "$key"
           git worktree add ../old 9c9f18f
           ABI=android-x64 LONG=1 ../old/phone_test/build.sh "$RUNNER_TEMP/old" "$key"
       - name: Let the emulator use the processor

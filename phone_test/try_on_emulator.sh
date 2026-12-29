@@ -274,7 +274,7 @@ for step in $(seq "$from" "${TO:-$count}"); do
       picture 03-back
       sleep 15
       ;;
-    full-28 | short-14) sleep 110 ;;
+    full-28 | short-14) sleep 125 ;;
     full-6 | full-9 | full-13 | full-14 | full-19 | full-21 | full-22 | full-24 | full-25 | short-*) sleep 25 ;;
   esac
   sleep 5
