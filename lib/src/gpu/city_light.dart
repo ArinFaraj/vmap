@@ -729,7 +729,7 @@ class CityLight {
   }
 
   /// About how many indices more cost as little as one more draw does.
-  static const _aDraw = 4000;
+  static const _aDraw = 2000;
 
   /// Draws how high the buildings of [tiles] stand into [part] of [square] in
   /// [into], as [sun] sees them or without it from straight above.
