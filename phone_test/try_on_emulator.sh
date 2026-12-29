@@ -200,6 +200,15 @@ print("; ".join(f"{n} {k >> 10} MB in {count[n]}" for n, k in sums.most_common(9
     picture "opened-$round"
   done
   echo "MB after each time the app was left: ${rounds[*]}"
+  tap "Close the app" || give_up "No button to close the app"
+  sleep 8
+  [ "$(adb shell pidof $app)" != "$process" ] || give_up "The app did not close"
+  open
+  sleep 8
+  picture closed
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  ! adb shell cat /sdcard/ui.xml | grep -q "Close the app" || give_up "The app is not new after it was closed"
+  echo "Closed with its button and opened anew"
   if [ -n "${PROFILE:-}" ]; then
     adb shell kill -TERM "$(echo "$profiler" | tail -1)"
     sleep 30
