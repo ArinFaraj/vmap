@@ -164,8 +164,9 @@ class _Test extends ChangeNotifier {
       final engine = controller.engine, s = engine?.stats;
       if (engine == null || s == null) continue;
       final seen = engine.styleLoaded && s.timings.frames > 0;
-      if (seen && !s.busy && s.tilesLoading == 0 && s.resourcesLoading == 0)
+      if (seen && !s.busy && s.tilesLoading == 0 && s.resourcesLoading == 0) {
         return;
+      }
       final frames = s.timings.frames - before;
       if (frames < 600 && started.elapsed.inSeconds < patience) continue;
       throw StateError(
