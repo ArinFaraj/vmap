@@ -43,8 +43,7 @@ class FrameImage {
   FrameImage(FrameTexture texture, OpenPass open)
     : texture = texture.target.texture,
       image = texture.image,
-      pass = open.pass,
-      commands = open.commands;
+      _open = open;
 
   final gpu.Texture texture;
 
@@ -62,8 +61,23 @@ class FrameImage {
   /// was handed.
   bool handed = false;
 
-  final MapPass pass;
-  final gpu.CommandBuffer commands;
+  /// Null once [sent]: a pass and its commands keep all the textures and
+  /// buffers they were recorded with.
+  OpenPass? _open;
+  double _bytes = 0;
+
+  MapPass get pass => _open!.pass;
+  gpu.CommandBuffer get commands => _open!.commands;
+
+  /// What the vertices of [pass] hand on, in bytes.
+  double get bytes => _open?.pass.bytes ?? _bytes;
+
+  /// Lets go of what only drawing the image took.
+  void sent() {
+    _bytes = bytes;
+    _open = null;
+    before.clear();
+  }
 
   /// The commands of the images [pass] reads, which the GPU runs before
   /// [commands].
@@ -110,10 +124,10 @@ class FrameLayers {
   double _queued = 0, _taken = 0;
 
   /// What the vertices of all images drawn so far hand on, in bytes.
-  double get bytes => _taken + _pass.bytes;
+  double get bytes => _taken + images.last.bytes;
 
   /// The most that those of one pass hand on.
-  double get mostBytes => math.max(_most, _pass.bytes);
+  double get mostBytes => math.max(_most, images.last.bytes);
   double _most = 0;
 
   void _count(MapPass pass) {
