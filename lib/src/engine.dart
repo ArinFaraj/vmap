@@ -267,7 +267,6 @@ class VmapEngine extends ChangeNotifier {
   /// draws the map: without a word they would only be missing.
   void _tellLeftOut() {
     if (_sheet == null) return;
-    if (_painter.drawsWithCanvas && (_renderer?.loading ?? false)) return;
     final leftOut = _painter.drawsWithCanvas && customLayers.isNotEmpty;
     if (leftOut == _leftOutTold) return;
     _leftOutTold = leftOut;
