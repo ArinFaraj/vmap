@@ -1,7 +1,7 @@
 in vec4 v_color;
 in vec4 v_place;
-in vec4 v_wall;
-in vec4 v_normal;
+in vec3 v_wall;
+in vec3 v_facing;
 uniform LookInfo {
   // The sun: the way to it, and how dark its shadows are.
   vec4 sun;
@@ -99,8 +99,8 @@ float hash(vec3 p) {
 }
 
 void main() {
-  vec3 n = normalize(v_normal.xyz);
-  bool roof = n.z > 0.5;
+  bool roof = dot(v_facing.xy, v_facing.xy) < 0.25;
+  vec3 n = roof ? vec3(0.0, 0.0, 1.0) : normalize(vec3(v_facing.xy, 0.0));
   vec3 albedo = pow(v_color.rgb, vec3(2.2));
   float z = v_place.z;
   float facing = max(dot(n, look_info.sun.xyz), 0.0);
@@ -126,9 +126,9 @@ void main() {
   vec3 light = ambient + look_info.sun_color.rgb * facing * (1.0 - shade * min(look_info.sun.w * 2.2, 1.0));
   vec3 lit = albedo * light;
   if (!roof) {
-    float seed = floor(v_wall.z + 0.5);
+    float seed = floor(v_wall.y + 0.5);
     float width = mix(2.9, 4.6, hash(vec3(seed, 11.0, 2.0)));
-    vec2 cell = vec2(v_wall.x / width, v_wall.y / 3.3);
+    vec2 cell = vec2(v_wall.x / width, z / 3.3);
     vec2 wide = fwidth(cell);
     float blur = max(wide.x, wide.y);
     float sharp = 1.0 - smoothstep(0.25, 0.7, blur);
@@ -138,10 +138,10 @@ void main() {
         (1.0 - smoothstep(vec2(0.80, 0.80) - soft, vec2(0.80, 0.80) + soft, at));
     // A window the wall's end leaves less than half of would be a line that
     // comes and goes from afar.
-    vec2 ends = vec2(v_normal.w, v_normal.w - v_wall.w) / width - at.x;
+    vec2 ends = vec2(v_facing.z, v_facing.z - v_wall.z) / width - at.x;
     float seen = min(0.8, -ends.y) - max(0.2, -ends.x);
     float glass = pane.x * pane.y * step(0.3, seen);
-    float top = step(0.1, v_wall.w);
+    float top = step(0.1, v_wall.z);
     // Some buildings are dark and few are busy, and rooms next to each
     // other, one to three windows wide, are lit together.
     float busy = hash(vec3(seed, 7.0, 3.0));

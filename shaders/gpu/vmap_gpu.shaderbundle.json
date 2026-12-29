@@ -11,6 +11,14 @@
     "type": "fragment",
     "file": "shaders/gpu/map.frag"
   },
+  "MapPlainVertex": {
+    "type": "vertex",
+    "file": "shaders/gpu/map_plain.vert"
+  },
+  "MapPlainFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/map_plain.frag"
+  },
   "BuildingVertex": {
     "type": "vertex",
     "file": "shaders/gpu/building.vert"

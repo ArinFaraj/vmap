@@ -689,7 +689,7 @@ class GpuMap extends MapRenderer {
     _drawnFrame = _frame;
     debugMostBytes = layers.mostBytes;
     if (fadesFrom == null && !kIsWeb) {
-      _fades = !_slow.found && layers.bytes <= device.passBytes;
+      _fades = !_slow.found && layers.bytes <= device.passBytes * 0.6;
     }
     return lightWaits ||
         sprites.loading ||
@@ -936,6 +936,22 @@ class GpuMap extends MapRenderer {
       pass
         ..setStencilConfig(config)
         ..draw(3);
+    }
+    if (!kIsWeb) {
+      pass
+        ..clearBindings()
+        ..bindPipeline(p.flatPlain)
+        ..bindVertexBuffer(p.nothing)
+        ..bindUniform(p.plainFrame, frame)
+        ..bindUniform(
+          p.plainSlots,
+          host.emplace(ByteData(paints.slotBytes.lengthInBytes)),
+        );
+      for (final config in [gpu.StencilConfig(), equal]) {
+        pass
+          ..setStencilConfig(config)
+          ..draw(3);
+      }
     }
     pass
       ..clearBindings()
