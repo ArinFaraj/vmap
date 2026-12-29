@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'gpu_buffers.dart' show BuildingGpu;
 import '../tiles/built_tile.dart';
 import '../tiles/gpu_stream.dart';
@@ -209,6 +211,18 @@ class GpuPipelines {
     ),
   );
 
+  late final gpu.Shader _plainVertex = shader('MapPlainVertex');
+  late final plainFrame = _plainVertex.getUniformSlot('FrameInfo');
+  late final plainSlots = _plainVertex.getUniformSlot('SlotInfo');
+
+  /// As [flat] for fills and lines of one colour on the flat map: a vertex
+  /// hands half as much on to the pixels.
+  late final gpu.RenderPipeline flatPlain = _packed(
+    _plainVertex,
+    shader('MapPlainFragment'),
+    strideInBytes: GpuStream.floatsPerVertex * 4,
+  );
+
   late final gpu.RenderPipeline buildings = _packed(
     _buildingVertex,
     _buildingFragment,
@@ -304,6 +318,7 @@ class GpuPipelines {
   /// that needs them, and so do those of [makeLight].
   void makeAll() {
     [flat, buildings, ground, globe, stencil, heat, composite];
+    if (!kIsWeb) flatPlain;
   }
 
   /// Makes the pipelines of the globe's sky and air.
