@@ -116,6 +116,34 @@ void main() {
     expect(agents, {'com.example.app'});
   }, testOn: 'vm');
 
+  test('tiles asked for together read their directory once', () async {
+    final whole = _archive();
+    final ranges = <String?>[];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      final range = request.headers.value('range');
+      ranges.add(range);
+      final [from, to] = [
+        for (final n in range!.substring(6).split('-')) int.parse(n),
+      ];
+      request.response
+        ..statusCode = 206
+        ..add(whole.sublist(from, to < whole.length ? to + 1 : whole.length))
+        ..close();
+    });
+    final archive = PmTiles(
+      'pmtiles://http://127.0.0.1:${server.port}/tiny.pmtiles',
+    );
+    addTearDown(archive.close);
+    expect(await Future.wait([archive.tile(1, 0, 0), archive.tile(1, 0, 1)]), [
+      [9, 9],
+      [9, 9],
+    ]);
+    // The header, the directory, and each tile.
+    expect(ranges, hasLength(4));
+  }, testOn: 'vm');
+
   test('a header that could not be read is read again', () async {
     var asked = 0;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

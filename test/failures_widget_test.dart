@@ -32,6 +32,10 @@ const _places = <String, Object?>{
 const _canvas = VmapRenderOptions(renderer: VmapRenderer.canvas);
 
 /// Lets sockets and isolates run, and the map draw, for [ms].
+const _dot =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4'
+    'z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+
 Future<void> _run(WidgetTester tester, int ms) async {
   for (var i = 0; i < ms ~/ 50; i++) {
     await tester.runAsync(
@@ -95,6 +99,14 @@ void main() {
         response.write('not json');
       } else if (request.uri.path.startsWith('/style')) {
         response.write(jsonEncode(_plain));
+      } else if (request.uri.path == '/signs.json') {
+        response.write(
+          jsonEncode({
+            'dot': {'x': 0, 'y': 0, 'width': 1, 'height': 1, 'pixelRatio': 1},
+          }),
+        );
+      } else if (request.uri.path == '/signs.png') {
+        response.add(base64Decode(_dot));
       } else {
         response.statusCode = 204;
       }
@@ -267,6 +279,54 @@ void main() {
     await _run(tester, 4000);
     expect(asked, hasLength(2));
     expect(loaded, 1);
+  });
+
+  testWidgets('a sprite sheet that fails is told of and asked for again', (
+    tester,
+  ) async {
+    await start(tester);
+    final errors = <VmapError>[];
+    var idle = 0;
+    await tester.pumpWidget(
+      _ltr(
+        Vmap(
+          rendering: _canvas,
+          onError: errors.add,
+          onIdle: () => idle++,
+          style: VmapStyle.json({
+            ..._plain,
+            'sprite': 'http://127.0.0.1:${server.port}/signs',
+          }),
+        ),
+      ),
+    );
+    await _until(tester, () => errors.isNotEmpty);
+    expect(errors.single.kind, VmapErrorKind.sprite);
+    expect(errors.single.willRetry, isTrue);
+    await _until(tester, () => idle > 0);
+    down = false;
+    asked.clear();
+    await _until(tester, () => asked.contains('/signs.png'));
+    await _run(tester, 4000);
+    expect(errors, hasLength(1));
+    expect(asked.where((path) => path == '/signs.png'), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a style of the app that is none is told of', (tester) async {
+    final errors = <VmapError>[];
+    await tester.pumpWidget(
+      Vmap(
+        rendering: _canvas,
+        onError: errors.add,
+        style: const VmapStyle.json({'sources': 'x', 'layers': 5}),
+      ),
+    );
+    await _run(tester, 200);
+    expect(tester.takeException(), isNull);
+    expect(errors.single.kind, VmapErrorKind.style);
+    expect(errors.single.willRetry, isFalse);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('a style no longer wanted is not asked for again', (

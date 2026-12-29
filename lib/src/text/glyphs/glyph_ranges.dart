@@ -12,6 +12,7 @@ class GlyphRanges implements PbfGlyphs {
     this.template, {
     required this.onLoaded,
     this.onError,
+    this.onMended,
     this.fetch,
     this.userAgent = 'vmap',
     this.headers = const {},
@@ -28,6 +29,10 @@ class GlyphRanges implements PbfGlyphs {
   /// Called with each range as it arrives.
   final void Function(int face, List<PbfGlyph> glyphs) onLoaded;
 
+  /// Told once a range that could not be fetched before has been. Without it
+  /// such a range is not asked for again.
+  final void Function()? onMended;
+
   /// Told of a range that could not be fetched. A range the server does not
   /// have (404) is not an error: its characters are left out, as MapLibre
   /// leaves them.
@@ -38,6 +43,8 @@ class GlyphRanges implements PbfGlyphs {
   final GlyphTable<PbfGlyph> _glyphs = GlyphTable();
   final Set<int> _asked = {};
   final Set<int> _arrived = {};
+  final Set<int> _failed = {};
+  final RetryTimer _retry = RetryTimer();
   Net? _net;
   bool _closed = false;
 
@@ -86,11 +93,14 @@ class GlyphRanges implements PbfGlyphs {
         )
         .replaceAll('{range}', '${block * 256}-${block * 256 + 255}');
     var glyphs = const <PbfGlyph>[];
+    final again = _arrived.contains(key);
     try {
       final bytes = await (fetch ?? _fetchDirectly)(url);
       if (bytes != null) glyphs = GlyphPbf.parse(bytes);
     } catch (e) {
-      if (!_closed) onError?.call(e);
+      if (_closed) return;
+      if (!again) onError?.call(e);
+      if (onMended != null && passing(e)) _askLater(key);
     }
     if (_closed) return;
     for (final g in glyphs) {
@@ -98,6 +108,25 @@ class GlyphRanges implements PbfGlyphs {
     }
     _arrived.add(key);
     onLoaded(face, glyphs);
+    if (again && glyphs.isNotEmpty) onMended?.call();
+  }
+
+  /// Whether what failed with [error] may do better when asked again.
+  static bool passing(Object error) => switch (error) {
+    HttpFailure(:final passing) => passing,
+    FormatException() || RangeError() => false,
+    _ => true,
+  };
+
+  void _askLater(int key) {
+    if (!_failed.add(key) || _failed.length > 1) return;
+    _retry.later(() {
+      final keys = _failed.toList();
+      _failed.clear();
+      for (final key in keys) {
+        _fetch(key >> 16, key & 0xFFFF, key);
+      }
+    });
   }
 
   Future<Uint8List?> _fetchDirectly(String url) async {
@@ -107,6 +136,7 @@ class GlyphRanges implements PbfGlyphs {
 
   void close() {
     _closed = true;
+    _retry.stop();
     _net?.close();
   }
 }

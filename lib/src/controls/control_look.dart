@@ -135,9 +135,9 @@ class _ControlLookBuilderState extends State<ControlLookBuilder> {
   }
 
   bool _read() {
-    final background = _engine?.backgroundColor;
-    if (background == null) return false;
-    final dark = background.computeLuminance() < 0.2;
+    final engine = _engine;
+    if (engine == null || !engine.styleLoaded) return false;
+    final dark = engine.darkBackground;
     if (dark == _dark) return false;
     _dark = dark;
     _changed();

@@ -1,13 +1,6 @@
 import 'dart:js_interop';
 import 'dart:typed_data';
 
-/// Turns a message of lists, maps, numbers, strings and typed data into
-/// something a browser can post to a worker, and back. Every list carries
-/// the kinds of its items in front, because a whole number and a fraction
-/// are one kind of number to JavaScript and not to Dart.
-///
-/// Typed data that owns its whole buffer is added to [moved], to be handed
-/// over instead of copied.
 /// A browser object, such as an `ImageBitmap`, handed to the other side of
 /// a worker rather than copied. [object] is null when it was lost on the
 /// way, as Safari does with an `ImageBitmap` when its graphics process fails.
@@ -17,6 +10,13 @@ class Moved {
   final JSObject? object;
 }
 
+/// Turns a message of lists, maps, numbers, strings and typed data into
+/// something a browser can post to a worker, and back. Every list carries
+/// the kinds of its items in front, because a whole number and a fraction
+/// are one kind of number to JavaScript and not to Dart.
+///
+/// Typed data that owns its whole buffer is added to [moved], to be handed
+/// over instead of copied.
 JSAny? encodeMessage(Object? message, [List<JSObject>? moved]) =>
     message == null ? null : _list(message as List<Object?>, moved);
 
