@@ -85,6 +85,10 @@ class _CheckPageState extends State<CheckPage>
   double? _away;
   int? _backShown;
 
+  VmapStyle? _shown;
+  final List<String> _readings = [];
+  bool _playedOnce = false;
+
   Timer? _rest;
   int _part = 0;
   bool _still = false;
@@ -212,6 +216,9 @@ class _CheckPageState extends State<CheckPage>
     CheckPage._stepBegan = Timeline.now;
     _canvasFrom = null;
     _refused = 0;
+    _shown = null;
+    _readings.clear();
+    _playedOnce = false;
     _left = _back = _backShown = null;
     _away = null;
     _offline = _Offline.ready;
@@ -244,7 +251,22 @@ class _CheckPageState extends State<CheckPage>
   void _play() {
     final script = _step.play;
     if (script == null) return;
-    final director = _director = Director(_controller);
+    final told = <String>{};
+    _readings.clear();
+    final director = _director = Director(
+      _controller,
+      onStyle: (style) {
+        if (mounted) setState(() => _shown = style);
+      },
+      onRead: (when) async {
+        if (!told.add(when)) return;
+        final reading = await _reading();
+        if (mounted) _readings.add('\n      $when: $reading');
+      },
+      onRound: () {
+        if (mounted && !_playedOnce) setState(() => _playedOnce = true);
+      },
+    );
     unawaited(
       director.play(script).then((_) {
         if (mounted && identical(director, _director)) setState(() {});
@@ -310,6 +332,7 @@ class _CheckPageState extends State<CheckPage>
           'away ${_away!.toStringAsFixed(0)} s, picture '
               '${_backShown == null ? 'not seen' : 'after ${_ms(_backShown! - _back!)} ms'}',
         ..._heat,
+        ..._readings,
         if (paints != null && !long) '\n      $paints',
       ].join('; '),
     );
@@ -446,7 +469,13 @@ class _CheckPageState extends State<CheckPage>
       _nextPart();
       final director = _director = Director(_controller);
       unawaited(director.play(part.play));
+      var most = 0;
+      final sampler = Timer.periodic(
+        const Duration(milliseconds: 250),
+        (_) => most = math.max(most, ProcessInfo.currentRss),
+      );
       await Future<void>.delayed(longPart);
+      sampler.cancel();
       if (over()) return;
       final end = Timeline.now;
       final frames = _measuredTo(end);
@@ -461,7 +490,8 @@ class _CheckPageState extends State<CheckPage>
       if (over()) return;
       _heat.add(
         '\n   Part ${i + 1}, ${part.name}: $frames; $heat'
-        '\n      moving: $reading\n      $paints'
+        '\n      moving: $reading; most resident ${most >> 20} MB, '
+        'now ${ProcessInfo.currentRss >> 20}\n      $paints'
         '${largest == null ? '' : '\n      largest mappings: ${largest.join('; ')}'}',
       );
       director.stop();
@@ -478,6 +508,7 @@ class _CheckPageState extends State<CheckPage>
         if (over()) return;
         _heat.add(
           '\n      still ${at.inSeconds} s: $reading; '
+          'resident ${ProcessInfo.currentRss >> 20} MB; '
           '${_frames.length} frames since it stopped',
         );
       }
@@ -537,6 +568,7 @@ class _CheckPageState extends State<CheckPage>
     StepKind.offline => _offline == _Offline.showing,
     StepKind.background => _away != null,
     StepKind.long => _longDone,
+    StepKind.once => _playedOnce,
     _ => true,
   };
 
@@ -583,11 +615,13 @@ class _CheckPageState extends State<CheckPage>
           MediaQuery(
             data: MediaQuery.of(context).copyWith(disableAnimations: false),
             child: IgnorePointer(
-              ignoring: _step.kind == StepKind.long && !_longDone,
+              ignoring:
+                  !_answerable &&
+                  (_step.kind == StepKind.long || _step.kind == StepKind.once),
               child: Vmap(
                 controller: _controller,
                 config: offline ? _offlineConfig : _config,
-                style: _step.style,
+                style: _shown ?? _step.style,
                 limits: const VmapLimits(maxPitch: 85),
                 customLayers: _scene?.layers ?? const [],
                 markers: [

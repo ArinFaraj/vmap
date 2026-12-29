@@ -2,9 +2,9 @@
 
 A guided check of vmap on a real Android phone, for what a software GPU and an
 emulator cannot show. It goes through steps, each with a map and a line on what
-to look at, and takes an answer: fine, wrong, a word. The short tour has 11,
-those that went wrong on a phone before and those that are new, and takes four
-minutes, the full one has 28. Both end with a long run of seven minutes.
+to look at, and takes an answer: fine, wrong, a word. The short tour has 7,
+those that only a phone can answer for what changed last, and takes three
+minutes, the full one has 30. Both end with a long run of seven minutes.
 
 Meanwhile it measures the time of each frame on Flutter's two threads, frames
 the GPU was late for, patches without a tile, memory, heat, and the time to
@@ -45,6 +45,8 @@ builds for an emulator, and `LONG=12` gives each part of the long run 12 seconds
   its first page and in the result, as memory does not compare.
 - A step that the canvas renderer drew is marked, and says nothing of the GPU
   renderer.
+- "Hills switched off" reads the memory before, with and after the hills. "Two
+  fonts" changes between two styles whose names differ only in font.
 - The camera moves in steps that play by themselves, also where the system asks
   for less motion.
 
