@@ -15,9 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {tour: again, try: 1, vmap: fbac833}
-          - {tour: again, try: 1, vmap: fbac833, bare: 1}
-          - {tour: again, try: 1, vmap: fbac833, flat: 1}
+          - {tour: again, try: 1, vmap: fbac833, profile: 1}
+          - {tour: again, try: 1, vmap: fbac833, profile: 1, bare: 1}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,7 +52,16 @@ jobs:
           disable-animations: false
           script: |
             mkdir -p $RUNNER_TEMP/pictures
-            [ ${{ matrix.tour }} = again ] && export AGAIN=7 NO_MAP=${{ matrix.bare }} FLAT=${{ matrix.flat }} || export OLD=$(ls $RUNNER_TEMP/old/*.apk); TOUR=${{ matrix.tour }} phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
+            [ ${{ matrix.tour }} = again ] && export AGAIN=3 PROFILE=${{ matrix.profile }} NO_MAP=${{ matrix.bare }} FLAT=${{ matrix.flat }} || export OLD=$(ls $RUNNER_TEMP/old/*.apk); TOUR=${{ matrix.tour }} phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
+      - name: What holds the memory that stays
+        if: matrix.profile
+        run: |
+          sudo apt-get install -y llvm >/dev/null
+          pip install -q perfetto
+          engine=$(flutter --version --machine | python3 -c 'import json,sys; print(json.load(sys.stdin)["engineRevision"])')
+          curl -sSfo /tmp/symbols.zip https://storage.googleapis.com/flutter_infra_release/flutter/$engine/android-x64-release/symbols.zip
+          mkdir -p /tmp/symbols && unzip -qo /tmp/symbols.zip -d /tmp/symbols
+          python3 phone_test/what_stays.py $RUNNER_TEMP/heap.pftrace "$(find /tmp/symbols -name libflutter.so | head -1)"
       - name: The pictures, small, in the log
         if: always()
         run: |

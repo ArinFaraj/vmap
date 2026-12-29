@@ -12,7 +12,8 @@
 # of that. AGAIN=4 only leaves the app that often with a map on the screen, by
 # the back key, opens it again in the same process and tells of its memory.
 # With NO_MAP=1 it does so without a map and with FLAT=1 with a flat one only,
-# to compare.
+# to compare. PROFILE=1 also leaves heap.pftrace beside the pictures, for
+# what_stays.py.
 #
 # Needs an emulator that lets adb be root, such as one of a google_apis image.
 set -uo pipefail
@@ -141,6 +142,19 @@ fi
 picture start
 if [ -n "${AGAIN:-}" ]; then
   rounds=() process=$(adb shell pidof $app)
+  heap=/data/misc/perfetto-traces/heap.pftrace
+  if [ -n "${PROFILE:-}" ]; then
+    profiler=$(adb shell perfetto --background --txt -c - -o $heap <<END
+buffers { size_kb: 131072 }
+data_sources { config { name: "android.heapprofd" heapprofd_config {
+  sampling_interval_bytes: 32768 process_cmdline: "$app"
+  shmem_size_bytes: 33554432 block_client: true } } }
+duration_ms: 1800000
+END
+    )
+    echo "Heap profiler: $profiler"
+    sleep 5
+  fi
   for round in $(seq 0 "$AGAIN"); do
     if [ -z "${NO_MAP:-}" ]; then
       tap "Short tour" || give_up "No start in round $round"
@@ -186,6 +200,11 @@ print("; ".join(f"{n} {k >> 10} MB in {count[n]}" for n, k in sums.most_common(9
     picture "opened-$round"
   done
   echo "MB after each time the app was left: ${rounds[*]}"
+  if [ -n "${PROFILE:-}" ]; then
+    adb shell kill -TERM "$(echo "$profiler" | tail -1)"
+    sleep 30
+    adb pull $heap "$out/../heap.pftrace"
+  fi
   exit 0
 fi
 [ "${TOUR:-full}" = short ] && begin="Short tour" count=11 || begin="Full tour" count=27
