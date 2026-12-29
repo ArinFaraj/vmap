@@ -75,6 +75,8 @@ Rss:                8192 kB
 Rss:                   4 kB
 7a0003000000-7a0004000000 rw-p 00000000 00:00 0 [anon:scudo:primary]
 Rss:               16000 kB
+ffffffffff600000-ffffffffff601000 --xp 00000000 00:00 0 [vsyscall]
+Rss:                   0 kB
 '''
           .split('\n'),
     );
@@ -83,6 +85,10 @@ Rss:               16000 kB
       'mali 1 MB in 3, 0 MB of it resident (2 x 64 KB, 1 x 1024 KB); '
       'dmabuf and gralloc 8 MB in 1, 8 MB of it resident (1 x 8192 KB)',
     );
+    final own = File('/proc/self/smaps');
+    if (own.existsSync()) {
+      expect(Mappings.of(own.readAsLinesSync()).largest(), isNotEmpty);
+    }
     expect(mappings.largest(), hasLength(3));
     expect(mappings.largest().first, startsWith('[anon:scudo:primary]: 16 MB'));
     expect(mappings.largest()[1], startsWith('/dmabuf:gralloc_'));
