@@ -45,7 +45,7 @@ void main() {
         unpack: 0,
         describe: () =>
             't=$i paint=${i * 1000} prep=0 glyphs=0/0 z=15.10 '
-            'tiles=20+0 cached=0',
+            'tiles=20+0 cached=0 draw=1.2 cpu=0',
       );
     }
     final lines = paintsOf(timings).split('\n      ');
@@ -55,7 +55,7 @@ void main() {
       'most 12.0 (labels 0.5, tiles 0.2), 4 over 8 ms, '
       'shadows drawn 0 times',
     );
-    expect(lines[1], 't=12 paint=12000 z=15.10 tiles=20+0');
+    expect(lines[1], 't=12 paint=12000 z=15.10 tiles=20+0 draw=1.2 cpu=0');
     expect(lines, hasLength(8));
   });
 

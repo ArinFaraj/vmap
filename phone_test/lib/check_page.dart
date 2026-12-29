@@ -453,11 +453,7 @@ class _CheckPageState extends State<CheckPage>
       final stats = _controller.engine?.stats;
       final paints = stats == null
           ? ''
-          : paintsOf(
-              stats.timings,
-              shadows: stats.shadowsDrawn - _shadows,
-              most: 3,
-            );
+          : paintsOf(stats.timings, shadows: stats.shadowsDrawn - _shadows);
       final reading = await _reading();
       final heat = await Phone.heat();
       // The part that holds the most.
