@@ -1379,6 +1379,7 @@ class LabelEngine {
         final away =
             c is TileLabel &&
             c.tile.spaced &&
+            c.hasText &&
             (sx < 0 || sy < 0 || sx > size.width || sy > size.height);
         st
           ..seenPass = _placing
