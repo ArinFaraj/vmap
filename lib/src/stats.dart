@@ -26,6 +26,10 @@ class VmapStats {
   /// new camera, because the GPU had not caught up.
   int gpuFramesReused = 0;
 
+  /// Times the GPU renderer drew a part of the shadows' map, the dearest
+  /// thing a frame over a city can hold.
+  int shadowsDrawn = 0;
+
   /// Running totals and longest single costs, in microseconds unless named
   /// otherwise.
   VmapTimings timings = VmapTimings();
