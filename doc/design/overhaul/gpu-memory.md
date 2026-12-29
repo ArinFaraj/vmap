@@ -194,10 +194,51 @@ What a phone adds, judged from two runs on an Arm GPU with Vulkan:
   end. By the counts here 30 to 100 of that should go, and
   what fewer numbers in a vertex save in the driver.
 
+## An app left and opened again
+
+An Android app can be left and opened again while the system keeps its process.
+Flutter then ends and starts anew within it. Measured by ending the engine and
+running it again in one process on software Vulkan, New York on screen: 269 MB
+stayed after the first end, 539 after the second, 813 after the third. A Flutter
+app without a map left nothing.
+
+The tile workers did it. Dart ends the main isolate alone, and an isolate it
+started lives on, in the same heap. So nothing in that heap was collected, the
+map's textures and buffers with it. A worker now ends with the isolate that
+started it: 0 MB after each of three ends.
+
+## A fourth run on a phone
+
+The same phone, 266 MB for graphics before the first map, 831 at most and 371
+from 8 to 30 seconds after the map was gone, with nothing held by vmap.
+
+- **The start was likely the leak above.** The process was 205 seconds old when
+  the app opened. A tour held 211 MB at its end, samples and depth with it, and
+  an app just started had 50. Together 261. Judged: without it this run would
+  have had about 615 at most and 160 at the end.
+- **Samples and depth do take memory there**, against what is said above. Judged
+  from four sums that come out only with them: that start; 44 MB more with the
+  first flat map, which held 30 and 9 in passes; 442 MB after the first scene,
+  with 82 and 96; and 88 MB for one image of 10 with 79 of samples and depth.
+  Flutter's own, 80 MB, do not show in the 50 of an app just started. Why is not
+  known: they are asked for in the same way in the engine's source.
+- **Freed memory leaves the figure late**, after 4 seconds and before 8. Readings
+  at 5 seconds, in this run and the one before, were too early.
+- **Nothing grows with use.** Four tours in one process, counted here: 96, 98, 93
+  and 101 MB asked for after each, and the same 118 pipelines, 27 command pools
+  and 21 descriptor pools from the third on.
+- What is left is the driver's or Flutter's: about 110 MB at rest and up to 275
+  in a dense city, over the 50 of an app just started. It is highest where the
+  most vertices are drawn in a pass, 3.9 million indices in Paris.
+
+A phone now lets go of the samples and depth of a multisampled frame too, 80 MB,
+once the map has been flat for 20 seconds. It was desktops only.
+
 ## Needs a device
 
-- Whether phones really allocate nothing for samples and depth that live within
-  a pass.
+- Why samples and depth take memory on one phone, and whether they do in an app
+  just started.
+- That a map left and opened again no longer leaves memory behind on Android.
 - What making the samples or the light map again costs in the first frame after
   a rest.
 - The memory of the whole process, and frame times.

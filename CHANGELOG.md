@@ -370,6 +370,11 @@ after this one.
 - Heights are right on phones whose GPU stores what it draws compressed with a
   loss. Hills would be dotted with flecks and spikes there.
 - Buildings that come in over a dense city hand the GPU half as much in a pass.
+- Fixed: an Android app left with a map on screen and opened again, while the
+  system kept its process, held on to all of the old map's GPU memory, some
+  hundreds of megabytes each time.
+- A phone lets go of 80 MB of a tilted map's GPU memory once the map has been
+  flat for a while, as desktops did.
 - A closed map gives its GPU memory back within a second or so. An app at
   rest kept all of it, as Dart was not told how much it was.
 - The room tiles take on the GPU is given back once they go. It stayed at the
