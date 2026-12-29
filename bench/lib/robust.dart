@@ -8,9 +8,17 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:vmap/custom_layer.dart' show VmapCustomLayer;
 import 'package:vmap/vmap.dart';
+import 'package:vmap_scene/vmap_scene.dart';
+
+import 'custom_layer.dart' show BoxLayer;
+import 'traffic.dart';
+
+part 'robust_more.dart';
 
 /// Tries to break the map the ways an app and its users can, and tells of
 /// every error and of the memory held after each round. Run by
@@ -29,7 +37,7 @@ Future<void> main() async {
     fault(error, stack);
     return true;
   };
-  final test = _Test(_env('SEED', 1));
+  final test = _Test(_env('SEED', 1), fault);
   runApp(_App(test));
   try {
     await test.run(Platform.environment['KIND'] ?? 'moves');
@@ -76,9 +84,11 @@ final _trim = ffi.DynamicLibrary.process()
     );
 
 class _Test extends ChangeNotifier {
-  _Test(int seed) : random = math.Random(seed);
+  _Test(int seed, this.fault) : random = math.Random(seed);
 
   final math.Random random;
+  final void Function(Object error, StackTrace? stack) fault;
+  final more = _More();
   final rounds = _env('ROUNDS', 12);
   VmapController controller = VmapController();
   Size size = const Size(700, 450);
@@ -88,7 +98,7 @@ class _Test extends ChangeNotifier {
   final memory = <int>[];
 
   VmapStyle get style => own
-      ? VmapStyle.url('$_server/style/liberty/globe')
+      ? VmapStyle.url('$_server/style/liberty/${more.changes}')
       : VmapStyle.builtIn(
           palette: night ? VmapPalette.dark : VmapPalette.light,
           tileJsonUrl: '$_server/planet',
@@ -170,8 +180,10 @@ class _Test extends ChangeNotifier {
     show(() {
       open = true;
       hills = false;
+      more.reset(this);
     });
     await wait(100);
+    await compare(round);
     controller.camera = home;
     await settle();
     controller.engine?.trimMemory();
@@ -227,6 +239,12 @@ class _Test extends ChangeNotifier {
         'sizes' => sizes(),
         'sleep' => sleep(),
         'tiles' => tiles(round),
+        'layers' => layers(),
+        'words' => words(),
+        'asks' => asks(),
+        'shared' => shared(),
+        'offline' => offline(),
+        'mixed' => mixed(),
         _ => throw ArgumentError(kind),
       };
       await measure(round);
@@ -526,28 +544,9 @@ class _App extends StatelessWidget {
                 maxHeight: double.infinity,
                 child: SizedBox.fromSize(
                   size: test.size,
-                  child: Vmap(
-                    key: ValueKey(test.openings),
-                    controller: test.controller,
-                    style: test.style,
-                    initialCamera: _Test.home,
-                    onError: test.error,
-                    markers: [
-                      for (final (i, p) in _places.indexed)
-                        VmapMarker(
-                          point: p,
-                          name: 'Place $i',
-                          child: const ColoredBox(color: Color(0xFFE03050)),
-                        ),
-                    ],
-                    data: [
-                      if (test.data)
-                        VmapData.points<LatLng>(
-                          'points',
-                          test.points,
-                          at: (p) => p,
-                        ),
-                    ],
+                  child: RepaintBoundary(
+                    key: test.more.picture,
+                    child: _Maps(test),
                   ),
                 ),
               ),
