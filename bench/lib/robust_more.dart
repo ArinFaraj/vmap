@@ -411,7 +411,7 @@ extension _Trouble on _Test {
       case 10:
         engine?.showCollisionBoxes = true;
         await wait(200);
-        engine?.showCollisionBoxes = false;
+        c.engine?.showCollisionBoxes = false;
       default:
         _wander();
     }

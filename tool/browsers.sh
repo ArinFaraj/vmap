@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Opens the map in several browsers, scene by scene: the built in style by day
-# and by night, flat, tilted, with hills, from above and as a globe, layers of an app's own,
-# routes, models, data, controls, gestures, a lost WebGL context, and a map
-# closed and opened again. Fails on any error in the console, on a picture far
+# and by night, flat, tilted, with hills, from above and as a globe, layers of
+# an app's own, routes, models, data, controls, gestures, a lost WebGL context, a
+# map closed and opened again, and jumps, wheels and swaps after which the first
+# picture has to come back. Fails on any error in the console, on a picture far
 # from the first browser's, and on a gesture or a tap that does nothing.
 #
 #     tool/browsers.sh [out dir] [browser,browser] [scene,scene]
@@ -11,7 +12,7 @@
 # safari (macOS, after `sudo safaridriver --enable`); chrome,firefox,webkit when
 # not given. How each is found is in tool/style_compare/browsers.mjs. Tiles come
 # from the disk cache of tool/fixed_views.sh. BUILD=off opens what was built
-# before. Takes about six minutes with a software GPU.
+# before, SEED makes other trouble. Takes about eight minutes with a software GPU.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
