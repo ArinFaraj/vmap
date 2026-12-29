@@ -467,6 +467,10 @@ after this one.
   of the picture laid over them while it drew no more frames.
 - Memory given back when the system asks for it goes at once, without another
   frame.
+- Fixed: after a change between two styles with different fonts, letters already
+  drawn kept the old style's font.
+- Fixed: a map whose style changed over and over kept the text layers and letters
+  of the styles before.
 
 **The API**
 
