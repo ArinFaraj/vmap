@@ -245,11 +245,11 @@ class _PhoneTestState extends State<PhoneTest> {
                   style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600),
                 ),
                 Text(
-                  'The short tour has ${shortTour.length} steps, about three '
-                  'minutes. The full one has ${fullTour.length}, about eight '
-                  'minutes, and a long run of five that you can skip. Each '
-                  'step shows a map and says what to look at. Say Fine or '
-                  'Wrong, and add a word if you like.\n\n'
+                  'The short tour has ${shortTour.length} steps, the full one '
+                  '${fullTour.length}: about four and eight minutes. Both end '
+                  'with a long run of six minutes, for which the phone is left '
+                  'alone. Each step shows a map and says what to look at. Say '
+                  'Fine or Wrong, and add a word if you like.\n\n'
                   'The app measures speed, memory and heat meanwhile. It sends '
                   'them nowhere: at the end you copy or share the result '
                   'yourself.\n\n'

@@ -51,7 +51,8 @@ void main() {
     expect(
       lines.first,
       '12 paints, mean 6.5 (labels 0.5, of it placing 0.1), '
-      'most 12.0 (labels 0.5, tiles 0.2), 4 over 8 ms',
+      'most 12.0 (labels 0.5, tiles 0.2), 4 over 8 ms, '
+      'shadows drawn 0 times',
     );
     expect(lines[1], 't=12 paint=12000 z=15.10 tiles=20+0');
     expect(lines, hasLength(8));
@@ -143,7 +144,7 @@ void main() {
     final again = Record.open(folder.path);
     expect(again.short, isTrue);
     expect(again.text(), startsWith('vmap phone test, short tour: 0 fine'));
-    expect(shortTour, hasLength(11));
+    expect(shortTour, hasLength(14));
     expect(fullTour, containsAll(shortTour));
   });
 

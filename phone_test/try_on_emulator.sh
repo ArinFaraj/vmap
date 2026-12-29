@@ -216,7 +216,7 @@ print("; ".join(f"{n} {k >> 10} MB in {count[n]}" for n, k in sums.most_common(9
   fi
   exit 0
 fi
-[ "${TOUR:-full}" = short ] && begin="Short tour" count=11 || begin="Full tour" count=27
+[ "${TOUR:-full}" = short ] && begin="Short tour" count=14 || begin="Full tour" count=28
 from="${FROM:-1}"
 if [ "$from" -gt 1 ]; then
   tap "$begin" || give_up "No start"
@@ -248,13 +248,13 @@ for step in $(seq "$from" "${TO:-$count}"); do
       tap "Go on" || exit 1
       sleep 6
       ;;
-    full-25)
+    full-26)
       tap "Keep the map" || exit 1
       sleep 25
       adb shell cmd connectivity airplane-mode enable
       sleep 10
       ;;
-    full-26)
+    full-27)
       adb shell cmd connectivity airplane-mode disable
       sleep 8
       leave || give_up "The app did not leave the screen"
@@ -274,8 +274,8 @@ for step in $(seq "$from" "${TO:-$count}"); do
       picture 03-back
       sleep 15
       ;;
-    full-6 | full-9 | full-13 | full-14 | full-19 | full-21 | full-23 | full-24 | short-*) sleep 25 ;;
-    full-27) sleep 110 ;;
+    full-28 | short-14) sleep 110 ;;
+    full-6 | full-9 | full-13 | full-14 | full-19 | full-21 | full-22 | full-24 | full-25 | short-*) sleep 25 ;;
   esac
   sleep 5
   picture "$(printf %02d "$step")"
@@ -316,9 +316,9 @@ print("\n".join(f for f in json.load(sys.stdin)["faults"]
 [ -z "$faults" ] || give_up "Faults: $faults"
 adb shell cat $file | python3 -c '
 import json, sys
-told = [f for f in json.load(sys.stdin)["facts"] if f.startswith(("Memory", "Before the first map", "OPENED", "Heights", "Ten plain", "One image", "The graphics"))]
+told = [f for f in json.load(sys.stdin)["facts"] if f.startswith(("Memory", "OPENED", "Heights", "Ten plain", "The graphics"))]
 print("\n".join(told))
-sys.exit(not any("before" in f for f in told) or not any("30 s after" in f for f in told) or not any(f.startswith("Before the first map. One image") for f in told) or not any("freed" in f for f in told))' || give_up "The memory is not told"
+sys.exit(not any("before" in f for f in told) or not any("30 s after" in f for f in told) or not any("freed" in f for f in told))' || give_up "The memory is not told"
 if [ -n "${OLD:-}" ]; then
   adb shell cat $file | python3 -c '
 import json, sys

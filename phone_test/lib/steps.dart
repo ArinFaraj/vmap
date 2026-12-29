@@ -56,6 +56,8 @@ const _matterhorn = VmapCamera(
 const _alps = VmapCamera(center: LatLng(46.4, 9.2), zoom: 3.6, pitch: 60);
 const _overParis = VmapCamera(center: _paris, zoom: 14.6, pitch: 60);
 
+const _amsterdam = VmapCamera(center: LatLng(52.3731, 4.8926), zoom: 12);
+
 final sulaymaniyah = VmapRegion(
   name: 'sulaymaniyah',
   bounds: const VmapBounds(LatLng(35.53, 45.38), LatLng(35.59, 45.48)),
@@ -296,6 +298,22 @@ final fullTour = <CheckStep>[
     ]),
   ),
   CheckStep(
+    'Roads, land and water',
+    'Amsterdam from above, closer and farther. Roads should keep smooth, even '
+        'edges, land should meet water without gaps or dark seams, and nothing '
+        'should be striped, blocky or the wrong colour.',
+    camera: _amsterdam,
+    play: (d) async {
+      await d.rest(3);
+      await d.ease(_amsterdam.copyWith(zoom: 15.5), 6);
+      await d.rest(4);
+      await d.ease(_amsterdam.copyWith(zoom: 8.5), 8);
+      await d.rest(4);
+      await d.ease(_amsterdam, 4);
+    },
+    paints: true,
+  ),
+  CheckStep(
     'A route',
     'A car drives round the citadel and the map follows. The way behind it '
         'turns grey, and the car should not shake.',
@@ -352,7 +370,8 @@ final fullTour = <CheckStep>[
   ),
 ];
 
-/// What went wrong on a phone before and what is new, in about three minutes.
+/// What went wrong on a phone before and what is new, in about four minutes and
+/// a long run.
 final shortTour = [
   for (final title in const [
     'Tilt',
@@ -366,6 +385,9 @@ final shortTour = [
     '3D cars',
     'A crowd of people',
     'Globe',
+    'Roads, land and water',
+    'Road signs and icons',
+    'Long run',
   ])
     fullTour.firstWhere((step) => step.title == title),
 ];
