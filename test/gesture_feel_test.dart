@@ -23,6 +23,8 @@ Future<VmapController> _pump(
   VmapGestureOptions gestures = const VmapGestureOptions(),
   void Function(LatLng)? onTap,
   void Function(LatLng)? onLongPress,
+  void Function(VmapCamera)? onCameraIdle,
+  List<VmapMarker> markers = const [],
 }) async {
   final controller = VmapController(camera);
   addTearDown(controller.dispose);
@@ -39,6 +41,8 @@ Future<VmapController> _pump(
         attribution: false,
         onTap: onTap,
         onLongPress: onLongPress,
+        onCameraIdle: onCameraIdle,
+        markers: markers,
       ),
     ),
   );
@@ -160,6 +164,53 @@ void main() {
     expect(c.camera.zoom, greaterThan(released + 0.2));
     expect(c.camera.center.longitude, closeTo(44.01, 1e-7));
     expect(c.camera.center.latitude, closeTo(36.19, 1e-7));
+  });
+
+  testWidgets('the camera rests after each way of letting go', (tester) async {
+    var rests = 0;
+    final c = await _pump(
+      tester,
+      onCameraIdle: (_) => rests++,
+      markers: [VmapMarker(point: _erbil.center, name: 'Erbil', onTap: () {})],
+    );
+    final fingers = Fingers(tester);
+    const middle = Offset(400, 300);
+
+    c.flyTo(_erbil.copyWith(zoom: 10)).ignore();
+    await fingers.frame();
+    await fingers.frame(200);
+    c.camera = _erbil;
+    await fingers.frame(200);
+    final before = rests;
+    c.easeTo(_erbil.copyWith(bearing: 40)).ignore();
+    await fingers.frame();
+    await fingers.frame(100);
+    expect(c.isMoving, isTrue);
+    await fingers.down(1, middle);
+    await fingers.frame();
+    await fingers.up(1);
+    await fingers.frame(1000);
+    expect(c.isMoving, isFalse);
+    expect(c.camera.bearing, inExclusiveRange(0, 40));
+    expect(rests, before + 1, reason: 'a tap on a marker stops the map');
+
+    const place = Offset(150, 150);
+    await fingers.down(1, place);
+    await fingers.frame();
+    await fingers.up(1);
+    await fingers.frame(60);
+    await fingers.down(1, place);
+    for (var i = 1; i <= 10; i++) {
+      await fingers.frame();
+      await fingers.move(1, place + Offset(0, 6.0 * i));
+    }
+    await fingers.frame(400);
+    final zoomed = c.camera.zoom;
+    expect(zoomed, greaterThan(_erbil.zoom));
+    await fingers.up(1);
+    await fingers.frame(1000);
+    expect(c.camera.zoom, zoomed);
+    expect(rests, before + 2, reason: 'a held double tap comes to rest');
   });
 
   testWidgets('a wheel notch on a map at rest eases over many frames', (
