@@ -69,84 +69,80 @@ class Place {
   ];
 
   /// Whether every point of the feature's [parts] is inside one of the
-  /// polygons, off its edges, as MapLibre's `within`. The parts of a [line]
-  /// also may not cross an edge.
+  /// polygons, off its edges, as MapLibre's `within`. Each part of a [line]
+  /// is within a single polygon and crosses none of its edges.
   bool holds(List<List<double>> parts, {bool line = false}) {
-    if (parts.every((p) => p.isEmpty) || _polygons.isEmpty) return false;
-    for (final lonLats in parts) {
-      for (var i = 0; i < lonLats.length; i += 2) {
-        if (!_insideWrapped(lonLats[i], lonLats[i + 1])) return false;
-      }
-    }
-    if (!line) return true;
-    for (final lonLats in parts) {
-      if (!_clearOfEdges(lonLats)) return false;
+    if (parts.every((p) => p.isEmpty)) return false;
+    return parts.every(
+      (lonLats) => line
+          ? _polygons.any(
+              (rings) =>
+                  _everyPoint(lonLats, (x, y) => _within(x, y, rings)) &&
+                  _clearOfEdges(lonLats, rings),
+            )
+          : _everyPoint(
+              lonLats,
+              (x, y) => _polygons.any((rings) => _within(x, y, rings)),
+            ),
+    );
+  }
+
+  static bool _everyPoint(
+    List<double> lonLats,
+    bool Function(double x, double y) test,
+  ) {
+    for (var i = 0; i < lonLats.length; i += 2) {
+      if (!test(lonLats[i], lonLats[i + 1])) return false;
     }
     return true;
   }
 
-  bool _clearOfEdges(List<double> lonLats) {
+  static bool _clearOfEdges(List<double> lonLats, List<List<double>> rings) {
     for (var i = 0; i + 3 < lonLats.length; i += 2) {
-      for (final rings in _polygons) {
-        for (final ring in rings) {
-          for (var j = 0; j + 3 < ring.length; j += 2) {
-            if (_cross(
-              lonLats[i],
-              lonLats[i + 1],
-              lonLats[i + 2],
-              lonLats[i + 3],
-              ring[j],
-              ring[j + 1],
-              ring[j + 2],
-              ring[j + 3],
-            )) {
-              return false;
-            }
-          }
-        }
-      }
-    }
-    return true;
-  }
-
-  /// Whether the point is inside, also a world over either way, which a
-  /// polygon across the antimeridian reaches.
-  bool _insideWrapped(double x, double y) =>
-      _strictlyInside(x, y) ||
-      _strictlyInside(x + 360, y) ||
-      _strictlyInside(x - 360, y);
-
-  bool _strictlyInside(double x, double y) {
-    for (final rings in _polygons) {
       for (final ring in rings) {
-        for (var i = 0; i + 3 < ring.length; i += 2) {
-          if (_toSegment(
-                x,
-                y,
-                ring[i],
-                ring[i + 1],
-                ring[i + 2],
-                ring[i + 3],
-              ) ==
-              0) {
+        for (var j = 0; j + 3 < ring.length; j += 2) {
+          if (_cross(
+            lonLats[i],
+            lonLats[i + 1],
+            lonLats[i + 2],
+            lonLats[i + 3],
+            ring[j],
+            ring[j + 1],
+            ring[j + 2],
+            ring[j + 3],
+          )) {
             return false;
           }
         }
       }
     }
-    return _inside(x, y);
+    return true;
   }
 
-  bool _inside(double x, double y) {
-    for (final rings in _polygons) {
-      var inside = false;
-      for (final ring in rings) {
-        if (_inRing(x, y, ring)) inside = !inside;
+  /// Whether the point is inside the polygon of [rings] and on no edge, also
+  /// a world over either way, which one across the antimeridian reaches.
+  static bool _within(double x, double y, List<List<double>> rings) =>
+      _strictlyInside(x, y, rings) ||
+      _strictlyInside(x + 360, y, rings) ||
+      _strictlyInside(x - 360, y, rings);
+
+  static bool _strictlyInside(double x, double y, List<List<double>> rings) {
+    var inside = false;
+    for (final ring in rings) {
+      for (var i = 0; i + 3 < ring.length; i += 2) {
+        if (_toSegment(x, y, ring[i], ring[i + 1], ring[i + 2], ring[i + 3]) ==
+            0) {
+          return false;
+        }
       }
-      if (inside) return true;
+      if (_inRing(x, y, ring)) inside = !inside;
     }
-    return false;
+    return inside;
   }
+
+  bool _inside(double x, double y) => _polygons.any(
+    (rings) => rings.where((ring) => _inRing(x, y, ring)).length.isOdd,
+  );
 
   static bool _cross(
     double ax,
