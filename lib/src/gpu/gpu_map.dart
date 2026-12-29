@@ -208,7 +208,7 @@ class GpuMap extends MapRenderer {
       _heap = GpuHeap();
       _frames = GpuFrames(multisample: _multisample);
       _frame = 0;
-      _warm = _shrinking = false;
+      _warm = false;
       _renew(_renewals, _firstRenewal);
       onNeedsFrame?.call();
     });
@@ -332,21 +332,20 @@ class GpuMap extends MapRenderer {
   }
 
   @override
-  void trimMemory() => _releaseUndrawn();
+  void trimMemory() {
+    _made?.drape.trim();
+    _releaseUndrawn();
+  }
 
   void _releaseUndrawn() {
     for (final data in [..._heap.tiles]) {
       if (data.drawnFrame < _drawnFrame) data.tile.releaseRenderer();
     }
-    _shrinking = true;
+    _heap.shrink();
   }
 
   /// The last frame that was drawn and not shown again, whose tiles show.
   int _drawnFrame = 0;
-
-  /// Whether slabs freed by [trimMemory] are still to be let go, once the
-  /// GPU finishes the frames that may read them.
-  bool _shrinking = false;
 
   @override
   bool paint(ui.Canvas canvas, RenderFrame f) =>
@@ -456,11 +455,9 @@ class GpuMap extends MapRenderer {
     }
     sprites.sheet = f.sprites;
     _frame++;
-    _heap
-      ..frame = _frame
-      ..topUp();
-    _trim();
-    if (_shrinking) _shrinking = !_heap.shrink();
+    _heap.frame = _frame;
+    traced('vmap.gpu.topup', _heap.topUp);
+    traced('vmap.gpu.trim', _trim);
     final width = (view.width * devicePixelRatio).round();
     final height = (view.height * devicePixelRatio).round();
     if (width <= 0 || height <= 0) return false;
@@ -521,8 +518,10 @@ class GpuMap extends MapRenderer {
     blocks.frame
       ..[26] = devicePixelRatio
       ..[27] = 1;
-    ramps.update(sheet, context);
-    paints.begin(f);
+    traced('vmap.gpu.paints', () {
+      ramps.update(sheet, context);
+      paints.begin(f);
+    });
     // Past 60 degrees MapLibre's far plane ends the ground short of the
     // horizon; raised ground nearer than it still rises above that line.
     final clip = view.clipMatrix(
@@ -534,6 +533,7 @@ class GpuMap extends MapRenderer {
     );
     final globe = view.globe;
     final raised = terrain != null || globe != null;
+    if (terrain == null) device.heights.rest();
     final custom = _custom.begin(
       f,
       device,
@@ -566,21 +566,27 @@ class GpuMap extends MapRenderer {
     final lightWaits =
         lit &&
         traced('vmap.gpu.light', () => city.update(device, buffers, f, clip));
-    final heats = _heats(device, buffers, f, clip);
+    final heats = traced(
+      'vmap.gpu.heats',
+      () => _heats(device, buffers, f, clip),
+    );
     final fadesFrom = f.before;
-    final layers = _frames.begin(
-      mix: fadesFrom?.mix,
-      most: kIsWeb ? double.infinity : device.passBytes.toDouble(),
-      passOn: (pass, {required before}) => before
-          ? MapPass.before(
-              device,
-              pass,
-              f,
-              clip,
-              fadesFrom!,
-              sampled: _frames.sampled,
-            )
-          : MapPass(device, pass, f, clip, sampled: _frames.sampled),
+    final layers = traced(
+      'vmap.gpu.begin',
+      () => _frames.begin(
+        mix: fadesFrom?.mix,
+        most: kIsWeb ? double.infinity : device.passBytes.toDouble(),
+        passOn: (pass, {required before}) => before
+            ? MapPass.before(
+                device,
+                pass,
+                f,
+                clip,
+                fadesFrom!,
+                sampled: _frames.sampled,
+              )
+            : MapPass(device, pass, f, clip, sampled: _frames.sampled),
+      ),
     );
     if (lit) layers.setUpPasses((pass) => pass.city = city);
     // The raised ground holds every vector layer, laid after the
@@ -1068,6 +1074,7 @@ class GpuMap extends MapRenderer {
     _heap.clear();
     _made?.sdf.dispose();
     _made?.city.rest();
+    _made?.drape.forget();
     _custom.clear();
     _made = null;
     _in = null;

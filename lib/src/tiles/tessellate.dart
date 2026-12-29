@@ -168,6 +168,10 @@ class ChunkSink implements MeshSink {
 
   List<MeshChunk> finish() {
     _flush();
+    for (final buffer in [_pos, _ext, _dst, _off]) {
+      buffer.release();
+    }
+    _idx.release();
     return _chunks;
   }
 }

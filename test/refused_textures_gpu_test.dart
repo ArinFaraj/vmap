@@ -92,8 +92,8 @@ void main() {
       return kept;
     }
 
-    void begin() =>
-        text.begin(const ui.Size(64, 64), 1, SquareGlyphs(120), view);
+    final glyphs = SquareGlyphs(120);
+    void begin() => text.begin(const ui.Size(64, 64), 1, glyphs, view);
     begin();
     final first = keep(0x4E00);
     for (var i = 1; i < 200; i++) {
