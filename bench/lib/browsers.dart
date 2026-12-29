@@ -50,6 +50,10 @@ Object? _answer(String what) {
       return VmapOffline.supported;
     case 'play':
       unawaited(_scenes?.play());
+    case 'night':
+      _scenes?.change(() => _scenes!._night = !_scenes!._night);
+    case 'raise':
+      _scenes?.change(() => _scenes!._raised = !_scenes!._raised);
     case 'played':
       return _scenes?.played;
     case final jump when jump.startsWith('jump '):
@@ -151,6 +155,11 @@ class _ScenesState extends State<_Scenes> {
 
   void show(bool open) => setState(() => _open = open);
 
+  void change(VoidCallback what) => setState(what);
+
+  /// Whether the scene is by night, and whether it has hills when it had none.
+  bool _night = Uri.base.queryParameters['night'] == '1', _raised = false;
+
   bool played = false;
 
   /// Flies from the hills to flat ground, to a city, out to the globe and back
@@ -178,9 +187,9 @@ class _ScenesState extends State<_Scenes> {
   @override
   Widget build(BuildContext context) {
     final query = Uri.base.queryParameters;
-    final scene = query['scene'] ?? 'flat', night = query['night'] == '1';
+    final scene = query['scene'] ?? 'flat', night = _night;
     if (!_open) return const ColoredBox(color: Color(0xFF202020));
-    if (scene != 'two') return _Scene(scene, night: night);
+    if (scene != 'two') return _Scene(scene, night: night, raised: _raised);
     return Row(
       children: [
         for (final each in const ['flat', 'tilted'])
@@ -191,10 +200,10 @@ class _ScenesState extends State<_Scenes> {
 }
 
 class _Scene extends StatefulWidget {
-  const _Scene(this.name, {required this.night});
+  const _Scene(this.name, {required this.night, this.raised = false});
 
   final String name;
-  final bool night;
+  final bool night, raised;
 
   @override
   State<_Scene> createState() => _SceneState();
@@ -242,7 +251,9 @@ class _SceneState extends State<_Scene> {
     return VmapStyle.builtIn(
       palette: palette,
       tileJsonUrl: '$server/planet',
-      hills: const {'hills', 'above', 'play'}.contains(widget.name)
+      hills:
+          widget.raised ||
+              const {'hills', 'above', 'play'}.contains(widget.name)
           ? VmapHills(tiles: '$server/dem/{z}/{x}/{y}.png')
           : null,
     );
