@@ -650,8 +650,6 @@ class LabelPainter {
     ]);
   }
 
-  /// Draws [boxes] as [PointLabels.debugBoxes] holds them, one device pixel
-  /// wide as MapLibre's GL lines, blue where placed and red where not.
   /// Draws [circles], x, y, radius and whether it ran into something in
   /// turn, as MapLibre's collision_circle shader rings them.
   void paintCollisionCircles(ui.Canvas canvas, List<double> circles) {
@@ -673,6 +671,8 @@ class LabelPainter {
     }
   }
 
+  /// Draws [boxes] as [PointLabels.debugBoxes] holds them, one device pixel
+  /// wide as MapLibre's GL lines, blue where placed and red where not.
   void paintCollisionBoxes(ui.Canvas canvas, List<double> boxes) {
     final devicePixelRatio = _view.devicePixelRatio;
     final placed = ui.Paint()

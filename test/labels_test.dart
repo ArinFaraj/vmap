@@ -159,6 +159,39 @@ void main() {
     },
   );
 
+  test(
+    'text that may overlap stays in its place on a map with markers',
+    () async {
+      final sheet = StyleSheet.compile({
+        'version': 8,
+        'sources': {
+          'places': {'type': 'vector', 'url': 'https://example.org/planet'},
+        },
+        'layers': [
+          {
+            'id': 'counts',
+            'type': 'symbol',
+            'source': 'places',
+            'source-layer': 'place',
+            'layout': {
+              'text-field': ['get', 'name'],
+              'text-size': 14,
+              'text-overlap': 'always',
+            },
+          },
+        ],
+      });
+      final labels = _engine()
+        ..symbols = sheet.symbols
+        ..obstacles = [_homeArea];
+      final counts = [
+        for (var i = 0; i < 10; i++) _place('count $i', '$i', 60, 340, i),
+      ];
+      final shown = await _settle(labels, [counts]);
+      expect(shown, {for (final c in counts) c.key});
+    },
+  );
+
   test('markers cut down while their names are being placed leave no name '
       'reading past them', () async {
     LabelObstacle at(int i) => (

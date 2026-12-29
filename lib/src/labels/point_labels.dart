@@ -225,7 +225,7 @@ class PointLabels {
                 ? fittedIconClear
                 : null,
           )
-        : _obstacles.isEmpty
+        : _obstacles.isEmpty || (symbol?.textOverlaps ?? false)
         ? _fitInPlace(st, symbol, spot, text)
         : _fitAside(st, spot, text, hasIcon);
     if (fitted && icon != null) {
@@ -382,8 +382,6 @@ class PointLabels {
     return (tx + moved.$1, ty + moved.$2);
   }
 
-  /// Finds the style's icon for [st] and sets where and how large it is
-  /// drawn. Null when the label has no icon.
   /// Sizes the icon of [st], a name along a line [textW] by [textH], as a
   /// point label's icon about its text; null when it has none.
   SpriteImage? sizeLineIcon(
@@ -399,6 +397,8 @@ class PointLabels {
     context,
   );
 
+  /// Finds the style's icon for [st] and sets where and how large it is
+  /// drawn. Null when the label has no icon.
   SpriteImage? _sizeIcon(
     LabelState st,
     SymbolLayer? symbol,
