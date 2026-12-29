@@ -26,6 +26,9 @@ class TileShapes {
   double x(int point) => _coords[point * 2];
   double y(int point) => _coords[point * 2 + 1];
 
+  /// Gives the list the points are in back, once they are meshes.
+  void release() => _coords.release();
+
   void addPoint(double x, double y) => _coords.add2(x, y);
 
   /// Adds one polygon, as [FillMesher.addPolygon] takes it.

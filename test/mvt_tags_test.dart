@@ -72,4 +72,38 @@ void main() {
     expect(value([5]), 5);
     expect(value([0x80, 0x80, 0x80, 0x80, 0x10]), 1 << 32);
   });
+
+  test('only the layers a style wants are read', () {
+    final roads = tile('roads', [
+      (
+        point,
+        const <String, String>{},
+        [
+          [1, 1],
+        ],
+      ),
+    ]);
+    final places = tile('places', [
+      (
+        point,
+        const <String, String>{},
+        [
+          [2, 2],
+        ],
+      ),
+    ]);
+    final both = Uint8List.fromList([...roads, ...places]);
+    expect(MvtTile.decode(both).layers.keys, ['roads', 'places']);
+    final asked = <String>[];
+    final some = MvtTile.decode(
+      both,
+      wants: (name) {
+        asked.add(name);
+        return name == 'places';
+      },
+    );
+    expect(asked, ['roads', 'places']);
+    expect(some.layers.keys, ['places']);
+    expect(some.layers['places']!.features, hasLength(1));
+  });
 }

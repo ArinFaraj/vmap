@@ -375,6 +375,8 @@ after this one.
   hundreds of megabytes each time.
 - On OpenGL ES an app left while its map moved, and closed then, kept the buffers
   of the last frame, some 50 MB. The map no longer draws once the app is left.
+- A dense city hands the GPU about 40% fewer bytes a frame from its vertices,
+  which a phone's driver may keep room for: 66 MB over New York, from 107.
 - A phone lets go of 80 MB of a tilted map's GPU memory once the map has been
   flat for a while, as desktops did.
 - A closed map gives its GPU memory back within a second or so. An app at
@@ -452,6 +454,15 @@ after this one.
 - Fixed: in a style with a sky, fog lay over far buildings in a dense, steeply
   tilted city, and came and went as the map turned.
 - Fixed: a tile was lost where one of its lines turns straight back on itself.
+- Fixed: `engine.drawingWith` said the canvas until the shaders of a new map had
+  loaded.
+- A frame that moves the wide shadows over a city sends 211 draws, from 717.
+- `VmapStats.shadowsDrawn` counts how often the map of shadows was drawn.
+- The built in styles show more road signs, on plates that stand out from their
+  roads: 18 in place of 14 over Frankfurt on a phone.
+- Tiles are built in a third less time, and loading them over a city makes a half
+  to three quarters less garbage, so Dart stops the map less often.
+- vmap no longer depends on `dart_earcut`.
 
 **The API**
 

@@ -31,14 +31,27 @@ class CoveredWalls {
   /// cells a side with those past the tile's edges.
   static const _cell = 64.0, _across = 80, _before = 8;
 
-  static int _at(double v) => (v / _cell).floor().clamp(-_before, 71) + _before;
+  static int _at(double v) {
+    final cell = (v / _cell).floor();
+    return cell < -_before
+        ? 0
+        : cell > 71
+        ? 71 + _before
+        : cell + _before;
+  }
 
   /// The cells within [reach] of wall [i], each once, into [into], and how
   /// many they are.
   int _cells(int i, double reach, List<int> into) {
     var x0 = _walls[i * 4], y0 = _walls[i * 4 + 1];
     var x1 = _walls[i * 4 + 2], y1 = _walls[i * 4 + 3];
-    if (x1 < x0) (x0, y0, x1, y1) = (x1, y1, x0, y0);
+    if (x1 < x0) {
+      final x = x0, y = y0;
+      x0 = x1;
+      y0 = y1;
+      x1 = x;
+      y1 = y;
+    }
     final first = _at(x0 - reach), last = _at(x1 + reach);
     final slope = x1 > x0 ? (y1 - y0) / (x1 - x0) : 0.0;
     var n = 0;
@@ -99,7 +112,7 @@ class CoveredWalls {
       if (areas[i] <= 0) continue;
       final x = _walls[i * 4], y = _walls[i * 4 + 1];
       final vx = _walls[i * 4 + 2] - x, vy = _walls[i * 4 + 3] - y;
-      List<(double, double, double, double)>? seen;
+      var whole = true;
       final n = _cells(i, 0, found);
       for (var k = 0; k < n; k++) {
         final cell = found[k];
@@ -113,58 +126,94 @@ class CoveredWalls {
           final ux = _walls[j * 4 + 2] - bx, uy = _walls[j * 4 + 3] - by;
           final run = vx * ux + vy * uy;
           if (run <= 0 || (vx * uy - vy * ux).abs() > run) continue;
-          final span = _covered(i, j);
-          if (span == null) continue;
-          seen = [
-            for (final part in seen ?? [(0.0, 1.0, _bottoms[i], _tops[i])])
-              ..._without(part, span, j),
-          ];
+          if (!_covered(i, j)) continue;
+          if (whole) {
+            _seen
+              ..clear()
+              ..add4(0, 1, _bottoms[i], _tops[i]);
+            whole = false;
+          }
+          _hide(j);
         }
       }
-      if (seen == null && _inside(x, y) && _inside(x + vx, y + vy)) {
-        out
-          ..add4(i.toDouble(), 0, 1, _bottoms[i])
-          ..add(_tops[i]);
+      if (whole) {
+        if (_inside(x, y) && _inside(x + vx, y + vy)) {
+          _part(out, i, 0, 1, _bottoms[i], _tops[i]);
+        } else {
+          _cutAtEdges(out, i, 0, 1, _bottoms[i], _tops[i]);
+        }
         continue;
       }
-      for (final (from, to, foot, top)
-          in seen ?? [(0.0, 1.0, _bottoms[i], _tops[i])]) {
-        for (final (a, b) in _atEdges(i, from, to)) {
-          out
-            ..add4(i.toDouble(), a, b, foot)
-            ..add(top);
-        }
+      for (var p = 0; p < _seen.length; p += 4) {
+        _cutAtEdges(out, i, _seen[p], _seen[p + 1], _seen[p + 2], _seen[p + 3]);
       }
     }
     return out.toFloat64List();
   }
 
+  static void _part(
+    DoubleBuffer out,
+    int i,
+    double from,
+    double to,
+    double foot,
+    double top,
+  ) => out
+    ..add4(real(i), from, to, foot)
+    ..add(top);
+
   static bool _inside(double x, double y) =>
       x >= 0 && x <= tileExtent && y >= 0 && y <= tileExtent;
 
-  /// Wall [i] between [from] and [to], cut where it crosses the edges of the
-  /// tile's square.
-  Iterable<(double, double)> _atEdges(int i, double from, double to) sync* {
+  /// Adds wall [i] between [from] and [to] to [out], cut where it crosses the
+  /// edges of the tile's square.
+  void _cutAtEdges(
+    DoubleBuffer out,
+    int i,
+    double from,
+    double to,
+    double foot,
+    double top,
+  ) {
     final x0 = _walls[i * 4], y0 = _walls[i * 4 + 1];
     final x1 = _walls[i * 4 + 2], y1 = _walls[i * 4 + 3];
     var at = from;
-    final cuts = [
-      for (final edge in const [0.0, tileExtent]) ...[
-        if ((x0 - edge) * (x1 - edge) < 0) (edge - x0) / (x1 - x0),
-        if ((y0 - edge) * (y1 - edge) < 0) (edge - y0) / (y1 - y0),
-      ],
-    ]..sort();
-    for (final cut in cuts) {
-      if (cut <= at || cut >= to) continue;
-      yield (at, cut);
+    while (true) {
+      var cut = to;
+      if (x0 != x1) {
+        cut = _nextCut(cut, at, x0, x1, 0);
+        cut = _nextCut(cut, at, x0, x1, tileExtent);
+      }
+      if (y0 != y1) {
+        cut = _nextCut(cut, at, y0, y1, 0);
+        cut = _nextCut(cut, at, y0, y1, tileExtent);
+      }
+      _part(out, i, at, cut, foot, top);
+      if (cut == to) return;
       at = cut;
     }
-    yield (at, to);
   }
 
-  /// The share of wall [i], from 0 to 1, that wall [j] runs along in one
-  /// plane with it, both facing about the same way.
-  (double, double)? _covered(int i, int j) {
+  /// Where the line from [v0] to [v1] crosses [edge] if that is past [at] and
+  /// before [next], else [next].
+  static double _nextCut(
+    double next,
+    double at,
+    double v0,
+    double v1,
+    double edge,
+  ) {
+    if ((v0 - edge) * (v1 - edge) >= 0) return next;
+    final cut = (edge - v0) / (v1 - v0);
+    return cut > at && cut < next ? cut : next;
+  }
+
+  /// The share of a wall, from 0 to 1, that [_covered] found last.
+  double _from = 0, _to = 0;
+
+  /// Whether wall [j] runs along a share of wall [i] in one plane with it,
+  /// both facing about the same way.
+  bool _covered(int i, int j) {
     final bx = _walls[j * 4], by = _walls[j * 4 + 1];
     final ux = _walls[j * 4 + 2] - bx, uy = _walls[j * 4 + 3] - by;
     final ax = _walls[i * 4], ay = _walls[i * 4 + 1];
@@ -175,34 +224,42 @@ class CoveredWalls {
     // What is left over by less than the corners are rounded to is no wall.
     var from = -along0 / run, to = (length - along0) / run;
     final slack = _near / 2 / run;
-    from = from < slack ? 0 : from;
-    to = to > 1 - slack ? 1 : to;
-    if (to - from <= 0) return null;
+    from = from < slack ? 0.0 : from;
+    to = to > 1 - slack ? 1.0 : to;
+    if (to - from <= 0) return false;
     final off0 = ((ax - bx) * uy - (ay - by) * ux) / length;
     final off = (vx * uy - vy * ux) / length;
     if ((off0 + off * from).abs() > _near || (off0 + off * to).abs() > _near) {
-      return null;
+      return false;
     }
-    return (from, to);
+    _from = from;
+    _to = to;
+    return true;
   }
 
-  /// [part] of a wall without what lies behind wall [j], which covers
-  /// [span] of it.
-  Iterable<(double, double, double, double)> _without(
-    (double, double, double, double) part,
-    (double, double) span,
-    int j,
-  ) sync* {
-    final (from, to, foot, top) = part;
-    final a = math.max(from, span.$1), b = math.min(to, span.$2);
-    final low = math.max(foot, _bottoms[j]), high = math.min(top, _tops[j]);
-    if (a >= b || low >= high) {
-      yield part;
-      return;
+  /// The parts of the wall being looked at that are still seen, from and to
+  /// along it, foot and top each, and the same while they are cut.
+  DoubleBuffer _seen = DoubleBuffer(64), _next = DoubleBuffer(64);
+
+  /// Takes what lies behind wall [j], over the share [_covered] found, out of
+  /// [_seen].
+  void _hide(int j) {
+    final out = _next..clear();
+    for (var p = 0; p < _seen.length; p += 4) {
+      final from = _seen[p], to = _seen[p + 1];
+      final foot = _seen[p + 2], top = _seen[p + 3];
+      final a = math.max(from, _from), b = math.min(to, _to);
+      final low = math.max(foot, _bottoms[j]), high = math.min(top, _tops[j]);
+      if (a >= b || low >= high) {
+        out.add4(from, to, foot, top);
+        continue;
+      }
+      if (a > from) out.add4(from, a, foot, top);
+      if (b < to) out.add4(b, to, foot, top);
+      if (low > foot) out.add4(a, b, foot, low);
+      if (high < top) out.add4(a, b, high, top);
     }
-    if (a > from) yield (from, a, foot, top);
-    if (b < to) yield (b, to, foot, top);
-    if (low > foot) yield (a, b, foot, low);
-    if (high < top) yield (a, b, high, top);
+    _next = _seen;
+    _seen = out;
   }
 }

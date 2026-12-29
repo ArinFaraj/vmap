@@ -13,8 +13,13 @@ void main(List<String> args) async {
     );
     final whole = await File.fromUri(built.outputFile).readAsBytes();
     for (final (name, languages) in shippedBundles) {
-      await File.fromUri(built.outputFile.resolve(name))
-          .writeAsBytes(cutShaderBundle(whole, languages));
+      await File.fromUri(built.outputFile.resolve(name)).writeAsBytes(
+        cutShaderBundle(
+          whole,
+          languages,
+          without: name == webBundle ? notOnTheWeb : const {},
+        ),
+      );
     }
   });
 }

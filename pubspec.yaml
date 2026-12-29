@@ -39,7 +39,6 @@ environment:
   flutter: ">=3.47.1"
 
 dependencies:
-  dart_earcut: ^1.2.0
   flat_buffers: ^25.9.23
   flutter:
     sdk: flutter
@@ -53,6 +52,7 @@ dependencies:
   material_ui: ^1.11.0
 
 dev_dependencies:
+  dart_earcut: ^1.2.0
   flutter_lints: ^6.0.0
   flutter_test:
     sdk: flutter
