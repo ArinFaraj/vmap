@@ -217,7 +217,9 @@ class _PhoneTestState extends State<PhoneTest> {
             onDone: () => unawaited(_finished()),
           )
         : _preparing
-        ? _measuring('Measuring memory for 12 seconds before the first map.')
+        ? _measuring(
+            'Measuring memory before the first map.\nThis takes 12 seconds.',
+          )
         : _settling
         ? _measuring(
             'All steps are done.\nMeasuring memory for one more minute.',
