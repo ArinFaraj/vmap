@@ -41,11 +41,12 @@ out vec4 v_color;
 // The place in the near light map, the height over the ground in metres and
 // the distance from the camera, 1 at the map's middle.
 out vec4 v_place;
-// Metres along the wall and up it, a number of the building's own and how
-// long the wall is, zero where it has no windows.
-out vec4 v_wall;
-// The way it faces, and how far from its start along the wall.
-out vec4 v_normal;
+// Metres along the wall, a number of the building's own and how long the wall
+// is, zero where it has no windows.
+out vec3 v_wall;
+// The way it faces, nowhere for a roof, and how far from its start along the
+// wall.
+out vec3 v_facing;
 
 // The two numbers packed in v, the second in units of [unit]. Some phone GPUs
 // round the division past a whole number: what is left over then says so.
@@ -86,7 +87,6 @@ void main() {
   float turn = py.y + rest.y * 128.0 + (words.y < 0.0 ? 512.0 : 0.0);
   bool roof = turn < 0.5;
   float angle = (turn - 1.0) / 1020.0 * 2.0 * PI;
-  vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(cos(angle), sin(angle), 0.0);
   float ground = -dem_info.scale.z;
   if (dem_info.scale.x != 0.0) {
     ground += height_at(dem_info.place.xy + middle / 4096.0 * dem_info.place.z);
@@ -106,9 +106,9 @@ void main() {
   v_place = vec4(frame_info.place.xy + position.xy * frame_info.place.z,
       position.z, gl_Position.w);
   float seed = (number.x + number.y * 8.0) * 4.0;
-  v_wall = vec4(dot(position.xy - middle, vec2(-sin(angle), cos(angle))) * frame_info.place.w,
-      position.z, seed, words.x < 0.0 ? 0.0 : along.y);
-  v_normal = vec4(normal, along.x);
+  v_wall = vec3(dot(position.xy - middle, vec2(-sin(angle), cos(angle))) * frame_info.place.w,
+      seed, words.x < 0.0 ? 0.0 : along.y);
+  v_facing = vec3(roof ? vec2(0.0) : vec2(cos(angle), sin(angle)), along.x);
   if (risen <= 0.0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }

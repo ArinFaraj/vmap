@@ -695,6 +695,7 @@ class Drape {
           frame.styleZoom,
           0,
           sheet.layers.length,
+          plain: !kIsWeb && view.globe == null,
         );
       }
       return sum;

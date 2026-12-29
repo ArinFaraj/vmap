@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Offset;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import '../apart.dart';
 import '../camera/globe.dart';
 import '../terrain/terrain.dart' show perMetreAt;
@@ -117,10 +119,10 @@ class MapPass {
     if (source < 0 || source >= _ideal.length) return 0;
     var sum = 0.0;
     for (final d in _ideal[source]) {
-      sum += tileBytes(_sheet, d, _styleZoom, from, to);
+      sum += tileBytes(_sheet, d, _styleZoom, from, to, plain: _apartPlain);
     }
     for (final d in _fallback[source]) {
-      sum += tileBytes(_sheet, d, _styleZoom, from, to);
+      sum += tileBytes(_sheet, d, _styleZoom, from, to, plain: _apartPlain);
     }
     return sum;
   }
@@ -131,21 +133,38 @@ class MapPass {
     TileDraw d,
     double styleZoom,
     int from,
-    int to,
-  ) {
+    int to, {
+    required bool plain,
+  }) {
     final stream = switch (d.tile.rendererData) {
       final TileGpu data when data.groundReady => data.stream,
       _ => null,
     };
     if (stream == null) return 0;
     final layerFirst = stream.layerFirst;
-    var indices = layerFirst[to] - layerFirst[from];
+    final runs = plain ? stream.plainIn(sheet) : const <int>[];
+    var bytes = 0;
+    void add(int first, int end, int sign) {
+      var slim = 0;
+      for (var i = 0; i < runs.length; i += 2) {
+        slim += math.max(
+          0,
+          math.min(end, runs[i + 1]) - math.max(first, runs[i]),
+        );
+      }
+      bytes +=
+          sign *
+          ((end - first - slim) * GpuDevice.flatVertexBytes +
+              slim * GpuDevice.plainVertexBytes);
+    }
+
+    add(layerFirst[from], layerFirst[to], 1);
     for (final layer in stream.heavyLayers) {
       if (layer < from || layer >= to) continue;
       if (sheet.layers[layer].showsAt(d.gate(styleZoom))) continue;
-      indices -= layerFirst[layer + 1] - layerFirst[layer];
+      add(layerFirst[layer], layerFirst[layer + 1], -1);
     }
-    return indices * stream.verticesPerIndex * GpuDevice.flatVertexBytes;
+    return bytes * stream.verticesPerIndex;
   }
 
   /// About what drawing [layer]'s buildings once would add to [bytes].
@@ -603,7 +622,7 @@ class MapPass {
           ..setColorBlendEnable(true)
           ..setColorBlendEquation(adding ? addBlend : overBlend);
         _bindShared();
-        _wide = false;
+        _wide = _plain = false;
         bound = true;
       }
       // As MapLibre, a circle is kept by the one tile its centre is in and
@@ -782,6 +801,44 @@ class MapPass {
   /// Whether the flat pipeline bound is the one for wide streams.
   bool _wide = false;
 
+  /// Whether the flat pipeline bound is the one for plain fills and lines.
+  bool _plain = false;
+
+  /// Whether plain fills and lines are drawn with a pipeline of their own:
+  /// on the flat map, and not in browsers, which would wait for its shaders.
+  bool get _apartPlain =>
+      !kIsWeb && !raise && !adding && globe == null && _view.globe == null;
+
+  /// Draws what follows of tile [d] with the pipeline for [plain] fills and
+  /// lines, or with the one for all.
+  void _usePlain(TileDraw d, TileGpu data, GpuStream stream, bool plain) {
+    if (plain == _plain) return;
+    _plain = plain;
+    final pipelines = _device.pipelines;
+    renderPass
+      ..clearBindings()
+      ..bindPipeline(
+        plain
+            ? pipelines.flatPlain
+            : _wide
+            ? pipelines.flatWide
+            : pipelines.flat,
+      );
+    if (!plain) _bindShared();
+    _bindFrame(d, outline: _outlining);
+    _firstVertex = -1;
+    _bindVertices(stream, data, 0);
+    _boundSegment = -1;
+  }
+
+  void _bindFrame(TileDraw d, {bool outline = false}) {
+    final pipelines = _device.pipelines;
+    renderPass.bindUniform(
+      _plain ? pipelines.plainFrame : pipelines.flatFrame,
+      _tileFrame(d, outline: outline),
+    );
+  }
+
   /// Draws [run]'s layers of tile [d].
   @apart
   void _drawFlat(TileDraw d, StyleRun run) {
@@ -795,6 +852,8 @@ class MapPass {
     final pipelines = _device.pipelines;
     if (stream.wide != _wide) {
       _wide = stream.wide;
+      if (_plain) renderPass.clearBindings();
+      _plain = false;
       // On the web a pipeline starts with none of the last one's uniforms.
       renderPass.bindPipeline(_wide ? pipelines.flatWide : pipelines.flat);
       _bindShared();
@@ -809,7 +868,8 @@ class MapPass {
         flat: true,
       );
     }
-    renderPass.bindUniform(pipelines.flatFrame, _tileFrame(d));
+    _outlining = false;
+    _bindFrame(d);
     _firstVertex = -1;
     _bindVertices(stream, data, 0);
     _boundSegment = -1;
@@ -817,7 +877,6 @@ class MapPass {
     // next layer: lines through the fill's own vertices.
     final outlines = stream.outlines;
     var done = from;
-    _outlining = false;
     for (var o = 0; o < outlines.length; o += 4) {
       final layer = outlines[o];
       if (layer < run.first || layer >= run.end) continue;
@@ -831,13 +890,15 @@ class MapPass {
       if (!_outlinesAsLines) continue;
       _drawShown(d, data, stream, scale, done, end);
       done = math.max(done, end);
-      _bindSegment(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
       if (!_outlining) {
         _outlining = true;
-        renderPass
-          ..bindUniform(pipelines.flatFrame, _tileFrame(d, outline: true))
-          ..setPrimitiveType(gpu.PrimitiveType.line);
+        _bindFrame(d, outline: true);
+        renderPass.setPrimitiveType(gpu.PrimitiveType.line);
       }
+      if (_plain && _sheet.layers[layer] is! FillLayer) {
+        _usePlain(d, data, stream, false);
+      }
+      _bindSegment(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
       _drawIndices(stream, data, outlines[o + 2], outlines[o + 3]);
     }
     _drawShown(d, data, stream, scale, done, to);
@@ -867,7 +928,7 @@ class MapPass {
     if (s == _boundSegment) return;
     _boundSegment = s;
     renderPass.bindUniform(
-      _device.pipelines.flatSlots,
+      _plain ? _device.pipelines.plainSlots : _device.pipelines.flatSlots,
       _slotsOf(d, data, s, scale),
     );
   }
@@ -894,9 +955,8 @@ class MapPass {
     _drawRange(d, data, stream, scale, at, to);
   }
 
-  /// Draws the indices [from] to [to] of [stream], each segment's with its
-  /// own slots.
-  @apart
+  /// Draws the indices [from] to [to] of [stream], its runs of plain layers
+  /// with the pipeline for them.
   void _drawRange(
     TileDraw d,
     TileGpu data,
@@ -906,11 +966,40 @@ class MapPass {
     int to,
   ) {
     if (from >= to) return;
+    final plain = _apartPlain ? stream.plainIn(_sheet) : const <int>[];
+    var at = from;
+    void rest(int end) {
+      if (end <= at) return;
+      _usePlain(d, data, stream, false);
+      _drawSegments(d, data, stream, scale, at, end);
+    }
+
+    for (var i = 0; i < plain.length; i += 2) {
+      final start = math.max(at, plain[i]), end = math.min(to, plain[i + 1]);
+      if (end <= start) continue;
+      rest(start);
+      _usePlain(d, data, stream, true);
+      _drawSegments(d, data, stream, scale, start, end);
+      at = end;
+    }
+    rest(to);
+  }
+
+  /// Draws the indices [from] to [to] of [stream], each segment's with its
+  /// own slots.
+  @apart
+  void _drawSegments(
+    TileDraw d,
+    TileGpu data,
+    GpuStream stream,
+    double scale,
+    int from,
+    int to,
+  ) {
     if (_outlining) {
       _outlining = false;
-      renderPass
-        ..setPrimitiveType(gpu.PrimitiveType.triangle)
-        ..bindUniform(_device.pipelines.flatFrame, _tileFrame(d));
+      renderPass.setPrimitiveType(gpu.PrimitiveType.triangle);
+      _bindFrame(d);
     }
     final segments = stream.segments;
     for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
@@ -920,7 +1009,10 @@ class MapPass {
       _bindSegment(d, data, s, scale);
       final index = segments[s + 3] + first - segments[s];
       _drawIndices(stream, data, index, count);
-      bytes += count * stream.verticesPerIndex * GpuDevice.flatVertexBytes;
+      bytes +=
+          count *
+          stream.verticesPerIndex *
+          (_plain ? GpuDevice.plainVertexBytes : GpuDevice.flatVertexBytes);
     }
   }
 
