@@ -9,13 +9,32 @@ import 'package:web/web.dart' as web;
 /// vmap's half of web/compare.html: a map that takes its style and camera
 /// from the page's address, follows the camera the page posts to it, and
 /// posts its own camera back when someone moves it. With `globe=1` the
-/// style is drawn as a globe, as the page asks MapLibre to.
+/// style is drawn as a globe, as the page asks MapLibre to. With
+/// `builtin=light` or `dark` it is vmap's own style, its tiles from the
+/// page's server, and with `hills=1` its hills. With `buttons=1` Flutter's
+/// own buttons lie over the map, as an app's do. `labels=off` leaves the
+/// labels out, and `effects=full` keeps the shadows on a slow GPU.
+///
+/// What goes wrong is told as an error in the page's console, which a release
+/// build of Flutter otherwise only prints.
 Future<void> main() async {
+  FlutterError.onError = (details) =>
+      _fault('${details.exception}\n${details.stack}');
   final q = Uri.base.queryParameters;
   double param(String key, double fallback) =>
       double.tryParse(q[key] ?? '') ?? fallback;
   final url = q['style'] ?? 'https://tiles.openfreemap.org/styles/liberty';
   var style = VmapStyle.url(url);
+  if (q['builtin'] case final palette?) {
+    final server = Uri.base.origin;
+    style = VmapStyle.builtIn(
+      palette: palette == 'dark' ? VmapPalette.dark : VmapPalette.light,
+      tileJsonUrl: '$server/planet',
+      hills: q['hills'] == '1'
+          ? VmapHills(tiles: '$server/dem/{z}/{x}/{y}.png')
+          : null,
+    );
+  }
   if (q['globe'] == '1') {
     final response = await web.window.fetch(url.toJS).toDart;
     final text = (await response.text().toDart).toDart;
@@ -29,8 +48,12 @@ Future<void> main() async {
     _CompareMap(
       style: style,
       workers: int.tryParse(q['workers'] ?? ''),
+      labels: q['labels'] != 'off',
+      effects: q['effects'] == 'full' ? VmapEffects.full : VmapEffects.auto,
       labelStats: q['labels'] == 'stats',
+      frameLog: q['frames'] == 'log',
       farBuildings: q['far'] != '0',
+      buttons: q['buttons'] == '1',
       camera: VmapCamera(
         center: LatLng(param('lat', 36.1912), param('lng', 44.0092)),
         zoom: param('zoom', 14),
@@ -41,22 +64,38 @@ Future<void> main() async {
   );
 }
 
+void _fault(String what) => web.console.error(what.toJS);
+
 class _CompareMap extends StatefulWidget {
   const _CompareMap({
     required this.style,
     required this.camera,
     this.workers,
+    this.labels = true,
+    this.effects = VmapEffects.auto,
     this.labelStats = false,
+    this.frameLog = false,
     this.farBuildings = true,
+    this.buttons = false,
   });
+
+  /// Whether buttons lie over the map.
+  final bool buttons;
 
   /// Off with `far=0` in the address, to draw buildings as far as MapLibre
   /// does.
   final bool farBuildings;
 
+  final bool labels;
+  final VmapEffects effects;
+
   /// Whether to count labels that blink, shown, hidden and shown again
   /// within a second, for the page to read.
   final bool labelStats;
+
+  /// Whether to log what each frame drew and still waited for, in the
+  /// page's console, with the time since the page opened.
+  final bool frameLog;
 
   final VmapStyle style;
 
@@ -79,6 +118,9 @@ class _CompareMapState extends State<_CompareMap> {
   void initState() {
     super.initState();
     web.window.addEventListener('message', _onMessage);
+    if (widget.frameLog) {
+      SchedulerBinding.instance.addPersistentFrameCallback(_logFrame);
+    }
     if (widget.labelStats) {
       SchedulerBinding.instance.scheduleFrameCallback(_countLabels);
     }
@@ -89,6 +131,22 @@ class _CompareMapState extends State<_CompareMap> {
     web.window.removeEventListener('message', _onMessage);
     _controller.dispose();
     super.dispose();
+  }
+
+  int _framesLogged = 0;
+
+  void _logFrame(Duration _) {
+    final stats = _controller.engine?.stats;
+    final t = stats?.timings;
+    if (t == null || t.frames == _framesLogged) return;
+    _framesLogged = t.frames;
+    web.console.log(
+      '${web.window.performance.now().round()} frame ${t.frames} '
+              'tiles ${stats!.tilesDrawn} loading ${stats.tilesLoading} '
+              'resources ${stats.resourcesLoading} labels ${stats.labelStates} '
+              'preparing ${stats.preparing} busy ${stats.busy}'
+          .toJS,
+    );
   }
 
   final Map<String, (bool, int, int)> _seen = {};
@@ -197,18 +255,53 @@ class _CompareMapState extends State<_CompareMap> {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     home: Scaffold(
-      body: Vmap(
-        style: widget.style,
-        maxPitch: 85,
-        rendering: VmapRenderOptions(farBuildings: widget.farBuildings),
-        network: widget.workers == null
-            ? const VmapNetworkOptions()
-            : VmapNetworkOptions(workers: widget.workers!),
-        controller: _controller,
-        onCameraMove: _moved,
-        onStyleLoaded: () => _mark('style'),
-        onIdle: () => _mark('idle'),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Vmap(
+            style: widget.style,
+            limits: const VmapLimits(maxPitch: 85),
+            labels: VmapLabelOptions(visible: widget.labels),
+            config: VmapConfig(
+              workers: widget.workers ?? 2,
+              rendering: VmapRenderOptions(
+                farBuildings: widget.farBuildings,
+                effects: widget.effects,
+              ),
+            ),
+            controller: _controller,
+            onCameraMove: _moved,
+            onStyleLoaded: () => _mark('style'),
+            onIdle: () => _mark('idle'),
+            onError: (error) => _fault('$error'),
+          ),
+          if (widget.buttons) const _Buttons(),
+        ],
       ),
     ),
+  );
+}
+
+/// Buttons in the corners, dark so a frame without them shows.
+class _Buttons extends StatelessWidget {
+  const _Buttons();
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      for (final at in const [Alignment.topLeft, Alignment.topRight])
+        Align(
+          alignment: at,
+          child: Container(
+            margin: const EdgeInsets.all(16),
+            width: 120,
+            height: 48,
+            decoration: BoxDecoration(
+              color: const Color(0xFFC00040),
+              borderRadius: BorderRadius.circular(24),
+            ),
+          ),
+        ),
+    ],
   );
 }

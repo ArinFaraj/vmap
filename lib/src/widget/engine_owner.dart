@@ -1,8 +1,11 @@
 import 'package:flutter/widgets.dart';
 
+import '../access/app_language.dart';
 import '../engine.dart';
 import '../engine_options.dart';
 import '../errors.dart';
+import '../gpu/gpu_shim/shared/page_image.dart' show pageFramesWait;
+import '../options.dart';
 import 'marker.dart';
 
 /// The engine a map widget draws with: an app's own, or one it makes from
@@ -18,14 +21,20 @@ class VmapEngineOwner with WidgetsBindingObserver {
     List<VmapMarker> markers = const [],
     VmapEngine? engine,
     this._onChanged,
+    Locale? locale,
   }) {
-    _use(engine, options, markers);
+    _use(engine, options, markers, locale);
     PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
     WidgetsBinding.instance.addObserver(this);
   }
 
   final void Function(VmapError error) _onError;
   final VoidCallback? _onChanged;
+
+  /// The app's language where [context] is, for the `locale` of an owner: the
+  /// built in style writes names in it unless the style says otherwise. Read
+  /// it from `didChangeDependencies` on, to hear when it changes.
+  static Locale? localeOf(BuildContext context) => appLocaleOf(context);
 
   /// The engine the app gave, if any.
   VmapEngine? _app;
@@ -43,17 +52,36 @@ class VmapEngineOwner with WidgetsBindingObserver {
   /// The markers given here.
   List<VmapMarker> _markers = const [];
 
+  /// What the engine made here was made with.
+  VmapConfig? _config;
+
+  /// The app's language last given.
+  Locale? _locale;
+
   void _use(
     VmapEngine? app,
     VmapEngineOptions options,
     List<VmapMarker> markers,
+    Locale? locale,
   ) {
     _app = app;
+    pageFramesWait = markers.isNotEmpty;
+    _config = app == null ? options.config : null;
     _made = app == null
-        ? (VmapEngine.withOptions(options)..onError = _onError)
+        ? (VmapEngine.withOptions(options, locale: locale)..onError = _onError)
         : null;
+    _locale = app == null ? locale : null;
+    _giveLocale(locale);
     _giveMarkers(markers);
     if (_onChanged case final listener?) engine.addListener(listener);
+  }
+
+  /// Tells the engine the language around the widget, and again only once
+  /// that is another, as maps in two languages may draw with one engine.
+  void _giveLocale(Locale? locale) {
+    if (locale == null || locale == _locale) return;
+    _locale = locale;
+    engine.locale = locale;
   }
 
   /// An app's engine is given [markers] only once the widget has some, so
@@ -84,18 +112,25 @@ class VmapEngineOwner with WidgetsBindingObserver {
     _made?.dispose();
   }
 
+  /// Gives the engine [markers] between updates, as when their sizes turn
+  /// out.
+  void giveMarkers(List<VmapMarker> markers) => _giveMarkers(markers);
+
   /// Follows a rebuilt widget. The engine made here goes once the app
-  /// gives one, and a new one is made if the app's goes.
+  /// gives one, and a new one is made if the app's goes, or when the config
+  /// is another.
   void update({
     required VmapEngineOptions options,
     required List<VmapMarker> markers,
     VmapEngine? engine,
+    Locale? locale,
   }) {
-    if (engine != _app) {
+    if (engine != _app || engine == null && options.config != _config) {
       _letGo();
-      _use(engine, options, markers);
+      _use(engine, options, markers, locale);
       return;
     }
+    _giveLocale(locale);
     _made?.update(options);
     _giveMarkers(markers);
   }

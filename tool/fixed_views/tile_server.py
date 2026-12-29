@@ -21,6 +21,7 @@ PORT, CACHE = int(sys.argv[1]), sys.argv[2]
 ROOT = sys.argv[3] if len(sys.argv) > 3 else CACHE
 HERE = f'http://127.0.0.1:{PORT}'
 OFM = 'https://tiles.openfreemap.org/'
+FONTS = 'https://fonts.gstatic.com/'
 DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'
 
 
@@ -103,10 +104,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 name, _, changes = rest.partition('/')
                 body = style(name, changes.split(','))
                 kind_type = 'application/json'
+            elif kind == 'planet':
+                body = get(f'{OFM}planet').replace(OFM.encode(), f'{HERE}/ofm/'.encode())
+                kind_type = 'application/json'
             elif kind == 'ofm':
                 body = get(OFM + rest)
             elif kind == 'dem':
                 body = get(DEM + rest)
+            elif kind == 'gstatic':
+                body = get(FONTS + rest)
             else:
                 return super().do_GET()
         except OSError as e:
@@ -118,6 +124,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             kind_type = 'application/json'
         elif body[:4] == b'\x89PNG':
             kind_type = 'image/png'
+        elif kind == 'gstatic':
+            kind_type = 'font/woff2'
         self.send_response(200 if body else 204 if '/planet/' in path else 404)
         self.send_header('Content-Type', kind_type)
         self.send_header('Content-Length', str(len(body)))

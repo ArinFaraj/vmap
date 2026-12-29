@@ -1,20 +1,27 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show Offset;
 
+import '../apart.dart';
 import '../camera/globe.dart';
 import '../terrain/terrain.dart' show perMetreAt;
 import '../camera/view.dart';
+import '../render/custom_layer.dart';
 import '../render/map_renderer.dart';
 import '../render/pattern_growth.dart';
 import '../style/expr.dart';
+import '../style/look.dart';
 import '../style/style_model.dart';
 import '../tiles/built_tile.dart';
-import '../tiles/gpu_geometry.dart';
 import '../tiles/gpu_stream.dart';
 import '../tiles/tiles.dart';
+import 'city_light.dart';
 import 'gpu_buffers.dart';
 import 'gpu_device.dart';
 import 'gpu_shim/gpu.dart' as gpu;
+import 'ground_fog.dart';
+import 'gpu_uniforms.dart' show FillEdges, FrameBlocks;
+import 'parts_in_view.dart';
 
 /// One frame's render pass: the style's runs in order, then the buildings.
 class MapPass {
@@ -28,6 +35,7 @@ class MapPass {
     List<List<TileDraw>>? fallback,
     List<List<TileDraw>>? ideal,
     List<List<TileDraw>>? far,
+    this.sampled = false,
   }) : _fallback = fallback ?? _frame.fallback,
        _ideal = ideal ?? _frame.ideal,
        _far = far ?? _frame.farBuildings?.tiles;
@@ -38,21 +46,28 @@ class MapPass {
     gpu.RenderPass renderPass,
     RenderFrame frame,
     Float64List clip,
-    TilesBefore before,
-  ) : this(
-        device,
-        renderPass,
-        frame,
-        clip,
-        fallback: before.fallback,
-        ideal: before.ideal,
-        far: before.far,
-      );
+    TilesBefore before, {
+    bool sampled = false,
+  }) : this(
+         device,
+         renderPass,
+         frame,
+         clip,
+         fallback: before.fallback,
+         ideal: before.ideal,
+         far: before.far,
+         sampled: sampled,
+       );
 
   final GpuDevice _device;
   final gpu.RenderPass renderPass;
   final RenderFrame _frame;
   final Float64List _clip;
+
+  /// Whether the pass is multisampled, which smooths a fill's edges. The
+  /// outlines that do so otherwise, one more draw for every layer of fills
+  /// in every tile, are left out then.
+  final bool sampled;
 
   MapView get _view => _frame.view;
   StyleSheet get _sheet => _frame.sheet;
@@ -61,6 +76,8 @@ class MapPass {
 
   /// A heatmap's ramp row and opacity, as heat.frag takes them.
   static final Float32List _heatValues = Float32List(4);
+  static final Float32List _square = Float32List(12);
+  static final ByteData _squareBytes = ByteData.sublistView(_square);
   static final ByteData _heatBytes = ByteData.sublistView(_heatValues);
 
   /// Per source, the tiles standing in for missing ones and the tiles
@@ -82,8 +99,181 @@ class MapPass {
   /// drape's slots.
   Globe? globe;
 
+  /// The style's own light on buildings, or null for MapLibre's.
+  CityLight? city;
+
   /// The source whose tiles' numbers are in the stencil, or -1.
   int _marked = -1;
+
+  /// About what the vertices drawn so far hand on, in bytes.
+  double bytes = 0;
+
+  /// What those of the raised ground under it all do.
+  double groundBytes = 0;
+
+  /// About what drawing layers [from] to [to] of [source] would add to
+  /// [bytes].
+  double bytesOf(int source, int from, int to) {
+    if (source < 0 || source >= _ideal.length) return 0;
+    var sum = 0.0;
+    for (final d in _ideal[source]) {
+      sum += tileBytes(_sheet, d, _styleZoom, from, to);
+    }
+    for (final d in _fallback[source]) {
+      sum += tileBytes(_sheet, d, _styleZoom, from, to);
+    }
+    return sum;
+  }
+
+  /// About what the vertices of layers [from] to [to] of [d] hand on.
+  static double tileBytes(
+    StyleSheet sheet,
+    TileDraw d,
+    double styleZoom,
+    int from,
+    int to,
+  ) {
+    final stream = switch (d.tile.rendererData) {
+      final TileGpu data when data.groundReady => data.stream,
+      _ => null,
+    };
+    if (stream == null) return 0;
+    final layerFirst = stream.layerFirst;
+    var indices = layerFirst[to] - layerFirst[from];
+    for (final layer in stream.heavyLayers) {
+      if (layer < from || layer >= to) continue;
+      if (sheet.layers[layer].showsAt(d.gate(styleZoom))) continue;
+      indices -= layerFirst[layer + 1] - layerFirst[layer];
+    }
+    return indices * stream.verticesPerIndex * GpuDevice.flatVertexBytes;
+  }
+
+  /// About what drawing [layer]'s buildings once would add to [bytes].
+  double bytesOfBuildings(ExtrusionLayer layer) {
+    var bytes = 0.0;
+    for (final sources in [_ideal, _fallback, ?_far]) {
+      for (final d in sources.expand((tiles) => tiles)) {
+        if (_stands(layer, d)) bytes += _bytesIn(layer, d);
+      }
+    }
+    return bytes;
+  }
+
+  int _wallBytes(ExtrusionLayer layer) => _cityOf(layer) == null
+      ? GpuDevice.buildingVertexBytes
+      : GpuDevice.cityVertexBytes;
+
+  double _bytesIn(ExtrusionLayer layer, TileDraw d) {
+    final data = _device.drawn(d);
+    if (data == null) return 0;
+    var vertices = 0;
+    for (final b in data.buildings) {
+      if (b.extrusion.bucket == layer.bucket) {
+        vertices += _seenOf(layer, d, b).vertices;
+      }
+    }
+    return vertices * _wallBytes(layer).toDouble();
+  }
+
+  static final PartSight _sight = PartSight();
+
+  /// The parts of [b], the buildings of [layer] in [d], that are in view.
+  PartsInView _seenOf(ExtrusionLayer layer, TileDraw d, BuildingGpu b) {
+    final (mx, my) = _moved(layer);
+    final left = d.left + mx, top = d.top + my, seen = b.seen;
+    if (seen.foundFor(_device.heap.frame, left, top, d.size)) return seen;
+    if (globe != null || _view.globe != null) return seen..all(b.extrusion);
+    final unit = d.size / tileExtent, terrain = _frame.terrain;
+    final (low, high) = terrain == null
+        ? (0.0, 0.0)
+        : _device.heights.feetOf(d.tile.id, terrain);
+    _sight.through(
+      _clip,
+      left: left,
+      top: top,
+      scale: unit,
+      perMetre: _perMetre,
+      low: low,
+      high: high,
+    );
+    if (_frame.farBuildings?.reach.distance case final reach? when reach > 0) {
+      final eye = _view.eye, origin = _frame.origin;
+      _sight.within(
+        (eye.x - origin.dx - left) / unit,
+        (eye.y - origin.dy - top) / unit,
+        reach / unit + _middlesOff,
+      );
+    }
+    return seen..look(b.extrusion, _sight);
+  }
+
+  /// How far a building's middle may be written from where it is, in tile
+  /// units.
+  static const _middlesOff = 64;
+
+  ExtrusionLayer? _movedLayer;
+  late (double, double) _movedBy;
+  (double, double) _moved(ExtrusionLayer layer) {
+    if (identical(layer, _movedLayer)) return _movedBy;
+    _movedLayer = layer;
+    return _movedBy = layer.moved(_context, _view.bearing);
+  }
+
+  /// The tiles whose buildings are drawn, or null for all of them.
+  Set<TileDraw>? only;
+
+  /// The tiles that show [layer]'s buildings in parts that each hand on at
+  /// most [room] bytes, where a tile alone does not, from the farthest to the
+  /// nearest: what is in one part hides nothing of those after it.
+  List<Set<TileDraw>> buildingParts(ExtrusionLayer layer, double room) {
+    final tiles = [
+      for (final sources in [_ideal, _fallback, ?_far])
+        for (final d in sources.expand((tiles) => tiles))
+          if (_stands(layer, d)) d,
+    ]..sort((a, b) => b.size.compareTo(a.size));
+    // A tile that stands in for others stays with them.
+    final places = <List<TileDraw>>[];
+    for (final d in tiles) {
+      final over = places.where((place) => place.first.overlaps(d)).firstOrNull;
+      over == null ? places.add([d]) : over.add(d);
+    }
+    places.sort((a, b) => _nearer(b.first, a.first));
+    final parts = <Set<TileDraw>>[];
+    var left = 0.0;
+    for (final place in places) {
+      final bytes = place.fold(0.0, (sum, d) => sum + _bytesIn(layer, d));
+      if (parts.isEmpty || bytes > left) {
+        parts.add({});
+        left = room;
+      }
+      parts.last.addAll(place);
+      left -= bytes;
+    }
+    return parts;
+  }
+
+  /// Below zero when nothing in [b] stands before what is in [a], above it
+  /// the other way round, for tiles that do not overlap: of the four quarters
+  /// of the smallest square of the world with both, the eye's comes first and
+  /// the one across from it last.
+  int _nearer(TileDraw a, TileDraw b) {
+    final world = _view.worldSize, eye = _view.eye;
+    final Offset(dx: ox, dy: oy) = _frame.origin;
+    int across(double size) => (world / size).round();
+    final least = math.min(across(a.size), across(b.size));
+    for (var n = 1; n <= least; n *= 2) {
+      final cell = world / n;
+      int at(double v) => (v / cell).floor();
+      final ax = at(a.left + a.size / 2 + ox), ay = at(a.top + a.size / 2 + oy);
+      final bx = at(b.left + b.size / 2 + ox), by = at(b.top + b.size / 2 + oy);
+      if (ax == bx && ay == by) continue;
+      final ex = at(eye.x), ey = at(eye.y);
+      final far = (ax - ex).abs() + (ay - ey).abs();
+      final other = (bx - ex).abs() + (by - ey).abs();
+      return far != other ? far - other : (ay != by ? ay - by : ax - bx);
+    }
+    return 0;
+  }
 
   /// Draws add up, as a heatmap's density does.
   bool adding = false;
@@ -105,6 +295,7 @@ class MapPass {
   /// The stencil number of stand-in [index] of [source]'s, after its ideal
   /// tiles' own; 0, where no ideal tile is, when there are too many tiles
   /// for the stand-ins to have numbers of their own.
+  @apart
   int _standInMark(int source, int index) {
     final ideal = _ideal[source].length;
     return ideal + _fallback[source].length < _drawnBit - 1
@@ -120,6 +311,7 @@ class MapPass {
   /// beside it, nor its buildings stand inside theirs. Tilted, a square is
   /// no rectangle on the screen, so scissors cannot do it. Sources tile the
   /// map apart, so the numbers are rewritten when the source changes.
+  @apart
   void _mark(int source) {
     if (source == _marked) return;
     renderPass
@@ -135,21 +327,30 @@ class MapPass {
           depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
         ),
       )
-      ..bindVertexBuffer(
-        gpu.BufferView(
-          _device.pipelines.quad,
-          offsetInBytes: 0,
-          lengthInBytes: 48,
+      ..bindUniform(
+        _device.pipelines.stencilFrame,
+        _device.host.emplace(
+          (_device.blocks..times(_clip, 1, 1, 0, 0, 1)).frameBytes,
         ),
       );
     void square(double left, double top, double size, int reference) {
-      _device.blocks.times(_clip, size / tileExtent, 1, left, top, 1);
+      final right = left + size, bottom = top + size;
+      _square
+        ..[0] = left
+        ..[1] = top
+        ..[2] = right
+        ..[3] = top
+        ..[4] = right
+        ..[5] = bottom
+        ..[6] = left
+        ..[7] = top
+        ..[8] = right
+        ..[9] = bottom
+        ..[10] = left
+        ..[11] = bottom;
       renderPass
         ..setStencilReference(reference)
-        ..bindUniform(
-          _device.pipelines.stencilFrame,
-          _device.host.emplace(_device.blocks.frameBytes),
-        )
+        ..bindVertexBuffer(_device.host.emplace(_squareBytes))
         ..draw(6);
     }
 
@@ -186,6 +387,7 @@ class MapPass {
 
   /// Leaves [mix] of what is drawn so far and adds the rest of [before],
   /// the same picture drawn from the tiles it fades from.
+  @apart
   void crossFade(gpu.Texture before, double mix) {
     _composite(before, 0, dimBlend, dim: mix);
     _composite(before, 1 - mix, addBlend);
@@ -196,16 +398,34 @@ class MapPass {
   void composite(gpu.Texture image, double opacity) =>
       _composite(image, opacity, overBlend);
 
+  /// Lays [image], which has [layer]'s buildings and nothing else, over what
+  /// is drawn so far at [opacity], where they stand before it, and has their
+  /// depth hide what is drawn later. They must not show through themselves.
+  void compositeBuildings(
+    gpu.Texture image,
+    ExtrusionLayer layer,
+    double opacity,
+  ) {
+    _whole = true;
+    _drawBuildings(layer, _Walls.stand, 1);
+    renderPass.setCullMode(gpu.CullMode.none);
+    _composite(image, opacity, overBlend, standing: true);
+    _clearStencil();
+  }
+
+  @apart
   void _composite(
     gpu.Texture image,
     double opacity,
     gpu.ColorBlendEquation blend, {
     double dim = 0,
+    bool standing = false,
   }) {
     final p = _device.pipelines;
     _heatValues
       ..[0] = opacity
-      ..[1] = dim;
+      ..[1] = dim
+      ..[2] = standing ? 1 : 0;
     final nearest = gpu.SamplerOptions(
       minFilter: gpu.MinMagFilter.nearest,
       magFilter: gpu.MinMagFilter.nearest,
@@ -218,7 +438,15 @@ class MapPass {
       ..setCullMode(gpu.CullMode.none)
       ..setDepthWriteEnable(false)
       ..setDepthCompareOperation(gpu.CompareFunction.always)
-      ..setStencilConfig(gpu.StencilConfig())
+      ..setStencilReference(standing ? _drawnBit : 0)
+      ..setStencilConfig(
+        standing
+            ? gpu.StencilConfig(
+                compareFunction: gpu.CompareFunction.equal,
+                readMask: _drawnBit,
+              )
+            : gpu.StencilConfig(),
+      )
       ..setColorBlendEnable(true)
       ..setColorBlendEquation(blend)
       ..bindVertexBuffer(
@@ -232,6 +460,7 @@ class MapPass {
 
   /// Colours a heatmap's [density] through row [row] of the ramps, as
   /// opaque as [opacity], over the whole screen.
+  @apart
   void colorHeat(gpu.Texture density, double row, double opacity) {
     final ramp = _device.ramps.texture;
     if (ramp == null) return;
@@ -271,20 +500,84 @@ class MapPass {
     _marked = -1;
   }
 
+  /// Fills the screen by [pipeline] from its one block of uniforms, [values]
+  /// in [slot].
+  @apart
+  void fill(
+    gpu.RenderPipeline pipeline,
+    gpu.UniformSlot slot,
+    gpu.BufferView values, {
+    gpu.ColorBlendEquation? blend,
+  }) {
+    renderPass
+      ..clearBindings()
+      ..bindPipeline(pipeline)
+      ..setCullMode(gpu.CullMode.none)
+      ..setDepthWriteEnable(false)
+      ..setDepthCompareOperation(gpu.CompareFunction.always)
+      ..setStencilConfig(gpu.StencilConfig())
+      ..setColorBlendEnable(true)
+      ..setColorBlendEquation(blend ?? overBlend)
+      ..bindVertexBuffer(
+        gpu.BufferView(
+          _device.pipelines.screen,
+          offsetInBytes: 0,
+          lengthInBytes: 48,
+        ),
+      )
+      ..bindUniform(slot, values)
+      ..draw(6)
+      ..clearBindings();
+    _marked = -1;
+  }
+
+  /// Lays [fog] over the ground drawn so far, behind what stands in front.
+  void layFog(GroundFog fog) {
+    final GpuDevice(pipelines: p, :host) = _device;
+    renderPass
+      ..clearBindings()
+      ..bindPipeline(p.fog)
+      ..setCullMode(gpu.CullMode.none)
+      ..setDepthWriteEnable(false)
+      ..setDepthCompareOperation(
+        globe == null
+            ? gpu.CompareFunction.lessEqual
+            : gpu.CompareFunction.always,
+      )
+      ..setStencilConfig(gpu.StencilConfig())
+      ..setColorBlendEnable(true)
+      ..setColorBlendEquation(overBlend)
+      ..bindVertexBuffer(
+        gpu.BufferView(p.screen, offsetInBytes: 0, lengthInBytes: 48),
+      )
+      ..bindUniform(p.fogPlace, host.emplace(ByteData.sublistView(fog.place)))
+      ..bindUniform(p.fogInfo, host.emplace(ByteData.sublistView(fog.info)))
+      ..draw(6)
+      ..clearBindings();
+    _marked = -1;
+  }
+
   /// Whether a tile in view has anything of [run]'s layers to draw.
   bool holds(StyleRun run) {
     final source = run.source;
     if (source < 0 || source >= _ideal.length) return false;
-    bool has(TileDraw d) {
-      final stream = _device.drawn(d)?.stream;
-      return stream != null &&
-          stream.layerFirst[run.first] != stream.layerFirst[run.end];
-    }
+    return _anyHas(_ideal[source], run) || _anyHas(_fallback[source], run);
+  }
 
-    return _ideal[source].any(has) || _fallback[source].any(has);
+  @apart
+  bool _anyHas(List<TileDraw> tiles, StyleRun run) {
+    for (final d in tiles) {
+      final stream = _device.drawn(d)?.stream;
+      if (stream != null &&
+          stream.layerFirst[run.first] != stream.layerFirst[run.end]) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Draws the paint layers of [runs] into this pass.
+  @apart
   void drawRuns(Iterable<StyleRun> runs) {
     _writeUniforms(runs);
     var bound = false;
@@ -309,7 +602,7 @@ class MapPass {
           ..setCullMode(gpu.CullMode.none)
           ..setColorBlendEnable(true)
           ..setColorBlendEquation(adding ? addBlend : overBlend);
-        _device.sprites.bind(renderPass, _device.pipelines, _device.host);
+        _bindShared();
         _wide = false;
         bound = true;
       }
@@ -368,93 +661,121 @@ class MapPass {
     }
   }
 
+  /// Binds what every tile's flat layers read: the sprite sheet, the line
+  /// ramps, and flat ground unless they are raised.
+  @apart
+  void _bindShared() {
+    final GpuDevice(:pipelines, :host) = _device;
+    _device.sprites.bind(renderPass, pipelines, host);
+    if (!raise) {
+      _device.heights.bind(renderPass, pipelines, host, null, null, flat: true);
+    }
+  }
+
   /// Each tile's frame block as written in this pass, the same for every
   /// run of its layers, and the one its fills' outlines are drawn with.
   /// [raise] and [globe] are set before the pass's first draw.
   final Map<TileDraw, gpu.BufferView> _tileFrames = Map.identity();
   final Map<TileDraw, gpu.BufferView> _outlineFrames = Map.identity();
 
-  gpu.BufferView _tileFrame(TileDraw d, {bool outline = false}) =>
-      (outline ? _outlineFrames : _tileFrames)[d] ??= () {
-        final blocks = _device.blocks;
-        blocks.times(
-          _clip,
-          d.size / tileExtent,
-          raise ? _perMetre : 1,
-          d.left,
-          d.top,
-          1,
-        );
-        return _device.host.emplace(
-          blocks.mapFor(
-            globe,
-            d.tile.id,
-            _styleZoom.floor(),
-            dashMix: _frame.dashFade.mix,
-            rampRows: _device.ramps.rowCount,
-            outline: outline,
-          ),
-        );
-      }();
+  @apart
+  gpu.BufferView _tileFrame(TileDraw d, {bool outline = false}) {
+    final kept = outline ? _outlineFrames : _tileFrames;
+    if (kept[d] case final view?) return view;
+    final blocks = _device.blocks;
+    blocks.times(
+      _clip,
+      d.size / tileExtent,
+      raise ? _perMetre : 1,
+      d.left,
+      d.top,
+      1,
+    );
+    return kept[d] = _device.host.emplace(
+      blocks.mapFor(
+        globe,
+        d.tile.id,
+        _styleZoom.floor(),
+        dashMix: _frame.dashFade.mix,
+        rampRows: _device.ramps.rowCount,
+        edges: outline
+            ? FillEdges.lines
+            : _outlines == 0
+            ? FillEdges.none
+            : standing == false
+            ? FillEdges.quadsInPart
+            : FillEdges.quads,
+        deep: raise && !adding,
+        outlines: _outlines,
+      ),
+    );
+  }
 
   /// The slots of [data]'s segment [s], drawn [scale] pixels a tile unit.
+  @apart
   gpu.BufferView _slotsOf(TileDraw d, TileGpu data, int s, double scale) {
     final paints = _device.paints;
-    return paints.written(data, s, scale, d.gate(_styleZoom), () {
-      final stream = data.stream!;
-      final segments = stream.segments;
-      final next = s + GpuStream.segmentLength + 2;
-      final slotEnd = next < segments.length
-          ? segments[next]
-          : stream.slots.length;
-      final written = paints.fill(
+    final slots = paints.slotsOf(data, scale, d.gate(_styleZoom));
+    if (slots.views[s] case final view?) return view;
+    final stream = data.stream!;
+    final segments = stream.segments;
+    final next = s + GpuStream.segmentLength + 2;
+    return slots.views[s] = paints.write(
+      paints.fill(
         _sheet,
         d,
         data,
         segments[s + 2],
-        slotEnd,
+        next < segments.length ? segments[next] : stream.slots.length,
         scale,
         _context,
         _styleZoom,
         _view.bearing,
-      );
-      return _device.host.emplace(
-        written,
-        boundBytes: paints.slotBytes.lengthInBytes,
-      );
-    });
+      ),
+    );
   }
 
   /// Writes the frame block and the slots [runs] draw each tile with,
   /// before the first of them is drawn. On the web a uniform write reaches
   /// the GPU at the next draw, so written as they are drawn each draw
   /// sends its own; written first, they go together.
+  @apart
   void _writeUniforms(Iterable<StyleRun> runs) {
     for (final run in runs) {
       final source = run.source;
       if (source < 0 || source >= _ideal.length) continue;
-      for (final d in _ideal[source].followedBy(_fallback[source])) {
-        final data = _device.drawn(d);
-        final stream = data?.stream;
-        if (data == null || stream == null) continue;
-        final from = stream.layerFirst[run.first];
-        final to = stream.layerFirst[run.end];
-        if (from == to) continue;
-        _tileFrame(d);
-        final scale = d.size / tileExtent;
-        final segments = stream.segments;
-        for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
-          if (segments[s] < to && segments[s] + segments[s + 1] > from) {
-            _slotsOf(d, data, s, scale);
-          }
-        }
-        final outlines = stream.outlines;
-        for (var o = 0; o < outlines.length; o += 4) {
-          if (outlines[o] < run.first || outlines[o] >= run.end) continue;
-          _tileFrame(d, outline: true);
-          _slotsOf(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
-        }
+      for (final d in _ideal[source]) {
+        _writeTile(d, run);
       }
+      for (final d in _fallback[source]) {
+        _writeTile(d, run);
+      }
+    }
+  }
+
+  @apart
+  void _writeTile(TileDraw d, StyleRun run) {
+    final data = _device.drawn(d);
+    final stream = data?.stream;
+    if (data == null || stream == null) return;
+    final from = stream.layerFirst[run.first];
+    final to = stream.layerFirst[run.end];
+    if (from == to) return;
+    _tileFrame(d);
+    final scale = d.size / tileExtent;
+    final segments = stream.segments;
+    for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
+      if (segments[s] < to && segments[s] + segments[s + 1] > from) {
+        _slotsOf(d, data, s, scale);
+      }
+    }
+    if (!_outlinesAsLines) return;
+    final outlines = stream.outlines;
+    for (var o = 0; o < outlines.length; o += 4) {
+      final layer = outlines[o];
+      if (layer < run.first || layer >= run.end || !_shows(d, layer)) continue;
+      _tileFrame(d, outline: true);
+      _slotsOf(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
     }
   }
 
@@ -462,6 +783,7 @@ class MapPass {
   bool _wide = false;
 
   /// Draws [run]'s layers of tile [d].
+  @apart
   void _drawFlat(TileDraw d, StyleRun run) {
     final data = _device.drawn(d);
     final stream = data?.stream;
@@ -475,82 +797,157 @@ class MapPass {
       _wide = stream.wide;
       // On the web a pipeline starts with none of the last one's uniforms.
       renderPass.bindPipeline(_wide ? pipelines.flatWide : pipelines.flat);
-      _device.sprites.bind(renderPass, pipelines, _device.host);
+      _bindShared();
     }
-    _device.heights.bind(
-      renderPass,
-      pipelines,
-      _device.host,
-      raise ? _frame.terrain : null,
-      d.tile.id,
-      flat: true,
-    );
-    renderPass
-      ..bindUniform(pipelines.flatFrame, _tileFrame(d))
-      ..bindVertexBuffer(
-        gpu.BufferView(
-          data.buffer!,
-          offsetInBytes: data.vertexOffset,
-          lengthInBytes: stream.vertexBytes,
-        ),
+    if (raise) {
+      _device.heights.bind(
+        renderPass,
+        pipelines,
+        _device.host,
+        _frame.terrain,
+        d.tile.id,
+        flat: true,
       );
-    final segments = stream.segments;
-    void bindSegment(int s) => renderPass.bindUniform(
-      pipelines.flatSlots,
-      _slotsOf(d, data, s, scale),
-    );
-    void drawIndices(int first, int count) =>
-        _drawIndices(stream, data, data.indexOffset, first, count);
-
-    void drawRange(int from, int to) {
-      for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
-        final first = math.max(segments[s], from);
-        final count = math.min(segments[s] + segments[s + 1], to) - first;
-        if (count <= 0) continue;
-        bindSegment(s);
-        drawIndices(first, count);
-      }
     }
-
+    renderPass.bindUniform(pipelines.flatFrame, _tileFrame(d));
+    _firstVertex = -1;
+    _bindVertices(stream, data, 0);
+    _boundSegment = -1;
     // As MapLibre, a fill's outline is drawn after the fill and before the
     // next layer: lines through the fill's own vertices.
     final outlines = stream.outlines;
     var done = from;
+    _outlining = false;
     for (var o = 0; o < outlines.length; o += 4) {
       final layer = outlines[o];
       if (layer < run.first || layer >= run.end) continue;
       final end = stream.layerFirst[layer + 1];
-      if (end > done) {
-        drawRange(done, end);
-        done = end;
+      if (!_shows(d, layer)) {
+        // A layer with so many edges costs more than the draw it splits.
+        _drawShown(d, data, stream, scale, done, stream.layerFirst[layer]);
+        done = math.max(done, end);
+        continue;
       }
-      bindSegment(outlines[o + 1] * GpuStream.segmentLength);
-      renderPass
-        ..bindUniform(_device.pipelines.flatFrame, _tileFrame(d, outline: true))
-        ..setPrimitiveType(gpu.PrimitiveType.line);
-      drawIndices(outlines[o + 2], outlines[o + 3]);
+      if (!_outlinesAsLines) continue;
+      _drawShown(d, data, stream, scale, done, end);
+      done = math.max(done, end);
+      _bindSegment(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
+      if (!_outlining) {
+        _outlining = true;
+        renderPass
+          ..bindUniform(pipelines.flatFrame, _tileFrame(d, outline: true))
+          ..setPrimitiveType(gpu.PrimitiveType.line);
+      }
+      _drawIndices(stream, data, outlines[o + 2], outlines[o + 3]);
+    }
+    _drawShown(d, data, stream, scale, done, to);
+    if (_outlining) renderPass.setPrimitiveType(gpu.PrimitiveType.triangle);
+  }
+
+  /// Whether fills of many edges have their outlines drawn as lines. Those are
+  /// faded by where they land on the screen, which a tile of raised ground's
+  /// texture is not.
+  bool get _outlinesAsLines => _outlines > 0 && standing != false;
+
+  /// How much fills' outlines show.
+  late final double _outlines = sampled ? _frame.outlines : 1;
+
+  /// Whether the pass is set to draw the tile's outlines.
+  bool _outlining = false;
+
+  /// Whether tile [d] shows the style's layer [layer] at the frame's zoom.
+  bool _shows(TileDraw d, int layer) =>
+      _sheet.layers[layer].showsAt(d.gate(_styleZoom));
+
+  /// The segment of the tile being drawn whose slots are bound, or -1.
+  int _boundSegment = -1;
+
+  @apart
+  void _bindSegment(TileDraw d, TileGpu data, int s, double scale) {
+    if (s == _boundSegment) return;
+    _boundSegment = s;
+    renderPass.bindUniform(
+      _device.pipelines.flatSlots,
+      _slotsOf(d, data, s, scale),
+    );
+  }
+
+  /// Draws the indices [from] to [to] of [stream] but for those of large
+  /// layers that do not show at the frame's zoom.
+  void _drawShown(
+    TileDraw d,
+    TileGpu data,
+    GpuStream stream,
+    double scale,
+    int from,
+    int to,
+  ) {
+    var at = from;
+    for (final layer in stream.heavyLayers) {
+      final first = stream.layerFirst[layer],
+          end = stream.layerFirst[layer + 1];
+      if (first >= to) break;
+      if (end <= at || _shows(d, layer)) continue;
+      _drawRange(d, data, stream, scale, at, math.min(first, to));
+      at = end;
+    }
+    _drawRange(d, data, stream, scale, at, to);
+  }
+
+  /// Draws the indices [from] to [to] of [stream], each segment's with its
+  /// own slots.
+  @apart
+  void _drawRange(
+    TileDraw d,
+    TileGpu data,
+    GpuStream stream,
+    double scale,
+    int from,
+    int to,
+  ) {
+    if (from >= to) return;
+    if (_outlining) {
+      _outlining = false;
       renderPass
         ..setPrimitiveType(gpu.PrimitiveType.triangle)
         ..bindUniform(_device.pipelines.flatFrame, _tileFrame(d));
     }
-    if (to > done) drawRange(done, to);
+    final segments = stream.segments;
+    for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
+      final first = math.max(segments[s], from);
+      final count = math.min(segments[s] + segments[s + 1], to) - first;
+      if (count <= 0) continue;
+      _bindSegment(d, data, s, scale);
+      final index = segments[s + 3] + first - segments[s];
+      _drawIndices(stream, data, index, count);
+      bytes += count * stream.verticesPerIndex * GpuDevice.flatVertexBytes;
+    }
   }
 
-  /// Draws [count] of [geometry]'s indices from [first], which start at
-  /// [offset] in [data]'s index buffer.
-  void _drawIndices(
-    GpuGeometry geometry,
-    TileGpu data,
-    int offset,
-    int first,
-    int count,
-  ) {
-    final size = geometry.indexSize;
+  /// Draws [count] of [stream]'s indices from [first], each page's with its
+  /// own vertices.
+  @apart
+  void _drawIndices(GpuStream stream, TileGpu data, int first, int count) {
+    final pages = stream.pages, last = first + count;
+    var from = first;
+    for (var p = 0; p < pages.length && from < last; p += 2) {
+      final end = p + 2 < pages.length ? pages[p + 2] : stream.indexCount;
+      if (end <= from) continue;
+      _bindVertices(stream, data, pages[p + 1]);
+      final to = math.min(end, last);
+      _drawBound(stream, data, from, to - from);
+      from = to;
+    }
+    if (from < last) _drawBound(stream, data, from, last - from);
+  }
+
+  void _drawBound(GpuStream stream, TileGpu data, int first, int count) {
+    final size = stream.indexSize;
     renderPass
       ..bindIndexBuffer(
         gpu.BufferView(
           data.indexBuffer!,
-          offsetInBytes: offset + first * size,
+          offsetInBytes: data.indexOffset + first * size,
           lengthInBytes: count * size,
         ),
         size == 2 ? gpu.IndexType.int16 : gpu.IndexType.int32,
@@ -558,13 +955,70 @@ class MapPass {
       ..drawIndexed(count);
   }
 
+  /// The vertex of the tile being drawn that indices count from.
+  int _firstVertex = 0;
+
+  void _bindVertices(GpuStream stream, TileGpu data, int first) {
+    if (first == _firstVertex) return;
+    _firstVertex = first;
+    final skipped = first * stream.stride;
+    renderPass.bindVertexBuffer(
+      gpu.BufferView(
+        data.buffer!,
+        offsetInBytes: data.vertexOffset + skipped,
+        lengthInBytes: stream.vertexBytes - skipped,
+      ),
+    );
+  }
+
+  /// Lays the buildings' light and shade on the ground.
+  @apart
+  void layLight() {
+    city?.layGround(_device, renderPass);
+    _marked = -1;
+  }
+
+  /// Draws the app's [layer] as part of [frame], and puts the pass back as
+  /// the map's own layers expect it.
+  void drawCustom(VmapCustomLayer layer, VmapCustomFrame frame) {
+    renderPass
+      ..clearBindings()
+      ..setCullMode(gpu.CullMode.none)
+      ..setWindingOrder(gpu.WindingOrder.clockwise)
+      ..setDepthWriteEnable(true)
+      ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
+      ..setStencilConfig(gpu.StencilConfig())
+      ..setColorBlendEnable(true)
+      ..setColorBlendEquation(overBlend);
+    try {
+      layer.draw(frame, renderPass);
+    } finally {
+      final width = (_view.width * _frame.devicePixelRatio).round();
+      final height = (_view.height * _frame.devicePixelRatio).round();
+      renderPass
+        ..clearBindings()
+        ..setPrimitiveType(gpu.PrimitiveType.triangle)
+        ..setStencilConfig(gpu.StencilConfig())
+        ..setCullMode(gpu.CullMode.none)
+        ..setViewport(gpu.Viewport(width: width, height: height))
+        ..setScissor(gpu.Scissor(width: width, height: height));
+    }
+  }
+
   /// Draws [layer]'s buildings at [opacity], standing and depth tested,
   /// after the flat layers. Below 1 they are drawn as
   /// MapLibre draws them, in this pass: their depth alone first, then their
   /// colour where it is the nearest, each pixel once, so the walls behind
-  /// do not show through those in front.
-  void drawBuildings(ExtrusionLayer layer, {double opacity = 1}) {
-    if (opacity >= 1) {
+  /// do not show through those in front. With [whole] none of them shows only
+  /// in part, so that they are drawn once.
+  void drawBuildings(
+    ExtrusionLayer layer, {
+    double opacity = 1,
+    bool whole = false,
+  }) {
+    if (opacity <= 0) return;
+    _whole = whole;
+    if (!drawsTwice(layer, opacity, whole: whole)) {
       _drawBuildings(layer, _Walls.whole, 1);
     } else {
       _drawBuildings(layer, _Walls.depth, 1);
@@ -574,15 +1028,52 @@ class MapPass {
     renderPass.setCullMode(gpu.CullMode.none);
   }
 
+  bool _whole = false;
+
+  /// Whether [drawBuildings] draws [layer]'s twice.
+  bool drawsTwice(
+    ExtrusionLayer layer,
+    double opacity, {
+    required bool whole,
+  }) =>
+      opacity < 1 ||
+      (!whole && _comesIn(layer)) ||
+      (layer.nearestOnly && _cityOf(layer) == null);
+
+  /// How much of themselves the buildings of [layer] in [d] show.
+  double _seen(ExtrusionLayer layer, TileDraw d) =>
+      !_whole && _frame.looksAfter(layer)
+      ? MapLook.seen(1 - d.sunk) * _frame.shown
+      : 1;
+
+  /// Whether some of [layer]'s buildings show only in part.
+  bool _comesIn(ExtrusionLayer layer) {
+    if (!_frame.looksAfter(layer)) return false;
+    if (_frame.shown < 1) return true;
+    bool part(List<TileDraw> tiles) =>
+        tiles.any((d) => _stands(layer, d) && MapLook.seen(1 - d.sunk) < 1);
+    return _ideal.any(part) ||
+        _fallback.any(part) ||
+        (_far?.any(part) ?? false);
+  }
+
   /// Whether a tile in view shows [layer]'s buildings.
+  @apart
   bool showsBuildings(ExtrusionLayer layer) {
-    bool shows(TileDraw d) => _stands(layer, d);
+    final far = _far;
     for (var source = 0; source < _ideal.length; source++) {
-      if (_ideal[source].any(shows) ||
-          _fallback[source].any(shows) ||
-          (_far?[source].any(shows) ?? false)) {
+      if (_anyStands(layer, _ideal[source]) ||
+          _anyStands(layer, _fallback[source]) ||
+          (far != null && _anyStands(layer, far[source]))) {
         return true;
       }
+    }
+    return false;
+  }
+
+  bool _anyStands(ExtrusionLayer layer, List<TileDraw> tiles) {
+    for (final d in tiles) {
+      if (_stands(layer, d)) return true;
     }
     return false;
   }
@@ -590,14 +1081,26 @@ class MapPass {
   /// Whether [d] has buildings of [layer] to stand, at the zoom its layers
   /// are shown by.
   bool _stands(ExtrusionLayer layer, TileDraw d) =>
-      d.tile.extrusions.isNotEmpty && layer.showsAt(d.gate(_styleZoom));
+      (only?.contains(d) ?? true) &&
+      (_frame.shown > 0 || !_frame.looksAfter(layer)) &&
+      d.tile.extrusions.isNotEmpty &&
+      layer.showsAt(d.gate(_styleZoom));
 
+  /// The style's own light for [layer], where the style lights it.
+  CityLight? _cityOf(ExtrusionLayer layer) =>
+      _frame.looksAfter(layer) ? city : null;
+
+  @apart
   void _drawBuildings(ExtrusionLayer layer, _Walls walls, double opacity) {
+    final city = _cityOf(layer);
+    final stand = walls == _Walls.stand;
     List<TileDraw> standing(List<TileDraw> tiles) => [
       for (final d in tiles)
         if (_stands(layer, d)) d,
     ];
+    final own = _frame.sheet.buckets[layer.bucket].source;
     for (var source = 0; source < _ideal.length; source++) {
+      if (source != own) continue;
       final all = _ideal[source], fallback = _fallback[source];
       // A stand-in no other tile overlaps, as the four under a missing
       // tile, has no building another tile draws too, so its buildings are
@@ -626,7 +1129,13 @@ class MapPass {
       if (standIn) _mark(source);
       renderPass
         ..clearBindings()
-        ..bindPipeline(_device.pipelines.buildings)
+        ..bindPipeline(
+          stand
+              ? _device.pipelines.stand
+              : city == null
+              ? _device.pipelines.buildings
+              : _device.pipelines.city,
+        )
         // As MapLibre, walls facing away are not drawn, so they do not show
         // through a pattern's clear parts.
         ..setCullMode(gpu.CullMode.backFace)
@@ -639,8 +1148,11 @@ class MapPass {
           renderPass.setStencilConfig(gpu.StencilConfig());
         case _Walls.depth:
           renderPass
-            ..setColorBlendEquation(_keepColour)
+            ..setColorBlendEquation(keepColour)
             ..setStencilConfig(gpu.StencilConfig());
+        case _Walls.stand:
+          renderPass.setColorBlendEquation(keepColour);
+          _markStanding();
         case _Walls.colour:
           renderPass
             ..setColorBlendEquation(overBlend)
@@ -653,14 +1165,19 @@ class MapPass {
               ),
             );
       }
-      _device.sprites.bindBuildings(
-        renderPass,
-        _device.pipelines,
-        _device.host,
-      );
-      _drawBuildingsOf(layer, ideal, opacity);
-      _drawBuildingsOf(layer, alone, opacity);
-      _drawBuildingsOf(layer, far, opacity);
+      if (city != null && !stand) {
+        city.bindBuildings(_device, renderPass);
+      } else if (!stand) {
+        _device.sprites.bindBuildings(
+          renderPass,
+          _device.pipelines,
+          _device.host,
+          wallShade: _wallShade(layer),
+        );
+      }
+      _drawBuildingsOf(layer, ideal, opacity, stand: stand);
+      _drawBuildingsOf(layer, alone, opacity, stand: stand);
+      _drawBuildingsOf(layer, far, opacity, stand: stand);
       if (standIn) {
         for (final (k, f) in shared.indexed) {
           final mark = sharedMarks[k];
@@ -676,14 +1193,31 @@ class MapPass {
                   writeMask: _drawnBit,
                 ),
               );
+          } else if (stand) {
+            _markStanding(mark);
           } else {
             _stencilEquals(mark);
           }
-          _drawBuildingsOf(layer, [f], opacity);
+          _drawBuildingsOf(layer, [f], opacity, stand: stand);
         }
       }
     }
   }
+
+  /// Has what is drawn set [_drawnBit] where nothing hides it, over the
+  /// squares of tile [mark] alone if it is given.
+  void _markStanding([int? mark]) => renderPass
+    ..setStencilReference(_drawnBit | (mark ?? 0))
+    ..setStencilConfig(
+      gpu.StencilConfig(
+        compareFunction: mark == null
+            ? gpu.CompareFunction.always
+            : gpu.CompareFunction.equal,
+        depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
+        readMask: _drawnBit - 1,
+        writeMask: _drawnBit,
+      ),
+    );
 
   /// The stencil value of a pixel translucent buildings have coloured.
   static const _drawn = 0xFF;
@@ -691,27 +1225,6 @@ class MapPass {
   /// The bit a stand-in's translucent buildings set where they coloured,
   /// above every tile's number.
   static const _drawnBit = 0x80;
-
-  /// Leaves the colour as it is, for drawing depth alone.
-  static final _keepColour = gpu.ColorBlendEquation(
-    sourceColorBlendFactor: gpu.BlendFactor.zero,
-    destinationColorBlendFactor: gpu.BlendFactor.one,
-    sourceAlphaBlendFactor: gpu.BlendFactor.zero,
-    destinationAlphaBlendFactor: gpu.BlendFactor.one,
-  );
-
-  /// Clip space from a tile's square, stretched over the whole screen.
-  static final _wholeScreen = () {
-    const k = 2 / tileExtent;
-    final m = Float32List(16);
-    m[0] = k;
-    m[5] = k;
-    m[10] = 1;
-    m[12] = -1;
-    m[13] = -1;
-    m[15] = 1;
-    return ByteData.sublistView(m);
-  }();
 
   /// Zeroes the stencil over the whole screen, so tiles mark it again.
   void _clearStencil() {
@@ -722,7 +1235,7 @@ class MapPass {
       ..setDepthWriteEnable(false)
       ..setDepthCompareOperation(gpu.CompareFunction.always)
       ..setColorBlendEnable(true)
-      ..setColorBlendEquation(_keepColour)
+      ..setColorBlendEquation(keepColour)
       ..setStencilReference(0)
       ..setStencilConfig(
         gpu.StencilConfig(
@@ -738,70 +1251,96 @@ class MapPass {
       )
       ..bindUniform(
         _device.pipelines.stencilFrame,
-        _device.host.emplace(_wholeScreen),
+        _device.host.emplace(FrameBlocks.wholeScreen),
       )
       ..draw(6)
       ..clearBindings();
     _marked = -1;
   }
 
+  double _wallShade(ExtrusionLayer layer) =>
+      finiteOr(layer.wallShade?.call(_context), 0).clamp(0, 1).toDouble();
+
+  @apart
   void _drawBuildingsOf(
     ExtrusionLayer layer,
     List<TileDraw> tiles,
-    double opacity,
-  ) {
+    double opacity, {
+    bool stand = false,
+  }) {
     final view = _view;
+    final city = _cityOf(layer);
     final perMetre = perMetreAt(view);
     final host = _device.host;
-    final (mx, my) = layer.moved(_context, view.bearing);
+    final standing = _frame.looksAfter(layer) ? _frame.standing : 1.0;
+    final (mx, my) = _moved(layer);
     final eye = view.eye, origin = _frame.origin;
     final reach = _frame.farBuildings?.reach;
+    final terrain = _frame.terrain;
+    final shaded = _wallShade(layer) > 0
+        ? finiteOr(layer.wallShadeReach?.call(_context), 3)
+        : 0.0;
+    var grounded = false, unpatterned = false;
     for (final d in tiles) {
       final data = _device.drawn(d);
       if (data == null) continue;
-      if (data.buildings.every((b) => b.extrusion.bucket != layer.bucket)) {
+      if (data.buildings.every(
+        (b) =>
+            b.extrusion.bucket != layer.bucket ||
+            _seenOf(layer, d, b).runs.isEmpty,
+      )) {
         continue;
       }
-      _device.heights.bind(
-        renderPass,
-        _device.pipelines,
-        _device.host,
-        _frame.terrain,
-        d.tile.id,
-      );
+      if (terrain != null || !grounded) {
+        grounded = true;
+        _device.heights.bind(
+          renderPass,
+          _device.pipelines,
+          _device.host,
+          terrain,
+          d.tile.id,
+          city: city != null,
+          stand: stand,
+        );
+      }
       final unit = d.size / tileExtent;
-      renderPass.bindUniform(
-        _device.pipelines.buildingTile,
-        host.emplace(
-          _device.blocks.buildingTile(
-            view.globe,
-            d.tile.id,
-            shiftX: mx / unit,
-            shiftY: my / unit,
-            eyeX: (eye.x - origin.dx - d.left - mx) / unit,
-            eyeY: (eye.y - origin.dy - d.top - my) / unit,
-            eyeHeight: eye.height / unit,
-            reach: reach == null ? 0 : reach.distance / unit,
-            sunk: d.sunk,
-          ),
-        ),
-      );
-      for (final b in data.buildings) {
-        if (b.extrusion.bucket != layer.bucket) continue;
-        _device.blocks.times(
+      final blocks = _device.blocks
+        ..times(
           _clip,
-          d.size / tileExtent,
+          unit,
           perMetre,
           d.left + mx,
           d.top + my,
-          opacity,
+          opacity * _seen(layer, d),
+        )
+        ..buildingTile(
+          view.globe,
+          d.tile.id,
+          shiftX: mx / unit,
+          shiftY: my / unit,
+          eyeX: (eye.x - origin.dx - d.left - mx) / unit,
+          eyeY: (eye.y - origin.dy - d.top - my) / unit,
+          eyeHeight: eye.height / unit,
+          reach: reach == null ? 0 : reach.distance / unit,
+          deep: terrain != null,
+          sunk: 1 - (1 - d.sunk) * standing,
+          wallShadeReach: shaded,
         );
-        renderPass
-          ..bindUniform(
-            _device.pipelines.buildingFrame,
-            host.emplace(_device.blocks.frameBytes),
-          )
-          ..bindUniform(
+      city?.place(d, blocks.building, FrameBlocks.place);
+      renderPass.bindUniform(
+        stand
+            ? _device.pipelines.standFrame
+            : city == null
+            ? _device.pipelines.buildingFrame
+            : _device.pipelines.cityFrame,
+        host.emplace(blocks.buildingBytes),
+      );
+      for (final b in data.buildings) {
+        if (b.extrusion.bucket != layer.bucket) continue;
+        final plain = b.extrusion.patterns.isEmpty;
+        if (!stand && city == null && !(plain && unpatterned)) {
+          unpatterned = plain;
+          renderPass.bindUniform(
             _device.pipelines.buildingPatterns,
             host.emplace(
               _device.sprites.patternsOf(
@@ -813,21 +1352,18 @@ class MapPass {
               ),
             ),
           );
-        final extrusion = b.extrusion;
-        if (extrusion.indexCount == 0) continue;
-        renderPass.bindVertexBuffer(
-          gpu.BufferView(
-            data.buffer!,
-            offsetInBytes: b.offset,
-            lengthInBytes: extrusion.vertexBytes,
-          ),
-        );
-        _drawIndices(extrusion, data, b.indexOffset, 0, extrusion.indexCount);
+        }
+        final seen = _seenOf(layer, d, b);
+        b.draw(renderPass, data, seen);
+        bytes +=
+            seen.vertices *
+            (stand ? GpuDevice.standVertexBytes : _wallBytes(layer));
       }
     }
   }
 }
 
-/// What a building draw writes: everything, depth alone, or colour alone
-/// where the depth already drawn is its own.
-enum _Walls { whole, depth, colour }
+/// What a building draw writes: everything, depth alone, colour alone where
+/// the depth already drawn is its own, or depth and a mark where it stands
+/// before all else.
+enum _Walls { whole, depth, colour, stand }

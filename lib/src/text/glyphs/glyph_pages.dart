@@ -84,8 +84,7 @@ class GlyphPage {
   Future<void> _send(List<int> ids, {required bool merge}) async {
     _inFlight++;
     try {
-      final r = await _worker.draw(key, ids);
-      final image = await _image(r);
+      final (r, image) = await _drawn(ids);
       if (_disposed) {
         image?.dispose();
         return;
@@ -124,6 +123,19 @@ class GlyphPage {
     }
   }
 
+  Future<(DrawnGlyphs, ui.Image?)> _drawn(List<int> ids) async {
+    final plain = _worker.plain;
+    try {
+      final r = await _worker.draw(key, ids);
+      return (r, await _image(r));
+    } on Object {
+      if (plain) rethrow;
+      _worker.plain = true;
+      final r = await _worker.draw(key, ids);
+      return (r, await _image(r));
+    }
+  }
+
   static Future<ui.Image?> _image(DrawnGlyphs r) async {
     if (r.cells.isEmpty) return null;
     return imageFromRaster(r.raster, r.width, r.height);
@@ -144,7 +156,8 @@ class GlyphPage {
 /// Every page in use, and the batches of glyphs one frame draws from them:
 /// all halos first, then all text, one atlas draw per image.
 class GlyphPages {
-  GlyphPages(this.fonts) : _worker = GlyphRasterWorker(fonts);
+  GlyphPages(this.fonts, {Worker? Function()? beside})
+    : _worker = GlyphRasterWorker(fonts, beside);
 
   final GlyphFonts fonts;
   final GlyphRasterWorker _worker;
@@ -219,6 +232,15 @@ class GlyphPages {
   GlyphPage? _exact;
   bool _nearFound = false;
   final List<GlyphPage?> _near = List.filled(8, null);
+
+  /// Starts what draws glyphs before the first are asked for.
+  void start() => _worker.start();
+
+  /// Shapes and draws text the fonts so far lack from [bytes] too.
+  void addFont(Uint8List bytes, String family) {
+    fonts.add(bytes, family);
+    _worker.addFont(bytes, family);
+  }
 
   /// Hands the rasterizer the glyphs of a style glyph range.
   void addPbf(int face, List<PbfGlyph> glyphs) => _worker.addPbf(face, glyphs);

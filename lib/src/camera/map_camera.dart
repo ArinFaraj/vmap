@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'bounds.dart';
 import 'mercator.dart' as mercator;
 import 'view.dart';
 
@@ -125,8 +126,24 @@ VmapCamera cameraAt({
   fieldOfView: fieldOfView,
 );
 
-/// The projection and gesture arithmetic of a camera, kept out of the public
-/// type.
+/// [camera] over fractions [x], [y] of the world.
+VmapCamera cameraMovedTo(
+  VmapCamera camera,
+  double x,
+  double y, {
+  double? zoom,
+}) => cameraAt(
+  x: x,
+  y: y,
+  zoom: zoom ?? camera.zoom,
+  bearing: camera.bearing,
+  pitch: camera.pitch,
+  roll: camera.roll,
+  padding: camera.padding,
+  fieldOfView: camera.fieldOfView,
+);
+
+/// The projection of a camera, kept out of the public type.
 extension CameraGeometry on VmapCamera {
   double get worldX => mercator.worldX(center.longitude);
   double get worldY => mercator.worldY(center.latitude);
@@ -155,59 +172,6 @@ extension CameraGeometry on VmapCamera {
     latitude: center.latitude,
   );
 
-  VmapCamera _at(double x, double y, {double? zoom, double? bearing}) =>
-      cameraAt(
-        x: x,
-        y: y,
-        zoom: zoom ?? this.zoom,
-        bearing: bearing ?? this.bearing,
-        pitch: pitch,
-        roll: roll,
-        padding: padding,
-        fieldOfView: fieldOfView,
-      );
-
-  /// Moves the map so the ground under screen point [fromX], [fromY] comes
-  /// to [toX], [toY], as a finger dragging the map does.
-  VmapCamera panned(
-    MapView view,
-    double fromX,
-    double fromY,
-    double toX,
-    double toY,
-  ) {
-    final a = view.unproject(fromX, fromY);
-    final b = view.unproject(toX, toY);
-    if (a == null || b == null) return this;
-    final size = view.worldSize;
-    return _at(worldX + (a.x - b.x) / size, worldY + (a.y - b.y) / size);
-  }
-
-  /// Zooms to [newZoom] and turns by [turn] degrees about screen point [x],
-  /// [y], keeping the ground under it in place.
-  VmapCamera around(
-    MapView view,
-    double x,
-    double y, {
-    double? newZoom,
-    double turn = 0,
-  }) {
-    final anchor = view.unproject(x, y);
-    final next = copyWith(
-      zoom: newZoom ?? zoom,
-      bearing: normalBearing(bearing + turn),
-    );
-    if (anchor == null) return next;
-    final moved = next.view(view.width, view.height);
-    final now = moved.unproject(x, y);
-    if (now == null) return next;
-    final size = moved.worldSize;
-    return next._at(
-      next.worldX + (anchor.x / view.worldSize - now.x / size),
-      next.worldY + (anchor.y / view.worldSize - now.y / size),
-    );
-  }
-
   /// This camera kept to the world on a flat map [height] pixels tall, as
   /// MapLibre's mercator camera keeps it: zoomed in until the world is as
   /// tall as the screen inside the padding, else moved north or south so
@@ -229,6 +193,59 @@ extension CameraGeometry on VmapCamera {
     return copyWith(
       center: LatLng(mercator.latitudeAt(kept / worldSize), center.longitude),
     );
+  }
+}
+
+/// Keeps a camera to an area.
+extension CameraWithin on VmapCamera {
+  /// This camera moved, and zoomed in as far as [maxZoom], so a map [width]
+  /// by [height] seen from above shows nothing outside [bounds]. On the
+  /// globe, not [flat], only its centre is kept inside.
+  VmapCamera within(
+    VmapBounds bounds, {
+    required double width,
+    required double height,
+    required double maxZoom,
+    required bool flat,
+  }) {
+    final west = mercator.worldX(bounds.southWest.longitude);
+    var east = mercator.worldX(bounds.northEast.longitude);
+    if (east < west) east += 1;
+    final north = mercator.worldY(bounds.northEast.latitude);
+    final south = mercator.worldY(bounds.southWest.latitude);
+    final across = flat ? math.max(0.0, width - padding.horizontal) : 0.0;
+    final down = flat ? math.max(0.0, height - padding.vertical) : 0.0;
+    double needed(double pixels, double span) =>
+        pixels <= 0 ? 0 : math.log(pixels / 512 / span) / math.ln2;
+    final kept = math.min(
+      math.max(
+        zoom,
+        math.max(
+          needed(across, math.max(east - west, 1e-9)),
+          needed(down, math.max(south - north, 1e-9)),
+        ),
+      ),
+      math.max(zoom, maxZoom),
+    );
+    final world = 512 * math.pow(2, kept).toDouble();
+    double hold(double at, double low, double high, double half) =>
+        high - low <= 2 * half
+        ? (low + high) / 2
+        : at.clamp(low + half, high - half);
+    final middle = (west + east) / 2;
+    final x = hold(
+      middle + eastward(middle, worldX),
+      west,
+      east,
+      across / 2 / world,
+    );
+    final y = hold(worldY, north, south, down / 2 / world);
+    if (kept == zoom &&
+        y == worldY &&
+        (x - worldX - (x - worldX).roundToDouble()).abs() < 1e-12) {
+      return this;
+    }
+    return cameraMovedTo(this, x, y, zoom: kept);
   }
 }
 
@@ -277,7 +294,9 @@ class FlyPath {
       s = (_w0 - _w1).abs() < 0.000001 ? 0 : (math.log(_w1 / _w0)).abs() / _rho;
     }
     length = s;
-    duration = Duration(milliseconds: (1000 * s / speed).round());
+    duration = Duration(
+      milliseconds: s == 0 && from != to ? 500 : (1000 * s / speed).round(),
+    );
   }
 
   final VmapCamera from;
@@ -299,7 +318,7 @@ class FlyPath {
 
   /// The camera at fraction [t] of the flight, already eased.
   VmapCamera at(double t) {
-    if (t >= 1 || length == 0) return to;
+    if (t >= 1) return to;
     final s = t * length;
     final double w, u;
     if (_straight) {

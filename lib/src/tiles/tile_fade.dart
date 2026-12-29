@@ -114,8 +114,8 @@ class TileFade {
   /// Lets the tiles [source] shows for the first time join: as picture
   /// [next] when tiles fade and, for the ground, where the last frame
   /// showed their place, so that they fade in over what it showed there;
-  /// else at once, standing whole at [nowMs]. Returns whether any joined
-  /// [next].
+  /// else at once, standing whole at [nowMs] or as far as the buildings
+  /// the last frame showed there. Returns whether any joined [next].
   bool _join(TileSource source, int next, int nowMs) {
     var any = false;
     _LastView? last;
@@ -129,7 +129,7 @@ class TileFade {
       } else {
         tile
           ..joined = 0
-          ..standWhole(nowMs);
+          ..standAs(source.lastStanding(tile.id), nowMs);
       }
     }
     for (final d in shown.far) {
@@ -143,8 +143,8 @@ class TileFade {
 
   /// Has the buildings of the tiles that joined [picture] at [nowMs] stand
   /// up from the ground as the tiles fade in, but for those where the
-  /// picture before them already has buildings, which fade in whole over
-  /// those.
+  /// picture before them already has buildings, which fade in over those
+  /// as far risen as they are.
   static void _standUp(TileSource source, int picture, int nowMs) {
     final before = source.before, shown = source.shown;
     final stood = [
@@ -155,10 +155,14 @@ class TileFade {
     for (final d in shown.ideal.followedBy(shown.fallback)) {
       final tile = d.tile;
       if (tile.joined != picture || tile.stoodSinceMs != null) continue;
-      if (stood.any(d.overlaps)) {
-        tile.standWhole(nowMs);
-      } else {
+      final under = [
+        for (final s in stood)
+          if (s.overlaps(d)) s.tile,
+      ];
+      if (under.isEmpty) {
         tile.stoodSinceMs = nowMs;
+      } else {
+        tile.standAs(under, nowMs);
       }
     }
   }
@@ -171,6 +175,11 @@ class TileFade {
     for (final picture in [source.shown, source.before]) {
       for (final d in picture.ideal.followedBy(picture.fallback)) {
         if (d.tile.extrusions.isEmpty) continue;
+        if (d.tile.risesNow) {
+          d.tile
+            ..risesNow = false
+            ..stoodSinceMs = nowMs;
+        }
         d.sunk = d.tile.sunkAt(nowMs);
         if (d.sunk > 0) rising = true;
       }

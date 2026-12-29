@@ -13,14 +13,15 @@ final class WebGlContext extends GpuContext {
     // can blitFramebuffer single-sample render targets onto it for present.
     // Without preserveDrawingBuffer, transferToImageBitmap hands the canvas's
     // buffer over instead of copying it: every snapshot blits fresh content
-    // first, and the copy cost Chrome about 0.7 ms of GPU time an image.
+    // first, and the copy cost Chrome about 0.7 ms of GPU time an image. A
+    // canvas in the page costs that copy, and nothing else.
     final attrs = web.WebGLContextAttributes(
       antialias: false,
       alpha: true,
       depth: _presenter.framesInCanvas,
       stencil: _presenter.framesInCanvas,
       powerPreference: 'high-performance',
-      preserveDrawingBuffer: false,
+      preserveDrawingBuffer: _presenter.preserves,
     );
     final gl =
         _canvas.getContext('webgl2', attrs) as web.WebGL2RenderingContext?;
@@ -30,6 +31,10 @@ final class WebGlContext extends GpuContext {
       );
     }
     _gl = gl;
+    (_canvas as web.EventTarget).addEventListener(
+      'webglcontextlost',
+      ((web.Event _) => _tellLost()).toJS,
+    );
     // Enabled before any compile: the browser then compiles and links on
     // threads of its own, and a program's status is read at its first bind.
     _gl.getExtension('KHR_parallel_shader_compile');
@@ -56,6 +61,21 @@ final class WebGlContext extends GpuContext {
       // LOWER_LEFT_EXT keeps the default origin, ZERO_TO_ONE_EXT the range.
       clipControl.clipControlEXT(0x8CA1, 0x935F);
       _clipDepthZeroToOne = true;
+    }
+  }
+
+  /// Whether the browser took the context back, with all that was made in
+  /// it: after a GPU reset, or on a phone to give another page the memory.
+  bool get lost => _gl.isContextLost();
+
+  /// Called when [lost] turns true.
+  final Set<void Function()> _onLost = {};
+
+  void _tellLost() {
+    final told = [..._onLost];
+    _onLost.clear();
+    for (final tell in told) {
+      tell();
     }
   }
 
@@ -444,11 +464,29 @@ final class WebGlContext extends GpuContext {
   final Map<(Texture, int, int, Texture?), web.WebGLFramebuffer>
   _framebufferCache = {};
 
+  /// Forgets every framebuffer, once the pass being recorded has drawn in
+  /// its own: with that deleted its draws would be lost.
   void _forgetFramebuffers() {
+    _leavePass();
     for (final framebuffer in _framebufferCache.values) {
       _gl.deleteFramebuffer(framebuffer);
     }
     _framebufferCache.clear();
+  }
+
+  /// Lets go of the storage of [textures] and the framebuffers made on it.
+  void _emptyTextures(Set<Texture> textures) {
+    _leavePass();
+    _framebufferCache.removeWhere((key, framebuffer) {
+      if (!textures.contains(key.$1) && !textures.contains(key.$4)) {
+        return false;
+      }
+      _gl.deleteFramebuffer(framebuffer);
+      return true;
+    });
+    for (final texture in textures) {
+      texture.webGl._empty();
+    }
   }
 
   web.WebGLFramebuffer _framebufferFor(
@@ -510,7 +548,7 @@ final class WebGlContext extends GpuContext {
     }
 
     if (depth != null) {
-      if (depth.sampleCount == 1) {
+      if (!depth.webGl._inRenderbuffer) {
         gl.framebufferTexture2D(
           web.WebGL2RenderingContext.FRAMEBUFFER,
           web.WebGL2RenderingContext.DEPTH_STENCIL_ATTACHMENT,
@@ -521,7 +559,9 @@ final class WebGlContext extends GpuContext {
       } else {
         gl.framebufferRenderbuffer(
           web.WebGL2RenderingContext.FRAMEBUFFER,
-          web.WebGL2RenderingContext.DEPTH_STENCIL_ATTACHMENT,
+          depth.format == PixelFormat.s8UInt
+              ? web.WebGL2RenderingContext.STENCIL_ATTACHMENT
+              : web.WebGL2RenderingContext.DEPTH_STENCIL_ATTACHMENT,
           web.WebGL2RenderingContext.RENDERBUFFER,
           depth.webGl.glRenderbuffer,
         );
@@ -644,8 +684,23 @@ final class WebGlContext extends GpuContext {
   }
 }
 
-/// The default graphics context. Lazily initialized.
-final WebGlContext webGlContext = WebGlContext._createDefault();
+/// The default graphics context, made when it is first asked for.
+WebGlContext get webGlContext => _context ??= WebGlContext._createDefault();
+WebGlContext? _context;
+
+/// Puts a context on a canvas of its own in the place of a lost one, and
+/// returns whether there is one to draw with.
+bool _renewContext() {
+  if (_context case final now? when !now.lost) return true;
+  try {
+    final made = WebGlContext._createDefault();
+    if (made.lost) return false;
+    _context = made;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
 /// Blit [texture]'s contents onto the GpuContext's `OffscreenCanvas` and
 /// return it as a `ui.Image` for display in a Flutter widget. Web-only;

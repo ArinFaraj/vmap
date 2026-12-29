@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import '../../tiles/typed_buffer.dart';
 import '../font/font.dart';
 import 'glyph_pbf.dart';
+import 'letter_sheet.dart';
 
 /// The outline as polylines in pixels, y down: flat pairs of points,
 /// each contour closed, consecutive points joined.
@@ -158,8 +159,18 @@ void _line(
 const _far = 1e20;
 
 /// How far each cell of [coverage], [w] by [h], is from the edge of its
-/// ink, in cells: above zero outside the ink, below it inside.
-Float64List signedDistances(Float32List coverage, int w, int h) {
+/// ink, in cells: above zero outside the ink, below it inside. A distance
+/// past [outside] or [inside] cells only comes out past that too, which
+/// spares most of the work around a glyph. With [middles] only the two middle
+/// rows of every four are worked out.
+Float64List signedDistances(
+  Float32List coverage,
+  int w,
+  int h, {
+  double outside = 1e9,
+  double inside = 1e9,
+  bool middles = false,
+}) {
   final n = w * h;
   final outer = Float64List(n), inner = Float64List(n);
   for (var i = 0; i < n; i++) {
@@ -177,13 +188,18 @@ Float64List signedDistances(Float32List coverage, int w, int h) {
   final size = math.max(w, h);
   final f = Float64List(size), z = Float64List(size + 1);
   final v = Int32List(size);
-  _edt(outer, w, h, f, v, z);
-  _edt(inner, w, h, f, v, z);
-  for (var i = 0; i < n; i++) {
-    outer[i] = math.sqrt(outer[i]) - math.sqrt(inner[i]);
+  _edt(outer, w, h, outside * outside, middles, f, v, z);
+  _edt(inner, w, h, inside * inside, middles, f, v, z);
+  for (var y = 0; y < h; y++) {
+    if (middles && !_inMiddle(y)) continue;
+    for (var i = y * w; i < (y + 1) * w; i++) {
+      outer[i] = math.sqrt(outer[i]) - math.sqrt(inner[i]);
+    }
   }
   return outer;
 }
+
+bool _inMiddle(int y) => y & 3 == 1 || y & 3 == 2;
 
 /// The halo: everything within [width] pixels of the ink, its edge
 /// softened over about three [blur] sigmas, as a blurred stroke would be.
@@ -194,9 +210,15 @@ Uint8List haloOf(
   double width,
   double blur,
 ) {
-  final distance = signedDistances(coverage, w, h);
-  final out = Uint8List(w * h);
   final soft = math.max(0.5, blur * 1.5);
+  final distance = signedDistances(
+    coverage,
+    w,
+    h,
+    outside: width + soft + 1,
+    inside: math.max(0, soft - width) + 1,
+  );
+  final out = Uint8List(w * h);
   for (var i = 0; i < out.length; i++) {
     var a = (width + soft - distance[i]) / (2 * soft);
     a = a < 0 ? 0 : (a > 1 ? 1 : a);
@@ -205,6 +227,10 @@ Uint8List haloOf(
   }
   return out;
 }
+
+/// How far from its glyph's edge a field tells the distance, in texels: past
+/// that it is 0 outside the glyph and 255 inside.
+const _fieldOutside = 6.0, _fieldInside = 2.0;
 
 /// How many times finer than a field's texels its outline is drawn
 /// before distances are measured, so a thin stroke keeps its width.
@@ -241,6 +267,10 @@ PbfGlyph? fieldOf(
     ),
     fineW,
     fineH,
+    // The four cells of a texel lie within two of each other.
+    outside: _fieldOutside * k + 2,
+    inside: _fieldInside * k + 2,
+    middles: true,
   );
   final field = Uint8List(w * h);
   const half = k ~/ 2;
@@ -260,57 +290,130 @@ PbfGlyph? fieldOf(
   return PbfGlyph(glyph, field, width, height, left, -top, 0);
 }
 
+/// The distance field of letter [index] of [sheet], as MapLibre draws one of
+/// its own: [letterEm] texels to the em, placed as a glyph range places its
+/// glyphs, with [id] for its number.
+PbfGlyph letterField(int id, LetterSheet sheet, int index) {
+  const scale = letterEm ~/ GlyphPbf.em, border = GlyphPbf.border;
+  final cells = sheet.cells, o = index * LetterSheet.stride;
+  final x0 = cells[o].toInt(), y0 = cells[o + 1].toInt();
+  final cellW = cells[o + 2].toInt(), cellH = cells[o + 3].toInt();
+  final penX = cells[o + 4].toInt(), penY = cells[o + 5].toInt();
+  final advance = cells[o + 6] / scale;
+  int alpha(int x, int y) =>
+      sheet.pixels[((y0 + y) * sheet.width + x0 + x) * 4 + 3];
+  var minX = cellW, minY = cellH, maxX = -1, maxY = -1;
+  for (var y = 0; y < cellH; y++) {
+    for (var x = 0; x < cellW; x++) {
+      if (alpha(x, y) == 0) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return PbfGlyph(id, Uint8List(0), 0, 0, 0, 0, advance);
+  final left = ((minX - penX) / scale).floor();
+  final top = ((minY - penY) / scale).floor();
+  final width = ((maxX + 1 - penX) / scale).ceil() - left;
+  final height = ((maxY + 1 - penY) / scale).ceil() - top;
+  final w = (width + 2 * border) * scale, h = (height + 2 * border) * scale;
+  final coverage = Float32List(w * h);
+  final dx = (border - left) * scale - penX, dy = (border - top) * scale - penY;
+  for (var y = minY; y <= maxY; y++) {
+    for (var x = minX; x <= maxX; x++) {
+      coverage[(y + dy) * w + x + dx] = alpha(x, y) / 255;
+    }
+  }
+  final distance = signedDistances(
+    coverage,
+    w,
+    h,
+    outside: _fieldOutside * scale + 1,
+    inside: _fieldInside * scale + 1,
+  );
+  final field = Uint8List(w * h);
+  for (var i = 0; i < field.length; i++) {
+    final value = 255 - 255 * (distance[i] / scale / 8 + 0.25);
+    field[i] = value < 0 ? 0 : (value > 255 ? 255 : value.round());
+  }
+  return PbfGlyph(
+    id,
+    field,
+    width,
+    height,
+    left,
+    -top - _rangeOrigin,
+    advance,
+    scale: scale,
+  );
+}
+
+/// How far above the baseline a glyph range measures its glyphs' tops from.
+const _rangeOrigin = 26;
+
 void _edt(
   Float64List grid,
   int w,
   int h,
+  double most,
+  bool middles,
   Float64List f,
   Int32List v,
   Float64List z,
 ) {
   for (var x = 0; x < w; x++) {
-    _edt1(grid, x, w, h, f, v, z);
+    _edt1(grid, x, w, h, most, f, v, z);
   }
   for (var y = 0; y < h; y++) {
-    _edt1(grid, y * w, 1, w, f, v, z);
+    if (middles && !_inMiddle(y)) continue;
+    _edt1(grid, y * w, 1, w, most, f, v, z);
   }
 }
 
 /// Felzenszwalb and Huttenlocher's squared distance transform along one
-/// row or column.
+/// row or column. A cell farther than [most] already is near nothing, and
+/// one with both neighbours at zero is nearest to no other cell.
 void _edt1(
   Float64List grid,
   int offset,
   int stride,
   int length,
+  double most,
   Float64List f,
   Int32List v,
   Float64List z,
 ) {
-  for (var q = 0; q < length; q++) {
-    f[q] = grid[offset + q * stride];
+  for (var q = 0, i = offset; q < length; q++, i += stride) {
+    f[q] = grid[i];
   }
-  v[0] = 0;
-  z[0] = -_far;
-  z[1] = _far;
-  var k = 0;
-  for (var q = 1; q < length; q++) {
-    double s;
-    do {
+  var k = -1;
+  for (var q = 0; q < length; q++) {
+    final at = f[q];
+    if (at > most) continue;
+    if (at == 0 && q > 0 && q < length - 1 && f[q - 1] == 0 && f[q + 1] == 0) {
+      continue;
+    }
+    var s = -_far;
+    while (k >= 0) {
       final r = v[k];
-      s = (f[q] - f[r] + q * q - r * r) / (q - r) / 2;
-    } while (s <= z[k] && --k > -1);
+      s = (at - f[r] + q * q - r * r) / (q - r) / 2;
+      if (s > z[k]) break;
+      k--;
+    }
     k++;
     v[k] = q;
-    z[k] = s;
-    z[k + 1] = _far;
+    z[k] = k == 0 ? -_far : s;
   }
+  if (k < 0) return;
+  z[k + 1] = _far;
   k = 0;
-  for (var q = 0; q < length; q++) {
+  for (var q = 0, i = offset; q < length; q++, i += stride) {
+    if (f[q] == 0) continue;
     while (z[k + 1] < q) {
       k++;
     }
     final r = v[k];
-    grid[offset + q * stride] = f[r] + (q - r) * (q - r);
+    grid[i] = f[r] + (q - r) * (q - r);
   }
 }

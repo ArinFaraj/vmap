@@ -32,15 +32,27 @@ class TileAsks {
     required bool variableZoom,
   }) {
     final source = _source;
+    source.wantedFirst.clear();
     source.wantedNow.clear();
     source.wantedLater.clear();
+    source.standIns.clear();
     // A tile asked for now is here a moment later: while the camera moves,
     // the tiles the view will need by then go first, and those it will
     // have left by then after them.
     final soon = camera.soon;
     final arriving = soon == null ? null : _cover(soon, variableZoom);
+    if (arriving != null) {
+      final zoom = math
+          .min(soon!.zoom, camera.ahead?.zoom ?? double.infinity)
+          .floor();
+      for (final id in missing.followedBy(arriving)) {
+        _wantStandIn(id, zoom);
+      }
+    }
     for (final id in missing) {
-      _wantInView(id, later: arriving != null && !arriving.contains(id));
+      if (!_wantInView(id, later: arriving != null && !arriving.contains(id))) {
+        _wantOver(id);
+      }
     }
     if (soon != null) {
       for (final id in arriving!) {
@@ -66,7 +78,7 @@ class TileAsks {
     // too, the coarsest first: the way down passes through each of them
     // faster than it can be loaded on the way.
     final deepest = _source.maxDataZoom;
-    final here = math.min(now.zoom.floor(), deepest);
+    final here = math.max(0, math.min(now.zoom.floor(), deepest));
     for (var z = here + 1; z < deepest; z++) {
       for (final id in there) {
         if (z < id.z) _want(_over(id, z), later: true);
@@ -81,12 +93,46 @@ class TileAsks {
     }
   }
 
-  /// Asks for [id], a tile the view needs, unless it failed too lately.
-  void _wantInView(TileId id, {required bool later}) {
+  /// How many levels over a tile the one is that stands in for it: one of
+  /// them covers the ground of 64 tiles, a few screens each way.
+  static const _standInLevels = 3;
+
+  /// Asks for a tile that covers the ground of [id], where the camera is or
+  /// soon will be, when no tile here does. It goes before every sharper one:
+  /// on a slow network a fling else outruns them all over bare ground. A
+  /// camera on its way out to [zoom] needs one coarser still.
+  void _wantStandIn(TileId id, int zoom) {
+    final tiles = _source.tiles;
+    if (id.z == 0 || tiles.containsKey(id)) return;
+    for (var z = id.z - 1; z >= 0; z--) {
+      if (tiles.containsKey(_over(id, z))) return;
+    }
+    final over = _over(id, math.max(0, math.min(id.z, zoom) - _standInLevels));
+    if (!_source.retries.resting(over, nowMs)) _source.wantedFirst.add(over);
+  }
+
+  /// Asks for [id], a tile the view needs, and returns true unless it
+  /// failed too lately.
+  bool _wantInView(TileId id, {required bool later}) {
     if (_source.retries.resting(id, nowMs)) {
       _source.retrying = true;
-    } else {
-      _want(id, later: later);
+      return false;
+    }
+    _want(id, later: later);
+    return true;
+  }
+
+  /// Asks for the nearest tile over [id], which could not be had, that may
+  /// still be, to stand in for it, as MapLibre does: without a network, the
+  /// deepest tiles kept of a region draw the map past their zoom.
+  void _wantOver(TileId id) {
+    var over = id;
+    while (over.z > 0) {
+      over = over.parent;
+      final here = _source.tiles.containsKey(over);
+      if (!here && _source.retries.resting(over, nowMs)) continue;
+      if (!here) _source.standIns.add(over);
+      return _want(over);
     }
   }
 
@@ -98,8 +144,12 @@ class TileAsks {
     final have = source.tiles[id];
     if (have != null) {
       have.usedFrame = frame;
-      if (scale != null && !have.prepared) prepare(have, scale);
+      if (scale != null) {
+        if (!have.prepared) prepare(have, scale);
+        if (source.raises && have.wantsBuildings) source.lacking.add(have);
+      }
     } else if (!source.retries.resting(id, nowMs) &&
+        !source.wantedFirst.contains(id) &&
         !source.wantedNow.contains(id)) {
       (later ? source.wantedLater : source.wantedNow).add(id);
     }

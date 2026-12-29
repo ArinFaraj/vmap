@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'expr.dart' show imageChoice;
 import '../net/net.dart' show cacheKey;
 import '../platform.dart';
+import 'sign_shapes.dart';
 
 /// A picture of the app's own for the style to draw by name, as an icon or
 /// a pattern, as if it were in the style's sprite sheet.
@@ -158,9 +159,17 @@ class SpriteSheet {
   /// added images under the base's and in its place where a name is in
   /// both.
   static SpriteSheet join(SpriteSheet? base, Map<String, VmapImage> added) {
-    final width = math.max(
-      base?.image.width ?? 0,
-      added.values.fold(0, (w, a) => math.max(w, a.image.width)),
+    final area = added.values.fold(
+      0,
+      (sum, a) => sum + a.image.width * a.image.height,
+    );
+    // As wide as tall, or many images make a sheet no GPU takes.
+    final across = added.values.fold(
+      math.max(
+        base?.image.width ?? 0,
+        added.length == 1 ? 0 : math.sqrt(area).ceil(),
+      ),
+      (w, a) => math.max(w, a.image.width),
     );
     final entries = {...?base?.entries};
     final recorder = ui.PictureRecorder();
@@ -170,7 +179,7 @@ class SpriteSheet {
     var x = 0, y = base?.image.height ?? 0, shelf = 0;
     for (final MapEntry(key: name, value: a) in added.entries) {
       final w = a.image.width, h = a.image.height;
-      if (x + w > width) {
+      if (x + w > across) {
         x = 0;
         y += shelf;
         shelf = 0;
@@ -198,11 +207,11 @@ class SpriteSheet {
     }
     final picture = recorder.endRecording();
     final image = picture.toImageSync(
-      math.max(width, 1),
+      math.max(across, 1),
       math.max(y + shelf, 1),
     );
     picture.dispose();
-    composedOf(image, math.max(width, 1), math.max(y + shelf, 1), parts);
+    composedOf(image, math.max(across, 1), math.max(y + shelf, 1), parts);
     return SpriteSheet(image, entries);
   }
 
@@ -217,14 +226,16 @@ class SpriteSheet {
   /// Loads the sheet at [url], the address without `.json` or `.png`. The
   /// double density sheet is tried first when [pixelRatio], the screen's
   /// when null, is above 1. A copy in [cacheDirectory] is used
-  /// when there is one, and replaced for the next run.
-  static Future<SpriteSheet?> load(
+  /// when there is one, and replaced for the next run. Fails as the request
+  /// did when neither density can be had.
+  static Future<SpriteSheet> load(
     String url, {
     String? cacheDirectory,
     String userAgent = 'vmap',
     Map<String, String> headers = const {},
     double? pixelRatio,
   }) async {
+    if (url == builtInSigns) return _signs();
     final ratio =
         pixelRatio ??
         ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ??
@@ -240,53 +251,111 @@ class SpriteSheet {
             utf8.decode(await readFile('$base.json')),
             await readFile('$base.png'),
           );
-          _download(url, userAgent, headers, base, densities).ignore();
+          _download(
+            url,
+            userAgent,
+            headers,
+            base,
+            densities,
+            cacheDirectory,
+          ).ignore();
           return sheet;
         }
       } catch (_) {}
     }
-    final fetched = await _download(url, userAgent, headers, base, densities);
-    return fetched == null ? null : _decode(fetched.$1, fetched.$2);
+    final fetched = await _download(
+      url,
+      userAgent,
+      headers,
+      base,
+      densities,
+      cacheDirectory,
+    );
+    return _decode(fetched.$1, fetched.$2);
   }
 
-  static Future<(String, Uint8List)?> _download(
+  /// The road sign and place icons that come with the package.
+  static Future<SpriteSheet> _signs() async {
+    const side = SignShapes.cell * SignShapes.ratio + 0.0;
+    const middle = side / 2;
+    const flat = SignShapes.plateX - SignShapes.plateCorner;
+    final image = await imageFromRgba(
+      SignShapes.draw(),
+      SignShapes.width,
+      SignShapes.height,
+      readable: true,
+    );
+    return SpriteSheet(image, {
+      for (final MapEntry(key: name, value: (x, y))
+          in SignShapes.places.entries)
+        name: SpriteImage(
+          ui.Rect.fromLTWH(x * side, y * side, side, side),
+          side / SignShapes.ratio,
+          side / SignShapes.ratio,
+          SignShapes.ratio + 0.0,
+          sdf: true,
+          stretchX: name == SignShapes.road
+              ? const [
+                  (
+                    middle - flat * SignShapes.ratio,
+                    middle + flat * SignShapes.ratio,
+                  ),
+                ]
+              : null,
+          content: name == SignShapes.road
+              ? const [
+                  middle - SignShapes.plateX * SignShapes.ratio,
+                  middle - SignShapes.plateY * SignShapes.ratio,
+                  middle + SignShapes.plateX * SignShapes.ratio,
+                  middle + SignShapes.plateY * SignShapes.ratio,
+                ]
+              : null,
+        ),
+    });
+  }
+
+  static Future<(String, Uint8List)> _download(
     String url,
     String userAgent,
     Map<String, String> headers,
     String? saveAs,
     List<String> densities,
+    String? directory,
   ) async {
     final query = url.indexOf('?');
     final stem = query < 0 ? url : url.substring(0, query);
     final tail = query < 0 ? '' : url.substring(query);
-    final client = Net(userAgent: userAgent);
+    final client = Net(userAgent: userAgent, directory: directory);
+    Object? failed;
     try {
       for (final density in densities) {
         try {
-          final index = await _get(client, headers, '$stem$density.json$tail');
-          final picture = await _get(client, headers, '$stem$density.png$tail');
-          if (index == null || picture == null) continue;
+          final [index, picture] = await Future.wait([
+            for (final kind in const ['json', 'png'])
+              _get(client, headers, '$stem$density.$kind$tail'),
+          ]);
           final text = utf8.decode(index);
           if (saveAs != null) {
             await writeFile('$saveAs.json', index);
             await writeFile('$saveAs.png', picture);
           }
           return (text, picture);
-        } catch (_) {}
+        } catch (e) {
+          if (failed == null || failed is HttpFailure) failed = e;
+        }
       }
-      return null;
+      throw failed!;
     } finally {
       client.close();
     }
   }
 
-  static Future<Uint8List?> _get(
+  static Future<Uint8List> _get(
     Net client,
     Map<String, String> headers,
     String url,
   ) async {
-    final reply = await client.get(url, headers);
-    return reply.status == 200 ? reply.bytes : null;
+    return (await client.get(url, headers)).okBody(url);
   }
 
   static Future<SpriteSheet> _decode(String index, Uint8List picture) async {

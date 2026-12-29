@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../apart.dart';
 import 'collision_boxes.dart';
 import '../text/glyphs/glyph_pbf.dart' show GlyphPbf;
 import 'label_path.dart';
@@ -30,6 +31,13 @@ class RoadPlacement {
   final PointLabels _points;
   final LabelStyle _style;
 
+  /// Nine points of the path being weighed, x and y in turn.
+  final Float64List _path = Float64List(18);
+
+  /// The middles of the circles being weighed, x and y in turn.
+  Float64List _centres = Float64List(64);
+  final Float64List _at = Float64List(3);
+
   /// With the debug view on, the collision circles of names along lines as
   /// the last placement laid them: x, y, radius and 1 when the name ran
   /// into something.
@@ -42,6 +50,7 @@ class RoadPlacement {
 
   /// Places a name along its road, when the road can carry it and it runs
   /// into nothing placed before it; true when it shows.
+  @apart
   bool place(
     LabelState st,
     TileLabel road,
@@ -54,16 +63,19 @@ class RoadPlacement {
     final (:fontSize, width: textW, height: textH, :textPad, iconPad: _) = size;
     // A fit worked out on the text's estimated width is worked out again
     // once its glyphs are laid out.
-    // The offset and anchor's move along the road, turned round with a name
-    // kept upright that reads against the road.
-    final flips = (layer?.keepUpright ?? true) && _roads.flipsAt(road);
-    var shift = 0.0;
+    final flips =
+        (layer?.keepUpright ?? true) && _roads.flipsAt(road, down: st.vertical);
+    // The move along the road of a name that may read against it: its anchor
+    // goes by the text, its offset by the road, as MapLibre's lineOffsetX.
+    var shift = 0.0, offset = 0.0;
     if (_style.lineShift(road) case (final alignX, _, final offsetX, _)) {
-      shift = alignX * textW + offsetX * fontSize;
-      if (flips) shift = -shift;
+      offset = offsetX * fontSize;
+      shift = (flips ? -alignX : alignX) * textW + offset;
     }
+    final (first, last) = _ends(sprite, textW, fontSize);
     var key = sprite == null ? -1 - fitKey : fitKey;
     if (shift < 0) key = ~key;
+    key = key * 2 + (st.vertical ? 1 : 0);
     if (st.roadFitKey != key) {
       st
         ..roadFitKey = key
@@ -72,16 +84,24 @@ class RoadPlacement {
           road,
           textW,
           textH,
-          road.tileSpan * _view.world / tileExtent,
+          road.tileSpan *
+              _view.world /
+              tileExtent *
+              (layer?.textOnGround ?? false ? _groundRatio(st) : 1),
           maxBend: layer?.maxBend,
           mapLibre: _style.rules.roadsAsMapLibre,
           shift: shift,
+          inset: (textW - (last - first)) / 2,
         );
     }
     if (!st.roadFits) return false;
     final mapLibre = _style.rules.roadsAsMapLibre && layer != null;
     if (_roads.nearSame(st, mapLibre ? 1 : null, mapLibre)) {
       return false;
+    }
+    if (layer != null && layer.hiddenByBuildings) {
+      st.nameLength = textW;
+      if (_points.hidden?.call(st) ?? false) return false;
     }
     final overlaps = mapLibre && layer.textOverlaps;
     final ignored = mapLibre && layer.textIgnored;
@@ -110,13 +130,23 @@ class RoadPlacement {
       st.worldY,
       st.angle,
       keep: st.keepUpright,
+      down: st.vertical,
     );
     st.screenAngle = turn;
     final lift = (_style.lineShift(st.candidate)?.$4 ?? 0) * fontSize;
+    var crossed = lift, aside = 0.0;
     if (st.curve != null) {
       st.roadLift = lift;
     } else {
       st.roadLift = 0;
+      // As MapLibre, the offset stays on its side of the line when the name
+      // is turned over to read upright.
+      if (mapLibre && !st.onGround && (lift != 0 || offset != 0) && flips) {
+        aside = -2 * offset;
+        roadX += math.sin(turn) * lift * 2 + math.cos(turn) * aside;
+        roadY += math.sin(turn) * aside - math.cos(turn) * lift * 2;
+        crossed = -lift;
+      }
       // Text shaped from glyphs carries its text-offset; an image of it is
       // moved by it across the text, as MapLibre shapes the offset in.
       if (sprite is! GlyphSprite) {
@@ -130,10 +160,10 @@ class RoadPlacement {
         sprite,
         size,
         styleZoom,
-        sx: sx,
-        sy: sy,
+        sx: sx + math.cos(turn) * aside,
+        sy: sy + math.sin(turn) * aside,
         turn: turn,
-        lift: lift,
+        lift: crossed,
         check: !overlaps,
         add: !ignored,
       )) {
@@ -192,6 +222,64 @@ class RoadPlacement {
     return true;
   }
 
+  /// Pixels of [st]'s text on the screen to one on the ground it lies on.
+  double _groundRatio(LabelState st) {
+    _view.project(st.worldX, st.worldY);
+    return math.max(st.perspective, 1e-6) /
+        (0.5 + 0.5 * _view.depth) /
+        _view.groundScale(st.worldY);
+  }
+
+  /// Five points of the ground the name [st] lies on, its middle first, x
+  /// and y in turn in fractions of the world.
+  Float64List alongName(LabelState st) {
+    _view.project(st.worldX, st.worldY);
+    final half =
+        st.nameLength /
+        2 *
+        (0.5 + 0.5 * _view.depth) /
+        math.max(st.perspective, 1e-6) /
+        _view.world *
+        _view.groundScale(st.worldY);
+    final curve = st.curve;
+    final line = curve == null ? null : OffsetLine(curve, st.curveMid);
+    final c = math.cos(st.angle), sn = math.sin(st.angle);
+    final at = _at;
+    for (var i = 0; i < 5; i++) {
+      final along = _spots[i] * half;
+      if (line != null) {
+        line.at(along, at);
+        _ground[i * 2] = at[0];
+        _ground[i * 2 + 1] = at[1];
+      } else {
+        _ground[i * 2] = st.worldX + c * along;
+        _ground[i * 2 + 1] = st.worldY + sn * along;
+      }
+    }
+    return _ground;
+  }
+
+  static const _spots = [0.0, -0.45, 0.45, -0.9, 0.9];
+  final Float64List _ground = Float64List(10);
+
+  /// The middles of a name's first and last glyphs, from the text's middle.
+  static (double, double) _ends(
+    LabelSprite? sprite,
+    double textW,
+    double fontSize,
+  ) {
+    if (sprite is GlyphSprite && sprite.shaped.glyphs.isNotEmpty) {
+      final g = sprite.shaped.glyphs, b = g.length - 5;
+      final em = sprite.shaped.width > 0 ? textW / sprite.shaped.width : 0.0;
+      return (
+        (g[2] + g[4] / 2) * em - textW / 2,
+        (g[b + 2] + g[b + 4] / 2) * em - textW / 2,
+      );
+    }
+    final first = math.min(0.0, fontSize * 0.3 - textW / 2);
+    return (first, -first);
+  }
+
   /// Whether a name along a line clears what is placed, weighed as
   /// MapLibre's `placeCollisionCircles` weighs it, and with [add] takes the
   /// room: a row of circles as tall as its text at its layout size, from
@@ -218,26 +306,13 @@ class RoadPlacement {
     final radius =
         math.max(10, glyphH) * layoutSize / GlyphPbf.em / 2 * st.perspective +
         textPad;
-    // The first and last glyphs' middles, from the text's middle.
-    var first = -textW / 2 + fontSize * 0.3, last = -first;
-    if (sprite is GlyphSprite) {
-      final g = sprite.shaped.glyphs;
-      final em = sprite.shaped.width > 0 ? textW / sprite.shaped.width : 0.0;
-      int? a, b;
-      for (var i = 0; i < g.length; i += 5) {
-        a ??= i;
-        b = i;
-      }
-      if (a != null && b != null) {
-        first = (g[a + 2] + g[a + 4] / 2) * em - textW / 2;
-        last = (g[b + 2] + g[b + 4] / 2) * em - textW / 2;
-      }
-    }
+    final (first, last) = _ends(sprite, textW, fontSize);
     // The path from the first glyph's middle to the last's on the screen:
     // laid on the ground and projected for text pitched with the map, as
     // MapLibre lays it in its label plane, else along the road on screen.
-    final path = <double>[];
     const samples = 8;
+    final path = _path;
+    var filled = 0;
     if (st.onGround) {
       _view.project(st.worldX, st.worldY);
       final k =
@@ -251,7 +326,7 @@ class RoadPlacement {
         ground = offsetPath(curve, st.curveMid, lift * k);
       }
       final c = math.cos(st.angle), sn = math.sin(st.angle);
-      final at = Float64List(3);
+      final at = _at;
       for (var q = 0; q <= samples; q++) {
         final along = (first + (last - first) * q / samples) * k;
         double wx, wy;
@@ -264,9 +339,8 @@ class RoadPlacement {
           wy = st.worldY + sn * along + c * lift * k;
         }
         _view.project(wx, wy);
-        path
-          ..add(_view.x + shiftX)
-          ..add(_view.y + shiftY);
+        path[filled++] = _view.x + shiftX;
+        path[filled++] = _view.y + shiftY;
       }
     } else {
       OffsetLine? line;
@@ -277,25 +351,24 @@ class RoadPlacement {
       _view.project(st.worldX, st.worldY);
       final shiftX = sx - _view.x, shiftY = sy - _view.y;
       final cos = math.cos(turn), sin = math.sin(turn);
-      final at = Float64List(3);
+      final at = _at;
       for (var q = 0; q <= samples; q++) {
         final along = first + (last - first) * q / samples;
         if (line != null) {
           line.at(along, at);
-          path
-            ..add(at[0] + shiftX)
-            ..add(at[1] + shiftY);
+          path[filled++] = at[0] + shiftX;
+          path[filled++] = at[1] + shiftY;
         } else {
-          path
-            ..add(sx + cos * along - sin * lift)
-            ..add(sy + sin * along + cos * lift);
+          path[filled++] = sx + cos * along - sin * lift;
+          path[filled++] = sy + sin * along + cos * lift;
         }
       }
     }
     // As MapLibre, only the stretches of the path inside the collision grid
     // carry circles; a path wholly outside it places nothing.
     final pad = radius * 0.25;
-    final centres = <double>[];
+    var centres = _centres;
+    var taken = 0;
     var hit = false;
     for (final piece in _boxes.clipToGrid(path)) {
       var length = 0.0;
@@ -306,7 +379,11 @@ class RoadPlacement {
       final count = length <= 0.5 * radius
           ? 1
           : ((length - 2 * pad) / (radius * 2.5)).ceil() + 1;
-      final at = Float64List(3);
+      if (taken + count * 2 > centres.length) {
+        centres = _centres = Float64List((taken + count * 2) * 2)
+          ..setRange(0, taken, centres);
+      }
+      final at = _at;
       for (var k = 0; k < count; k++) {
         final t = k / math.max(count - 1, 1);
         pointAlong(piece, pad + t * (length - 2 * pad), at);
@@ -317,19 +394,18 @@ class RoadPlacement {
           if (debugCircles == null) return false;
           hit = true;
         }
-        centres
-          ..add(x)
-          ..add(y);
+        centres[taken++] = x;
+        centres[taken++] = y;
       }
     }
     if (debugCircles case final debug?) {
-      for (var k = 0; k < centres.length; k += 2) {
+      for (var k = 0; k < taken; k += 2) {
         debug.addAll([centres[k], centres[k + 1], radius, hit ? 1 : 0]);
       }
     }
-    if (hit || centres.isEmpty) return false;
+    if (hit || taken == 0) return false;
     if (add) {
-      for (var k = 0; k < centres.length; k += 2) {
+      for (var k = 0; k < taken; k += 2) {
         _boxes.addCircle(centres[k], centres[k + 1], radius);
       }
     }

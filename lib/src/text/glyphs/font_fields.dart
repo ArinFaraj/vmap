@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'glyph_layout.dart';
 import 'glyph_pbf.dart';
 import 'glyph_worker.dart';
 import 'glyph_table.dart';
+import 'local_letters.dart';
 
 /// A weight and slant a font file is drawn at, numbered among the [count]
 /// a font has.
@@ -48,43 +50,63 @@ class FieldGlyphs implements PbfGlyphs {
   /// looked up in.
   PbfGlyphs? ranges;
 
+  /// Letters drawn with the device's own fonts, the faces from
+  /// [LocalLetters.firstFace] up.
+  late final LocalLetters letters = LocalLetters(_worker, _landed);
+
   final GlyphTable<PbfGlyph> _fields = GlyphTable();
   final GlyphTable<bool> _asked = GlyphTable();
   bool _disposed = false;
 
+  /// Glyphs to ask for once every label of the frame has said what it lacks.
+  final Map<(int, FontLook), List<int>> _next = {};
+
   /// Batches of fields asked for and not yet made.
-  int pending = 0;
+  int get pending => _pending + letters.pending;
+  int _pending = 0;
 
   @override
   PbfGlyph? glyph(int face, int codePoint) => face < GlyphPbf.firstFace
       ? _fields.at(face, codePoint)
-      : ranges?.glyph(face, codePoint);
+      : face < LocalLetters.firstFace
+      ? ranges?.glyph(face, codePoint)
+      : letters.glyph(face, codePoint);
 
   /// Whether every glyph of [shaped], five numbers a glyph with its font
   /// and glyph id first, has its field at [look], asking for those that
-  /// have not.
+  /// have not. Glyphs of any other face have theirs.
   FieldsState state(Float32List shaped, FontLook look) {
     for (var i = 0; i < shaped.length; i += 5) {
-      if (shaped[i] >= FontLook.fonts) return FieldsState.never;
+      final font = shaped[i];
+      if (font >= FontLook.fonts && font < GlyphPbf.firstFace) {
+        return FieldsState.never;
+      }
     }
     var all = true;
-    Map<int, List<int>>? missing;
     for (var i = 0; i < shaped.length; i += 5) {
       final font = shaped[i].toInt();
-      if (font < 0) continue;
+      if (font < 0 || font >= GlyphPbf.firstFace) continue;
       final face = look.face(font), glyph = shaped[i + 1].toInt();
       if (_fields.at(face, glyph) != null) continue;
       all = false;
       if (_asked.at(face, glyph) != null) continue;
       _asked.put(face, glyph, true);
-      ((missing ??= {})[font] ??= []).add(glyph);
+      (_next[(font, look)] ??= _queue(font, look)).add(glyph);
     }
-    missing?.forEach((font, glyphs) => _ask(font, look, glyphs));
     return all ? FieldsState.ready : FieldsState.coming;
   }
 
+  List<int> _queue(int font, FontLook look) {
+    final glyphs = <int>[];
+    _pending++;
+    scheduleMicrotask(() {
+      _next.remove((font, look));
+      _ask(font, look, glyphs);
+    });
+    return glyphs;
+  }
+
   Future<void> _ask(int font, FontLook look, List<int> glyphs) async {
-    pending++;
     final face = look.face(font);
     try {
       final made = await _worker.fields(font, look.weight, look.italic, glyphs);
@@ -99,10 +121,13 @@ class FieldGlyphs implements PbfGlyphs {
         _fields.put(face, g, PbfGlyph.blank(g));
       }
     } finally {
-      pending--;
+      _pending--;
       if (!_disposed) _landed();
     }
   }
 
-  void dispose() => _disposed = true;
+  void dispose() {
+    _disposed = true;
+    letters.dispose();
+  }
 }

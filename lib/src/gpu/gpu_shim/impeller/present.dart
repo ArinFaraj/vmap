@@ -28,16 +28,19 @@ PixelFormat get reversedDepthStencilFormat {
 /// this is the single shared buffer it always was, indices after vertices.
 ({DeviceBuffer vertex, DeviceBuffer index, int indexBaseOffset})
 createGeometryBuffers(int vertexBytes, int indexBytes) {
-  final buffer = gpuContext.createDeviceBuffer(
-    StorageMode.hostVisible,
-    vertexBytes + indexBytes,
+  final buffer = weighBuffer(
+    gpuContext.createDeviceBuffer(
+      StorageMode.hostVisible,
+      vertexBytes + indexBytes,
+    ),
   );
   return (vertex: buffer, index: buffer, indexBaseOffset: vertexBytes);
 }
 
 /// A host-visible buffer for uniform data rewritten every frame.
-DeviceBuffer createUniformBuffer(int sizeInBytes) =>
-    gpuContext.createDeviceBuffer(StorageMode.hostVisible, sizeInBytes);
+DeviceBuffer createUniformBuffer(int sizeInBytes) => weighBuffer(
+  gpuContext.createDeviceBuffer(StorageMode.hostVisible, sizeInBytes),
+);
 
 /// Writes mesh data into a buffer from [createGeometryBuffers] (or an arena's).
 /// The web backend uses [source]'s element type; here bytes are bytes.
@@ -59,22 +62,45 @@ const bool geometryInOwnBuffers = false;
 /// with: here its memory goes when it is no longer referenced.
 void releaseGeometryBuffer(DeviceBuffer buffer) {}
 
-/// Writes rows [top] to [top] + [rows] of [texels], a whole single-plane
-/// texture's bytes, into [texture]; here the whole texture goes over.
+/// Writes [texels], [rows] whole rows at one byte a texel, into [texture]
+/// from row [top].
 void overwriteTextureRows(
   Texture texture,
   ByteData texels, {
   required int top,
   required int rows,
-}) => texture.overwrite(texels);
+}) {
+  final from = gpuContext.createDeviceBufferWithCopy(texels);
+  gpuContext.createCommandBuffer()
+    ..copyBufferToTexture(
+      BufferView(from, offsetInBytes: 0, lengthInBytes: texels.lengthInBytes),
+      TextureRegion(texture, y: top, height: rows),
+    )
+    ..submit();
+}
+
+/// Readies [texture], new and of four bytes a texel, for passes that keep what
+/// it holds. Impeller on Vulkan begins every pass on a texture in the layout it
+/// had before its first, and one never written has none, in which a GPU may
+/// drop what the texture holds. A texel copied into it gives it one.
+void readyToKeep(Texture texture) {
+  final from = gpuContext.createDeviceBufferWithCopy(ByteData(4));
+  gpuContext.createCommandBuffer()
+    ..copyBufferToTexture(
+      BufferView(from, offsetInBytes: 0, lengthInBytes: 4),
+      TextureRegion(texture, width: 1, height: 1),
+    )
+    ..submit();
+}
 
 /// Makes sure [pipeline] was built, throwing an [Exception] when it could
 /// not be: here [GpuContext.createRenderPipeline] already did.
 void checkPipeline(RenderPipeline pipeline) {}
 
 /// Lets go of the framebuffers kept for textures that are about to go.
-/// Native keeps none.
-void forgetFramebuffers() {}
+/// Native keeps none, and lets the textures of [drop] go with their last
+/// reference.
+void forgetFramebuffers({List<Texture> drop = const []}) {}
 
 /// Submits [commands], a frame's last, and calls [done] once the GPU has
 /// finished them. The count rides on an empty command buffer sent after
@@ -85,3 +111,17 @@ void submitCounted(CommandBuffer commands, void Function() done) {
   commands.submit();
   gpuContext.createCommandBuffer().submit(completionCallback: (_) => done());
 }
+
+/// Whether what was made in [context] is gone. Only a browser takes a
+/// context back.
+bool isGpuLost(GpuContext context) => false;
+
+/// Calls [lost] once when [context] is taken back, which is never.
+void onGpuLost(
+  GpuContext context,
+  void Function() lost, {
+  bool listen = true,
+}) {}
+
+/// Has [gpuContext] answer a new context where the old one was taken back.
+bool renewGpu() => true;

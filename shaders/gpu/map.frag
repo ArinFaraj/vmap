@@ -2,10 +2,8 @@ in vec4 v_color;
 // The colour of a circle's ring or a distance field pattern, which have no
 // dashes.
 in vec3 v_dash;
-in vec4 v_dash_before;
 in vec4 v_pattern;
 in vec3 v_uv;
-in vec4 v_circle;
 in vec3 v_edge;
 in vec2 v_line;
 in vec3 v_clip;
@@ -38,21 +36,22 @@ void main() {
   if (v_clip.z > 0.5 && (v_clip.x < 0.0 || v_clip.y < 0.0 || v_clip.x > 4096.0 || v_clip.y > 4096.0)) {
     discard;
   }
-  if (v_uv.z > 3.5) {
+  bool circle = v_uv.z > 4.5;
+  if (v_uv.z > 3.5 && !circle) {
     // A heatmap's kernel, as MapLibre's: added up into the density.
-    float d = -0.5 * 3.0 * 3.0 * dot(v_circle.xy, v_circle.xy);
+    float d = -0.5 * 3.0 * 3.0 * dot(v_edge.xy, v_edge.xy);
     frag_color = vec4(v_color.r * 0.3989422804014327 * exp(d), 1.0, 1.0, 1.0);
     return;
   }
   vec4 color = v_color;
-  if (v_circle.z > 0.5) {
+  if (circle) {
     float radius = v_pattern.x;
     float ring = v_pattern.y;
     float outer = radius + ring;
-    float d = length(v_circle.xy) * outer;
+    float d = length(v_edge.xy) * outer;
     // As MapLibre: the edge fades over the device pixel inside it, or over
-    // circle-blur's share of the radius, v_circle.z less one, when wider.
-    float pixel = max(v_circle.w, (v_circle.z - 1.0) * outer);
+    // circle-blur's share of the radius when wider.
+    float pixel = max(v_line.y, v_line.x * outer);
     float shape = smoothstep(0.0, pixel, outer - d);
     if (shape <= 0.0) {
       discard;
@@ -97,6 +96,19 @@ void main() {
     }
   }
   if (v_outline.x > 0.5) {
+    if (v_outline.x > 1.5) {
+      // As a one pixel line falls: the pixel on either axis whose centre is
+      // nearest it.
+      vec2 n = abs(vec2(dFdx(v_edge.y), dFdy(v_edge.y)));
+      float off = v_edge.y / max(max(n.x, n.y), 1e-9);
+      if (off <= -0.5 || off > 0.5) {
+        discard;
+      }
+      if (v_outline.x > 2.5) {
+        frag_color = color * (1.0 - smoothstep(0.0, 1.0, abs(v_edge.y) / max(length(n), 1e-9)));
+        return;
+      }
+    }
     // MapLibre's fill_outline and fill_outline_pattern: a one pixel line
     // faded by how far the pixel's centre is from the line.
     frag_color = color * (1.0 - smoothstep(0.0, 1.0, length(v_outline.yz - gl_FragCoord.xy)));
@@ -109,18 +121,6 @@ void main() {
       discard;
     }
     float across = length(v_edge.xy);
-    if (v_dash.y > 5.5) {
-      // A fill's outline, as MapLibre's: a one pixel line, the pixel on
-      // either axis whose centre is nearest it, faded by that distance.
-      float d = v_edge.y * v_edge.z;
-      vec2 n = vec2(dFdx(d), dFdy(d));
-      float major = max(abs(n.x), abs(n.y)) / max(length(n), 1e-6);
-      if (d / major <= -0.5 || d / major > 0.5) {
-        discard;
-      }
-      frag_color = color * (1.0 - smoothstep(0.0, 1.0, abs(d)));
-      return;
-    }
     color *= clamp(v_edge.z * (1.0 - across) * v_line.y, 0.0, 1.0);
     if (v_dash.z > 0.0) {
       float cap = floor(v_dash.y / 2.0);
@@ -129,8 +129,8 @@ void main() {
       float sd = dash_distance(vec3(v_dash.x, v_dash.y - cap * 2.0, v_dash.z));
       // As MapLibre, the zoom level before's dashes morph into these: the
       // distances mix, not the coverage.
-      if (v_dash_before.w < 1.0) {
-        sd = mix(dash_distance(v_dash_before.xyz), sd, v_dash_before.w);
+      if (v_pattern.w < 1.0) {
+        sd = mix(dash_distance(v_pattern.xyz), sd, v_pattern.w);
       }
       // A round cap makes each dash a capsule half the line's width around
       // it, exact at any width; a square cap lengthens it by as much.

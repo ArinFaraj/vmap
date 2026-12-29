@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../apart.dart';
 import 'collision_boxes.dart';
 import '../style/expr.dart';
 import 'label_style.dart';
@@ -27,13 +28,24 @@ class PointLabels {
   /// bottom and whether it was placed (1 or 0).
   List<double>? debugBoxes;
 
+  /// Asked of a label that would show, before it takes any room: whether
+  /// something hides it.
+  bool Function(LabelState st)? hidden;
+
+  /// Whether labels are placed as if none was before: until the map shows
+  /// its first whole picture, what the tiles that came first placed must
+  /// not count.
+  bool anew = false;
+
   /// The text anchor of the label being placed.
   String _anchor = 'center';
 
+  /// The middle and size on the screen of the box the text of the label
+  /// being placed takes on the ground, away from its point.
+  (double, double, double, double)? _groundPlace;
+
   /// Space between a pin and its name.
   static const double _pinGap = 3;
-
-  /// Clear space around the text an icon is stretched behind.
 
   List<LabelObstacle> _obstacles = const [];
   double _obstacleReach = 0;
@@ -70,6 +82,7 @@ class PointLabels {
   /// Places a point's text and icon, the text trying each side the layer
   /// allows, or stepping aside for a marker. False when neither fits.
   /// [context] is bound to the label's feature at the style zoom.
+  @apart
   bool place(
     LabelState st,
     SymbolLayer? symbol,
@@ -107,7 +120,10 @@ class PointLabels {
           (symbol?.textOnGround ?? false) &&
           (_view.tilted.pitch > 0 || _view.tilted.globe != null)
       ..keepUpright = false;
+    _groundPlace = null;
     if (st.onGround) st.angle = spin - _view.mapTurn;
+    final (sides, offsets) =
+        symbol?.sidesAt(context) ?? (const <String>[], null);
     _view.project(st.worldX, st.worldY);
     final x = _view.x, y = _view.y;
     var boxW = textW, boxH = textH, boxSpin = spin;
@@ -117,7 +133,7 @@ class PointLabels {
         st,
         textW / st.perspective * grow,
         textH / st.perspective * grow,
-        perspective: (symbol?.anchors ?? const []).isEmpty,
+        perspective: sides.isEmpty,
       );
       boxSpin = 0;
       _view.project(st.worldX, st.worldY);
@@ -150,7 +166,7 @@ class PointLabels {
     final radial = symbol?.radialOffset ?? 0;
     final ems = symbol == null
         ? (0.0, 0.0)
-        : symbol.anchors.isEmpty && radial != 0
+        : sides.isEmpty && radial != 0
         ? _fromRadialOffset(_anchor, radial)
         : symbol.textOffset(context);
     var text = _textOffset(symbol, c, fontSize, spot, moved, ems);
@@ -160,7 +176,6 @@ class PointLabels {
     final hasIcon = icon != null || pin != null;
     if (!hasIcon && !c.hasText) return false;
 
-    final sides = symbol?.anchors ?? const <String>[];
     final fitted = pin == null && (symbol?.textFit ?? false);
     final pads = symbol?.iconPaddings;
     // As MapLibre's collisionPadding: a picture fitted by its content
@@ -182,8 +197,8 @@ class PointLabels {
     // As MapLibre's attemptAnchorPlacement: an icon fitted to the text
     // moves with it, and a side where it collides is passed over.
     bool fittedIconClear(double dx, double dy) {
-      final ix = spot.x + st.iconDx + dx * st.iconScale;
-      final iy = spot.y + st.iconDy + dy * st.iconScale;
+      final ix = spot.x + st.iconDx + dx;
+      final iy = spot.y + st.iconDy + dy;
       return !_boxes.hits(
         ix - st.iconW / 2 - (pads?[3] ?? iconPad) - ml,
         iy - st.iconH / 2 - (pads?[0] ?? iconPad) - mt,
@@ -200,6 +215,7 @@ class PointLabels {
             st,
             symbol!,
             sides,
+            offsets,
             fontSize,
             spot,
             moved,
@@ -209,15 +225,15 @@ class PointLabels {
                 ? fittedIconClear
                 : null,
           )
-        : _obstacles.isEmpty
+        : _obstacles.isEmpty || (symbol?.textOverlaps ?? false)
         ? _fitInPlace(st, symbol, spot, text)
         : _fitAside(st, spot, text, hasIcon);
     if (fitted && icon != null) {
       // Now the text's place is settled, the box fitted about it is kept
       // from the anchor like any icon's.
       st
-        ..iconDx += st.dx * st.iconScale
-        ..iconDy += st.dy * st.iconScale;
+        ..iconDx += st.dx
+        ..iconDy += st.dy;
       _keepContentShape(st, icon);
     }
     final ix = spot.x + st.iconDx, iy = spot.y + st.iconDy;
@@ -245,29 +261,24 @@ class PointLabels {
       showText = textFits;
       showIcon = iconFits;
     }
+    if ((showText || showIcon) && (hidden?.call(st) ?? false)) return false;
+    final (tx, ty, tw, th) =
+        _groundPlace ??
+        (spot.x + st.dx, spot.y + st.dy, spot.textW, spot.textH);
     final debug = debugBoxes;
     if (debug != null) {
       if (c.hasText) {
-        _debugBox(
-          debug,
-          spot.x + st.dx,
-          spot.y + st.dy,
-          spot.textW,
-          spot.textH,
-          spot.spin,
-          textPad,
-          showText,
-        );
+        _debugBox(debug, tx, ty, tw, th, spot.spin, textPad, showText);
       }
       if (hasIcon) debug.addAll([il, it, ir, ib, showIcon ? 1 : 0]);
     }
     if (!showText && !showIcon) return false;
     if (showText && !(symbol?.textIgnored ?? false)) {
       _boxes.take(
-        spot.x + st.dx,
-        spot.y + st.dy,
-        spot.textW,
-        spot.textH,
+        tx,
+        ty,
+        tw,
+        th,
         spot.spin,
         pad: textPad,
         never:
@@ -371,8 +382,6 @@ class PointLabels {
     return (tx + moved.$1, ty + moved.$2);
   }
 
-  /// Finds the style's icon for [st] and sets where and how large it is
-  /// drawn. Null when the label has no icon.
   /// Sizes the icon of [st], a name along a line [textW] by [textH], as a
   /// point label's icon about its text; null when it has none.
   SpriteImage? sizeLineIcon(
@@ -388,6 +397,8 @@ class PointLabels {
     context,
   );
 
+  /// Finds the style's icon for [st] and sets where and how large it is
+  /// drawn. Null when the label has no icon.
   SpriteImage? _sizeIcon(
     LabelState st,
     SymbolLayer? symbol,
@@ -406,11 +417,10 @@ class PointLabels {
       ..iconMoveY = 0;
     if (icon == null || symbol == null) return icon;
     // As MapLibre's icon shader, an icon grows and shrinks with its
-    // distance from a tilted camera as text does; a fitted icon takes its
-    // size from its text, which already has.
-    final by =
-        (asNumber(symbol.iconSize(context)) ?? 1) *
-        (symbol.textFit ? 1 : st.perspective);
+    // distance from a tilted camera as text does. Text already has where an
+    // icon is fitted to it, so only what is added to the text does here.
+    final size = asNumber(symbol.iconSize(context)) ?? 1;
+    final by = symbol.iconKeepsSize && !icon.sdf ? size : size * st.perspective;
     final (offsetX, offsetY) = symbol.iconOffset(context);
     st.iconScale = by;
     if (!symbol.textFit) {
@@ -426,19 +436,36 @@ class PointLabels {
       at: (st.worldX, st.worldY),
     );
     if (symbol.textFit) {
-      // As MapLibre's fitIconToText: around the text box, padded, moved by
-      // icon-offset, the whole scaled by icon-size about the anchor. Until
+      // As MapLibre's fitIconToText: around the text box, padded, both at
+      // the size they are drawn, moved by icon-offset at icon-size. Until
       // [place] settles the text, iconDx and iconDy are the box's middle
       // from the text's middle.
       final [top, right, bottom, left] = symbol.iconTextFitPadding;
       final fit = symbol.iconTextFit;
+      final away = st.perspective;
       final wide = fit == 'width' || fit == 'both';
       final tall = fit == 'height' || fit == 'both';
-      st
-        ..iconW = (wide ? spot.textW + left + right : icon.width) * by
-        ..iconH = (tall ? spot.textH + top + bottom : icon.height) * by
-        ..iconDx = (offsetX + (wide ? (right - left) / 2 : 0)) * by
-        ..iconDy = (offsetY + (tall ? (bottom - top) / 2 : 0)) * by;
+      final across = wide ? (left + right) * away : icon.width * by;
+      final down = tall ? (top + bottom) * away : icon.height * by;
+      final aside = wide ? (right - left) / 2 * away : 0;
+      final below = tall ? (bottom - top) / 2 * away : 0;
+      if (st.vertical) {
+        // As MapLibre, fitted to the text as it is laid out before the label
+        // is turned a quarter, and turned with it.
+        final w = (wide ? spot.textH : 0) + across;
+        final h = (tall ? spot.textW : 0) + down;
+        st
+          ..iconW = h
+          ..iconH = w
+          ..iconDx = -(offsetY * by + below)
+          ..iconDy = offsetX * by + aside;
+      } else {
+        st
+          ..iconW = (wide ? spot.textW : 0) + across
+          ..iconH = (tall ? spot.textH : 0) + down
+          ..iconDx = offsetX * by + aside
+          ..iconDy = offsetY * by + below;
+      }
     } else {
       st
         ..iconW = icon.width * by
@@ -471,7 +498,7 @@ class PointLabels {
     var w = (turned ? st.iconH : st.iconW) / by;
     var h = (turned ? st.iconW : st.iconH) / by;
     var left = (turned ? st.iconDy : st.iconDx) / by - w / 2;
-    var top = (turned ? st.iconDx : st.iconDy) / by - h / 2;
+    var top = (turned ? -st.iconDx : st.iconDy) / by - h / 2;
     if (down == 'proportional') {
       if ((across == 'stretchOnly' && w / h < aspect) ||
           across == 'proportional') {
@@ -490,7 +517,7 @@ class PointLabels {
     st
       ..iconW = (turned ? h : w) * by
       ..iconH = (turned ? w : h) * by
-      ..iconDx = turned ? cy : cx
+      ..iconDx = turned ? -cy : cx
       ..iconDy = turned ? cx : cy;
   }
 
@@ -557,6 +584,7 @@ class PointLabels {
     LabelState st,
     SymbolLayer symbol,
     List<String> sides,
+    List<(double, double)>? given,
     double fontSize,
     _Spot spot,
     (double, double) moved,
@@ -573,7 +601,9 @@ class PointLabels {
     // label stays put while it fits there; then every side in the layer's
     // order without overlapping; and only then, when the layer allows it,
     // every side again overlapping.
-    final previous = st.opacity > 0 && st.side < sides.length ? st.side : -1;
+    final previous = !anew && st.opacity > 0 && st.side < sides.length
+        ? st.side
+        : -1;
     final turn = symbol.textAlongMap && !st.onGround ? _view.mapTurn : 0.0;
     final cos = math.cos(turn), sin = math.sin(turn);
     final passes = [
@@ -591,7 +621,6 @@ class PointLabels {
         final groundW = spot.groundW, groundH = spot.groundH;
         final halfW = (groundW ?? spot.textW) / 2 + spot.textPad;
         final halfH = (groundH ?? spot.textH) / 2 + spot.textPad;
-        final given = symbol.anchorOffsets;
         final double lx, ly;
         if (given != null) {
           // As MapLibre's getTextVariableAnchorOffset: the offset as given,
@@ -607,6 +636,7 @@ class PointLabels {
           ly = ay * ((ems.$2 * fontSize).abs() + halfH) - ay * baseline;
         }
         var hits = false;
+        (double, double, double, double)? place;
         if (groundW != null && groundH != null) {
           // Text lying on a tilted map is shifted on the ground and the
           // shift then seen through the tilt, as MapLibre shifts it in tile
@@ -643,6 +673,7 @@ class PointLabels {
             pad: spot.textPad,
             cooperative: spot.cooperative,
           );
+          place = (_view.x + moved.$1, _view.y + moved.$2, bw, bh);
         } else {
           // Text turned with the map is shifted along the map's axes, as
           // MapLibre's collision index shifts it in tile units.
@@ -657,10 +688,41 @@ class PointLabels {
           ..side = at
           ..dx = fx
           ..dy = fy;
+        _groundPlace = place;
+        if (place != null) _shiftOnGround(st, spot, lx, ly, moved);
         return true;
       }
     }
     return false;
+  }
+
+  /// Moves [st]'s text [lx], [ly] flat pixels along the ground from its
+  /// point. As MapLibre draws it, shrunk with its distance, though it is
+  /// weighed without. Text alone is laid about where that leads, and text
+  /// with an icon at the point only moved there on the screen.
+  void _shiftOnGround(
+    LabelState st,
+    _Spot spot,
+    double lx,
+    double ly,
+    (double, double) moved,
+  ) {
+    final by = st.perspective / _view.world;
+    final c = math.cos(st.angle), s = math.sin(st.angle);
+    final wx = st.worldX + (lx * c - ly * s) * by;
+    final wy = st.worldY + (lx * s + ly * c) * by;
+    if (st.icon == null && st.pin == null) {
+      st
+        ..worldX = wx
+        ..worldY = wy
+        ..dx = moved.$1
+        ..dy = moved.$2;
+      return;
+    }
+    _view.project(wx, wy);
+    st
+      ..dx = moved.$1 + _view.x - spot.x
+      ..dy = moved.$2 + _view.y - spot.y;
   }
 
   /// Puts the text where its layer puts it.
@@ -766,18 +828,17 @@ String _iconName(LabelCandidate c) => switch (c) {
 
 /// Which way a thing lies from its point when [anchor] is the part of it
 /// on the point: 1 for right or below, -1 for left or above, 0 for neither.
-(double, double) anchorSides(String anchor) => (
-  anchor.endsWith('left')
-      ? 1
-      : anchor.endsWith('right')
-      ? -1
-      : 0,
-  anchor.startsWith('top')
-      ? 1
-      : anchor.startsWith('bottom')
-      ? -1
-      : 0,
-);
+(double, double) anchorSides(String anchor) => switch (anchor) {
+  'left' => const (1.0, 0.0),
+  'right' => const (-1.0, 0.0),
+  'top' => const (0.0, 1.0),
+  'bottom' => const (0.0, -1.0),
+  'top-left' => const (1.0, 1.0),
+  'top-right' => const (-1.0, 1.0),
+  'bottom-left' => const (1.0, -1.0),
+  'bottom-right' => const (-1.0, -1.0),
+  _ => const (0.0, 0.0),
+};
 
 /// Where a point label is being placed on the upright screen, the size of
 /// its text, and the room kept around its text and icon.

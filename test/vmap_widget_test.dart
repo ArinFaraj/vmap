@@ -5,9 +5,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/src/camera/map_camera.dart';
 import 'package:vmap/src/render/map_renderer.dart';
 import 'package:vmap/src/style/style_model.dart';
 import 'package:vmap/src/tiles/tiles.dart' show LoadedTile;
+import 'package:vmap/moving.dart' show VmapFleet;
 import 'package:vmap/vmap.dart';
 
 /// A renderer whose device gives out on the first frame it draws.
@@ -49,6 +51,13 @@ const _empty = VmapStyle.json({
       'paint': {'background-color': '#eeeeee'},
     },
   ],
+});
+
+const _globe = VmapStyle.json({
+  'version': 8,
+  'projection': {'type': 'globe'},
+  'sources': <String, Object?>{},
+  'layers': <Object?>[],
 });
 
 const _erbil = VmapCamera(center: LatLng(36.19, 44.01), zoom: 12);
@@ -837,6 +846,88 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(errors.single.kind, VmapErrorKind.gpu);
     expect(engine.drawingWith, VmapRenderer.canvas);
+  });
+
+  testWidgets('a style on its way is no canvas that leaves layers out', (
+    tester,
+  ) async {
+    final errors = <VmapError>[];
+    final engine = VmapEngine(
+      style: const VmapStyle.url('http://127.0.0.1:1/style'),
+    )..onError = errors.add;
+    engine.customLayers = [VmapFleet()];
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Vmap(engine: engine),
+      ),
+    );
+    await tester.pump();
+    expect(errors.where((e) => '$e'.contains('customLayers')), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    engine.dispose();
+  });
+
+  testWidgets('an app is told once that the canvas leaves its layers out', (
+    tester,
+  ) async {
+    final errors = <VmapError>[];
+    final engine = VmapEngine(
+      style: _empty,
+      config: const VmapConfig(
+        rendering: VmapRenderOptions(renderer: VmapRenderer.canvas),
+      ),
+    )..onError = errors.add;
+    addTearDown(engine.dispose);
+    final controller = VmapController(_erbil);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Vmap(controller: controller, engine: engine, attribution: false),
+      ),
+    );
+    await _settle(tester);
+    expect(errors, isEmpty);
+    engine.customLayers = [VmapFleet()];
+    for (var i = 0; i < 5; i++) {
+      controller.camera = VmapCamera(center: _erbil.center, zoom: 10 + i / 10);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(errors.single.kind, VmapErrorKind.gpu);
+    expect('${errors.single}', contains('customLayers'));
+  });
+
+  testWidgets('a globe that falls to the canvas keeps the screen full of map', (
+    tester,
+  ) async {
+    final engine = VmapEngine(style: _globe, debugRenderer: _FailingRenderer());
+    addTearDown(engine.dispose);
+    final controller = VmapController(
+      const VmapCamera(center: LatLng(80, 40), zoom: 0),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Vmap(controller: controller, engine: engine, attribution: false),
+      ),
+    );
+    await _settle(tester);
+    expect(engine.drawingWith, VmapRenderer.canvas);
+
+    void full() {
+      final height = tester.getSize(find.byType(Vmap)).height;
+      final c = controller.camera, world = 512 * math.pow(2, c.zoom);
+      final top = c.worldY * world - height / 2;
+      expect(top, greaterThan(-0.01));
+      expect(top + height, lessThan(world + 0.01));
+    }
+
+    full();
+    controller.camera = const VmapCamera(center: LatLng(84, 40), zoom: -5);
+    await tester.pump();
+    full();
   });
 
   testWidgets('a map left without its controller moves with one of its own', (

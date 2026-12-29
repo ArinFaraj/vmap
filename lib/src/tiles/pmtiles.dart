@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../platform.dart';
+import '../platform/kept_files.dart';
 
 /// Reads tiles out of a PMTiles archive, version 3: one file holding a whole
 /// tile set, read a slice at a time from a web server or from disk.
@@ -32,7 +33,9 @@ class PmTiles {
   final bool _ownsClient;
   FileSlices? _file;
   Future<_Header>? _header;
-  final Map<int, List<_Entry>> _leaves = {};
+
+  /// The deeper directories read or being read, by where they are.
+  final Map<int, Future<List<_Entry>>> _leaves = {};
 
   bool get _remote =>
       _where.startsWith('http://') || _where.startsWith('https://');
@@ -43,9 +46,45 @@ class PmTiles {
   /// The deepest zoom the archive has tiles for.
   Future<int> get maxZoom async => (await _opened).maxZoom;
 
+  /// The archive's first bytes, which say what is in it.
+  Future<Uint8List> readHead() async {
+    final head = await _read(0, 16384);
+    if (_isHead(head)) return head;
+    throw const FormatException('Not a PMTiles version 3 archive');
+  }
+
+  static bool _isHead(Uint8List bytes) =>
+      bytes.length >= 127 &&
+      String.fromCharCodes(bytes, 0, 7) == 'PMTiles' &&
+      bytes[7] == 3;
+
+  /// The deepest zoom an archive that begins with [head] has tiles for.
+  static int maxZoomIn(Uint8List head) => head[101];
+
+  /// The first bytes of the archive at [address] a region in the cache
+  /// [directory] holds, or null.
+  static Future<Uint8List?> keptHead(String? directory, String address) async {
+    if (directory == null) return null;
+    final file = RegionFiles(directory).file(address);
+    if (!fileExists(file)) return null;
+    final head = await readFile(file);
+    return _isHead(head) ? head : null;
+  }
+
+  Future<Uint8List> _headOrKept() async {
+    try {
+      return await readHead();
+    } catch (_) {
+      final kept = await keptHead(_client?.directory, '$scheme$_where');
+      if (kept == null) rethrow;
+      return kept;
+    }
+  }
+
   /// The bytes of tile [z]/[x]/[y] as the archive's tile format has them,
   /// uncompressed, or an empty list when the archive has no such tile.
-  Future<Uint8List> tile(int z, int x, int y) async {
+  /// [cancel] aborts the download of the tile itself.
+  Future<Uint8List> tile(int z, int x, int y, {Cancel? cancel}) async {
     final header = await _opened;
     if (z < header.minZoom || z > header.maxZoom) return Uint8List(0);
     final id = tileId(z, x, y);
@@ -55,18 +94,39 @@ class PmTiles {
       if (entry == null) return Uint8List(0);
       if (entry.run > 0) {
         if (id >= entry.id + entry.run) return Uint8List(0);
-        final bytes = await _read(header.tilesAt + entry.offset, entry.length);
+        final bytes = await _read(
+          header.tilesAt + entry.offset,
+          entry.length,
+          cancel: cancel,
+        );
         return _unpack(bytes, header.tilePacking);
       }
-      entries = _leaves[entry.offset] ??= _directory(
-        await _unpack(
-          await _read(header.leavesAt + entry.offset, entry.length),
-          header.innerPacking,
-        ),
-      );
-      if (_leaves.length > 48) _leaves.remove(_leaves.keys.first);
+      entries = await _leaf(header, entry);
     }
     return Uint8List(0);
+  }
+
+  Future<List<_Entry>> _leaf(_Header header, _Entry entry) {
+    final known = _leaves[entry.offset];
+    if (known != null) return known;
+    if (_leaves.length >= 48) _leaves.remove(_leaves.keys.first);
+    late final Future<List<_Entry>> read;
+    read = () async {
+      try {
+        return _directory(
+          await _unpack(
+            await _read(header.leavesAt + entry.offset, entry.length),
+            header.innerPacking,
+          ),
+        );
+      } catch (_) {
+        if (identical(_leaves[entry.offset], read)) {
+          _leaves.remove(entry.offset)?.ignore();
+        }
+        rethrow;
+      }
+    }();
+    return _leaves[entry.offset] = read;
   }
 
   void close() {
@@ -124,12 +184,7 @@ class PmTiles {
       });
 
   Future<_Header> _open() async {
-    final head = await _read(0, 16384);
-    if (head.length < 127 ||
-        String.fromCharCodes(head.sublist(0, 7)) != 'PMTiles' ||
-        head[7] != 3) {
-      throw const FormatException('Not a PMTiles version 3 archive');
-    }
+    final head = await _headOrKept();
     final data = ByteData.sublistView(head);
     // Read as two halves: JavaScript has no 64 bit whole numbers.
     int at(int offset) =>
@@ -208,13 +263,18 @@ class PmTiles {
     return out;
   }
 
-  Future<Uint8List> _read(int offset, int length) async {
+  Future<Uint8List> _read(int offset, int length, {Cancel? cancel}) async {
     if (!_remote) return (_file ??= FileSlices(_where)).read(offset, length);
-    final reply = await (_client ??= Net(userAgent: userAgent)).get(_where, {
-      ...headers,
-      'range': 'bytes=$offset-${offset + length - 1}',
-      'accept-encoding': 'identity',
-    }, timeout: const Duration(seconds: 30));
+    final reply = await (_client ??= Net(userAgent: userAgent)).get(
+      _where,
+      {
+        ...headers,
+        'range': 'bytes=$offset-${offset + length - 1}',
+        'accept-encoding': 'identity',
+      },
+      timeout: const Duration(seconds: 30),
+      cancel: cancel,
+    );
     if (reply.status != 206 && reply.status != 200) {
       throw HttpFailure(reply.status, _where);
     }

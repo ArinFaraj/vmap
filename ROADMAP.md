@@ -8,11 +8,12 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 ## Status
 
 - **On pub.dev since 0.27.0.** It runs on Android phones on Vulkan and on
-  OpenGL ES, an iPhone, a Mac, and in Chrome, Safari and Firefox. Windows
-  and Linux are built by CI but not run yet. Where each platform stands,
-  with sources: [doc/platform-support.md](doc/platform-support.md).
-- **Correctness.** The GPU renderer passes 1,417 of the 1,778 render
-  tests of MapLibre GL JS 6.23.1 in scope (80%; 1,423 of all 1,873,
+  OpenGL ES, an iPhone, a Mac, and in Chrome, Safari and Firefox. On Windows
+  and Linux CI draws a map in software; no real machine has run it yet. Where
+  each platform stands, with sources:
+  [doc/platform-support.md](doc/platform-support.md).
+- **Correctness.** The GPU renderer passes 1,537 of the 1,778 render
+  tests of MapLibre GL JS 6.23.1 in scope (81% on Linux; 1,445 of all 1,873,
   including ones out of scope). Earlier versions of this page gave 92%,
   which left the tests listed as exceptions out of the count; the 6.14.0
   suite counted this way stood at 86%. On 2026-11-10, over the 21 views of
@@ -36,8 +37,8 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 - **GPU first.** All new work is on the GPU renderer. The canvas renderer is
   frozen: kept so a map still draws on Android 9 and older, Vivante devices,
   browsers without WebGL2 and in `flutter test`, but given no new features.
-  Standing 3D buildings, globe and terrain are GPU only; the canvas draws a
-  tilted map with its buildings flat.
+  Globe and terrain are GPU only; the canvas draws a tilted map with its
+  buildings.
 - **flutter_map is optional.** Its layer is the `vmap_flutter_map` adapter
   package beside the engine, so apps that do not use flutter_map do not
   pull it in.
@@ -48,19 +49,14 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 
 ## Still to decide
 
-- **One list of engine options.** `Vmap` and `VmapEngine` take the style,
-  overlay, labels and the rest one by one, as `VmapEngineOptions` holds
-  them, so the list is written out in `Vmap`, `VmapEngineOptions` and
-  the engine's constructor. Taking a `VmapEngineOptions` in both would
-  leave one, but breaks every app that builds a `Vmap`: for a release that
-  breaks the API anyway.
-- **Whether the canvas renderer goes entirely**, once we know whether
-  `flutter test` can run Flutter GPU and how Impeller's OpenGL ES backend
-  copes on old phones.
+- **Whether the canvas renderer goes entirely**, once we know how Impeller's
+  OpenGL ES backend copes on old phones. `flutter test` can run Flutter GPU,
+  with `--enable-impeller --enable-flutter-gpu`; without them the canvas draws.
 
 ## Next: steady on real devices
 
-- **Windows and Linux** run on real machines.
+- **Windows and Linux** run on real machines. CI draws a map on both, in
+  software.
 - **Impeller's OpenGL ES backend.** Force it on an Android phone with
   `io.flutter.embedding.android.ImpellerBackend=opengles` and run everything:
   depth and stencil, multisampling, buildings, terrain, globe.
@@ -70,8 +66,6 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 - **Phone benchmark.** The tour on a phone with peak memory and the count of
   frames reused because the GPU fell behind (both already reported), and at
   120 Hz.
-- **`flutter test`.** Find out whether the tester can run Flutter GPU. If it
-  can, golden tests draw the real renderer; if not, the canvas stays for tests.
 - **The flutter_map adapter** published on pub.dev, after vmap.
 
 ## Then: your own 3D
@@ -79,13 +73,15 @@ use flutter_map. It began as a flutter_map layer drawn with the canvas; the
 What makes the engine more than a MapLibre port: apps adding their own 3D
 content to the map.
 
-- **Custom GPU layers.** A layer that draws with Flutter GPU in the map's
-  render pass, between style layers, with the camera's matrices and the depth
-  buffer, as MapLibre's custom layers do in WebGL.
-- **3D models on the map.** Place glTF models from flutter_scene at a place,
-  with height, heading and scale, lit and depth tested with the buildings.
-- **Moving things.** Animated models and markers that follow a path, with the
-  camera able to follow them.
+- **Custom GPU layers.** Done: `package:vmap/custom_layer.dart` draws with
+  Flutter GPU in the map's render pass, between style layers, with the camera's
+  matrices and the depth buffer, as MapLibre's custom layers do in WebGL.
+- **3D models on the map.** Done, not on pub.dev yet: `vmap_scene` stands glTF
+  models at places, lit and depth tested with the buildings, and plays their
+  animations. Next: taps, blending animations.
+- **Moving things.** Done: `package:vmap/moving.dart` draws a route with its
+  progress and thousands of things that glide between their positions, and the
+  camera follows a place with `controller.follow`.
 - **Custom shaders** for a style layer or a whole tile, and styling hooks the
   MapLibre spec does not have.
 
@@ -93,26 +89,24 @@ content to the map.
 
 Render tests that still fail and could matter to some styles:
 
-- Vertical CJK names along steep roads (about 8 tests).
 - A gradient texture per tile for very fine steps on continent long lines.
-- Image sources that are not north up, draped on the globe and on terrain.
 - Patterned buildings drawn in MapLibre's two passes, depth then colour once
   per pixel, so overlapping copies at tile edges do not stack.
-- Halos and glyphs drawn label by label for sort-key layers.
 - Which line names flip to stay upright, decided as MapLibre does.
 - Line label collisions that tie with MapLibre's to a fraction of a pixel.
-- The globe and terrain tests (about 47).
-- What MapLibre added from 6.14 to 6.23: blend modes (56 tests), fog without
-  terrain, rounded fills, ambient light and occlusion, OKLab colours, and the
-  camera in symbol filters. `tool/style_spec_gaps.tsv` lists every name of
+- The globe and terrain tests. Three of the globe with raised ground cannot
+  pass, as their pictures carry a software GPU's rough sine.
+- What MapLibre added from 6.14 to 6.23 and vmap lacks: blend modes over
+  raised ground, darker ground beside walls, and `font-faces`.
+  `tool/style_spec_gaps.tsv` lists every name of
   the style spec that vmap does not read.
 
 ## Later
 
 - Toward 1.0: an API we promise to keep, every platform run regularly, and
   Flutter GPU out of preview.
-- Ideas raised but not planned yet: route and navigation lines, indoor maps,
-  more of what the MapLibre spec leaves out.
+- Ideas raised but not planned yet: indoor maps, more of what the MapLibre spec
+  leaves out.
 
 ## Decision log
 
@@ -139,7 +133,7 @@ Render tests that still fail and could matter to some styles:
 - `tool/render_suite.sh ~/projects/maplibre-gl-js <out> "" --gpu`: MapLibre's
   render tests, hidden, with the exceptions and out-of-scope lists in `tool/`.
   CI runs it on the GPU on macOS and Linux against MapLibre 6.23.1 and fails
-  below `tool/render_suite_floor.txt`, seven under the 1,417 of macOS: that
+  below `tool/render_suite_floor.txt`, eight under the 1,537 of Linux: that
   many tests pass or fail with timing, among them
   `regressions/mapbox-gl-js#2762` and `#2769`,
   `icon-halo-color/property-function` and

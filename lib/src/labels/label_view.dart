@@ -3,11 +3,13 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import '../camera/camera.dart';
+import '../camera/ground.dart';
 import '../camera/mercator.dart';
 import '../camera/view.dart';
 import '../style/expr.dart';
 import '../terrain/terrain.dart';
 import 'label_path.dart';
+import 'label_state.dart';
 import 'sdf_text.dart';
 
 /// Where points of the world land on the screen for one frame, through the
@@ -50,8 +52,15 @@ class LabelView {
       ground == null && tilted.globe == null && _lift == 0 && !_fromSea;
 
   /// The height in world pixels points at [wx], [wy] are projected at.
-  double heightAt(double wx, double wy) =>
-      (_fromSea ? seaLevel : ground?.call(wx, wy) ?? 0) + _lift;
+  double heightAt(double wx, double wy) {
+    if (_fromSea) return seaLevel + _lift;
+    return ground == null ? _lift : _raised(wx, wy);
+  }
+
+  /// Apart, as a number a closure is given is made an object, which on
+  /// flat ground would be for nothing.
+  @pragma('vm:never-inline')
+  double _raised(double wx, double wy) => ground!(wx, wy) + _lift;
 
   /// Where [project] put the last point, and the label scale there: 1 on a
   /// flat map, less farther from a tilted camera.
@@ -107,33 +116,47 @@ class LabelView {
     standAt(0);
   }
 
+  /// A view that stays as this one is now, for a placement that takes
+  /// several frames to be worked out through one camera.
+  LabelView held() => LabelView().._copy(this);
+
+  void _copy(LabelView from) {
+    cx = from.cx;
+    cy = from.cy;
+    world = from.world;
+    origin = from.origin;
+    tilted = from.tilted;
+    ground = from.ground;
+    perMetre = from.perMetre;
+    seaLevel = from.seaLevel;
+    devicePixelRatio = from.devicePixelRatio;
+    still = from.still;
+    moving = from.moving;
+    sdf = from.sdf;
+    standAt(0);
+  }
+
+  /// Runs [work] seen through [other], a [held] view.
+  void through(LabelView other, void Function() work) {
+    final own = held();
+    _copy(other);
+    try {
+      work();
+    } finally {
+      _copy(own);
+    }
+  }
+
   /// [at] moved to the nearest device pixel while the map is [still].
   double onPixel(double at) =>
       still ? (at * devicePixelRatio).roundToDouble() / devicePixelRatio : at;
 
   /// Whether raised ground stands between the camera and the point [wx],
-  /// [wy] of the world, in fractions of it, at the height it is projected
-  /// at: the
-  /// line of sight is walked over the heights, as MapLibre reads its
-  /// terrain depth. Its last tenth is left out, or a label on a slope would
-  /// hide behind the slope it stands on.
-  bool behindHill(double wx, double wy) {
-    final height = ground;
-    if (height == null) return false;
-    final view = tilted;
-    final w = view.worldSize;
-    final (x: ex, y: ey, height: eh) = view.eye;
-    final px = wx * w, py = wy * w, ph = heightAt(wx, wy);
-    final dx = px - ex, dy = py - ey, dh = ph - eh;
-    final margin = 0.002 * math.sqrt(dx * dx + dy * dy + dh * dh);
-    const steps = 32;
-    for (var i = 2; i < steps - 2; i++) {
-      final t = i / steps;
-      final x = ex + dx * t, y = ey + dy * t;
-      if (height(x / w, y / w) > eh + dh * t + margin) return true;
-    }
-    return false;
-  }
+  /// [wy] of the world, in fractions of it, at the height it is projected at.
+  bool behindHill(double wx, double wy) => switch (ground) {
+    final height? => hiddenByGround(tilted, height, wx, wy, heightAt(wx, wy)),
+    null => false,
+  };
 
   /// How much larger text laid on the ground is at [wy] on the globe, as
   /// MapLibre's getPitchedTextCorrection: a world unit there is smaller on
@@ -152,7 +175,7 @@ class LabelView {
   /// fractions of it, is on the upright screen.
   void project(double wx, double wy) {
     final view = tilted;
-    view.projectTo(wx * view.worldSize, wy * view.worldSize, heightAt(wx, wy));
+    view.projectAt(wx * view.worldSize, wy * view.worldSize, heightAt(wx, wy));
     x = view.outX;
     y = view.outY;
     ratio = 0.5 + 0.5 / view.outDepth;
@@ -179,13 +202,59 @@ class LabelView {
     return turn;
   }
 
+  /// Whether a line through [wx], [wy] at [angle] on the flat map runs
+  /// leftwards on the screen, or with [down], up it.
+  bool runsBack(double wx, double wy, double angle, {bool down = false}) {
+    final view = tilted;
+    final keepX = x, keepY = y, keepRatio = ratio, keepDepth = depth;
+    final step = 8 / view.worldSize;
+    final dx = math.cos(angle) * step, dy = math.sin(angle) * step;
+    project(wx - dx, wy - dy);
+    final from = down ? y : x;
+    project(wx + dx, wy + dy);
+    final back = (down ? y : x) < from;
+    x = keepX;
+    y = keepY;
+    ratio = keepRatio;
+    depth = keepDepth;
+    return back;
+  }
+
+  /// Whether [st]'s name runs leftwards on the screen from its first letter
+  /// to its last, or up it when written downwards.
+  bool readsBack(LabelState st) {
+    if (st.curve == null) {
+      return runsBack(st.worldX, st.worldY, st.angle, down: st.vertical);
+    }
+    final keepX = x, keepY = y, keepRatio = ratio, keepDepth = depth;
+    project(st.headX, st.headY);
+    final from = st.vertical ? y : x, front = depth > 0;
+    project(st.tailX, st.tailY);
+    final back = (st.vertical ? y : x) < from, whole = front && depth > 0;
+    x = keepX;
+    y = keepY;
+    ratio = keepRatio;
+    depth = keepDepth;
+    return whole
+        ? back
+        : runsBack(st.worldX, st.worldY, st.angle, down: st.vertical);
+  }
+
   /// [screenAngle] turned by half a turn where needed so text along it
   /// reads left to right: between minus and plus a quarter turn. With
-  /// [keep] false it is only brought between minus and plus a half turn.
-  double uprightAngle(double wx, double wy, double angle, {bool keep = true}) {
+  /// [keep] false it is only brought between minus and plus a half turn, and
+  /// with [down] so text along it reads from top to bottom.
+  double uprightAngle(
+    double wx,
+    double wy,
+    double angle, {
+    bool keep = true,
+    bool down = false,
+  }) {
     var turn = screenAngle(wx, wy, angle) % (2 * math.pi);
     if (turn > math.pi) turn -= 2 * math.pi;
     if (!keep) return turn;
+    if (down) return turn < 0 ? turn + math.pi : turn;
     if (turn > math.pi / 2) turn -= math.pi;
     if (turn < -math.pi / 2) turn += math.pi;
     return turn;
@@ -227,7 +296,7 @@ class LabelView {
     EvalContext context, {
     (double, double)? at,
   }) {
-    if (translate == null) return (0, 0);
+    if (translate == null) return const (0.0, 0.0);
     final by = translate(context);
     if (by is! List || by.length != 2) return (0, 0);
     final x = asNumber(by[0]) ?? 0, y = asNumber(by[1]) ?? 0;

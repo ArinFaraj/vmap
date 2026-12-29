@@ -11,8 +11,9 @@ class PbfGlyph {
     this.height,
     this.left,
     this.top,
-    this.advance,
-  );
+    this.advance, {
+    this.scale = 1,
+  });
 
   /// A glyph with no ink.
   PbfGlyph.blank(this.id)
@@ -21,7 +22,8 @@ class PbfGlyph {
       height = 0,
       left = 0,
       top = 0,
-      advance = 0;
+      advance = 0,
+      scale = 1;
 
   /// The Unicode code point.
   final int id;
@@ -29,7 +31,11 @@ class PbfGlyph {
   /// `(width + 2 * border) * (height + 2 * border)` bytes, 192 on the
   /// glyph's edge; empty for a glyph with no ink, such as a space.
   final Uint8List bitmap;
-  final int width, height, left, top, advance;
+  final int width, height, left, top;
+  final double advance;
+
+  /// The texels [bitmap] has for each of those pixels, across and down.
+  final int scale;
 }
 
 /// Where distance field glyphs are looked up by face and code point.
@@ -100,7 +106,7 @@ abstract final class GlyphPbf {
           r.skip(wire);
       }
     }
-    return PbfGlyph(id, bitmap, width, height, left, top, advance);
+    return PbfGlyph(id, bitmap, width, height, left, top, advance.toDouble());
   }
 }
 

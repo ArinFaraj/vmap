@@ -1,21 +1,26 @@
 import 'dart:ui' as ui;
 
+import '../raster/shade_light.dart' show PieceShade;
 import '../style/expr.dart';
 import '../labels/sdf_text.dart';
 import '../style/sprites.dart';
 import '../style/style_model.dart';
 import '../terrain/terrain.dart';
+import '../tiles/extrusion.dart' show BuiltExtrusion;
 import '../tiles/tiles.dart' show LoadedTile, TileDraw;
 import '../camera/view.dart';
 import '../stats.dart';
+import 'custom_layer.dart';
 import 'frame_planes.dart';
+import 'globe_air.dart';
 import 'zoom_history.dart';
 
 /// One tile of a raster layer as drawn this frame: [source] of [image]
 /// laid on [target], in pixels from the canvas origin, at [opacity] through
 /// [filter], smoothed unless the layer asks for its nearest pixels. A GPU
 /// that has no texture of [image] yet draws [meanwhile] in its place: the
-/// image it replaced, or the tile standing in for it.
+/// image it replaced, or the tile standing in for it. With a [shade], [image]
+/// holds a hillshade tile's slopes, to be lit as they are drawn.
 typedef RasterPiece = ({
   ui.Image image,
   ui.Rect source,
@@ -24,6 +29,7 @@ typedef RasterPiece = ({
   ui.ColorFilter? filter,
   bool smooth,
   (ui.Image, ui.Rect)? meanwhile,
+  PieceShade? shade,
 });
 
 /// Raster images the GPU has a texture of.
@@ -51,7 +57,42 @@ class RenderFrame {
     this.farBuildings,
     this.before,
     this.labelsVisible = true,
+    this.standing = 1,
+    this.shown = 1,
+    this.custom = const [],
+    this.air,
+    this.oneImage = false,
   });
+
+  /// Whether nothing the canvas draws lies between the renderer's layers, or
+  /// under its text, so the whole frame is one image.
+  final bool oneImage;
+
+  /// The sky around the globe and the air over it, null for a flat map or a
+  /// style with no sky.
+  final GlobeAir? air;
+
+  /// The app's own layers, in the order they are drawn.
+  final List<VmapCustomLayer> custom;
+
+  /// How much of their height the buildings of a style with a look have.
+  final double standing;
+
+  /// How much of themselves those buildings show, whatever their height: they
+  /// come in by time once they stand, and leave the same way.
+  final double shown;
+
+  /// Whether [layer] is the one the style's look lights and raises.
+  bool looksAfter(ExtrusionLayer layer) => sheet.look?.buildings == layer.id;
+
+  /// Whether [layer]'s buildings stand at all in this frame.
+  bool shows(ExtrusionLayer layer) =>
+      layer.showsAt(styleZoom) && (shown > 0 || !looksAfter(layer));
+
+  /// How much the outlines of flat fills still show where multisampling
+  /// smooths them: they leave as a look's buildings come in over them.
+  double get outlines =>
+      sheet.look == null || view.globe != null ? 0 : 1 - shown;
 
   /// The tiles the frame's own fade in over, or null when none do.
   final TilesBefore? before;
@@ -151,6 +192,15 @@ abstract class MapRenderer {
   /// all of it is; what it keeps goes in [LoadedTile.rendererData].
   bool makeReady(LoadedTile tile, double scale, Stopwatch clock, int deadline);
 
+  /// Makes the [buildings] of [tile], a ready one that came without them,
+  /// drawable as [makeReady] does the tile.
+  bool makeBuildingsReady(
+    LoadedTile tile,
+    List<BuiltExtrusion> buildings,
+    Stopwatch clock,
+    int deadline,
+  ) => true;
+
   /// Whether it can make [tile] ready from what the tile still holds,
   /// after it or another renderer made it ready and let go of it. A tile
   /// it cannot is dropped and fetched again.
@@ -169,6 +219,10 @@ abstract class MapRenderer {
   /// and what the labels drew on the canvas over those.
   bool textIntoMap() => false;
 
+  /// Takes the pictures of [rasters], which the canvas draws on flat ground,
+  /// for the frame in which the ground rises and wears them.
+  void takePictures(Iterable<RasterPiece> rasters) {}
+
   /// Lets go of the memory of tiles not drawn in the last frame.
   void trimMemory() {}
 
@@ -176,6 +230,13 @@ abstract class MapRenderer {
   /// not be made. Where it can no longer draw, [supports] answers false and
   /// the canvas draws instead.
   void Function(Object error)? onFailure;
+
+  /// Told of a frame the device refused, which is drawn again: the one
+  /// before shows meanwhile.
+  void Function(Object error)? onSetback;
+
+  /// Told when it needs a frame drawn that nothing else asks for.
+  void Function()? onNeedsFrame;
 
   /// Whether it is still getting ready, its shaders loading. The engine
   /// draws only the background meanwhile, rather than the canvas for a
@@ -191,5 +252,8 @@ abstract class MapRenderer {
 
 /// What a [MapRenderer] keeps for one tile, released with the tile.
 abstract interface class RendererTileData {
+  /// Lets go of the tile's buildings alone. False when it cannot yet.
+  bool dropBuildings();
+
   void dispose();
 }

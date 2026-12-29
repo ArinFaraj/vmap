@@ -55,6 +55,12 @@ class DemTile {
   /// The heights, border included, row by row: [dim] + 2 on a side.
   Float32List get heights => _heights;
 
+  /// While the tile takes the place of coarser heights, those, laid out as
+  /// [heights], and how much of them still shows, from 1 to 0.
+  Float32List? before;
+  double share = 0;
+  double _shownFor = 0;
+
   int _index(int x, int y) => (y + 1) * (dim + 2) + x + 1;
 
   void _set(int x, int y, double metres) => _heights[_index(x, y)] = metres;
@@ -85,9 +91,42 @@ class DemTile {
     final x0 = fx.floor().clamp(-1, dim - 1),
         y0 = fy.floor().clamp(-1, dim - 1);
     final tx = fx - x0, ty = fy - y0;
-    final top = at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx;
-    final bottom = at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx;
+    final height = _blend(_heights, _index(x0, y0), tx, ty);
+    final before = this.before;
+    if (before == null) return height;
+    return height + (_blend(before, _index(x0, y0), tx, ty) - height) * share;
+  }
+
+  double _blend(Float32List from, int at, double tx, double ty) {
+    final below = at + dim + 2;
+    final top = from[at] * (1 - tx) + from[at + 1] * tx;
+    final bottom = from[below] * (1 - tx) + from[below + 1] * tx;
     return top * (1 - ty) + bottom * ty;
+  }
+
+  /// The heights of the part of this tile, [dz] zooms above another of
+  /// [across] pixels and [column], [row] tiles into it, laid out as that
+  /// one's.
+  Float32List _part(int dz, int column, int row, int across) {
+    final out = Float32List((across + 2) * (across + 2));
+    final cell = dim / (1 << dz) / across;
+    var o = 0;
+    for (var y = -1; y <= across; y++) {
+      final fy = ((row * across + y + 0.5) * cell - 0.5).clamp(
+        -1.0,
+        dim.toDouble(),
+      );
+      final y0 = math.min(fy.floor(), dim - 1);
+      for (var x = -1; x <= across; x++) {
+        final fx = ((column * across + x + 0.5) * cell - 0.5).clamp(
+          -1.0,
+          dim.toDouble(),
+        );
+        final x0 = math.min(fx.floor(), dim - 1);
+        out[o++] = _blend(_heights, _index(x0, y0), fx - x0, fy - y0);
+      }
+    }
+    return out;
   }
 }
 
@@ -98,11 +137,123 @@ class DemTiles {
 
   int get length => _tiles.length;
 
-  /// Keeps [tile] as [id], filling its border and its neighbours' from each
-  /// other.
+  /// Whether a tile, or one over it that would stand in, is on its way.
+  bool Function(int z, int x, int y)? awaits;
+
+  /// Whether heights for [wx], [wy] are on their way, to be asked where none
+  /// is loaded.
+  bool awaitsAt(double wx, double wy, int zoom) {
+    final n = 1 << zoom;
+    return awaits?.call(zoom, (wx * n).floor() % n, (wy * n).floor()) ?? false;
+  }
+
+  /// Goes up as tiles come and go, and heights with them.
+  int version = 0;
+
+  /// Whether tiles take the place of coarser heights a little at a time, as
+  /// the ground they raise is on the screen.
+  bool get eases => _eases;
+  bool _eases = false;
+  set eases(bool value) {
+    _eases = value;
+    if (value) return;
+    for (final tile in _blending) {
+      _finish(tile);
+    }
+    _blending.clear();
+    for (final MapEntry(:key, value: tile) in [
+      ..._arriving.entries,
+      ..._coming.entries,
+    ]) {
+      _finish(tile);
+      _put(tileIdOf(key), tile);
+    }
+    _arriving.clear();
+    _coming.clear();
+  }
+
+  /// Tiles whose heights blend in, and those that wait to.
+  final List<DemTile> _blending = [];
+  final Map<int, DemTile> _coming = {};
+
+  /// The tiles that start to blend in with the next frame, for the renderer
+  /// to have ready by then.
+  Iterable<DemTile> get arriving => _arriving.values;
+  final Map<int, DemTile> _arriving = {};
+
+  /// How long a tile takes to blend in, in seconds, and how many may start
+  /// in a frame.
+  static const _blendsFor = 0.4, _startsAtOnce = 2;
+
+  /// Blends tiles in for [dt] seconds more, over the ground at [level] metres
+  /// where nothing was known. Returns whether any still moves.
+  bool advance(double dt, double level) {
+    if (_blending.isEmpty && _arriving.isEmpty && _coming.isEmpty) {
+      return false;
+    }
+    version++;
+    _blending.removeWhere((tile) {
+      final t = (tile._shownFor += dt) / _blendsFor;
+      if (t < 1) {
+        tile.share = 1 - t * t * (3 - 2 * t);
+        return false;
+      }
+      _finish(tile);
+      return true;
+    });
+    for (final MapEntry(:key, value: tile) in _arriving.entries) {
+      _blending.add(tile);
+      _put(tileIdOf(key), tile);
+    }
+    _arriving.clear();
+    for (final key in _coming.keys.toList()) {
+      if (_arriving.length == _startsAtOnce) break;
+      final id = tileIdOf(key), tile = _coming[key]!;
+      final n = 1 << id.z;
+      final over = locate((id.x + 0.5) / n, (id.y + 0.5) / n, id.z);
+      if (over?.$1.before != null) continue;
+      _coming.remove(key);
+      if (over == null) {
+        tile.before = Float32List(tile.heights.length)
+          ..fillRange(0, tile.heights.length, level);
+      } else {
+        final (above, z, x, y) = over;
+        final dz = id.z - z;
+        tile.before = above._part(
+          dz,
+          id.x - (x << dz),
+          id.y - (y << dz),
+          tile.dim,
+        );
+      }
+      tile
+        ..share = 1
+        .._shownFor = 0;
+      _arriving[key] = tile;
+    }
+    return true;
+  }
+
+  static void _finish(DemTile tile) => tile
+    ..before = null
+    ..share = 0
+    ..version += 1;
+
+  /// Keeps [tile] as [id], at once or, while the ground [eases], blended in
+  /// over the frames to come.
   void add(TileId id, DemTile tile) {
+    if (_eases) {
+      _coming[tileKey(id.z, id.x, id.y)] = tile;
+    } else {
+      _put(id, tile);
+    }
+  }
+
+  /// Fills [tile]'s border and its neighbours' from each other.
+  void _put(TileId id, DemTile tile) {
     _tiles[tileKey(id.z, id.x, id.y)] = tile;
     _last = null;
+    version++;
     final n = 1 << id.z;
     for (var dy = -1; dy <= 1; dy++) {
       for (var dx = -1; dx <= 1; dx++) {
@@ -118,11 +269,20 @@ class DemTiles {
   }
 
   void remove(TileId id) {
-    _tiles.remove(tileKey(id.z, id.x, id.y));
+    final key = tileKey(id.z, id.x, id.y);
+    _coming.remove(key);
+    _arriving.remove(key);
+    _blending.remove(_tiles.remove(key));
     _last = null;
+    version++;
   }
 
-  bool has(TileId id) => _tiles.containsKey(tileKey(id.z, id.x, id.y));
+  bool has(TileId id) {
+    final key = tileKey(id.z, id.x, id.y);
+    return _tiles.containsKey(key) ||
+        _coming.containsKey(key) ||
+        _arriving.containsKey(key);
+  }
 
   // The tile the last lookup found, and which: consecutive lookups are
   // nearly always in it, and labels look up thousands a frame.

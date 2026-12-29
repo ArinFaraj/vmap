@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'cluster.dart';
+import '../data/packed.dart';
 import '../style/expr.dart';
 import 'mvt.dart';
 import 'built_tile.dart';
@@ -18,8 +19,12 @@ class GeoJsonTiles {
     this.generateId = false,
     Object? filter,
     double? buffer,
+    bool wideRings = false,
   }) : _clustering = cluster != null,
-       _buffer = math.min(128, (buffer ?? 128) * tileExtent / 512),
+       _buffer = math.min(
+         wideRings ? double.infinity : 128,
+         (buffer ?? 128) * tileExtent / 512,
+       ),
        _lineBuffer = (buffer ?? 128) * tileExtent / 512,
        _filter = filter == null ? null : compileFilter(filter) {
     _read(data);
@@ -46,7 +51,9 @@ class GeoJsonTiles {
   /// The clusters of the source's points, when it gathers them.
   PointClusters? get clusters => _clusters;
 
-  /// Kept around a tile so outlines do not end at its edge, in tile units.
+  /// Kept around a tile so outlines do not end at its edge, in tile units:
+  /// with `wideRings` as much as for lines, as rounded corners, and outlines
+  /// drawn beside their ring or in dashes, show where the ring was cut.
   final double _buffer;
 
   /// Kept around a tile for lines: the source's `buffer`, 128 pixels of a
@@ -78,25 +85,51 @@ class GeoJsonTiles {
         // name is left out rather than taken for an id.
         props.remove(r'$id');
         if (id != null) props[r'$id'] = id;
-        final filter = _filter;
-        if (filter != null) {
-          final geometry = json['geometry'];
-          _context
-            ..props = props
-            ..geometryType = switch (geometry is Map
-                ? geometry['type']
-                : null) {
-              'Point' || 'MultiPoint' => 'Point',
-              'LineString' || 'MultiLineString' => 'LineString',
-              'Polygon' || 'MultiPolygon' => 'Polygon',
-              _ => '',
-            };
-          if (!filter(_context)) return;
-        }
-        _geometry(json['geometry'], props);
+        final geometry = json['geometry'];
+        if (!_passes(props, geometry is Map ? geometry['type'] : null)) return;
+        _geometry(geometry, props);
+      case packedType:
+        _readPacked(PackedFeatures(json));
       default:
         _geometry(json, const {});
     }
+  }
+
+  bool _passes(Map<String, Object?> props, Object? geometryType) {
+    final filter = _filter;
+    if (filter == null) return true;
+    _context
+      ..props = props
+      ..geometryType = switch (geometryType) {
+        'Point' || 'MultiPoint' => 'Point',
+        'LineString' || 'MultiLineString' => 'LineString',
+        'Polygon' || 'MultiPolygon' => 'Polygon',
+        _ => '',
+      };
+    return filter(_context);
+  }
+
+  void _readPacked(PackedFeatures packed) {
+    final type = switch (packed.kind) {
+      'Point' => mvtPoint,
+      'LineString' => mvtLine,
+      _ => mvtPolygon,
+    };
+    for (var i = 0; i < packed.length; i++) {
+      final props = packed.properties(i);
+      if (!_passes(props, packed.kind)) continue;
+      final parts = [for (final part in packed.parts(i)) _projected(part)];
+      _add(type, props, type == mvtPolygon ? _wind(parts) : parts);
+    }
+  }
+
+  static Float64List _projected(Float64List places) {
+    final out = Float64List(places.length);
+    for (var i = 0; i < out.length; i += 2) {
+      out[i] = worldX(places[i]);
+      out[i + 1] = _projectY(places[i + 1]);
+    }
+    return out;
   }
 
   void _geometry(Object? json, Map<String, Object?> props) {
@@ -139,12 +172,14 @@ class GeoJsonTiles {
 
   /// The rings of one polygon wound the way vector tiles wind them: the
   /// outer ring one way, its holes the other.
-  List<Float64List> _polygon(List<Object?> rings) {
+  List<Float64List> _polygon(List<Object?> rings) => _wind([
+    for (final ring in rings) ring is List ? _ring(ring) : Float64List(0),
+  ]);
+
+  static List<Float64List> _wind(List<Float64List> rings) {
     final out = <Float64List>[];
     for (var i = 0; i < rings.length; i++) {
-      final raw = rings[i];
-      if (raw is! List) continue;
-      final ring = _ring(raw);
+      final ring = rings[i];
       if (ring.length < 6) continue;
       final outer = i == 0;
       if ((_area(ring) > 0) != outer) {
@@ -414,8 +449,16 @@ class GeoJsonTiles {
             _ => (_hi - py) / (y - py),
           };
           out
-            ..add(px + (x - px) * t)
-            ..add(py + (y - py) * t);
+            ..add(switch (side) {
+              0 => _lo,
+              1 => _hi,
+              _ => px + (x - px) * t,
+            })
+            ..add(switch (side) {
+              2 => _lo,
+              3 => _hi,
+              _ => py + (y - py) * t,
+            });
         }
         if (cin) {
           out

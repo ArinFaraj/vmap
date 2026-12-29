@@ -3,12 +3,13 @@
 # each, and what a frame of each costs in draws, binds, bytes and Dart time.
 #
 #     tool/fixed_views.sh [out dir] [--only name,name] [--vmap checkout]
-#                         [--against earlier out dir] [--pictures]
+#                         [--against earlier out dir] [--pictures] [--moving]
 #
 # --vmap measures another checkout of vmap with this one's tool, for numbers
 # from before a change. --against sets the numbers beside those of an earlier
 # run and says how many pixels of each picture changed. --pictures skips the
-# measuring. The views are in tool/fixed_views/views.json; --only takes the
+# measuring. --moving lays a route and THINGS moving things, 1000 when not
+# set, over each. The views are in tool/fixed_views/views.json; --only takes the
 # starts of their names.
 #
 # Tiles are fetched once into VMAP_TILE_CACHE, ~/.cache/vmap_fixed_views when
@@ -26,12 +27,14 @@ vmap=$root
 only=
 against=
 pictures=false
+main=fixed_views
 while (($#)); do
   case $1 in
     --only) only=$2 && shift ;;
     --vmap) vmap="$(cd "$2" && pwd)" && shift ;;
     --against) against="$(cd "$2" && pwd)" && shift ;;
     --pictures) pictures=true ;;
+    --moving) main=moving_views ;;
     --*) sed -n '2,/^set/p' "$0" | sed '$d' && exit 1 ;;
     *) out=$1 ;;
   esac
@@ -54,7 +57,7 @@ sed -i.bak "s#path: \.\.\$#path: $vmap#; s#path: \.\./#path: $vmap/#" \
 printf 'dependency_overrides:\n  flutter_gpu:\n    path: flutter_gpu\n' \
   >"$app/pubspec_overrides.yaml"
 dart run "$root/tool/fixed_views/count_gpu.dart" "$flutter_root" "$app/flutter_gpu"
-echo "export 'package:flutter_gpu/gpu.dart' show gpuCounts;" \
+echo "export 'package:flutter_gpu/gpu.dart' show gpuCounts, gpuHeld;" \
   >"$app/lib/gpu_counts.dart"
 
 case "$(uname -s)" in
@@ -62,7 +65,7 @@ case "$(uname -s)" in
   *) platform=macos ;;
 esac
 (cd "$app" && flutter pub get && flutter build "$platform" --profile \
-  -t lib/fixed_views.dart) >"$out/build.log" 2>&1 || {
+  -t lib/$main.dart) >"$out/build.log" 2>&1 || {
   tail -20 "$out/build.log"
   exit 1
 }
@@ -83,7 +86,7 @@ trap 'kill $server 2>/dev/null || true' EXIT
 until curl -s -o /dev/null "http://127.0.0.1:$port/"; do sleep 0.2; done
 
 rm -f "${out:?}"/*.png "${out:?}/results.json"
-VMAP_BACKGROUND=1 OUT="$out" VIEWS="$root/tool/fixed_views/views.json" \
+VMAP_BACKGROUND=1 OUT="$out" VIEWS="${VIEWS:-$root/tool/fixed_views/views.json}" \
   ONLY="$only" PICTURES_ONLY="$pictures" SERVER="http://127.0.0.1:$port" \
   "${run[@]}" >"$out/run.log" 2>&1 || {
   tail -20 "$out/run.log"

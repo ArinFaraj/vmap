@@ -68,6 +68,16 @@ hill would reach it, everything sinks instead. Everything is drawn relative to
 the ground under the map's middle, eased as the camera moves, so depth
 precision does not depend on how high the land is.
 
+Heights that arrive change the ground, never where the map is looked at
+from. The ground stays flat until every tile in view has heights, coarse ones
+four zooms up being asked for first, and then grows for half a second. Finer
+heights blend in over the ones they replace for 0.4 s: a texture twice as
+wide holds both while they do. The place under the map's middle keeps its
+place on the screen through all of it, and only the camera's own movement is
+eased, by time and not by frame. Heights go to the GPU a frame before the
+first draw that reads them, as Impeller's Vulkan backend orders the copy
+before fragment shaders alone.
+
 The atlas gives the 32 nearest tiles 512 px slots and up to 128 more
 256 px slots in a 4096 px square. A tilted view wants many far tiles; with
 64 slots of one size the farthest fell out for a few frames on every zoom,
@@ -85,5 +95,5 @@ into its fog colour past 60 degrees of pitch. An
 image source at an angle other than north up still lies flat.
 
 Hills beyond the flat ground's far edge are covered too, up to just under
-the horizon, so far mountains stand into the view as in MapLibre. Still to
-come: the `setTerrain` test operation.
+the horizon, so far mountains stand into the view as in MapLibre. They stand on
+the globe too ([globe-hills.md](overhaul/globe-hills.md)). Still to come: the `setTerrain` test operation.

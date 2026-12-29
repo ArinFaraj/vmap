@@ -1,3 +1,5 @@
+// ignore_for_file: implementation_imports
+
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -6,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart' show Vector4;
+import 'package:vmap/src/gpu/shader_bundle.dart';
 
 /// How much a Flutter GPU draw costs the UI thread: frames of [_counts]
 /// draws each, a small triangle mesh with its own uniform per draw, timed
@@ -42,7 +45,7 @@ class _BenchState extends State<_Bench> {
 
   Future<void> _setUp() async {
     final library = await gpu.ShaderLibrary.fromAsset(
-      'packages/vmap/build/shaderbundles/vmap_gpu.shaderbundle',
+      'packages/vmap/build/shaderbundles/$platformBundle',
     );
     SchedulerBinding.instance.addPostFrameCallback((_) {
       final vertex = library!['BuildingVertex']!;

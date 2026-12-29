@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="/">
+  <meta charset="UTF-8">
+  <title>vmap in a browser</title>
+  <script>
+    // Keeps what the console was told and every WebGL context, for
+    // tool/browsers.sh, whose server also keeps the fonts Flutter asks for.
+    (() => {
+      const seen = window.seen = {errors: [], map: [], flutter: []}, all = new WeakSet();
+      const text = (v) => String(v?.stack ? `${v}\n${v.stack}` : v).slice(0, 2000);
+      for (const kind of ['error', 'warn']) {
+        const tell = console[kind].bind(console);
+        console[kind] = (...what) => {
+          seen.errors.push(`${kind}: ${what.map(text).join(' ')}`);
+          tell(...what);
+        };
+      }
+      const ask = window.fetch.bind(window);
+      window.fetch = (what, ...more) => ask(typeof what === 'string'
+        ? what.replace('https://fonts.gstatic.com/', '/gstatic/') : what, ...more);
+      addEventListener('error', (e) => seen.errors.push(`uncaught: ${text(e.error ?? e.message)} at ${e.filename}:${e.lineno}:${e.colno}`));
+      addEventListener('unhandledrejection', (e) => seen.errors.push(`unhandled: ${text(e.reason)}`));
+      // Pictures made in a worker go missing, as Safari's do when its graphics
+      // process fails.
+      if (location.search.includes('lose=1')) {
+        const data = Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'data');
+        seen.pictures = 0;
+        const without = (v) => v instanceof ImageBitmap ? (seen.pictures++, null) : Array.isArray(v) ? v.map(without) : v;
+        Object.defineProperty(MessageEvent.prototype, 'data', {...data, get() {
+          const all = data.get.call(this);
+          return this.target instanceof Worker && Array.isArray(all) ? without(all) : all;
+        }});
+      }
+      for (const type of [window.HTMLCanvasElement, window.OffscreenCanvas]) {
+        if (!type) continue;
+        const get = type.prototype.getContext;
+        type.prototype.getContext = function (id, attributes) {
+          const context = get.call(this, id, attributes);
+          if (id === 'webgl2' && context && !all.has(context)) {
+            all.add(context);
+            // Flutter asks for its own without a preference, or with more than
+            // WebGL knows.
+            const list = attributes?.powerPreference === 'high-performance' && !('majorVersion' in attributes)
+              ? seen.map : seen.flutter;
+            list.push(context);
+          }
+          return context;
+        };
+      }
+    })();
+  </script>
+</head>
+<body><script src="flutter_bootstrap.js" async></script></body>
+</html>

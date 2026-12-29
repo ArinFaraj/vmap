@@ -43,24 +43,48 @@ class GpuStream extends GpuGeometry {
     this.segments,
     this.layerFirst, {
     Int32List? outlines,
+    Int32List? pages,
     this.wide = false,
-  }) : outlines = outlines ?? Int32List(0);
+  }) : outlines = outlines ?? Int32List(0),
+       pages = pages ?? Int32List(0);
+
+  /// Of a tile of more vertices than 16 bits tell apart, the pages of its
+  /// indices, as [GpuGeometry.paged] gives them. Empty where all count from
+  /// the first vertex.
+  final Int32List pages;
 
   /// Whether each vertex has a fifth float.
   final bool wide;
 
   int get stride => (wide ? wideFloats : floatsPerVertex) * 4;
 
-  /// The outlines of fills, drawn as one pixel lines through the fills'
-  /// own vertices, after the triangles in [indices]: per run of them, its
-  /// style layer, the segment whose slots it reads, its first index and
-  /// its index count, two indices a line.
+  /// The outlines of fills with many edges, drawn as one pixel lines through
+  /// the fills' own vertices, after the triangles in [indices]: per run of
+  /// them, its style layer, the segment whose slots it reads, its first index
+  /// and its index count, two indices a line. Each is a draw of its own and
+  /// ends the one before it, so a layer with at most [joinedEdges] has them
+  /// among its triangles instead, as thin quads after its fills.
   final Int32List outlines;
 
-  /// For each of the style's paint layers, the first index of its geometry,
-  /// and one more entry for the end: a run of the style's layers is the
-  /// indices from its first layer's entry to the entry after its last.
+  /// For each of the style's paint layers, where its geometry starts among
+  /// the indices drawn, and one more entry for the end: a run of the style's
+  /// layers is what is drawn from its first layer's entry to the entry after
+  /// its last.
   final Int32List layerFirst;
+
+  /// The layers that are worth a draw more to leave out where they do not
+  /// show.
+  late final List<int> heavyLayers = [
+    for (var l = 0; l < layerFirst.length - 1; l++)
+      if (layerFirst[l + 1] - layerFirst[l] >= heavyIndices) l,
+  ];
+  static const heavyIndices = 6000;
+
+  /// How many of its vertices an index stands for: a vertex is in several
+  /// triangles.
+  late final double verticesPerIndex = indexCount == 0
+      ? 0
+      : vertexBytes / stride / indexCount;
 
   static const floatsPerVertex = 4, wideFloats = 5;
 
@@ -69,23 +93,47 @@ class GpuStream extends GpuGeometry {
 
   static const _kinds = 7, _moved = 49;
 
+  /// The most points of a layer whose outline joins its triangles. An edge
+  /// takes 76 bytes more as a quad than as a line.
+  static const joinedEdges = 512;
+
+  /// Where a joined outline's vertex sits across its edge, zero being a
+  /// fill's own.
+  static const _edgeLeft = 1, _edgeRight = 2;
+
   /// Per slot: the style layer it paints and the feature values its paint
-  /// reads, null when it reads none.
+  /// reads, null when it reads none. A slot its segment does not use has
+  /// layer -1.
   final List<(int, Map<String, Object?>?)> slots;
 
-  /// Per draw, [segmentLength] numbers: first index, index count and the
-  /// first slot it uses.
+  /// Per draw, [segmentLength] numbers: where it starts among the indices
+  /// drawn, its index count, the first slot it uses and its first index.
+  /// Two draws can have the same indices: a road's casing and the road
+  /// itself differ only in their slots, so many of them are held once and
+  /// drawn twice.
   final Int32List segments;
 
-  static const segmentLength = 3;
+  static const segmentLength = 4;
+
+  /// What shapes drawn again must take before they are held once, in bytes:
+  /// for less a copy is better than the two draws it saves.
+  static const sharedBytes = 128 << 10;
 
   /// Slots one draw can name, the size of the shader's slot table.
-  static const slotsPerDraw = 80;
+  static const slotsPerDraw = 76;
 
   /// The packed form of a 2D vector for the shader.
   static double packPair(double x, double y) {
-    int q(double v) => ((v * 128).round().clamp(-2048, 2047)) + 2048;
-    return (q(x) + q(y) * 4096).toDouble();
+    return (_twelveBits(x) + _twelveBits(y) * 4096).toDouble();
+  }
+
+  static int _twelveBits(double v) {
+    final code = GpuGeometry.nearest(v * 128) + 2048;
+    return code < 0
+        ? 0
+        : code > 4095
+        ? 4095
+        : code;
   }
 
   static const fill = 0,
@@ -125,6 +173,7 @@ class GpuStream extends GpuGeometry {
     outlines,
     wide,
     indexSize,
+    pages,
   ];
 
   static GpuStream fromMessage(List<Object?> m) => GpuStream(
@@ -138,6 +187,7 @@ class GpuStream extends GpuGeometry {
     ownInts(m[4]! as Int32List),
     outlines: ownInts(m[5]! as Int32List),
     wide: m[6]! as bool,
+    pages: ownInts(m[8]! as Int32List),
   );
 
   /// Builds the stream for [shapes] in [sheet]'s layer order, leaving out
@@ -159,8 +209,9 @@ class GpuStream extends GpuGeometry {
     for (final s in shapes) {
       if (!s.isEmpty) (byBucket[s.bucket] ??= []).add(s);
     }
-    var vertices = 0, indices = 0;
+    var vertices = 0, indices = 0, joinedPoints = 0;
     var wide = false;
+    final joined = <PaintLayer>{};
     for (final layer in sheet.layers) {
       final kind = kindOf(layer);
       final drawn = byBucket[layer.bucket];
@@ -172,10 +223,17 @@ class GpuStream extends GpuGeometry {
       final (v, i) = isLine(kind)
           ? (_lineVertices, _lineIndices)
           : kind == circle || kind == heat
-          ? (4, 6)
+          ? (fillCells > 0 && _onMap(layer) ? (16, 54) : (4, 6))
           : (1, _outlined(layer) ? 5 : 3);
       vertices += points * v;
       indices += points * i;
+      if (kind == fill &&
+          fillCells == 0 &&
+          points <= joinedEdges &&
+          _outlined(layer)) {
+        joined.add(layer);
+        joinedPoints += points;
+      }
       final bucket = sheet.buckets[layer.bucket];
       wide |=
           isLine(kind) &&
@@ -183,6 +241,13 @@ class GpuStream extends GpuGeometry {
           (bucket.offset || _dashedRamp(layer));
     }
     if (vertices == 0) return null;
+    final joins =
+        vertices > GpuGeometry.shortVertices ||
+        vertices + joinedPoints * 4 <= GpuGeometry.shortVertices;
+    if (joins) {
+      vertices += joinedPoints * 4;
+      indices += joinedPoints * 4;
+    }
     final writer = _StreamWriter(
       wide,
       vertices,
@@ -193,27 +258,39 @@ class GpuStream extends GpuGeometry {
     final context = EvalContext()..zoom = zoom;
     final layerFirst = Int32List(sheet.layers.length + 1);
     for (var p = 0; p < sheet.layers.length; p++) {
-      layerFirst[p] = writer.out.indexCount;
+      layerFirst[p] = writer.drawn;
       final layer = sheet.layers[p];
       final kind = kindOf(layer);
       if (kind < 0) continue;
       final bucket = sheet.buckets[layer.bucket];
       for (final s in byBucket[layer.bucket] ?? const <TileShapes>[]) {
         if (kind == circle || kind == heat) {
-          writer.points(p, kind, layer, s, context);
+          writer.points(
+            p,
+            kind,
+            layer,
+            s,
+            context,
+            bent: fillCells > 0 && _onMap(layer),
+          );
         } else if (fillCells > 0 && !isLine(kind)) {
           writer.cutFills(p, kind, bucket, s, tileExtent / fillCells);
         } else {
           writer.shapes(p, kind, layer, bucket, s);
         }
       }
+      if (joins && joined.contains(layer)) writer.joinEdges(p);
     }
-    layerFirst[sheet.layers.length] = writer.out.indexCount;
+    layerFirst[sheet.layers.length] = writer.drawn;
     return writer.finish(layerFirst);
   }
 
   /// About what a point of a line takes, to make room once.
   static const _lineVertices = 4, _lineIndices = 9;
+
+  /// Whether what [layer] draws about a point lies on the map.
+  static bool _onMap(PaintLayer layer) =>
+      layer is HeatmapLayer || layer is CircleLayer && layer.pitchWithMap;
 
   static bool _outlined(PaintLayer layer) =>
       layer is FillLayer && layer.outline != null;
@@ -249,7 +326,25 @@ class _StreamWriter implements MeshSink {
 
   /// What each group was written as, for the next layer that draws it.
   final Map<TileShapes, _Written> _written = Map.identity();
+
+  /// The groups written, by how many points they have and the first of
+  /// them.
+  final Map<(int, double, double), List<(TileShapes, Bucket)>> _alike = {};
+
+  static (int, double, double) _shapeOf(TileShapes group) =>
+      group.isEmpty ? (0, 0, 0) : (group.pointCount, group.x(0), group.y(0));
   int _start = 0, _firstSlot = 0;
+
+  /// Groups to be drawn again, not yet written: a run of them whose indices
+  /// follow each other in one segment.
+  final List<(int, Map<String, Object?>?, _Written)> _again = [];
+  int _againIndices = 0;
+
+  /// How many indices are drawn without having been written for it.
+  int _shared = 0;
+
+  /// The indices drawn so far.
+  int get drawn => out.indexCount + _shared + _againIndices;
 
   /// What the vertices being added have in common: their slot, moved above
   /// a coordinate, their kind, how a line vertex's last floats are used,
@@ -269,10 +364,75 @@ class _StreamWriter implements MeshSink {
 
   void _endSegment() {
     if (out.indexCount == _start) return;
-    _segments.addAll([_start, out.indexCount - _start, _firstSlot]);
+    _segments.addAll([
+      _start + _shared,
+      out.indexCount - _start,
+      _firstSlot,
+      _start,
+    ]);
     _start = out.indexCount;
     _firstSlot = _slots.length;
   }
+
+  void _drawAgain(int p, Map<String, Object?>? props, _Written before) {
+    if (_again.lastOrNull case (_, _, final last)
+        when last.segment != before.segment || last.indexEnd != before.index) {
+      _settleAgain();
+    }
+    _again.add((p, props, before));
+    _againIndices += before.indexEnd - before.index;
+  }
+
+  /// Has the groups waiting to be drawn again drawn from where they stand,
+  /// or copies them when they are few.
+  void _settleAgain() {
+    if (_again.isEmpty) return;
+    final first = _again.first.$3;
+    var vertices = 0;
+    for (final (_, _, before) in _again) {
+      vertices += before.vertexEnd - before.vertex;
+    }
+    final count = _againIndices;
+    _againIndices = 0;
+    if (vertices * out.stride * 4 + count * 2 >= GpuStream.sharedBytes) {
+      _endSegment();
+      _segments.addAll([drawn, count, _slots.length, first.index]);
+      final slot = _slots.length;
+      for (final (p, props, before) in _again) {
+        while (_slots.length - slot < before.slot) {
+          _slots.add((-1, null));
+        }
+        _slots.add((p, props));
+      }
+      _firstSlot = _slots.length;
+      _shared += count;
+    } else {
+      for (final (p, props, before) in _again) {
+        _slot(p, props);
+        _repeat(before, before.kind);
+      }
+    }
+    _again.clear();
+  }
+
+  /// Writes what [before] is of once more, for the slot and as [kind].
+  void _repeat(_Written before, int kind) {
+    final shift = out.vertexCount - before.vertex;
+    out
+      ..repeatVertices(
+        before.vertex,
+        before.vertexEnd,
+        _slotWord - (before.slot * GpuGeometry.positionCodes).toDouble(),
+        ((kind - before.kind) * GpuGeometry.positionCodes).toDouble(),
+      )
+      ..repeatIndices(before.index, before.indexEnd, shift);
+  }
+
+  static int _row(double y) => y == FillMesher.northPole
+      ? GpuStream.northPole
+      : y == FillMesher.southPole
+      ? GpuStream.southPole
+      : GpuGeometry.packPosition(y);
 
   void _vertex(
     double x,
@@ -282,14 +442,9 @@ class _StreamWriter implements MeshSink {
     double fourth, [
     double fifth = 0,
   ]) {
-    final row = y == FillMesher.northPole
-        ? GpuStream.northPole
-        : y == FillMesher.southPole
-        ? GpuStream.southPole
-        : GpuGeometry.packPosition(y);
     out.add4(
       GpuGeometry.packPosition(x) + _slotWord,
-      (row + code * GpuGeometry.positionCodes).toDouble(),
+      (_row(y) + code * GpuGeometry.positionCodes).toDouble(),
       third,
       fourth,
     );
@@ -355,8 +510,16 @@ class _StreamWriter implements MeshSink {
     Bucket bucket,
     TileShapes group,
   ) {
-    _slot(p, group.props);
     final ramp = !bucket.offset && GpuStream._dashedRamp(layer);
+    final before = _written[group] ?? _like(group, bucket);
+    if (before != null &&
+        before.ramp == ramp &&
+        before.kind == kind &&
+        !GpuStream._outlined(layer)) {
+      return _drawAgain(p, group.props, before);
+    }
+    _settleAgain();
+    _slot(p, group.props);
     final segment = _segments.length ~/ GpuStream.segmentLength;
     IndexBuffer? edges;
     if (GpuStream._outlined(layer)) {
@@ -367,19 +530,11 @@ class _StreamWriter implements MeshSink {
     }
     final vertex = out.vertexCount, index = out.indexCount;
     final edge = edges?.length ?? 0;
-    final before = _written[group];
     if (before != null &&
         before.ramp == ramp &&
         (edges == null || before.edges != null)) {
       final shift = vertex - before.vertex;
-      out
-        ..repeatVertices(
-          before.vertex,
-          before.vertexEnd,
-          _slotWord - before.slotWord,
-          ((kind - before.kind) * GpuGeometry.positionCodes).toDouble(),
-        )
-        ..repeatIndices(before.index, before.indexEnd, shift);
+      _repeat(before, kind);
       if (edges != null) {
         for (var i = before.edge; i < before.edgeEnd; i++) {
           edges.add(before.edges![i] + shift);
@@ -402,7 +557,8 @@ class _StreamWriter implements MeshSink {
     _written[group] = _Written(
       kind: kind,
       ramp: ramp,
-      slotWord: _slotWord,
+      segment: segment,
+      slot: _slots.length - 1 - _firstSlot,
       vertex: vertex,
       vertexEnd: out.vertexCount,
       index: index,
@@ -411,20 +567,78 @@ class _StreamWriter implements MeshSink {
       edge: edge,
       edgeEnd: edges?.length ?? 0,
     );
+    (_alike[_shapeOf(group)] ??= []).add((group, bucket));
   }
+
+  /// What was written of shapes the same as [group]'s: layers whose filters
+  /// differ in words alone take the same features.
+  _Written? _like(TileShapes group, Bucket bucket) {
+    for (final (other, its)
+        in _alike[_shapeOf(group)] ?? const <(TileShapes, Bucket)>[]) {
+      if (bucket.meshesAs(its) && group.sameAs(other)) {
+        return _written[group] = _written[other]!;
+      }
+    }
+    return null;
+  }
+
+  /// Writes the edges of layer [p]'s fills as quads after them, unless its
+  /// slots ran into another segment.
+  void joinEdges(int p) {
+    if (_edged.isEmpty || _edged.last.$1 != p) return;
+    if (_edged.last.$2 != _segments.length ~/ GpuStream.segmentLength) return;
+    if (_edged.length > 1 && _edged[_edged.length - 2].$1 == p) return;
+    final edges = _edged.removeLast().$3;
+    for (var i = 0; i < edges.length; i += 2) {
+      _edgeQuad(edges[i], edges[i + 1]);
+    }
+  }
+
+  void _edgeQuad(int a, int b) {
+    double low(int vertex, int part) =>
+        out.at(vertex, part) % GpuGeometry.positionCodes;
+    final ya = low(a, 1), yb = low(b, 1);
+    if (_atPole(ya) || _atPole(yb)) return;
+    final dx = low(b, 0) - low(a, 0), dy = yb - ya;
+    final length = math.sqrt(dx * dx + dy * dy);
+    if (length == 0) return;
+    final x = -dy / length, y = dx / length;
+    final first = out.vertexCount;
+    for (var i = 0; i < 4; i++) {
+      final end = i < 2 ? a : b, left = i.isEven;
+      final code =
+          (left ? GpuStream._edgeLeft : GpuStream._edgeRight) *
+          GpuStream._kinds;
+      out.add4(
+        out.at(end, 0),
+        out.at(end, 1) + (code * GpuGeometry.positionCodes).toDouble(),
+        left ? GpuStream.packPair(x, y) : GpuStream.packPair(-x, -y),
+        0,
+      );
+      if (wide) out.add(0);
+    }
+    out
+      ..triangle(first, first + 1, first + 2)
+      ..triangle(first + 1, first + 3, first + 2);
+  }
+
+  static bool _atPole(double row) =>
+      row == GpuStream.northPole || row == GpuStream.southPole;
 
   /// A circle is a square around its centre, each corner carrying where it
   /// lies in the square, which the shader scales by the radius and cuts
   /// round. It faces 1 for the screen, plus 2 when it keeps its size however
   /// far it is. A heatmap's point is a square on the map the shader scales
-  /// to where its kernel fades to nothing.
+  /// to where its kernel fades to nothing. [bent], the square is cut into
+  /// nine to follow the globe.
   void points(
     int p,
     int kind,
     PaintLayer layer,
     TileShapes group,
-    EvalContext context,
-  ) {
+    EvalContext context, {
+    required bool bent,
+  }) {
     var facing = 0, blur = 0.0;
     if (layer is CircleLayer) {
       facing = (layer.pitchWithMap ? 0 : 1) + (layer.scaleWithMap ? 0 : 2);
@@ -435,11 +649,22 @@ class _StreamWriter implements MeshSink {
       );
     }
     final code = kind + facing * GpuStream._kinds;
+    _settleAgain();
     _slot(p, group.props);
     for (var i = 0; i < group.pointCount; i++) {
       final at = out.vertexCount;
-      for (final corner in _corners) {
+      for (final corner in bent ? _bentPoints : _corners) {
         _vertex(group.x(i), group.y(i), code, corner, blur);
+      }
+      if (bent) {
+        for (var v = at; v < at + 12; v += 4) {
+          for (var u = v; u < v + 3; u++) {
+            out
+              ..triangle(u, u + 1, u + 5)
+              ..triangle(u, u + 5, u + 4);
+          }
+        }
+        continue;
       }
       out
         ..triangle(at, at + 1, at + 2)
@@ -454,33 +679,100 @@ class _StreamWriter implements MeshSink {
     GpuStream.packPair(-1, 1),
   ];
 
-  /// Writes the fills of [group] cut along a grid of [cell] tile units.
+  /// The points along each side of what lies on the globe, which bends with
+  /// it, as MapLibre's circle granularity of 3.
+  static const _bent = [-1.0, -3 / 7, 3 / 7, 1.0];
+  static final List<double> _bentPoints = [
+    for (final y in _bent)
+      for (final x in _bent) GpuStream.packPair(x, y),
+  ];
+
+  /// Writes the fills of [group] cut along a grid of [cell] tile units, each
+  /// corner once.
   void cutFills(int p, int kind, Bucket bucket, TileShapes group, double cell) {
+    final before = _written[group] ?? _like(group, bucket);
+    if (before != null && before.kind == kind) {
+      return _drawAgain(p, group.props, before);
+    }
+    _settleAgain();
+    _slot(p, group.props);
+    if (before != null) return _repeat(before, kind);
+    final segment = _segments.length ~/ GpuStream.segmentLength;
+    final vertex = out.vertexCount, index = out.indexCount;
+    final placed = <int, int>{};
+    int place(double x, double y) {
+      final at = out.vertexCount;
+      final column = GpuGeometry.packPosition(x), row = _row(y);
+      final known = placed[column * GpuGeometry.positionCodes + row] ??= at;
+      if (known == at) _vertex(x, y, kind, 0, 0);
+      return known;
+    }
+
+    void triangle(int a, int b, int c) {
+      if (a != b && b != c && a != c) out.triangle(a, b, c);
+    }
+
     final cut = Subdivider(2, cell);
+    final pieces = <int>[];
     for (final MeshChunk(:positions, :indices) in group.chunks(
       bucket,
       north: north,
       south: south,
     )) {
+      final corners = Int32List(positions.length ~/ 2)
+        ..fillRange(0, positions.length ~/ 2, -1);
+      int corner(int i) => corners[i] >= 0
+          ? corners[i]
+          : corners[i] = place(positions[i * 2], positions[i * 2 + 1]);
       for (var i = 0; i + 2 < indices.length; i += 3) {
-        cut.add(positions, indices[i], indices[i + 1], indices[i + 2]);
+        final a = indices[i], b = indices[i + 1], c = indices[i + 2];
+        if (!cut.cuts(positions, a, b, c)) {
+          triangle(corner(a), corner(b), corner(c));
+          continue;
+        }
+        cut
+          ..clear()
+          ..add(positions, a, b, c);
+        pieces.clear();
+        for (var o = 0; o < cut.vertices.length; o += 2) {
+          pieces.add(place(cut.vertices[o], cut.vertices[o + 1]));
+        }
+        for (var o = 0; o < cut.indices.length; o += 3) {
+          triangle(
+            pieces[cut.indices[o]],
+            pieces[cut.indices[o + 1]],
+            pieces[cut.indices[o + 2]],
+          );
+        }
       }
     }
-    if (cut.indices.isEmpty) return;
-    _slot(p, group.props);
-    final base = out.vertexCount;
-    for (var o = 0; o < cut.vertices.length; o += 2) {
-      _vertex(cut.vertices[o], cut.vertices[o + 1], kind, 0, 0);
+    if (out.indexCount == index) {
+      out.dropVertices(vertex);
+      _slots.removeLast();
+      return;
     }
-    for (final i in cut.indices) {
-      out.index(base + i);
-    }
+    _written[group] = _Written(
+      kind: kind,
+      ramp: false,
+      segment: segment,
+      slot: _slots.length - 1 - _firstSlot,
+      vertex: vertex,
+      vertexEnd: out.vertexCount,
+      index: index,
+      indexEnd: out.indexCount,
+      edges: null,
+      edge: 0,
+      edgeEnd: 0,
+    );
+    (_alike[_shapeOf(group)] ??= []).add((group, bucket));
   }
 
   GpuStream? finish(Int32List layerFirst) {
+    _settleAgain();
     if (out.indexCount == 0) return null;
     _endSegment();
     final outlines = <int>[];
+    final triangles = out.indexCount;
     for (final (layer, segment, edges) in _edged) {
       if (edges.isEmpty) continue;
       outlines.addAll([layer, segment, out.indexCount, edges.length]);
@@ -488,12 +780,17 @@ class _StreamWriter implements MeshSink {
         out.index(edges[i]);
       }
     }
+    final indices = out.takeIndices();
+    final paged = indices is Uint16List
+        ? null
+        : GpuGeometry.paged(indices, triangles);
     return GpuStream(
       out.takeVertices(),
-      out.takeIndices(),
+      paged?.$1 ?? indices,
       _slots,
       Int32List.fromList(_segments),
       layerFirst,
+      pages: paged?.$2,
       outlines: Int32List.fromList(outlines),
       wide: wide,
     );
@@ -506,7 +803,8 @@ class _Written {
   const _Written({
     required this.kind,
     required this.ramp,
-    required this.slotWord,
+    required this.segment,
+    required this.slot,
     required this.vertex,
     required this.vertexEnd,
     required this.index,
@@ -518,7 +816,7 @@ class _Written {
 
   final int kind;
   final bool ramp;
-  final double slotWord;
+  final int segment, slot;
   final int vertex, vertexEnd, index, indexEnd;
   final IndexBuffer? edges;
   final int edge, edgeEnd;

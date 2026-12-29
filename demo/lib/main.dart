@@ -110,7 +110,7 @@ class _DemoPageState extends State<DemoPage> with TickerProviderStateMixin {
       _touring = true;
       _panel = false;
     });
-    _tour.play();
+    _tour.play(_stop);
   }
 
   void _stopTour() {
@@ -149,13 +149,15 @@ class _DemoPageState extends State<DemoPage> with TickerProviderStateMixin {
                     controller: _controller,
                     initialCamera: tourStops[_firstStop].camera,
                     style: resolved,
-                    maxPitch: 85,
-                    overlay: overlayFor(
-                      terrain: _terrain,
-                      data: _data,
-                      quakes: _quakes,
-                      shadeBefore: _style.shadeBefore,
-                    ),
+                    limits: const VmapLimits(maxPitch: 85),
+                    data: [
+                      demoData(
+                        terrain: _terrain,
+                        shown: _data,
+                        quakes: _quakes,
+                        shadeBefore: _style.shadeBefore,
+                      ),
+                    ],
                     onError: (error) => debugPrint('vmap: $error'),
                     onStyleLoaded: () {
                       if (_touring && !_tour.playing) _tour.play(_stop);

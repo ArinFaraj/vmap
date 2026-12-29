@@ -17,6 +17,14 @@ class TileId {
   /// The same tile laid out for zoom [zoom].
   TileId at(int zoom) => TileId(z, x, y, over: zoom);
 
+  /// Whether this and [other] cover some of the same ground.
+  bool overlaps(TileId other) {
+    final d = other.z - z;
+    return d >= 0
+        ? other.x >> d == x && other.y >> d == y
+        : x >> -d == other.x && y >> -d == other.y;
+  }
+
   @override
   bool operator ==(Object other) =>
       other is TileId &&

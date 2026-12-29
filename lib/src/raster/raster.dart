@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show protected;
+import 'package:flutter/foundation.dart' show listEquals, protected;
 
 import '../style/expr.dart';
 import '../render/map_renderer.dart' show RasterPiece, onGpu;
@@ -18,6 +18,7 @@ import '../tiles/tile_id.dart';
 import '../camera/view.dart';
 import 'image_warp.dart';
 import 'raster_dem.dart';
+import 'shade_light.dart';
 
 class RasterTile {
   ui.Image? image;
@@ -51,7 +52,7 @@ class RasterTile {
   /// the first failure, twice as long after each one more, up to about five
   /// minutes.
   bool resting(int nowMs) =>
-      failedAtMs >= 0 && nowMs - failedAtMs < 5000 << math.min(failures - 1, 6);
+      failures > 0 && nowMs - failedAtMs < 5000 << math.min(failures - 1, 6);
 
   /// The server has no such tile, which a sparse source leaves out: the
   /// tile above it is drawn in its place.
@@ -69,13 +70,25 @@ class RasterTile {
   /// The two rows or columns of heights along the top, bottom, left and
   /// right edge, which the tiles around this one shade their own edge with.
   List<Uint8List>? edges;
+
+  /// The last frame that asked for the tile, which waits for others while
+  /// many are loading.
+  int askedFrame = -2;
   bool shading = false;
   bool shadeAgain = false;
 
-  /// The slopes a tile of heights was shaded from, kept where it may be lit
-  /// from another side, and the bearing [image] is lit for.
+  /// Whether [image] holds the slopes of a tile of heights, to be lit as it
+  /// is drawn, and the latitudes of the tile's top and bottom.
+  bool sloped = false;
+  double north = 0, south = 0;
+
+  /// The slopes [image] was shaded from where no shader lights them, kept to
+  /// shade it again, and the light it was last shaded with.
   Uint8List? slopes;
-  double litFor = 0;
+  ShadeLight? lit;
+
+  /// The last of its layer's lights that [lit] was found to be the same as.
+  int litAsOf = -1;
 }
 
 /// Makes [drawings] those of [layers], in order: restyled when [keep],
@@ -171,7 +184,11 @@ sealed class RasterDrawing<L extends RasterLayer> {
   final void Function() onLoaded;
   final void Function(Object error)? onError;
 
-  late final Net _client = Net(userAgent: config.userAgent, perHost: 4);
+  late final Net _client = Net(
+    userAgent: config.userAgent,
+    perHost: 4,
+    directory: config.cacheDirectory,
+  );
   @protected
   final ui.Paint layerPaint = ui.Paint()..filterQuality = ui.FilterQuality.low;
   @protected
@@ -192,8 +209,8 @@ sealed class RasterDrawing<L extends RasterLayer> {
 
   /// Draws the layer for the view. [zoom] is the slippy-map zoom, [origin]
   /// the world pixel at the canvas origin, and [view] what a tilted screen
-  /// shows. With [drape], a tiled layer only gathers its tiles into
-  /// [drawn], for the GPU to lay over raised ground.
+  /// shows, or will show [soon]. With [drape], a tiled layer only gathers
+  /// its tiles into [drawn], for the GPU to lay over raised ground.
   void paint(
     ui.Canvas canvas,
     EvalContext context,
@@ -201,6 +218,7 @@ sealed class RasterDrawing<L extends RasterLayer> {
     ui.Offset origin,
     ui.Size size, {
     required MapView view,
+    MapView? soon,
     bool drape = false,
   }) {
     drawn.clear();
@@ -208,7 +226,12 @@ sealed class RasterDrawing<L extends RasterLayer> {
     if (opacity <= 0) return hidden();
     layerPaint.color = ui.Color.fromRGBO(255, 255, 255, opacity);
     draw(canvas, context, zoom, origin, size, view, drape: drape);
+    if (soon != null) prepare(view, soon, drape: drape);
   }
+
+  /// Asks for what the layer needs on the way from [view] to [soon].
+  @protected
+  void prepare(MapView view, MapView soon, {required bool drape}) {}
 
   @protected
   void draw(
@@ -224,6 +247,9 @@ sealed class RasterDrawing<L extends RasterLayer> {
   /// Called for a frame the layer does not show in.
   @protected
   void hidden() {}
+
+  /// Lets go of what the last frame did not draw.
+  void trimMemory() {}
 
   void close() {
     closed = true;
@@ -278,9 +304,79 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
     }
   }
 
-  /// Draws the picture once for every copy of the world in view. Over
-  /// raised ground a north-up picture is draped; one at any other angle
-  /// lies flat under the ground.
+  /// The picture as it lies on the map, in the box round the corners it was
+  /// drawn for, for a picture at an angle on raised ground or the globe: tiles
+  /// are draped there upright.
+  ({ui.Image image, ui.Rect box, Float64List corners})? _upright;
+
+  /// The one before it, shown until the GPU has the new one.
+  (ui.Image, ui.Rect)? _replaced;
+  bool _turning = false;
+  static const _uprightMost = 2048.0;
+
+  static ui.Rect _whole(ui.Image image) =>
+      ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
+
+  Future<void> _turn(ui.Image image) async {
+    final c = layer.corners;
+    final box = ui.Rect.fromLTRB(
+      [for (var i = 0; i < 8; i += 2) c[i]].reduce(math.min),
+      [for (var i = 1; i < 8; i += 2) c[i]].reduce(math.min),
+      [for (var i = 0; i < 8; i += 2) c[i]].reduce(math.max),
+      [for (var i = 1; i < 8; i += 2) c[i]].reduce(math.max),
+    );
+    if (_turning || box.isEmpty) return;
+    _turning = true;
+    final w = image.width.toDouble(), h = image.height.toDouble();
+    double side(int a, int b) => math.sqrt(
+      math.pow(c[a * 2] - c[b * 2], 2) +
+          math.pow(c[a * 2 + 1] - c[b * 2 + 1], 2),
+    );
+    // As fine as the picture is along its shortest side, up to a limit.
+    final fine = [
+      w / side(0, 1),
+      h / side(1, 2),
+      w / side(2, 3),
+      h / side(3, 0),
+    ].where((v) => v.isFinite).fold(0.0, math.max);
+    final scale = math.min(fine, _uprightMost / box.longestSide);
+    final recorder = ui.PictureRecorder();
+    final quad = warpedQuad(
+      Float64List.fromList([
+        for (var i = 0; i < 8; i += 2) ...[
+          (c[i] - box.left) * scale,
+          (c[i + 1] - box.top) * scale,
+        ],
+      ]),
+      w,
+      h,
+    );
+    ui.Canvas(recorder)
+        .drawVertices(quad, ui.BlendMode.srcOver, ui.Paint()..shader = _shader);
+    quad.dispose();
+    final picture = recorder.endRecording();
+    try {
+      final turned = await picture.toImage(
+        math.max(1, (box.width * scale).round()),
+        math.max(1, (box.height * scale).round()),
+      );
+      if (closed) return turned.dispose();
+      if (_upright?.image case final before?) {
+        if (onGpu[before] ?? false) _replaced = (before, _whole(before));
+        before.dispose();
+      }
+      _upright = (image: turned, box: box, corners: c);
+      _turning = false;
+      onLoaded();
+    } catch (e) {
+      if (!closed) onError?.call(e);
+    } finally {
+      picture.dispose();
+    }
+  }
+
+  /// Draws the picture once for every copy of the world in view, or over
+  /// raised ground and the globe hands it on to be draped.
   @override
   void draw(
     ui.Canvas canvas,
@@ -306,21 +402,32 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
         corners[5] == corners[7] &&
         corners[0] == corners[6] &&
         corners[2] == corners[4];
-    if (drape && northUp) {
+    if (drape) {
+      if (!northUp && !listEquals(_upright?.corners, corners)) {
+        unawaited(_turn(image));
+      }
+      final upright = northUp ? image : _upright?.image;
+      if (upright == null) return;
+      if (northUp || (onGpu[upright] ?? false)) _replaced = null;
+      // A picture turned over keeps its corners' order, which flips it.
+      final box = northUp
+          ? ui.Rect.fromLTRB(corners[0], corners[1], corners[2], corners[5])
+          : _upright!.box;
       for (var copy = first; copy <= last; copy++) {
         drawn.add((
-          image: image,
-          source: ui.Rect.fromLTWH(0, 0, w, h),
+          image: upright,
+          source: _whole(upright),
           target: ui.Rect.fromLTRB(
-            (corners[0] + copy) * world - origin.dx,
-            corners[1] * world - origin.dy,
-            (corners[2] + copy) * world - origin.dx,
-            corners[5] * world - origin.dy,
+            (box.left + copy) * world - origin.dx,
+            box.top * world - origin.dy,
+            (box.right + copy) * world - origin.dx,
+            box.bottom * world - origin.dy,
           ),
           opacity: layerPaint.color.a,
           filter: layerPaint.colorFilter,
           smooth: !layer.nearestAt(context),
-          meanwhile: null,
+          meanwhile: _replaced,
+          shade: null,
         ));
       }
       return;
@@ -360,6 +467,7 @@ final class PictureDrawing extends RasterDrawing<ImageLayer> {
     super.close();
     _shader?.dispose();
     _picture?.dispose();
+    _upright?.image.dispose();
   }
 }
 
@@ -461,12 +569,11 @@ abstract class TileDrawing<L extends TiledRasterLayer>
   }
 
   Future<void> _resolve(String tileJsonUrl, TileCover cover) async {
-    final (:template, maxZoom: deepest, attribution: credit) =
-        await readTileJson(_client, tileJsonUrl, config.headers);
+    final read = await readTileJson(_client, tileJsonUrl, config.headers);
     if (closed) return;
-    if (deepest != null) deepestZoom = deepest;
-    if (credit != null) attribution = credit;
-    _use(template, cover);
+    deepestZoom = layer.sourceMaxZoom ?? read.maxZoom ?? deepestZoom;
+    attribution = read.attribution ?? attribution;
+    _use(read.template, cover.or(read.cover));
   }
 
   /// The zoom of the tiles drawn at map zoom [zoom].
@@ -479,7 +586,12 @@ abstract class TileDrawing<L extends TiledRasterLayer>
   void _use(String template, TileCover cover) {
     urlTemplate = template;
     tileStore?.close();
-    tileStore = TileStore.raster(template, cover: cover, config: config);
+    tileStore = TileStore.raster(
+      template,
+      cover: cover,
+      config: config,
+      source: layer.tiles ?? layer.tileJsonUrl,
+    );
   }
 
   /// Fetches tile [z]/[x]/[y] into the cache directory unless it is there
@@ -487,16 +599,13 @@ abstract class TileDrawing<L extends TiledRasterLayer>
   Future<bool> keep(int z, int x, int y) async =>
       await tileStore?.keep(z, x, y) ?? false;
 
-  /// The tiles in view as zoom, column and row: at zoom [z] those under
-  /// the screen, or under the tilted screen when [view] is set. Over raised
-  /// ground ([variable]) or past 60 degrees of pitch, as MapLibre covers
-  /// them, each at the zoom its distance from the camera asks for, up to
-  /// the source's deepest.
-  Iterable<(int, int, int)> _inView(
+  /// The tiles in [view] as zoom, column and row: at zoom [z] those under
+  /// the screen. Over raised ground ([variable]) or past 60 degrees of
+  /// pitch, as MapLibre covers them, each at the zoom its distance from the
+  /// camera asks for, up to the source's deepest.
+  @protected
+  Iterable<(int, int, int)> inView(
     int z,
-    double span,
-    ui.Offset origin,
-    ui.Size size,
     MapView view, {
     bool variable = false,
   }) sync* {
@@ -506,7 +615,7 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     // raster tiles, tiles nearer the camera going deeper.
     for (final t in view.cover(
       maxZoom: spread ? deepestZoom : z,
-      minZoom: spread ? math.min(layer.cover.minZoom, z) : z,
+      minZoom: spread ? math.min(tileStore!.cover.minZoom, z) : z,
       hold: spread
           ? math.log(512 / layer.tileSize) / math.ln2 + 0.5
           : z + 0.5 - view.zoom,
@@ -535,14 +644,7 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     final (snapX, snapY) = _snap(origin, view);
     waiting = 0;
     fading = false;
-    for (final (z, x, y) in _inView(
-      top,
-      256.0 * math.pow(2, zoom - top),
-      origin,
-      size,
-      view,
-      variable: drape,
-    )) {
+    for (final (z, x, y) in inView(top, view, variable: drape)) {
       final n = 1 << z;
       final span = 256.0 * math.pow(2, zoom - z);
       final key = tileKey(z, x % n, y);
@@ -576,7 +678,30 @@ abstract class TileDrawing<L extends TiledRasterLayer>
           final covered = tileStore?.cover.has(z, x % n, y) ?? false;
           if (covered && !failed) waiting++;
         }
+        if (drape && z > standsInFrom) {
+          final up = standsInFrom;
+          final over = heldTiles[tileKey(z - up, (x % n) >> up, y >> up)] ??=
+              RasterTile();
+          over.usedFrame = frameNumber;
+          if (over.image == null) {
+            loadTile(over, z - up, (x % n) >> up, y >> up);
+          }
+        }
         final stand = _standIn(z, x % n, y, ask: tile.missing || failed);
+        if (keepsFiner && _finerUnder(z, x % n, y, _finerZooms)) {
+          _patch(
+            canvas,
+            z,
+            x % n,
+            y,
+            target,
+            stand,
+            drape ? _standIn(z, x % n, y, ask: false, there: true) : null,
+            _finerZooms,
+            drape: drape,
+          );
+          continue;
+        }
         if (stand == null) {
           _underlay(canvas, z, x % n, y, target, drape: drape);
           continue;
@@ -584,9 +709,24 @@ abstract class TileDrawing<L extends TiledRasterLayer>
         (image, source, from) = stand;
       }
       (ui.Image, ui.Rect)? meanwhile;
-      if (own && drape && !(onGpu[image] ?? false) && tile.replaced == null) {
-        if (_standIn(z, x % n, y, ask: false) case (final i, final s, _)) {
-          meanwhile = (i, s);
+      if (drape && !(onGpu[image] ?? false) && from.replaced == null) {
+        final there = _standIn(z, x % n, y, ask: false, there: true);
+        if (keepsFiner && _finerUnder(z, x % n, y, _finerZooms)) {
+          _patch(
+            canvas,
+            z,
+            x % n,
+            y,
+            target,
+            there,
+            there,
+            _finerZooms,
+            drape: drape,
+          );
+        } else if (there case (final above, final part, _)) {
+          meanwhile = (above, part);
+        } else {
+          _underChildren(canvas, z, x % n, y, target, drape: drape);
         }
       }
       final opacity = layerPaint.color.a;
@@ -627,8 +767,16 @@ abstract class TileDrawing<L extends TiledRasterLayer>
   /// and never fewer than [maxTiles]; [dropped] is told of each. Those of
   /// the [keptZoom] coarsest levels stay, as they stand in anywhere.
   @protected
-  void trimTiles(int keep, [void Function(int key)? dropped]) {
-    keep = math.max(keep, maxTiles);
+  void trimTiles(int keep) => _drop(math.max(keep, maxTiles));
+
+  @override
+  void trimMemory() => _drop(0);
+
+  /// Told of each tile let go.
+  @protected
+  void dropped(int key) {}
+
+  void _drop(int keep) {
     if (heldTiles.length <= keep) return;
     final idle = [
       for (final e in heldTiles.entries)
@@ -641,7 +789,7 @@ abstract class TileDrawing<L extends TiledRasterLayer>
       if (heldTiles.length <= keep) break;
       heldTiles.remove(e.key);
       e.value.image?.dispose();
-      dropped?.call(e.key);
+      dropped(e.key);
     }
   }
 
@@ -666,7 +814,7 @@ abstract class TileDrawing<L extends TiledRasterLayer>
         meanwhile = (before, source);
       }
     }
-    drawn.add((
+    final piece = (
       image: image,
       source: source,
       target: target,
@@ -674,11 +822,24 @@ abstract class TileDrawing<L extends TiledRasterLayer>
       filter: layerPaint.colorFilter,
       smooth: layerPaint.filterQuality != ui.FilterQuality.none,
       meanwhile: meanwhile,
-    ));
-    if (drape) return;
+      shade: from == null ? null : shadeOver(from, image, source),
+    );
+    drawn.add(piece);
+    if (!drape) lay(canvas, piece);
+  }
+
+  /// How [source] of [image], which [tile] shows, is lit as it is drawn; null
+  /// for a picture drawn as it is.
+  @protected
+  PieceShade? shadeOver(RasterTile tile, ui.Image image, ui.Rect source) =>
+      null;
+
+  /// Draws [piece] on [canvas].
+  @protected
+  void lay(ui.Canvas canvas, RasterPiece piece) {
     final color = layerPaint.color;
-    layerPaint.color = color.withValues(alpha: opacity);
-    canvas.drawImageRect(image, source, target, layerPaint);
+    layerPaint.color = color.withValues(alpha: piece.opacity);
+    canvas.drawImageRect(piece.image, piece.source, piece.target, layerPaint);
     layerPaint.color = color;
   }
 
@@ -712,6 +873,20 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     )) {
       _put(canvas, image, source, target, opacity, drape, from: from);
     }
+    _underChildren(canvas, z, x, y, target, drape: drape);
+  }
+
+  /// The four tiles under tile [z]/[x]/[y], those that are loaded, over
+  /// [target].
+  void _underChildren(
+    ui.Canvas canvas,
+    int z,
+    int x,
+    int y,
+    ui.Rect target, {
+    required bool drape,
+  }) {
+    final opacity = layerPaint.color.a;
     final ring = ringCells;
     final w = target.width / 2, h = target.height / 2;
     for (var j = 0; j < 2; j++) {
@@ -733,16 +908,125 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     }
   }
 
+  /// How many zooms over a tile of raised ground on its way another is asked
+  /// for too, to stand in for it.
+  @protected
+  int get standsInFrom => 99;
+
+  /// Whether ground whose own tile is on its way keeps the finer tiles
+  /// there, rather than showing one above it, which may be far coarser.
+  @protected
+  bool get keepsFiner => false;
+
+  /// How many zooms under a tile its finer ones are looked for.
+  static const _finerZooms = 2;
+
+  /// Whether a tile up to [levels] zooms under [z]/[x]/[y] is loaded.
+  bool _finerUnder(int z, int x, int y, int levels) {
+    for (var i = 0; levels > 0 && i < 4; i++) {
+      final cx = x * 2 + (i & 1), cy = y * 2 + (i >> 1);
+      if (heldTiles[tileKey(z + 1, cx, cy)]?.image != null ||
+          _finerUnder(z + 1, cx, cy, levels - 1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Draws the loaded tiles up to [levels] zooms under [z]/[x]/[y] over
+  /// [target], and [stand], or [there] until the GPU has that, where there
+  /// are none: each piece of ground once, as pictures may be see-through.
+  void _patch(
+    ui.Canvas canvas,
+    int z,
+    int x,
+    int y,
+    ui.Rect target,
+    (ui.Image, ui.Rect, RasterTile)? stand,
+    (ui.Image, ui.Rect, RasterTile)? there,
+    int levels, {
+    required bool drape,
+  }) {
+    final opacity = layerPaint.color.a;
+    if (!_finerUnder(z, x, y, levels)) {
+      if (stand case (final image, final source, final from)) {
+        _put(
+          canvas,
+          image,
+          source,
+          target,
+          opacity,
+          drape,
+          from: from,
+          meanwhile: there == null ? null : (there.$1, there.$2),
+        );
+      }
+      return;
+    }
+    final ring = ringCells;
+    for (var i = 0; i < 4; i++) {
+      final dx = i & 1, dy = i >> 1;
+      ui.Rect quarter(ui.Rect of) => ui.Rect.fromLTWH(
+        of.left + dx * of.width / 2,
+        of.top + dy * of.height / 2,
+        of.width / 2,
+        of.height / 2,
+      );
+      final above = switch (there) {
+        (final image, final source, final from) => (
+          image,
+          quarter(source),
+          from,
+        ),
+        null => null,
+      };
+      final finer = heldTiles[tileKey(z + 1, x * 2 + dx, y * 2 + dy)];
+      if (finer?.image case final image?) {
+        finer!.usedFrame = frameNumber;
+        _put(
+          canvas,
+          image,
+          ui.Rect.fromLTRB(ring, ring, image.width - ring, image.height - ring),
+          quarter(target),
+          opacity,
+          drape,
+          from: finer,
+          meanwhile: above == null ? null : (above.$1, above.$2),
+        );
+        continue;
+      }
+      _patch(
+        canvas,
+        z + 1,
+        x * 2 + dx,
+        y * 2 + dy,
+        quarter(target),
+        switch (stand) {
+          (final image, final source, final from) => (
+            image,
+            quarter(source),
+            from,
+          ),
+          null => null,
+        },
+        above,
+        levels - 1,
+        drape: drape,
+      );
+    }
+  }
+
   /// The part of the deepest loaded tile above [z]/[x]/[y] that covers it,
   /// to draw while that tile loads or where it has none. With [ask], the
   /// nearest tile above that may come is asked for, as the tile itself will
   /// not come. As MapLibre's `maxUnderzooming`, no more than ten zoom
-  /// levels up.
+  /// levels up. With [there], only one the GPU has.
   (ui.Image, ui.Rect, RasterTile)? _standIn(
     int z,
     int x,
     int y, {
     required bool ask,
+    bool there = false,
   }) {
     for (var dz = 1; dz <= math.min(z, 10); dz++) {
       final pz = z - dz, px = x >> dz, py = y >> dz;
@@ -753,7 +1037,10 @@ abstract class TileDrawing<L extends TiledRasterLayer>
       }
       if (above == null) continue;
       above.usedFrame = frameNumber;
-      final image = above.image;
+      var image = above.image;
+      if (there && image != null && !(onGpu[image] ?? false)) {
+        image = above.replaced;
+      }
       if (image == null) {
         if (ask && !above.missing && !above.empty) {
           loadTile(above, pz, px, py);
@@ -851,6 +1138,15 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     }
   }
 
+  /// Lets go of every tile, to be read again.
+  @protected
+  void forgetTiles() {
+    for (final t in heldTiles.values) {
+      t.image?.dispose();
+    }
+    heldTiles.clear();
+  }
+
   @override
   void hidden() {
     frameNumber++;
@@ -875,10 +1171,7 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     super.close();
     _retry.stop();
     tileStore?.close();
-    for (final t in heldTiles.values) {
-      t.image?.dispose();
-    }
-    heldTiles.clear();
+    forgetTiles();
   }
 }
 

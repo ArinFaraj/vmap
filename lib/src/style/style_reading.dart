@@ -88,6 +88,25 @@ bool readsState(Object? json) => switch (json) {
   _ => false,
 };
 
+bool readsCamera(Object? json) => switch (json) {
+  ['pitch' || 'bearing' || 'distance-from-camera'] => true,
+  List() => json.any(readsCamera),
+  _ => false,
+};
+
+/// Parts [filter] as MapLibre's getCameraIndependentFilter: what a tile is
+/// built by, and what is asked of each symbol as it is placed.
+(Object?, Object?) splitByCamera(Object? filter) {
+  if (!readsCamera(filter)) return (filter, null);
+  if (filter case ['all', ...final parts]) {
+    return (
+      ['all', ...parts.where((p) => !readsCamera(p))],
+      ['all', ...parts.where(readsCamera)],
+    );
+  }
+  return (null, filter);
+}
+
 /// Collects the feature properties an expression reads.
 bool readsAny(Object? json) {
   final keys = <String>{};
@@ -97,10 +116,10 @@ bool readsAny(Object? json) {
 
 void collectReads(Object? json, Set<String> into) {
   if (json is List) {
-    if (json.length == 2 &&
-        (json[0] == 'get' || json[0] == 'has') &&
-        json[1] is String) {
-      into.add(json[1] as String);
+    if (json
+        case ['get' || 'has', final String name] ||
+            ['get' || 'has', final String name, ['properties']]) {
+      into.add(name);
     }
     if (json.isNotEmpty && (json[0] == 'feature-state' || json[0] == 'id')) {
       into.add(r'$id');

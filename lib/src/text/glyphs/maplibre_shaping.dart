@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../bidi.dart';
-import '../unicode.dart' show mirrorOf;
+import '../unicode.dart' show isNonspacingMark, mirrorOf;
 import 'glyph_layout.dart';
 import '../../style/format.dart';
 import 'glyph_pbf.dart';
@@ -12,6 +12,13 @@ import 'glyph_pbf.dart';
 /// null for the label's own, and how a smaller run sits on its line, 0 at
 /// the top, 0.5 in the middle and 1, MapLibre's default, at the bottom.
 typedef RangeSection = ({int face, double scale, int? color, double align});
+
+/// A letter the glyph ranges lack: one character, a cluster of them or a
+/// word, drawn with the map's own fonts or the device's.
+typedef OwnLetter = ({String text, bool ofFonts});
+
+/// Where such a letter is drawn from, and its advance in glyph pixels.
+typedef OwnGlyph = ({int face, int id, double advance});
 
 /// Lays [text] out with the glyphs [glyphOf] finds, as MapLibre's
 /// `shaping.ts` does for glyph range fonts: each glyph placed by its
@@ -30,7 +37,13 @@ typedef RangeSection = ({int face, double scale, int? color, double align});
 ///
 /// [vertical] writes the text down the page as MapLibre writes a point
 /// label vertically: punctuation takes its vertical forms, every glyph
-/// stands upright an em below the last, lines run from right to left.
+/// stands upright an em below the last, lines run from right to left. With
+/// [alongLine] it is one line laid along a road, its upright glyphs turned
+/// a quarter back so they stand where the road runs down the screen, as
+/// MapLibre writes a line label vertically.
+///
+/// [own] has a letter for each character of [text] that stands for one the
+/// ranges lack, the marks of sections not counted, and [ownGlyph] finds it.
 ShapedText? layoutRanges(
   PbfGlyph? Function(int face, int codePoint) glyphOf,
   int face,
@@ -43,11 +56,14 @@ ShapedText? layoutRanges(
   (double, double)? Function(int section)? imageSize,
   double textSize = 16,
   bool vertical = false,
+  bool alongLine = false,
+  List<OwnLetter?>? own,
+  OwnGlyph? Function(OwnLetter letter)? ownGlyph,
 }) {
   const em = GlyphPbf.em;
   if (vertical) {
     text = verticalPunctuation(text);
-    justify = -1;
+    if (!alongLine) justify = -1;
   }
   const shapingOffset = -17.0;
   final spacing = letterSpacing * em;
@@ -76,22 +92,38 @@ ShapedText? layoutRanges(
   final perImagePixel = em / textSize;
   (double, double)? imageAt(int i) =>
       codes[i] == formatImage ? imageSize?.call(runOf[i]) : null;
+
+  /// The glyph of character [i], drawn as [c]: that or its mirror image.
+  OwnGlyph? glyphAt(int i, int c) {
+    if (own?[i] case final letter?) {
+      final alone =
+          letter.text.length == (letter.text.runes.first >> 16 == 0 ? 1 : 2);
+      return ownGlyph!(
+        alone
+            ? (text: String.fromCharCode(c), ofFonts: letter.ofFonts)
+            : letter,
+      );
+    }
+    final face = faceOf(runOf[i]);
+    final g = glyphOf(face, c);
+    return g == null ? null : (face: face, id: c, advance: g.advance);
+  }
+
   double advanceAt(int i) {
     if (imageAt(i) case (final w, _)) {
       return w * scaleOf(runOf[i]) * perImagePixel;
     }
-    final g = glyphOf(faceOf(runOf[i]), codes[i]);
+    final g = glyphAt(i, codes[i]);
     return g == null ? 0 : g.advance * scaleOf(runOf[i]);
   }
 
   // As MapLibre's shapeLines, a glyph written vertically stands upright
   // and takes an em whatever its width; whitespace and the scripts shaped
   // as words lie on their side and keep their own.
-  bool uprightAt(int i) =>
-      vertical &&
-      imageAt(i) == null &&
-      !_whitespace(codes[i]) &&
-      !_shapedAsWords(codes[i]);
+  final stands = vertical && alongLine ? _standAlongLine(codes) : null;
+  bool uprightAt(int i) => stands != null
+      ? stands[i]
+      : vertical && !_whitespace(codes[i]) && !_shapedAsWords(codes[i]);
   double stepAt(int i, double advance) =>
       uprightAt(i) ? em * scaleOf(runOf[i]) : advance;
 
@@ -106,6 +138,10 @@ ShapedText? layoutRanges(
   final scales = <double>[];
   final colors = <int>[];
   final upright = <bool>[];
+
+  // How far MapLibre's getGlyphQuads pulls each glyph of text written down
+  // the page back across its line, to stand in the line's middle.
+  final across = <double>[];
   var scaled = false;
   var maxLength = 0.0;
   var y = 0.0;
@@ -129,7 +165,10 @@ ShapedText? layoutRanges(
     // it pushes the next line down.
     var tallestImage = 0.0, imageOffset = 0.0;
     for (var i = start; i < end; i++) {
-      if (imageAt(i) case (_, final h)) {
+      if (imageAt(i) case (final w, final tall)) {
+        // Lying across the line, an image written down the page is as tall
+        // there as it is wide.
+        final h = uprightAt(i) ? w : tall;
         tallestImage = math.max(tallestImage, h);
         imageOffset = math.max(
           imageOffset,
@@ -138,6 +177,7 @@ ShapedText? layoutRanges(
       }
     }
     final content = math.max(lineScale * em, tallestImage * perImagePixel);
+    final lineOffset = math.max(imageOffset, (lineScale - 1) * em);
     if (lineScale != 1 || imageOffset > 0) scaled = true;
     final glyphs = <double>[];
     var x = 0.0;
@@ -149,6 +189,23 @@ ShapedText? layoutRanges(
       final align = section?.align ?? 1;
       if (imageAt(i) case (final w, final h)) {
         final s = scaleOf(r) * perImagePixel;
+        if (uprightAt(i)) {
+          glyphs.addAll([
+            -1,
+            r.toDouble(),
+            x,
+            y + shapingOffset + content - h * s,
+            h * s,
+          ]);
+          scales.add(s);
+          colors.add(0);
+          upright.add(true);
+          // As getGlyphQuads, moved to the middle of the line.
+          final room = (em - w * s) / 2;
+          across.add(lineOffset / 2 + room + em / 2 - h * s / 2);
+          x += h * s + spacing;
+          continue;
+        }
         glyphs.addAll([
           -1,
           r.toDouble(),
@@ -159,16 +216,17 @@ ShapedText? layoutRanges(
         scales.add(s);
         colors.add(0);
         upright.add(false);
+        across.add(vertical ? lineOffset / 2 : 0);
         x += w * s + spacing;
         continue;
       }
-      final g = glyphOf(faceOf(r), c);
+      final g = glyphAt(i, c);
       if (g == null) continue;
       final scale = scaleOf(r);
-      final lift = (content - scale * em) * align;
+      final lift = (content - scale * em) * (uprightAt(i) ? 1 : align);
       glyphs.addAll([
-        faceOf(r).toDouble(),
-        c.toDouble(),
+        g.face.toDouble(),
+        g.id.toDouble(),
         x,
         y + shapingOffset + lift,
         g.advance * scale,
@@ -176,11 +234,15 @@ ShapedText? layoutRanges(
       scales.add(scale);
       colors.add(section?.color ?? 0);
       upright.add(uprightAt(i));
+      across.add(vertical ? lineOffset / 2 - (scale - 1) * em : 0);
       x += stepAt(i, g.advance * scale) + spacing;
     }
     if (glyphs.isNotEmpty) {
       maxLength = math.max(maxLength, x - spacing);
-      final indent = (x - spacing) * share;
+      // As MapLibre's justifyLine, by the last glyph's own advance, which
+      // is less than the em one standing in vertical text takes.
+      final last = glyphs.length - 5;
+      final indent = (glyphs[last + 2] + glyphs[last + 4]) * share;
       for (var i = 0; i < glyphs.length; i += 5) {
         glyphs[i + 2] -= indent;
       }
@@ -208,6 +270,28 @@ ShapedText? layoutRanges(
       ]);
     }
   }
+  if (stands != null) {
+    // A quarter turn back about the middle of its em box's left edge, as
+    // below: its advance here is what keeps it about its place on the line.
+    final turns = Uint8List(out.length ~/ 5);
+    for (var i = 0; i < out.length; i += 5) {
+      if (!upright[i ~/ 5]) continue;
+      turns[i ~/ 5] = 3;
+      out[i + 2] -= 7 / em;
+      out[i + 3] += out[i + 4] / 2 - shapingOffset / em;
+      out[i + 4] += 14 / em;
+    }
+    _toBaseline(out, scales, turns);
+    return ShapedText(
+      Float32List.fromList(out),
+      maxLength / em,
+      y / em,
+      placed.length,
+      sections == null ? null : Float32List.fromList(scales),
+      sections == null ? null : Int32List.fromList(colors),
+      turns,
+    );
+  }
   if (vertical) {
     // MapLibre's getGlyphQuads turns each upright glyph a quarter back
     // about the middle of its em box's left edge, and the label a quarter
@@ -216,7 +300,7 @@ ShapedText? layoutRanges(
     // One lying on its side is only turned with the label.
     final turns = Uint8List(out.length ~/ 5);
     for (var i = 0; i < out.length; i += 5) {
-      final x = out[i + 2] * em, yy = out[i + 3] * em;
+      final x = out[i + 2] * em, yy = out[i + 3] * em - across[i ~/ 5];
       if (!upright[i ~/ 5]) {
         turns[i ~/ 5] = 1;
         out[i + 2] = (y - yy) / em;
@@ -227,6 +311,7 @@ ShapedText? layoutRanges(
       out[i + 2] = (y - yy + shapingOffset - half) / em;
       out[i + 3] = (x - 7) / em;
     }
+    _toBaseline(out, scales, turns);
     return ShapedText(
       Float32List.fromList(out),
       y / em,
@@ -237,6 +322,7 @@ ShapedText? layoutRanges(
       turns,
     );
   }
+  _toBaseline(out, scales, null);
   return ShapedText(
     Float32List.fromList(out),
     maxLength / em,
@@ -245,6 +331,23 @@ ShapedText? layoutRanges(
     sections == null ? null : Float32List.fromList(scales),
     sections == null ? null : Int32List.fromList(colors),
   );
+}
+
+/// Moves the glyphs of font files in [out] onto the baseline: a glyph range
+/// measures its glyphs from 26 pixels above it.
+void _toBaseline(List<double> out, List<double> scales, Uint8List? turns) {
+  for (var i = 0; i < out.length; i += 5) {
+    if (out[i] < 0 || out[i] >= GlyphPbf.firstFace) continue;
+    final down = 26 / GlyphPbf.em * scales[i ~/ 5];
+    switch (turns?[i ~/ 5]) {
+      case 1:
+        out[i + 2] -= down;
+      case 3:
+        out[i + 2] += down;
+      default:
+        out[i + 3] += down;
+    }
+  }
 }
 
 const _breakAfter = {
@@ -444,6 +547,80 @@ bool _upright(int c) =>
     (c >= 0xFF00 && c <= 0xFFEF) ||
     (c >= 0x20000 && c <= 0x3FFFF);
 
+/// Which of [codes] stand upright in a name written down a steep line, as
+/// MapLibre's `determineLineVerticals`: ideographs and their like, numbers
+/// and codes of up to three capitals between them, and the punctuation that
+/// stands between those, which is put in its vertical form in [codes].
+List<bool> _standAlongLine(List<int> codes) {
+  final stands = [for (final c in codes) _upright(c)];
+  bool inRun(int i) =>
+      !stands[i] && !_trimmed(codes[i]) && codes[i] != formatImage;
+  for (var start = 0; start < codes.length; start++) {
+    if (!inRun(start)) continue;
+    var end = start;
+    while (end + 1 < codes.length && inRun(end + 1)) {
+      end++;
+    }
+    final run = codes.sublist(start, end + 1);
+    final number =
+        run.any((c) => _matches(_digit, c)) &&
+        run.every((c) => _matches(_digit, c) || _matches(_symbol, c));
+    final code =
+        run.length <= 3 &&
+        run.every((c) => _matches(_capital, c) || _matches(_digit, c));
+    if (number || code) {
+      for (var i = start; i <= end; i++) {
+        stands[i] =
+            !_shapedAsWords(codes[i]) &&
+            (_matches(_digit, codes[i]) || _matches(_capital, codes[i]));
+      }
+    }
+    start = end;
+  }
+  for (var i = 0; i < codes.length; i++) {
+    final form = _verticalForms[codes[i]];
+    if (stands[i] || form == null) continue;
+    if ((i == 0 || stands[i - 1]) && (i == codes.length - 1 || stands[i + 1])) {
+      stands[i] = true;
+      codes[i] = form;
+    }
+  }
+  return stands;
+}
+
+/// [text], a name along a line, in the pieces it is written downwards in:
+/// each character that stands upright by itself, and between them the runs
+/// that lie along the line.
+List<(String, bool upright)> downwardPieces(String text) {
+  final codes = verticalPunctuation(text).runes.toList();
+  final stands = _standAlongLine(codes);
+  final out = <(String, bool)>[];
+  var from = 0;
+  for (var i = 0; i < codes.length; i++) {
+    if (stands[i]) {
+      if (from < i) {
+        out.add((String.fromCharCodes(codes, from, i), false));
+      }
+      out.add((String.fromCharCode(codes[i]), true));
+      from = i + 1;
+    }
+  }
+  if (from < codes.length) {
+    out.add((String.fromCharCodes(codes, from), false));
+  }
+  return out;
+}
+
+/// The vertical forms of the punctuation in [text], which a name written
+/// down a line may take.
+String verticalFormsIn(String text) =>
+    String.fromCharCodes([for (final c in text.runes) ?_verticalForms[c]]);
+
+final _digit = RegExp(r'^\p{Nd}$', unicode: true);
+final _capital = RegExp(r'^\p{Lu}$', unicode: true);
+final _symbol = RegExp(r'^[\p{P}\p{S}]$', unicode: true);
+bool _matches(RegExp kind, int c) => kind.hasMatch(String.fromCharCode(c));
+
 /// Letters and digits that lie on their side in vertical text.
 bool _sideways(int c) =>
     (c >= 0x30 && c <= 0x39) ||
@@ -510,6 +687,16 @@ bool _breaksAfterIdeograph(int c) =>
     (c >= 0xFE10 && c <= 0xFE1F) ||
     (c >= 0xFE30 && c <= 0xFE4F) ||
     (c >= 0xFF00 && c <= 0xFFEF);
+
+/// Whether [c] makes the letters around it change or stands on one, which a
+/// glyph a character cannot show: the scripts of India, Thailand, Laos, Tibet,
+/// Burma and Cambodia, and combining marks but the Arabic ones. MapLibre draws
+/// these with local fonts and not from glyph ranges.
+bool shapedByFont(int c) =>
+    c >= 0x0300 &&
+    ((c >= 0x0900 && c <= 0x109F) ||
+        (c >= 0x1780 && c <= 0x17FF) ||
+        (isNonspacingMark(c) && !(c >= 0x0600 && c <= 0x08FF)));
 
 /// Scripts MapLibre shapes a word at a time, which vertical text lays on
 /// their side (`charInComplexShapingScript`).

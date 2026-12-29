@@ -1,9 +1,11 @@
 @Tags(['gpu'])
 library;
 
-import 'dart:typed_data';
+import 'dart:async';
+
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/frame_show.dart';
@@ -39,7 +41,19 @@ void main() {
         text.begin(const ui.Size(_side, _side), 1, glyphs, view);
         final look = SdfLook(SdfLook.rgba(0xFF000000, 1), null, 0, 0, 1);
         text
-          ..glyph(GlyphPbf.firstFace, 0x6C, x, _baseline, 1, 0, 0, 1, look, 0)
+          ..glyph(
+            GlyphPbf.firstFace,
+            0x6C,
+            x,
+            _baseline,
+            1,
+            0,
+            0,
+            1,
+            look,
+            0,
+            1,
+          )
           ..drawInto(pass)
           ..end(canvas);
       }
@@ -66,6 +80,7 @@ void main() {
         warps: false,
       );
       expect(frames.shown.textPass, isNull);
+      await gpuFinished();
       final image = await recorder.endRecording().toImage(
         _side.toInt(),
         _side.toInt(),
@@ -103,14 +118,26 @@ void main() {
           text.begin(const ui.Size(_side, _side), 1, glyphs, view);
           final look = SdfLook(SdfLook.rgba(0xFF000000, 1), null, 0, 0, 1);
           text
-            ..glyph(GlyphPbf.firstFace, 0x6C, x, _baseline, 1, 0, 0, 1, look, 0)
+            ..glyph(
+              GlyphPbf.firstFace,
+              0x6C,
+              x,
+              _baseline,
+              1,
+              0,
+              0,
+              1,
+              look,
+              0,
+              1,
+            )
             ..drawInto(TextPass.on(pass.renderPass))
             ..end(canvas);
         }
 
         final frames = GpuFrames(multisample: multisample)
           ..size(device, _side.toInt(), _side.toInt());
-        frames.sampled = frames.multisamples;
+        frames.sample(device, frames.multisamples, onSettled: () {});
         final was = <MapPass>{};
         final layers = frames.begin(
           mix: 0.25,
@@ -145,6 +172,7 @@ void main() {
           sheet.runs.length,
           warps: false,
         );
+        await gpuFinished();
         final image = await recorder.endRecording().toImage(
           _side.toInt(),
           _side.toInt(),
@@ -160,6 +188,54 @@ void main() {
         expect(alpha(20), closeTo(64, 2), reason: 'only in what it is');
         expect(alpha(36), closeTo(96, 2), reason: 'a layer laid over what was');
         expect(alpha(-6), 0);
+      },
+    );
+  }
+
+  for (final platform in [TargetPlatform.linux, TargetPlatform.android]) {
+    test(
+      '${platform.name} lets go of the samples once no frame is multisampled',
+      skip: gpuSkip,
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+        final waits = GpuFrames.phoneSettles;
+        GpuFrames.phoneSettles = const Duration(seconds: 1);
+        addTearDown(() => GpuFrames.phoneSettles = waits);
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final heap = GpuHeap();
+        final (_, device) = await gpuDevice(heap);
+        final frame = blankFrame(squareView(_side));
+        final frames = GpuFrames(multisample: true);
+        addTearDown(frames.dispose);
+        var asked = Completer<void>();
+        void draw({required bool sampled}) {
+          frames
+            ..size(device, _side.toInt(), _side.toInt())
+            ..sample(device, sampled, onSettled: () => asked.complete());
+          final layers = frames.begin(
+            passOn: (pass, {required before}) =>
+                MapPass(device, pass, frame, Float64List(16)),
+          );
+          frames.finish(layers, frame.view, const [], heap, textRun: 0);
+          frames.shown.sendText();
+        }
+
+        draw(sampled: true);
+        if (!frames.multisamples) return;
+        expect(frames.holdsSamples, isTrue);
+        draw(sampled: false);
+        expect(
+          frames.holdsSamples,
+          isTrue,
+          reason: 'it may tilt again at once',
+        );
+        await asked.future.timeout(const Duration(seconds: 10));
+        draw(sampled: false);
+        expect(frames.holdsSamples, isFalse);
+        asked = Completer();
+        draw(sampled: true);
+        expect(frames.holdsSamples, isTrue);
+        await gpuFinished();
       },
     );
   }

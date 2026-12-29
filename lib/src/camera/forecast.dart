@@ -54,11 +54,10 @@ class CameraForecast {
     }
 
     /// [from] moved by [step], kept short of [to] when it heads there and
-    /// within [most] of [from] when there is nowhere it is known to head.
+    /// within [most] of [from] when it heads nowhere known or away from [to].
     double moved(double from, double step, double? to, double most) {
-      if (to == null) return from + step.clamp(-most, most);
-      final left = to - from;
-      if (left * step <= 0) return from + step;
+      final left = to == null ? 0.0 : to - from;
+      if (to == null || left * step <= 0) return from + step.clamp(-most, most);
       return step.abs() > left.abs() ? to : from + step;
     }
 

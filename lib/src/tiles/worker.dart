@@ -3,25 +3,20 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'cluster.dart';
-import 'geojson.dart';
-import 'mlt.dart';
-import 'mvt.dart';
-import 'query.dart';
+import 'ahead.dart' show aheadOwner;
+import 'disk_cache.dart';
 import 'pmtiles.dart';
 import 'protocol.dart';
 import '../options.dart';
 import 'tile_id.dart';
 import 'tile_slice.dart';
-import '../text/glyphs/glyph_ranges.dart';
-import '../text/glyphs/glyph_layout.dart';
-import '../style/sprite_sizes.dart';
 import '../style/style_model.dart';
-import 'tile_builder.dart';
 import 'built_tile.dart';
 import 'tile_store.dart';
+import 'tile_workers.dart';
 import '../net/net.dart';
 import '../platform.dart';
+import '../platform/kept_files.dart';
 import '../trace.dart';
 
 typedef TileLoaded = void Function(TileId id, BuiltTile tile);
@@ -39,14 +34,20 @@ class TilePool {
     required this.onLoaded,
     required this.onFailed,
     this.onRelabeled,
+    this.onBuildings,
     this.onStartFailed,
-    this.script,
-    required this.shared,
+    TileWorkers? workers,
+    String? script,
+    FetchBytes? shared,
     this.fonts,
     this.families,
     this._gpu = false,
     Duration Function(int failures) rest = restAfter,
-  }) : _retry = RetryTimer(rest: rest),
+  }) : _host =
+           workers ??
+           TileWorkers(config.workers, shared: shared!, script: script),
+       _ownsHost = workers == null,
+       _retry = RetryTimer(rest: rest),
        maxZoom =
            sheet.sources[source].maxZoom ??
            sheet.sources[source].defaultMaxZoom {
@@ -55,8 +56,10 @@ class TilePool {
 
   final VmapNetworkOptions config;
 
-  /// What the page fetches once for every worker.
-  final FetchBytes shared;
+  /// The workers it builds its tiles on, shared with the other sources of a
+  /// map; its own when none are given.
+  final TileWorkers _host;
+  final bool _ownsHost;
 
   /// The fonts the workers shape labels with, or null, and their families.
   final List<Uint8List>? fonts;
@@ -65,10 +68,6 @@ class TilePool {
   /// Whether the workers build tiles for the GPU renderer, not the canvas.
   bool get gpu => _gpu;
   bool _gpu;
-
-  /// In a browser, the script the workers run, or null to build tiles on
-  /// the page's thread.
-  final String? script;
 
   /// The style document the workers build tiles for, and its compiled form.
   final Map<String, Object?> style;
@@ -94,15 +93,27 @@ class TilePool {
   /// Takes the labels of a tile sent before its glyph ranges arrived.
   final TileLoaded? onRelabeled;
 
-  /// Told each time the source could not start, or could not ask whether
-  /// what it remembers of the last run still holds.
+  /// Takes the buildings of a tile sent without them.
+  final TileLoaded? onBuildings;
+
+  /// Told each time the source could not start, or the server refused to say
+  /// whether what it remembers of the last run still holds.
   final void Function(Object error)? onStartFailed;
 
   static const int _perWorker = 6;
 
-  final List<_Worker> _workers = [];
+  final List<TileSession> _workers = [];
   final Map<int, TileId> _inflight = {};
-  final Map<int, _Worker> _jobWorker = {};
+  final Map<int, TileSession> _jobWorker = {};
+
+  /// Whether tiles asked for from now on are built with their buildings.
+  bool standing = true;
+
+  /// Jobs building the buildings of a tile alone.
+  final Map<int, TileId> _raising = {};
+
+  /// The worker that built each tile's data last and may still hold it.
+  final Map<int, TileSession> _heldBy = {};
   final Set<TileId> _inflightIds = {};
 
   /// Jobs called off, whose failure is no failure of the tile.
@@ -127,6 +138,14 @@ class TilePool {
   List<TileId> _wanted = const [];
   int _urgent = 0;
 
+  /// The tiles wanted before all others, until each is here.
+  Set<TileId> _first = {};
+
+  /// A network that takes longer than this for a tile is slow: tiles asked
+  /// for together then arrive together, late. Beside the first ones only
+  /// [_besideFirst] others are asked for.
+  static const _slowMs = 400, _besideFirst = 2;
+
   /// Jobs loading a tile that was wanted for later when they began.
   final Set<int> _later = {};
   int _nextJob = 0;
@@ -139,6 +158,9 @@ class TilePool {
 
   /// How many workers are running.
   int get workerCount => _workers.length;
+
+  /// Whether a worker has not begun to read what it was sent.
+  bool get starting => _workers.any((w) => w.starting);
 
   /// The credit the source's TileJSON asks for, once it has been read.
   String? attribution;
@@ -159,16 +181,25 @@ class TilePool {
   /// Whether any tile is being loaded.
   bool get loading => _inflight.isNotEmpty;
 
+  /// Whether any tile wanted has yet to come.
+  bool get awaits => _wanted.isNotEmpty;
+
   /// Tiles to load, most urgent first: [now] are needed now, and [later]
   /// take no more than half the places a worker has, so one needed now
   /// never waits behind them all. Replaces the tiles wanted before. Tiles
   /// being loaded that stay out of both are called off, as MapLibre aborts
   /// the tiles it no longer keeps, so the view's own tiles get the
-  /// connection.
-  void want(List<TileId> now, {List<TileId> later = const []}) {
-    final ids = [...now, ...later];
+  /// connection. The [first] go before them all, and while they are on
+  /// their way over a slow network few others share it with them.
+  void want(
+    List<TileId> now, {
+    List<TileId> later = const [],
+    List<TileId> first = const [],
+  }) {
+    final ids = [...first, ...now, ...later];
+    _first = {...first};
     _wanted = ids;
-    _urgent = now.length;
+    _urgent = first.length + now.length;
     _starting ??= _start();
     if (_inflight.isNotEmpty) {
       final still = ids.toSet();
@@ -192,10 +223,34 @@ class TilePool {
         if (now - (_unwanted[job] ??= now) < grace) continue;
         _unwanted.remove(job);
         _cancelling.add(job);
-        _jobWorker[job]?.link.send(CancelTile(job).toWire());
+        _jobWorker[job]?.send(CancelTile(job));
       }
     }
     _dispatch();
+  }
+
+  /// Asks for the buildings of [ids], tiles that came without them, unless
+  /// they are on their way.
+  void wantBuildings(Iterable<TileId> ids) {
+    if (_closed) return;
+    final coming = _raising.values.toSet();
+    for (final id in ids) {
+      if (coming.contains(id)) continue;
+      var free = _heldBy[_dataKey(id)];
+      if (free == null || !_workers.contains(free)) {
+        free = null;
+        for (final w in _workers) {
+          if (free == null || w.load < free.load) free = w;
+        }
+      }
+      if (free == null || free.busy >= 2 * _perWorker) continue;
+      final job = _nextJob++;
+      _raising[job] = id;
+      free.busy++;
+      free.send(
+        BuildTile(job, id, maxZoom: maxZoom, parts: TileParts.buildings),
+      );
+    }
   }
 
   /// The data tile [id] is built from: past the deepest zoom, pieces of one
@@ -220,8 +275,7 @@ class TilePool {
       ? null
       : '${config.cacheDirectory}/source-${cacheKey(tileJsonUrl)}.txt';
 
-  /// Starts the source. One that fails closes the workers it spawned and
-  /// starts again after a rest.
+  /// Starts the source, and again after a rest when that fails.
   Future<void> _start() async {
     try {
       final def = _def;
@@ -241,12 +295,25 @@ class TilePool {
       }
       startError = null;
     } catch (e) {
-      startError = e;
-      _closeWorkers();
-      if (_closed) return;
-      _retry.later(() => _starting = _start());
-      onStartFailed?.call(e);
+      _startFailed(e);
     }
+  }
+
+  void _startFailed(Object error) {
+    startError = error;
+    _closeWorkers();
+    if (_closed) return;
+    _retry.later(() => _starting = _start());
+    onStartFailed?.call(error);
+  }
+
+  /// Starts the source again once a worker of its own has died.
+  Future<void> _onDied(TileSession worker, Object error) async {
+    if (_closed || !_workers.contains(worker)) return;
+    _closeWorkers();
+    _readEnded(error);
+    await _starting;
+    if (!_closed && startError == null) _startFailed(error);
   }
 
   /// Starts on the tile address [direct] the style gives.
@@ -290,7 +357,10 @@ class TilePool {
     final file = archive.local ? null : _templateFile(address);
     final remembered = file != null && fileExists(file)
         ? int.tryParse(utf8.decode(await readFile(file)))
-        : null;
+        : switch (await PmTiles.keptHead(config.cacheDirectory, address)) {
+            final head? => PmTiles.maxZoomIn(head),
+            null => null,
+          };
     Future<void> read() async {
       try {
         final deepest = await archive.maxZoom;
@@ -309,7 +379,7 @@ class TilePool {
     maxZoom = remembered;
     unawaited(
       read().catchError((Object e) {
-        if (!_closed) onStartFailed?.call(e);
+        if (!_closed && e is HttpFailure) onStartFailed?.call(e);
       }),
     );
   }
@@ -319,43 +389,59 @@ class TilePool {
   /// server for the current one meanwhile.
   Future<void> _startFromTileJson(String tileJsonUrl) async {
     final file = _templateFile(tileJsonUrl);
-    String? remembered;
+    TileJson? remembered;
     if (file != null && fileExists(file)) {
       final saved = utf8.decode(await readFile(file)).split('\n');
-      remembered = saved.first;
-      if (saved.length > 1) maxZoom = int.tryParse(saved[1]) ?? maxZoom;
-      if (saved.length > 2 && saved[2].isNotEmpty) attribution = saved[2];
+      remembered = (
+        template: saved.first,
+        maxZoom: int.tryParse(saved.elementAtOrNull(1) ?? ''),
+        attribution: switch (saved.elementAtOrNull(2)) {
+          null || '' => null,
+          final credit => credit,
+        },
+        cover: _savedCover(saved.elementAtOrNull(3)),
+      );
+    } else {
+      remembered = await _keptTileJson(tileJsonUrl);
     }
+    if (remembered != null) _take(remembered);
     // The workers start while the TileJSON is asked for, and are told
     // the address once it is known.
-    final spawned = _spawnWorkers(remembered ?? '');
-    final fetched = _fetchTemplate(tileJsonUrl);
+    final spawned = _spawnWorkers(
+      remembered?.template ?? '',
+      remembered?.cover ?? const TileCover(),
+    );
+    final fetched = _fetchTileJson(tileJsonUrl);
     // Still awaited below; this keeps an early failure from going uncaught.
     fetched.ignore();
     await spawned;
     if (_closed) return;
     if (remembered != null) {
-      _use(remembered);
+      _use(remembered.template, remembered.cover);
       _dispatch();
     }
 
-    String? current;
+    TileJson? current;
     try {
       current = await fetched;
     } catch (e) {
       if (remembered == null) rethrow;
-      if (!_closed) onStartFailed?.call(e);
+      if (!_closed && e is HttpFailure) onStartFailed?.call(e);
     }
     if (_closed) return;
-    if (current != null && current != remembered) {
+    if (current != null &&
+        (current.template != remembered?.template ||
+            current.cover.signature != remembered?.cover.signature)) {
       _stale.addAll(_inflight.keys);
       for (final w in _workers) {
-        w.link.send(UseTemplate(current).toWire());
+        w.send(UseTemplate(current.template, current.cover));
       }
-      _use(current);
+      _use(current.template, current.cover);
       final directory = config.cacheDirectory;
-      if (remembered != null && directory != null) {
-        final stale = TileStore.vectorFolder(remembered);
+      if (remembered != null &&
+          remembered.template != current.template &&
+          directory != null) {
+        final stale = TileStore.vectorFolder(remembered.template);
         unawaited(deleteCached(directory, (name) => name == stale));
       }
     }
@@ -364,99 +450,149 @@ class TilePool {
     _dispatch();
   }
 
-  void _use(String template) {
+  /// Takes what [read] says and the style leaves out.
+  void _take(TileJson read) {
+    maxZoom = _def.maxZoom ?? read.maxZoom ?? maxZoom;
+    attribution = read.attribution ?? attribution;
+  }
+
+  static TileCover _savedCover(String? line) {
+    try {
+      return TileCover.fromWire(jsonDecode(line ?? '[]') as List);
+    } catch (_) {
+      return const TileCover();
+    }
+  }
+
+  /// The TileJSON a downloaded region holds, or null.
+  Future<TileJson?> _keptTileJson(String url) async {
+    final directory = config.cacheDirectory;
+    if (directory == null) return null;
+    final file = RegionFiles(directory).file(url);
+    if (!fileExists(file)) return null;
+    try {
+      return parseTileJson(url, utf8.decode(await readFile(file)));
+    } on FormatException {
+      return null;
+    }
+  }
+
+  void _use(String template, [TileCover told = const TileCover()]) {
     _store?.close();
     _store = switch (_def) {
       GeoJsonSource() => null,
-      TiledSource(:final cover) => TileStore.vector(
+      final TiledSource def => TileStore.vector(
         template,
-        cover: cover,
+        cover: def.cover.or(told),
         config: config,
         perHost: 6,
+        source: def.address,
       ),
     };
   }
 
-  Future<void> _spawnWorkers(String template) async {
+  Future<void> _spawnWorkers(
+    String template, [
+    TileCover cover = const TileCover(),
+  ]) async {
+    final data = switch (_def) {
+      GeoJsonSource(:final data) => data,
+      TiledSource() => null,
+    };
     final workers = await Future.wait([
-      for (var i = 0; i < (_def is GeoJsonSource ? 1 : config.workers); i++)
-        _spawnWorker(i, template),
+      if (_def is GeoJsonSource)
+        _open(template, data: data)
+      else
+        for (var i = 0; i < _host.count; i++)
+          _open(template, cover: cover, on: i),
     ]);
-    if (_closed) {
+    final died = workers.map((w) => w.died).nonNulls.firstOrNull;
+    if (_closed || died != null) {
       for (final w in workers) {
         w.close();
       }
-      return;
+      if (_closed) return;
+      throw died!;
     }
     _workers.addAll(workers);
   }
 
-  Future<_Worker> _spawnWorker(int index, String template) async {
-    final worker = _Worker();
+  /// Has a worker build this source's tiles, the one numbered [on] or the
+  /// least taken.
+  Future<TileSession> _open(
+    String template, {
+    TileCover cover = const TileCover(),
+    Object? data,
+    int? on,
+  }) async {
     final gpu = _gpu;
-    worker.link = await startWorker(
-      tileWorkerMain,
+    final worker = await _host.open(
       WorkerSetup(
         template: template,
         config: config,
-        style: style,
-        nameKeys: nameKeys,
-        zoomOffset: sheet.zoomOffset,
+        look: _host.lookOf(
+          style,
+          nameKeys: nameKeys,
+          zoomOffset: sheet.zoomOffset,
+          fonts: fonts,
+          families: families,
+        ),
         source: source,
-        fonts: fonts,
-        families: families,
+        data: data,
         gpu: gpu,
-      ).toWire(),
-      (message) {
-        switch (WorkerReply.fromWire(message! as List<Object?>)) {
-          case final TileOutcome outcome:
-            _onResult(worker, outcome);
-          case FetchWanted(:final url):
-            _sendFetched(worker, url);
-          case DataRead(:final failure):
-            _readEnded(failure);
-          case TileRelabeled(:final tile, :final labels):
-            if (!_closed) onRelabeled?.call(tile, labels);
-          case final reply:
-            _queries.remove(reply.job)?.complete(reply);
-        }
-      },
-      script: script,
-      debugName: 'vmap-tiles-$source-$index',
+        cover: cover,
+      ),
+      _onReply,
+      onDied: _onDied,
+      on: on,
     );
     if (_states.isNotEmpty) _sendStates(worker);
-    if (gpu != _gpu) worker.link.send(const BuildForCanvas().toWire());
+    if (gpu != _gpu) worker.send(const BuildForCanvas());
     return worker;
   }
 
-  Future<void> _sendFetched(_Worker worker, String url) async {
-    Uint8List? bytes;
-    try {
-      bytes = await shared(url);
-    } catch (_) {}
-    if (!_closed) worker.link.send(Fetched(url, bytes).toWire());
+  void _onReply(TileSession worker, WorkerReply reply) {
+    switch (reply) {
+      case final TileOutcome outcome:
+        _onResult(worker, outcome);
+      case TileKept(:final bytes):
+        DiskCache.of(config)?.grew(bytes);
+      case DataRead(:final failure?) when _dataRead == null:
+        if (!_closed) onStartFailed?.call(failure);
+      case DataRead(:final failure):
+        _readEnded(failure);
+      case TileRelabeled(:final tile, :final labels):
+        if (!_closed) onRelabeled?.call(tile, labels);
+      default:
+        _queries.remove(reply.job)?.complete(reply);
+    }
   }
 
   /// Closes the connection the source's TileJSON or archive is read with,
   /// while it is.
   void Function()? _stopAsking;
 
-  Future<String> _fetchTemplate(String tileJsonUrl) async {
+  Future<TileJson> _fetchTileJson(String tileJsonUrl) async {
     final client = Net(userAgent: config.userAgent);
     _stopAsking = client.close;
     try {
-      final (:template, maxZoom: deepest, attribution: credit) =
-          await readTileJson(client, tileJsonUrl, config.headers);
-      if (deepest != null) maxZoom = deepest;
-      if (credit != null) attribution = credit;
+      final read = await readTileJson(client, tileJsonUrl, config.headers);
+      _take(read);
       final file = _templateFile(tileJsonUrl);
       if (file != null) {
         await writeFile(
           file,
-          utf8.encode('$template\n$maxZoom\n${attribution ?? ''}'),
+          utf8.encode(
+            [
+              read.template,
+              read.maxZoom ?? '',
+              read.attribution ?? '',
+              jsonEncode(read.cover.toWire()),
+            ].join('\n'),
+          ),
         );
       }
-      return template;
+      return read;
     } finally {
       _stopAsking = null;
       client.close();
@@ -484,9 +620,13 @@ class TilePool {
     return found;
   }
 
+  /// Until the first view's tiles are here, which the workers may have
+  /// begun, each its own, before the map asked.
+  bool _ahead = true;
+
   void _dispatch() {
     if (_workers.isEmpty || _closed) return;
-    final loadingFrom = <int, _Worker>{
+    final loadingFrom = <int, TileSession>{
       for (final MapEntry(key: job, value: id) in _inflight.entries)
         _dataKey(id): ?_jobWorker[job],
     };
@@ -494,6 +634,12 @@ class TilePool {
     for (final (rank, id) in _wanted.indexed) {
       if (_inflightIds.contains(id)) continue;
       if (!_confirmed && !_onDisk(id)) continue;
+      if (_first.isNotEmpty &&
+          !_first.contains(id) &&
+          _latencyMs > _slowMs &&
+          _inflight.length >= _first.length + _besideFirst) {
+        break;
+      }
       final later = rank >= _urgent;
       if (later && _later.length >= room) break;
       final key = _dataKey(id);
@@ -501,9 +647,12 @@ class TilePool {
       // worker, which shares the download, and costs no bandwidth.
       var free = loadingFrom[key];
       if (free != null && free.busy >= 2 * _perWorker) continue;
+      if (free == null && _ahead && _workers.every((w) => w.ahead)) {
+        free = _workers[aheadOwner(id, maxZoom, _workers.length)];
+      }
       if (free == null) {
         for (final w in _workers) {
-          if (w.busy < _perWorker && (free == null || w.busy < free.busy)) {
+          if (w.busy < _perWorker && (free == null || w.load < free.load)) {
             free = w;
           }
         }
@@ -518,7 +667,16 @@ class TilePool {
       loadingFrom[key] = free;
       traceInstant('vmap.tile.asked', () => {'id': '${id.z}/${id.x}/${id.y}'});
       free.busy++;
-      free.link.send(BuildTile(job, id, maxZoom: maxZoom).toWire());
+      if (_heldBy.length > 256) _heldBy.clear();
+      _heldBy[key] = free;
+      free.send(
+        BuildTile(
+          job,
+          id,
+          maxZoom: maxZoom,
+          parts: standing ? TileParts.whole : TileParts.ground,
+        ),
+      );
     }
   }
 
@@ -534,7 +692,9 @@ class TilePool {
     for (final w in _workers) {
       _sendStates(w);
     }
-    _stale.addAll(_inflight.keys);
+    _stale
+      ..addAll(_inflight.keys)
+      ..addAll(_raising.keys);
   }
 
   /// Builds tiles for the canvas from now on; tiles being built already are
@@ -543,17 +703,30 @@ class TilePool {
     if (!_gpu) return;
     _gpu = false;
     for (final w in _workers) {
-      w.link.send(const BuildForCanvas().toWire());
+      w.send(const BuildForCanvas());
     }
     _stale.addAll(_inflight.keys);
   }
 
-  void _sendStates(_Worker worker) =>
-      worker.link.send(UseStates(_nextJob++, _states).toWire());
+  void _sendStates(TileSession worker) =>
+      worker.send(UseStates(_nextJob++, _states));
 
-  void _onResult(_Worker worker, TileOutcome outcome) {
+  void _onResult(TileSession worker, TileOutcome outcome) {
     worker.busy--;
     final job = outcome.job;
+    if (_raising.remove(job) case final id?) {
+      if (_closed) return;
+      if (!_stale.remove(job)) {
+        switch (outcome) {
+          case TileBuilt(:final tile):
+            onBuildings?.call(id, tile);
+          case TileNotBuilt(:final failure):
+            onFailed(id, failure);
+        }
+      }
+      _dispatch();
+      return;
+    }
     final id = _inflight.remove(job);
     final askedAt = _askedAt.remove(job);
     _later.remove(job);
@@ -566,6 +739,7 @@ class TilePool {
       _dispatch();
       return;
     }
+    _first.remove(id);
     final rank = _wanted.indexOf(id);
     if (rank >= 0) {
       _wanted = [..._wanted]..removeAt(rank);
@@ -581,6 +755,7 @@ class TilePool {
         }
         final started = _clock.elapsedMicroseconds;
         onLoaded(id, tile);
+        if (_inflight.isEmpty) _ahead = false;
         final spent = _clock.elapsedMicroseconds - started;
         if (spent > _maxUnpackMicros) _maxUnpackMicros = spent;
     }
@@ -592,12 +767,14 @@ class TilePool {
   /// The features of tile [id] within [radius] tile units of ([x], [y])
   /// that the style draws at [styleZoom], or with a [box] of half a width
   /// and half a height, those touching the box of that size around it.
+  /// [pixel] is as in [FindInTile.pixel].
   Future<List<TileHit>> query(
     TileId id,
     double x,
     double y,
     double radius,
     double styleZoom, {
+    double pixel = 0,
     (double, double)? box,
   }) async => switch (await _ask(
     (job) => FindInTile(
@@ -607,6 +784,7 @@ class TilePool {
       y: y,
       radius: radius,
       styleZoom: styleZoom,
+      pixel: pixel,
       box: box,
     ),
   )) {
@@ -642,7 +820,7 @@ class TilePool {
     if (_workers.isEmpty || _closed) return null;
     final job = _nextJob++;
     final done = _queries[job] = Completer();
-    _workers.first.link.send(question(job).toWire());
+    _workers.first.send(question(job));
     return done.future.timeout(
       const Duration(seconds: 10),
       onTimeout: () {
@@ -658,350 +836,31 @@ class TilePool {
     _stopAsking?.call();
     _readEnded(null);
     _store?.close();
-    for (final q in _queries.values) {
-      q.complete(null);
-    }
-    _queries.clear();
     _closeWorkers();
+    if (_ownsHost) _host.close();
   }
 
   void _closeWorkers() {
+    for (final q in _queries.values) {
+      q.complete(null);
+    }
+    for (final jobs in [
+      _queries,
+      _heldBy,
+      _raising,
+      _inflight,
+      _jobWorker,
+      _askedAt,
+      _unwanted,
+    ]) {
+      jobs.clear();
+    }
+    for (final ids in [_inflightIds, _cancelling, _later, _stale]) {
+      ids.clear();
+    }
     for (final w in _workers) {
       w.close();
     }
     _workers.clear();
   }
 }
-
-class _Worker {
-  late final Worker link;
-  int busy = 0;
-
-  void close() => link.close();
-}
-
-/// What a tile worker runs: it builds the tiles it is asked for and answers
-/// lookups in them.
-Future<void> tileWorkerMain(
-  List<Object?> init,
-  void Function(Object? message) send,
-  Stream<Object?> inbox,
-) async {
-  final setup = WorkerSetup.fromWire(init);
-  final client = Net(userAgent: setup.config.userAgent, perHost: 4);
-  final sheet = StyleSheet.compile(
-    setup.style,
-    nameKeys: setup.nameKeys,
-    zoomOffset: setup.zoomOffset,
-  );
-  final source = setup.source;
-  final def = sheet.sources[source];
-  final fonts = setup.fonts;
-  final glyphs = sheet.glyphs;
-  // Without fonts the labels are drawn from the style's glyph ranges, and
-  // names along lines are measured with them, as MapLibre measures them.
-  final asked = <String, Completer<Uint8List?>>{};
-  Future<Uint8List?> fromPage(String url) {
-    final waiting = asked[url];
-    if (waiting != null) return waiting.future;
-    final made = asked[url] = Completer<Uint8List?>();
-    send(FetchWanted(url).toWire());
-    return made.future;
-  }
-
-  final ranges = fonts == null && glyphs != null
-      ? GlyphRanges(
-          glyphs,
-          onLoaded: (_, _) {},
-          userAgent: setup.config.userAgent,
-          headers: setup.config.headers,
-          fetch: fromPage,
-        )
-      : null;
-  ranges?.prefetch(sheet);
-  final builder = TileBuilder(
-    sheet,
-    source: source,
-    fonts: fonts == null ? null : GlyphFonts(fonts, families: setup.families),
-    gpu: setup.gpu,
-    ranges: ranges,
-  );
-  void answer(WorkerReply reply) => send(reply.toWire());
-  // Icons along a line are spaced by their size, read once from the
-  // style's sprite indexes before the first tile is built.
-  final iconSizes = sheet.spriteSheets.isEmpty
-      ? null
-      : spriteSizes(
-          sheet.spriteSheets,
-          fromPage,
-        ).then((sizes) => builder.iconSizes = sizes);
-
-  Future<GeoJsonTiles>? geoJson;
-  TileStore? store;
-  if (def is GeoJsonSource) {
-    final data = def.data;
-    GeoJsonTiles tiles(Object? json) => GeoJsonTiles(
-      json,
-      cluster: def.cluster,
-      promoteId: def.idKey(''),
-      generateId: def.generateId,
-      filter: def.filter,
-      buffer: def.buffer,
-    );
-    geoJson = () async {
-      if (data is! String) return tiles(data);
-      try {
-        final reply = await client.get(data, setup.config.headers);
-        final json = jsonDecode(utf8.decode(reply.okBody(data)));
-        if (json is! Map) throw FormatException('Not GeoJSON at $data');
-        final read = tiles(json);
-        answer(const DataRead(null));
-        return read;
-      } catch (e) {
-        // The pool closes this worker and starts another after a rest.
-        answer(DataRead(e));
-        return GeoJsonTiles(null);
-      }
-    }();
-  }
-
-  /// The bytes of the tiles built last, which a lookup reads again.
-  final recent = <int, Uint8List>{};
-  final storeReady = Completer<void>();
-  void useTemplate(String template) {
-    if (def is! TiledSource) return;
-    store?.close();
-    store = TileStore.vector(template, cover: def.cover, config: setup.config);
-    recent.clear();
-    if (!storeReady.isCompleted) storeReady.complete();
-  }
-
-  if (setup.template.isNotEmpty) useTemplate(setup.template);
-
-  // A download shared by every job building from the same data tile,
-  // aborted once all of them are called off.
-  final loading =
-      <int, ({Future<Uint8List> bytes, Cancel cancel, Set<int> jobs})>{};
-  final building = <int>{}, cancelled = <int>{};
-
-  Future<Uint8List> fetch(TileId id, int? job, {bool fresh = false}) async {
-    final key = tileKey(id.z, id.x, id.y);
-    final kept = fresh ? null : recent.remove(key);
-    if (kept != null) {
-      recent[key] = kept;
-      return kept;
-    }
-    var load = loading[key];
-    if (load == null) {
-      final cancel = Cancel();
-      final bytes = () async {
-        if (store == null) await storeReady.future;
-        final bytes =
-            await store!.read(id.z, id.x, id.y, cancel: cancel, fresh: fresh) ??
-            Uint8List(0);
-        recent[key] = bytes;
-        if (recent.length > 24) recent.remove(recent.keys.first);
-        return bytes;
-      }();
-      load = loading[key] = (bytes: bytes, cancel: cancel, jobs: {});
-      unawaited(
-        bytes.then<void>((_) {}, onError: (_) {}).whenComplete(() {
-          if (identical(loading[key]?.bytes, bytes)) loading.remove(key);
-        }),
-      );
-    }
-    load.jobs.add(job ?? -1);
-    return load.bytes;
-  }
-
-  void cancelJob(int job) {
-    if (!building.contains(job)) return;
-    cancelled.add(job);
-    for (final load in loading.values) {
-      if (load.jobs.remove(job) && load.jobs.isEmpty) load.cancel.cancel();
-    }
-  }
-
-  // The source's deepest zoom, as the pool last told it.
-  var dataMaxZoom = def.maxZoom ?? def.defaultMaxZoom;
-
-  Future<Iterable<TileLayer>> layersOf(TileId id, [int? job]) async {
-    if (geoJson != null) return (await geoJson).tile(id.z, id.x, id.y);
-    if (id.z > dataMaxZoom) {
-      final d = id.z - dataMaxZoom;
-      final from = TileId(dataMaxZoom, id.x >> d, id.y >> d);
-      return sliceLayers(await layersOf(from, job), from, id);
-    }
-    Iterable<TileLayer>? decoded(Uint8List bytes) {
-      if (job != null && cancelled.contains(job)) throw const Cancelled();
-      if (bytes.isEmpty) return const <TileLayer>[];
-      try {
-        return def is TiledSource && def.mlt
-            ? decodeMltTile(bytes)
-            : MvtTile.decode(bytes).layers.values;
-      } on FormatException {
-        return null;
-      } on RangeError {
-        return null;
-      }
-    }
-
-    return readReadable(
-      read: (fresh) => fetch(id, job, fresh: fresh),
-      make: decoded,
-      forget: () async {
-        recent.remove(tileKey(id.z, id.x, id.y));
-        await store?.forget(id.z, id.x, id.y);
-      },
-    );
-  }
-
-  Future<WorkerReply?> reply(WorkerRequest request) async {
-    switch (request) {
-      case UseStates(:final states):
-        builder.states = {for (final (id, state) in states) id: state};
-        return null;
-      case BuildForCanvas():
-        builder.gpu = false;
-        return null;
-      case UseTemplate(:final template):
-        useTemplate(template);
-        return null;
-      case CancelTile(:final job):
-        cancelJob(job);
-        return null;
-      case Fetched(:final url, :final bytes):
-        final waiting = asked[url];
-        if (waiting != null && !waiting.isCompleted) waiting.complete(bytes);
-        return null;
-      case BuildTile(:final job, :final tile, :final maxZoom):
-        dataMaxZoom = maxZoom;
-        building.add(job);
-        try {
-          final fetched = traceNow;
-          final layers = await layersOf(tile, job);
-          traceInstant(
-            'vmap.tile.fetched',
-            () => {
-              'id': '${tile.z}/${tile.x}/${tile.y}',
-              'ms': '${(traceNow - fetched) ~/ 1000}',
-            },
-          );
-          final building = traceNow;
-          BuiltTile build() =>
-              builder.buildLayers(
-                layers,
-                tile.z,
-                x: tile.x,
-                y: tile.y,
-                maxZoom: geoJson == null
-                    ? math.max(maxZoom, splitZoom)
-                    : maxZoom,
-                over: tile.over,
-              )..keyLabels(
-                tile.z,
-                tile.x,
-                tile.y,
-                grid: geoJson == null ? 1024 : 1 << 24,
-              );
-          if (iconSizes != null) await iconSizes;
-          var built = layers.isEmpty ? BuiltTile(const [], const []) : build();
-          if (layers.isNotEmpty && builder.missedGlyphs && ranges != null) {
-            // The ranges some names were measured without are on their way:
-            // the tile goes now without names, and its names follow once
-            // the ranges land, measured where MapLibre puts them.
-            unawaited(() async {
-              for (var i = 0; i < 300 && ranges.pending > 0; i++) {
-                await Future<void>.delayed(const Duration(milliseconds: 10));
-              }
-              final labelled = build();
-              answer(TileRelabeled(tile, BuiltTile(const [], labelled.labels)));
-            }());
-            built = BuiltTile(
-              built.meshes,
-              const [],
-              built.extrusions,
-              built.gpu,
-            );
-          }
-          traceInstant(
-            'vmap.tile.built',
-            () => {
-              'id': '${tile.z}/${tile.x}/${tile.y}',
-              'ms': '${(traceNow - building) ~/ 1000}',
-            },
-          );
-          return TileBuilt(job, built);
-        } on Cancelled {
-          return TileNotBuilt(
-            job,
-            const TileFailure('cancelled', corrupt: false),
-          );
-        } catch (e) {
-          return TileNotBuilt(
-            job,
-            TileFailure('$e', corrupt: e is FormatException),
-          );
-        } finally {
-          building.remove(job);
-          cancelled.remove(job);
-        }
-      case final FindInTile find:
-        try {
-          return FeaturesFound(
-            find.job,
-            queryTile(
-              await layersOf(find.tile),
-              sheet,
-              source,
-              find.x,
-              find.y,
-              find.radius,
-              find.styleZoom,
-              box: find.box,
-            ),
-          );
-        } catch (_) {
-          return FeaturesFound(find.job, const []);
-        }
-      case final AskCluster ask:
-        final id = ask.clusterId;
-        try {
-          final clusters = geoJson == null ? null : (await geoJson).clusters;
-          return switch (ask.question) {
-            ClusterQuestion.zoom => ClusterZoom(
-              ask.job,
-              clusters?.expansionZoom(id),
-            ),
-            ClusterQuestion.children => ClusterMembers(
-              ask.job,
-              _members(clusters?.children(id)),
-            ),
-            ClusterQuestion.leaves => ClusterMembers(
-              ask.job,
-              _members(
-                clusters?.leaves(id, limit: ask.limit, offset: ask.offset),
-              ),
-            ),
-          };
-        } catch (_) {
-          return ask.question == ClusterQuestion.zoom
-              ? ClusterZoom(ask.job, null)
-              : ClusterMembers(ask.job, const []);
-        }
-    }
-  }
-
-  await for (final message in inbox) {
-    unawaited(
-      reply(WorkerRequest.fromWire(message! as List<Object?>)).then((r) {
-        if (r != null) answer(r);
-      }),
-    );
-  }
-}
-
-List<ClusterMember> _members(List<ClusterPoint>? points) => [
-  for (final p in points ?? const <ClusterPoint>[])
-    ClusterMember(p.x, p.y, p.props),
-];

@@ -6,9 +6,15 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:vmap/debug.dart';
 import 'package:vmap/vmap.dart';
 
 import 'gpu_counts.dart';
+
+/// Told of every frame before it is drawn, with the camera of the view's first
+/// and how far along the view's path the frame is, for what is drawn over the
+/// map.
+void Function(VmapEngine engine, VmapCamera from, double at)? beforeFrame;
 
 /// Draws the fixed views offscreen, saves a picture of each, and counts what
 /// a still and a moving frame ask of the GPU. Run by tool/fixed_views.sh,
@@ -54,7 +60,9 @@ Future<void> main() async {
 class _View {
   _View(Map<String, Object?> json)
     : name = json['name']! as String,
-      changes = (json['style']! as List).join(','),
+      builtIn = json['builtIn'] as String?,
+      language = json['language'] as String?,
+      changes = (json['style'] as List? ?? const []).join(','),
       zoom = (json['zoom']! as num).toDouble(),
       pitch = (json['pitch']! as num).toDouble(),
       bearing = (json['bearing']! as num).toDouble(),
@@ -63,6 +71,12 @@ class _View {
       measured = json['measured'] != false;
 
   final String name, changes;
+
+  /// The built in style, `light` or `dark`, instead of one by address.
+  final String? builtIn;
+
+  /// The language of the app, `ku` or `zh-Hant`; names are local without.
+  final String? language;
   final double zoom, pitch, bearing, lat, lng;
 
   /// False for a view that is only there for its picture.
@@ -98,10 +112,35 @@ class _Run {
 
   static const _heapFrames = 15;
 
-  late final VmapEngine _engine = VmapEngine(
-    style: VmapStyle.url('$server/style/liberty/${view.changes}'),
-    rendering: const VmapRenderOptions(),
-  )..onError = (error) => _errors.add('$error');
+  late final VmapEngine _engine =
+      VmapEngine(
+          style: switch (view.builtIn) {
+            null => VmapStyle.url('$server/style/liberty/${view.changes}'),
+            final name => VmapStyle.builtIn(
+              palette: name == 'dark' ? VmapPalette.dark : VmapPalette.light,
+              tileJsonUrl: '$server/planet',
+              hills: view.changes.contains('hills')
+                  ? VmapHills(
+                      tiles: '$server/dem/{z}/{x}/{y}.png',
+                      raised: !view.changes.contains('shaded'),
+                    )
+                  : null,
+            ),
+          },
+          config: const VmapConfig(
+            rendering: VmapRenderOptions(effects: VmapEffects.full),
+          ),
+        )
+        ..locale = switch (view.language?.split('-')) {
+          null => null,
+          [final language, final script] => ui.Locale.fromSubtags(
+            languageCode: language,
+            scriptCode: script,
+          ),
+          [final language, ...] => ui.Locale(language),
+          _ => null,
+        }
+        ..onError = (error) => _errors.add('$error');
   final List<String> _errors = [];
   ui.Image? _last;
   double _at = 0;
@@ -111,19 +150,28 @@ class _Run {
     gpuCounts.clear();
     final clock = Stopwatch()..start();
     final settled = await _settle();
-    if (!settled) _errors.add('not settled after 90 seconds');
+    if (!settled) {
+      final s = _engine.stats;
+      _errors.add(
+        'not settled after 200 seconds: ${s.tilesLoading} tiles and '
+        '${s.resourcesLoading} resources loading, busy ${s.busy}, '
+        'preparing ${s.preparing}',
+      );
+    }
     if (_engine.drawingWith != VmapRenderer.gpu) {
-      throw StateError('Flutter GPU is not on');
+      throw StateError('Flutter GPU is not on: $_errors');
     }
     final result = <String, Object?>{
       'settledMs': clock.elapsedMilliseconds,
       'load': Map.of(gpuCounts),
     };
+    result['held'] = await _held();
     await _save(view.name);
     if (view.measured && frames > 0) {
       await _visitEnd();
       result['still'] = await _count(10, (_) => 0);
       result['moving'] = await _count(frames, (i) => (i + 1) / frames);
+      result['heldMoving'] = await _held();
       result['heapBytes'] = await _heapPerFrame();
     }
     _sent();
@@ -152,6 +200,7 @@ class _Run {
   }
 
   void _paint() {
+    beforeFrame?.call(_engine, view.at(0), _at);
     final recorder = ui.PictureRecorder();
     _engine.paint(
       ui.Canvas(recorder)..scale(ratio),
@@ -170,8 +219,21 @@ class _Run {
 
   /// Waits for the GPU to finish the last frame, so none is reused.
   Future<void> _finish() async {
+    _engine.clock.stop();
     await _last!.toByteData();
     await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+
+  /// Lets the map's own time go on by a frame at 60 a second of which
+  /// [spent] has passed, so it fades and places labels as often as on a GPU
+  /// that keeps up.
+  Future<void> _nextFrame(int spent) async {
+    _engine.clock.start();
+    final rest = Stopwatch()..start();
+    await Future<void>.delayed(
+      Duration(microseconds: math.max(0, 15500 - spent)),
+    );
+    while (rest.elapsedMicroseconds < 16667 - spent) {}
   }
 
   /// Draws until six frames in a row have nothing left to load or fade.
@@ -179,9 +241,10 @@ class _Run {
     final clock = Stopwatch()..start();
     var calm = 0;
     while (calm < 6) {
-      if (clock.elapsed > const Duration(seconds: 90)) return false;
+      if (clock.elapsed > const Duration(seconds: 200)) return false;
       _paint();
       await _finish();
+      _engine.clock.start();
       await Future<void>.delayed(const Duration(milliseconds: 20));
       final s = _engine.stats;
       final idle =
@@ -208,10 +271,11 @@ class _Run {
     for (var i = 0; i < 5; i++) {
       _paint();
       await _finish();
+      await _nextFrame(0);
     }
     final stats = _engine.stats..resetTimers();
     final reused = stats.gpuFramesReused;
-    final paints = <int>[];
+    final paints = <int>[], whole = <int>[];
     _sent();
     for (var i = 0; i < frames; i++) {
       _at = at(i);
@@ -219,7 +283,10 @@ class _Run {
       _paint();
       paints.add(clock.elapsedMicroseconds);
       await _finish();
+      whole.add(clock.elapsedMicroseconds);
+      await _nextFrame(paints.last);
     }
+    whole.sort();
     paints.sort();
     final timings = stats.timings;
     return {
@@ -229,6 +296,7 @@ class _Run {
           key: value / frames,
       },
       'paintMs': timings.paintMicros / 1000 / math.max(1, timings.frames),
+      'wholeMedianMs': whole[frames ~/ 2] / 1000,
       'paintMedianMs': paints[frames ~/ 2] / 1000,
       'paint95Ms': paints[(frames * .95).floor()] / 1000,
       'labelMs': timings.labelMicros / 1000 / math.max(1, timings.frames),
@@ -237,7 +305,9 @@ class _Run {
   }
 
   /// The median of what a moving frame adds to the Dart heap, less what
-  /// asking for the heap adds.
+  /// asking for the heap adds. The heap is counted a piece at a time, so
+  /// that every second frame may seem to add twice what it does: two frames
+  /// are counted together.
   Future<int> _heapPerFrame() async {
     final frame = <int>[], asking = <int>[];
     for (var i = 0; i < _heapFrames; i++) {
@@ -249,22 +319,36 @@ class _Run {
       asking.add(b - a);
       frame.add(c - b);
       await _finish();
+      await _nextFrame(0);
     }
     asking.sort();
-    frame.sort();
-    return frame[_heapFrames ~/ 2] - asking[_heapFrames ~/ 2];
+    final pairs = [
+      for (var i = 0; i + 1 < frame.length; i++) frame[i] + frame[i + 1],
+    ]..sort();
+    return pairs[pairs.length ~/ 2] ~/ 2 - asking[_heapFrames ~/ 2];
   }
 
   static final HttpClient _client = HttpClient();
 
-  static Future<int> _heapUsed() async {
+  static Future<Map<String, Object?>> _ask(String method) async {
     final info = await dev.Service.getInfo();
     final id = Uri.encodeComponent(dev.Service.getIsolateId(Isolate.current)!);
+    final and = method.contains('?') ? '&' : '?';
     final request = await _client.getUrl(
-      info.serverUri!.resolve('getMemoryUsage?isolateId=$id'),
+      info.serverUri!.resolve('$method${and}isolateId=$id'),
     );
     final response = await request.close();
     final body = jsonDecode(await response.transform(utf8.decoder).join());
-    return ((body as Map)['result'] as Map)['heapUsage'] as int;
+    return ((body as Map)['result'] as Map).cast();
+  }
+
+  static Future<int> _heapUsed() async =>
+      (await _ask('getMemoryUsage'))['heapUsage']! as int;
+
+  /// The bytes held on the GPU by kind, after a collection.
+  static Future<Map<String, int>> _held() async {
+    await _ask('getAllocationProfile?gc=true');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    return gpuHeld();
   }
 }

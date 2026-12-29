@@ -3,6 +3,8 @@ import 'package:vmap/src/style/expr.dart';
 import 'package:vmap/src/style/raster_style.dart';
 import 'package:vmap/src/style/style.dart';
 import 'package:vmap/src/style/style_model.dart';
+import 'package:vmap/src/tiles/geojson.dart';
+import 'package:vmap/src/tiles/tile_builder.dart';
 
 import 'support/mvt_fixture.dart';
 
@@ -352,6 +354,60 @@ void main() {
       );
     });
 
+    test('a feature keeps its own value however many there are', () {
+      final sheet = StyleSheet.compile({
+        'version': 8,
+        'sources': {
+          'mine': {'type': 'geojson', 'data': const <String, Object?>{}},
+        },
+        'layers': [
+          {
+            'id': 'quakes',
+            'type': 'circle',
+            'source': 'mine',
+            'paint': {
+              'circle-radius': ['get', 'size'],
+            },
+          },
+        ],
+      });
+      final tiles = GeoJsonTiles({
+        'type': 'FeatureCollection',
+        'features': [
+          for (var i = 0; i < 300; i++)
+            {
+              'type': 'Feature',
+              'properties': {'size': i.isEven ? i : '$i'},
+              'geometry': {
+                'type': 'Point',
+                'coordinates': [i * 0.1, 0],
+              },
+            },
+          {
+            'type': 'Feature',
+            'properties': {'size': '0'},
+            'geometry': {
+              'type': 'Point',
+              'coordinates': [40, 0],
+            },
+          },
+        ],
+      });
+      for (final gpu in [false, true]) {
+        final built = TileBuilder(
+          sheet,
+          gpu: gpu,
+        ).buildLayers(tiles.tile(0, 0, 0), 0);
+        final sizes = gpu
+            ? [
+                for (final (layer, props) in built.gpu!.slots)
+                  if (layer >= 0) props!['size'],
+              ]
+            : [for (final m in built.meshes) m.props!['size']];
+        expect(sizes.toSet(), hasLength(301));
+      }
+    });
+
     test('the layers after the last symbol layer are drawn over labels', () {
       final sheet = compile([
         {'type': 'fill', 'source-layer': 'water'},
@@ -487,9 +543,40 @@ void main() {
     final dark = StyleSheet.compile(VmapStyle.dark.document!);
     expect(light.shape, dark.shape);
     expect(light.layers, isNotEmpty);
-    expect(light.symbols, hasLength(14));
+    expect(light.symbols, hasLength(20));
     final casing = light.layers.whereType<LineLayer>().first;
     expect(casing.width(at(14)), isA<double>());
+  });
+
+  test('the built in styles fill no footpaths and runways that are lines', () {
+    for (final (layer, kind) in [
+      ('transportation', 'path'),
+      ('aeroway', 'runway'),
+    ]) {
+      final fills = [
+        for (final each in VmapStyle.light.document!['layers']! as List)
+          if (each case {'type': 'fill', 'source-layer': final from}
+              when from == layer)
+            {...each as Map<String, Object?>, 'source': 'omt'},
+      ];
+      int filled(int type) =>
+          build(
+            fills,
+            tile(layer, [
+              (
+                type,
+                {'class': kind},
+                [
+                  [1000, 1000, 2000, 1000, 2000, 2000, 1000, 2000],
+                ],
+              ),
+            ]),
+            gpu: true,
+          ).gpu?.indexCount ??
+          0;
+      expect(filled(polygon), greaterThan(0), reason: layer);
+      expect(filled(line), 0, reason: layer);
+    }
   });
 
   test('a polygon is named at a point inside it', () {

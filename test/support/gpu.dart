@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -7,6 +8,7 @@ import 'package:vmap/src/gpu/gpu_device.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
 import 'package:vmap/src/gpu/gpu_pipelines.dart';
 import 'package:vmap/src/gpu/gpu_shim/gpu.dart' as gpu;
+import 'package:vmap/src/gpu/shader_bundle.dart';
 import 'package:vmap/src/render/map_renderer.dart';
 import 'package:vmap/src/stats.dart';
 import 'package:vmap/src/style/expr.dart';
@@ -33,13 +35,23 @@ final Object gpuSkip = hasGpu
 /// The shaders vmap's build hook compiles, and a device that draws with
 /// them and counts its frames in [heap].
 Future<(gpu.ShaderLibrary, GpuDevice)> gpuDevice([GpuHeap? heap]) async {
-  const bundle = 'build/shaderbundles/vmap_gpu.shaderbundle';
+  final bundle = 'build/shaderbundles/$platformBundle';
   final library = await gpu.loadShaderLibraryAsync(bundle);
   if (library == null) throw StateError('no shader bundle at $bundle');
   return (
     library,
     GpuDevice(GpuPipelines(library), heap ?? GpuHeap(), fail: (e) => throw e),
   );
+}
+
+/// Completes once the GPU has finished what it was given. On Flutter 3.52 a
+/// picture read back right after a submit can lack what was submitted.
+Future<void> gpuFinished() {
+  final done = Completer<void>();
+  gpu.gpuContext.createCommandBuffer().submit(
+    completionCallback: (_) => done.complete(),
+  );
+  return done.future;
 }
 
 /// Runs a GPU text's [draw] with no guard, so a refusal fails the test.
@@ -78,7 +90,7 @@ class SquareGlyphs implements PbfGlyphs {
     for (var y = b; y < b + ink; y++) {
       field.fillRange(y * w + b, y * w + b + ink, 255);
     }
-    _glyph = PbfGlyph(0x6C, field, ink, ink, 0, ink, ink);
+    _glyph = PbfGlyph(0x6C, field, ink, ink, 0, ink, ink.toDouble());
   }
 
   late final PbfGlyph _glyph;

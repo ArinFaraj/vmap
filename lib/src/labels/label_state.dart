@@ -3,10 +3,13 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show listEquals;
 
+import '../apart.dart';
 import 'label_sprites.dart';
+import 'occlusion.dart' show RoofUnder;
 import 'sdf_text.dart';
 import '../style/pins.dart';
 import '../style/sprites.dart';
+import '../text/glyphs/maplibre_shaping.dart' show allowsVerticalText;
 import '../tiles/built_tile.dart';
 
 /// A label a tile or a marker offers, which the label engine may place.
@@ -39,11 +42,21 @@ sealed class LabelCandidate {
   /// This label when it is a map label at a point, not along a road.
   TileLabel? get point => null;
 
+  /// The state it was last given.
+  LabelState? state;
+
   /// The colours the text was last asked for in, when they come from the
   /// feature. One picture is kept for each.
   int ink = 0;
 
+  /// Its text size as last read, and the layer and zoom it was read for.
+  double sizeRead = 0, sizeZoom = -1;
+  Object? sizeLayer;
+
   late final bool hasText = text.isNotEmpty;
+
+  /// Whether some of the text stands upright when written downwards.
+  late final bool mayRunDown = allowsVerticalText(text);
 
   /// Whether the text reads right to left, so its first letter is at its
   /// right edge.
@@ -95,6 +108,20 @@ final class TileLabel extends LabelCandidate {
   /// the name is centred. A road named every `symbol-spacing` has one
   /// label per anchor.
   late final double anchorAlong = _along(tile.line, tile.x, tile.y);
+
+  /// The road's direction there on the flat map.
+  late final double anchorAngle = _angleAt(tile.line, anchorAlong);
+
+  static double _angleAt(Float32List? line, double along) {
+    if (line == null) return 0;
+    var walked = 0.0;
+    for (var i = 2; i < line.length; i += 2) {
+      final dx = line[i] - line[i - 2], dy = line[i + 1] - line[i - 1];
+      walked += math.sqrt(dx * dx + dy * dy);
+      if (walked >= along || i + 2 >= line.length) return math.atan2(dy, dx);
+    }
+    return 0;
+  }
 
   static double _along(Float32List? line, double x, double y) {
     if (line == null) return 0;
@@ -202,24 +229,147 @@ class GroundText {
 /// What one label is across frames: whether it is placed, how far it has
 /// faded, and where it sits.
 class LabelState {
-  LabelState(this.candidate);
+  LabelState(this.candidate, this.by)
+    : worldX = candidate.worldX,
+      worldY = candidate.worldY;
 
-  /// Its text laid on the ground, kept while it fits.
-  GroundText? ground;
+  // The numbers come first, those written in every frame before the rest: a
+  // double past the first 64 words of an object is an object of its own,
+  // made anew by each write.
+
+  double worldX;
+  double worldY;
+  double opacity = 0;
+
+  /// The label's size now over the size its image was drawn at.
+  double scale = 1;
+
+  /// The size its text is drawn at over the size [ground] was laid out at.
+  double drift = 1;
+
+  /// How much a tilted map shrinks the label where it stands, and what the
+  /// placement under way found it to be.
+  double perspective = 1, seenPerspective = 1;
+
+  /// Where the label sits relative to its anchor, in screen pixels, after
+  /// stepping aside for a reserved area.
+  double dx = 0;
+  double dy = 0;
+
+  /// The text size placement last weighed the label at, in pixels with its
+  /// perspective, and the part of [dx] and [dy] that is its translate,
+  /// which does not grow with the text. Between placements the label is
+  /// grown to its size in each frame from these.
+  double placedSize = 0;
+  double moveX = 0, moveY = 0;
 
   /// How far across its road a road name drawn as an image is moved, in
   /// pixels: its `text-offset` at its size, as placement weighed it.
   double roadLift = 0;
+  double iconW = 0;
+  double iconH = 0;
+
+  /// How far the icon's middle is drawn from the point.
+  double iconDx = 0;
+  double iconDy = 0;
+
+  /// The icon's size, by which an icon fitted to the text scales with it.
+  double iconScale = 1;
+
+  /// The part of [iconDx] and [iconDy] that is the icon's translate, in
+  /// screen pixels, not turned or grown with the icon.
+  double iconMoveX = 0, iconMoveY = 0;
+
+  /// Where it falls in its layer's drawing order by screen y.
+  double drawY = 0;
+
+  /// Its tile's width and place down and across the turned screen. A
+  /// marker's name has no tile, and a width below zero.
+  double tileWidth = -1;
+  double tileRow = 0;
+  double tileColumn = 0;
+
+  /// Where it comes among labels of one rank, as one number.
+  double placeKey = 0;
+
+  /// The angle of the road the text runs along, on the map and on the
+  /// screen. The second follows the map's rotation and never reads upside
+  /// down.
+  double angle = 0;
+  double screenAngle = 0;
+
+  /// Where the first and last letters of a bent name lie on the map.
+  double headX = 0, headY = 0, tailX = 0, tailY = 0;
+
+  /// How far it is to fade, set as a placement ends and as the zoom passes
+  /// an edge of its layer's.
+  double target = 0;
+
+  /// Its text size before the distance's, when last given or grown.
+  double heldSize = 0;
+  double curveMid = 0;
+  double iconOpacity = 1;
+
+  /// How long the name of a road is on the screen, in logical pixels.
+  double nameLength = 0;
+  double keyZoom = 0;
+
+  /// The engine whose label it is: two maps may show one candidate.
+  final Object by;
+
+  /// Its text laid on the ground, kept while it fits.
+  GroundText? ground;
+
+  /// Whether [ground] was found to fit since the label was last placed.
+  bool groundFits = false;
+
+  /// No longer among the engine's states.
+  bool gone = false;
 
   /// A name along a line whose glyphs stand upright on the screen, as
   /// `text-rotation-alignment: viewport-glyph` asks.
   bool glyphsUpright = false;
+
+  /// Whether its anchor, one of several, was chosen by a guess at its size:
+  /// it is not shown there, as an anchor once shown is kept.
+  bool guessed = false;
+
+  /// Whether the last finished placement shows it, and when that last
+  /// changed, in the engine's milliseconds.
+  bool shows = false;
+  int changedAt = -1 << 30;
+
+  /// Whether it came so lately that, on a moving map, it is placed ahead of
+  /// what it would make way for: a label that goes as it comes only blinks.
+  bool fresh = false;
+
+  /// Whether it is on its way to [target].
+  bool fading = false;
+
+  /// Whether it goes at once, out of its layer's zooms or no longer listed.
+  bool leaving = false;
+
+  /// What the renderer keeps of its text and of its icon: the number of the
+  /// first piece, below zero for none, and how many.
+  int textNumber = -1, textPieces = 0;
+  int iconNumber = -1, iconPieces = 0;
+
+  /// Whether the renderer keeps it as it is to be drawn.
+  bool held = false;
+
+  /// The placement it was last given to the renderer after.
+  int checked = -1;
+
+  /// Whether any of that does not lie or stand on the flat ground, and is
+  /// given again in every frame.
+  bool loose = false;
 
   /// Hidden by a building, as last found.
   bool occluded = false;
 
   /// The [BuildingOcclusion.view] [occluded] was found for.
   int occludedFor = 0;
+  final RoofUnder roof = RoofUnder();
 
   LabelCandidate candidate;
   LabelSprite? sprite;
@@ -234,11 +384,13 @@ class LabelState {
   LabelCandidate? keyCandidate;
   String? keyBase;
   Object? keyLayer;
-  double keyZoom = 0;
   bool keyVertical = false;
   int keySide = 0;
-  double opacity = 0;
   bool placed = false;
+
+  /// Whether the last placement came to it, rather than leaving it out
+  /// unseen, past the most it weighs or behind a hill.
+  bool weighed = false;
   int seenPass = -1;
 
   /// Where it comes in placement: lowest [rank] first, then as the tiles
@@ -249,27 +401,20 @@ class LabelState {
   int compareListed(LabelState other) =>
       rank != other.rank ? rank - other.rank : listed - other.listed;
 
-  /// Where it falls in its layer's drawing order by screen y.
-  double drawY = 0;
+  /// As [compareListed], the [fresh] ones first.
+  int compareToPlace(LabelState other) =>
+      fresh != other.fresh ? (fresh ? -1 : 1) : compareListed(other);
 
-  /// What the drawing order compares, set before each sort: its layer,
-  /// whether the layer orders by key or by screen y, and its tile's width
-  /// and place down and across the turned screen. A marker's name has no
-  /// tile, and a width below zero.
+  /// What the drawing order compares besides [tileWidth] and what follows
+  /// it, set before each sort: its layer, and whether the layer orders by
+  /// key or by screen y.
   int drawLayer = 0;
   bool drawnByKey = false;
   bool drawnByScreenY = false;
-  double tileWidth = -1;
-  double tileRow = 0;
-  double tileColumn = 0;
-  double worldX = 0;
-  double worldY = 0;
 
-  /// The angle of the road the text runs along, on the map and on the
-  /// screen. The second follows the map's rotation and never reads upside
-  /// down.
-  double angle = 0;
-  double screenAngle = 0;
+  /// Whether it may lie over others of its layer and is drawn over those of
+  /// a lower sort key, halo and all.
+  bool layered = false;
 
   /// Its layer's `text-keep-upright`, for a name along a road.
   bool keepUpright = true;
@@ -280,43 +425,25 @@ class LabelState {
   /// Its icon drawn lying on the ground of a tilted map.
   bool iconOnGround = false;
 
-  /// Written down the page, in the vertical writing mode.
+  /// Written down the page, in the vertical writing mode: a point's text, or
+  /// a name along a line steep on the screen.
   bool vertical = false;
 
   /// Whether the glyph ranges its text is drawn from have been asked for.
   bool glyphsAsked = false;
 
   /// For a name that follows a bend: the stretch of road it sits on, as x,y
-  /// pairs in fractions of the world, and how far along it the middle of the
-  /// text is. Null for a name written straight. The text is laid on it
+  /// pairs in fractions of the world, the middle of the text [curveMid]
+  /// along it. Null for a name written straight. The text is laid on it
   /// afresh every frame, so its letters keep their spacing through a zoom.
   Float64List? curve;
-  double curveMid = 0;
 
-  /// The label's size now over the size its image was drawn at.
-  double scale = 1;
-
-  /// How much a tilted map shrinks the label where it stands.
-  double perspective = 1;
-
-  /// The text size placement last weighed the label at, in pixels with its
-  /// perspective, and the part of [dx] and [dy] that is its translate,
-  /// which does not grow with the text. Between placements the label is
-  /// grown to its size in each frame from these.
-  double placedSize = 0;
-  double moveX = 0, moveY = 0;
-
-  /// The part of [iconDx] and [iconDy] that is the icon's translate, in
-  /// screen pixels, not turned or grown with the icon.
-  double iconMoveX = 0, iconMoveY = 0;
+  /// Whether the last frame drew it.
+  bool drawn = false;
 
   /// The image is too far from the label's size and wants drawing again.
   bool resize = false;
 
-  /// Where the label sits relative to its anchor, in screen pixels, after
-  /// stepping aside for a reserved area.
-  double dx = 0;
-  double dy = 0;
   int roadFitKey = -1;
   bool roadFits = false;
 
@@ -325,16 +452,6 @@ class LabelState {
 
   /// The pin drawn in place of the icon.
   VmapPin? pin;
-  double iconW = 0;
-  double iconH = 0;
-  double iconOpacity = 1;
-
-  /// How far the icon's middle is drawn from the point.
-  double iconDx = 0;
-
-  /// The icon's size, by which an icon fitted to the text scales with it.
-  double iconScale = 1;
-  double iconDy = 0;
 
   /// Which of the layer's variable anchors the text took last.
   int side = 0;
@@ -350,6 +467,7 @@ class LabelState {
   /// The size of the text before it is laid out, for placing it until it
   /// is: each line's characters at about half an em, a line wrapped at
   /// [maxWidth] ems.
+  @apart
   (double, double) guessSize(double fontSize, {required double maxWidth}) {
     final ems = vertical ? 1.0 : 0.55;
     var widest = 0.0;
@@ -378,6 +496,6 @@ class LabelState {
     }
     final long = widest * fontSize;
     final across = (1.35 + (lines - 1) * 1.2) * fontSize;
-    return vertical ? (across, long) : (long, across);
+    return vertical && candidate.road == null ? (across, long) : (long, across);
   }
 }

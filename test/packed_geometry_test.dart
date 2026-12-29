@@ -53,12 +53,37 @@ TileShapes _fill(StyleSheet sheet, int n, double at) {
 List<(double, double)> _drawn(GpuStream stream, [int from = 0, int? to]) {
   final floats = stream.stride ~/ 4;
   return [
-    for (final i in stream.indices.sublist(from, to))
+    for (final (i, _) in _drawnBy(
+      stream,
+    ).skip(from).take((to ?? 1 << 30) - from))
       (
         _place(stream.vertices[i * floats]),
         _place(stream.vertices[i * floats + 1]),
       ),
   ];
+}
+
+/// The vertex index [at] of [stream] names, counted from its page's first.
+int _vertex(GpuStream stream, int at) {
+  final pages = stream.pages;
+  var first = 0;
+  for (var p = 0; p < pages.length && pages[p] <= at; p += 2) {
+    first = pages[p + 1];
+  }
+  return first + stream.indices[at];
+}
+
+/// The indices [stream]'s segments draw, each with the style layer its
+/// slot paints.
+Iterable<(int, int)> _drawnBy(GpuStream stream) sync* {
+  final segments = stream.segments, floats = stream.stride ~/ 4;
+  for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
+    for (var n = 0; n < segments[s + 1]; n++) {
+      final i = _vertex(stream, segments[s + 3] + n);
+      final slot = stream.vertices[i * floats] ~/ _codes;
+      yield (i, stream.slots[segments[s + 2] + slot].$1);
+    }
+  }
 }
 
 void main() {
@@ -78,7 +103,10 @@ void main() {
 
   test("a fill's vertices at the poles have codes of their own", () {
     final sheet = _sheet([
-      {'type': 'fill'},
+      {
+        'type': 'fill',
+        'paint': {'fill-antialias': false},
+      },
     ]);
     final corners = Float64List.fromList([
       0, 0, 4096, 0, 4096, 4096, 0, 4096, //
@@ -99,7 +127,7 @@ void main() {
     );
   });
 
-  test('a stream takes 32 bit indices only when 16 bits are too few', () {
+  test('a stream of more vertices than 16 bits tell apart has pages', () {
     final sheet = _sheet([
       {'type': 'fill'},
     ]);
@@ -107,14 +135,33 @@ void main() {
     expect(most.vertexBytes, GpuGeometry.shortVertices * most.stride);
     expect(most.indices, isA<Uint16List>());
     expect(most.indexSize, 2);
+    expect(most.pages, isEmpty);
     expect(most.indices.reduce(math.max), GpuGeometry.shortVertices - 1);
 
     final more = GpuStream.build(sheet, [_fill(sheet, 21846, 0)])!;
-    expect(more.indices, isA<Uint32List>());
-    expect(more.indexSize, 4);
+    expect(more.indices, isA<Uint16List>());
+    // The outlines go through the vertices once more.
+    expect(more.pages, [0, 0, 65535, 65535, 65538, 0, 196608, 65535]);
+    expect(_drawnBy(more).map((d) => d.$1).toSet(), hasLength(65538));
     final back = GpuStream.fromMessage(more.toMessage());
-    expect(back.indexSize, 4);
+    expect(back.indexSize, 2);
     expect(back.indices, more.indices);
+    expect(back.pages, more.pages);
+  });
+
+  test('indices that jump about stay 32 bit', () {
+    const far = GpuGeometry.shortVertices;
+    final near = Uint32List.fromList([0, 1, far - 1, 5, 6, far + 4]);
+    final (short, pages) = GpuGeometry.paged(near, 6)!;
+    expect(pages, [0, 0, 3, 5]);
+    expect(short, [0, 1, far - 1, 0, 1, far - 1]);
+    expect(GpuGeometry.paged(Uint32List.fromList([0, 1, far]), 3), isNull);
+    final torn = Uint32List.fromList([
+      for (var i = 0; i < 9000; i++) ...[
+        for (var k = 0; k < 3; k++) (i.isEven ? 0 : far + 1) + k,
+      ],
+    ]);
+    expect(GpuGeometry.paged(torn, torn.length), isNull);
   });
 
   test('a stream of any size is one draw', () {
@@ -124,7 +171,7 @@ void main() {
     final stream = GpuStream.build(sheet, [
       for (var i = 0; i < 6; i++) _fill(sheet, 5000, i * 10),
     ])!;
-    expect(stream.segments, [0, 6 * 15000, 0]);
+    expect(stream.segments, [0, 6 * 15000, 0, 0]);
     final drawn = _drawn(stream, 0, 6 * 15000);
     for (var i = 0; i < 6; i++) {
       expect(drawn[i * 15000].$2, i * 10);
@@ -142,7 +189,7 @@ void main() {
       circles.addPoint((i % 4096).toDouble(), (i ~/ 4096).toDouble());
     }
     final stream = GpuStream.build(sheet, [circles])!;
-    expect(stream.segments, [0, n * 6, 0]);
+    expect(stream.segments, [0, n * 6, 0, 0]);
     expect(stream.slots, hasLength(1));
     final drawn = _drawn(stream);
     for (var i = 0; i < n; i++) {
@@ -179,10 +226,89 @@ void main() {
       GpuStream.patterned,
       GpuStream.fill,
     ].indexed) {
-      final at = stream.indices[first[p]] * GpuStream.floatsPerVertex;
-      expect(stream.vertices[at] ~/ _codes, p);
-      expect(stream.vertices[at + 1] ~/ _codes, kind);
+      final (i, layer) = _drawnBy(stream).elementAt(first[p]);
+      expect(layer, p);
+      expect(
+        stream.vertices[i * GpuStream.floatsPerVertex + 1] ~/ _codes,
+        kind,
+      );
     }
+  });
+
+  group('roads and their casings', () {
+    // The first two take the same features, in filters that differ in words.
+    final sheet = _sheet([
+      for (final filter in [
+        ['==', 'class', 'a'],
+        ['==', 'class', 'b'],
+        [
+          '==',
+          ['get', 'class'],
+          'a',
+        ],
+        ['==', 'class', 'b'],
+      ])
+        {'type': 'line', 'filter': filter},
+      {
+        'type': 'line',
+        'filter': ['==', 'class', 'c'],
+      },
+    ]);
+
+    TileShapes roads(int layer, int n, double at) {
+      final shapes = TileShapes(sheet.layers[layer].bucket, null);
+      for (var i = 0; i < n; i++) {
+        final x = (i % 4000).toDouble();
+        final line = Float64List.fromList([x, at, x + 9, at + 9, x, at + 20]);
+        shapes.addLine(line, 0, 3, 0);
+      }
+      return shapes;
+    }
+
+    GpuStream build(int n) => GpuStream.build(sheet, [
+      roads(0, n, 10),
+      roads(1, n, 50),
+      roads(2, n, 10),
+      roads(4, 5, 90),
+    ])!;
+
+    void same(GpuStream stream) {
+      final first = stream.layerFirst;
+      expect(sheet.layers[1].bucket, sheet.layers[3].bucket);
+      expect(sheet.layers[0].bucket, isNot(sheet.layers[2].bucket));
+      final drawn = _drawnBy(stream).toList();
+      expect(drawn, hasLength(first.last));
+      for (var p = 0; p < 5; p++) {
+        expect(first[p + 1], greaterThan(first[p]));
+        expect(drawn.sublist(first[p], first[p + 1]).map((d) => d.$2).toSet(), {
+          p,
+        });
+      }
+      for (final (casing, road) in [(0, 2), (1, 3)]) {
+        expect(
+          _drawn(stream, first[road], first[road + 1]),
+          _drawn(stream, first[casing], first[casing + 1]),
+        );
+      }
+    }
+
+    test('are held once and drawn twice when they are many', () {
+      final stream = build(2000);
+      same(stream);
+      final one = stream.layerFirst[2];
+      expect(stream.indexCount, stream.layerFirst.last - one);
+      expect(stream.segments, hasLength(3 * GpuStream.segmentLength));
+      final again = stream.segments.sublist(GpuStream.segmentLength);
+      expect([again[0], again[1], again[3]], [one, one, 0]);
+      same(GpuStream.fromMessage(stream.toMessage()));
+    });
+
+    test('are copied into one draw when they are few', () {
+      final stream = build(20);
+      same(stream);
+      expect(stream.indexCount, stream.layerFirst.last);
+      expect(stream.segments, hasLength(GpuStream.segmentLength));
+    });
   });
 
   test('only a line with an offset and a distance takes a fifth float', () {
@@ -243,9 +369,12 @@ void main() {
     }
 
     double area(BuiltExtrusion b) {
-      var sum = 0.0;
+      var sum = 0.0, piece = 0;
       for (var i = 0; i < b.indexCount; i += 3) {
-        final at = b.indices.sublist(i, i + 3);
+        if (i >= b.pieces[piece + 1] + b.pieces[piece + 2]) piece += 3;
+        final at = [
+          for (final v in b.indices.sublist(i, i + 3)) v + b.pieces[piece],
+        ];
         if (at.any((v) => turn(b, v) != 0)) continue;
         final [ax, bx, cx] = [
           for (final v in at) _place(b.vertices[v * floats]),
@@ -294,18 +423,28 @@ void main() {
       );
     });
 
-    for (final cells in [0, 128]) {
-      test('any number are one draw, $cells cells', () {
-        const n = 7000;
-        final b = houses(n).finish(cells: cells)!;
-        expect(b.indexSize, 4);
-        expect(b.indices.reduce(math.max), b.vertexCount - 1);
-        expect(area(b), closeTo(n * 64, 1));
-        final back = BuiltExtrusion.fromMessage(b.toMessage());
-        expect(back.indexSize, 4);
-        expect(back.indices, b.indices);
-      });
-    }
+    test('any number of them cut for the globe are one draw', () {
+      const n = 7000;
+      final b = houses(n).finish(cells: 128)!;
+      expect(b.indexSize, 4);
+      expect(b.pieces, [0, 0, b.indexCount]);
+      expect(b.indices.reduce(math.max), b.vertexCount - 1);
+      expect(area(b), closeTo(n * 64, 1));
+      final back = BuiltExtrusion.fromMessage(b.toMessage());
+      expect(back.indexSize, 4);
+      expect(back.indices, b.indices);
+    });
+
+    test('too many for 16 bit indices are drawn in pieces', () {
+      const n = 7000;
+      final b = houses(n).finish()!;
+      expect(b.indexSize, 2);
+      expect(b.pieces, hasLength(3 * 3));
+      expect(area(b), closeTo(n * 64, 1));
+      final back = BuiltExtrusion.fromMessage(b.toMessage());
+      expect(back.indices, b.indices);
+      expect(back.pieces, b.pieces);
+    });
 
     test('few of them take 16 bit indices', () {
       expect(houses(100).finish()!.indexSize, 2);

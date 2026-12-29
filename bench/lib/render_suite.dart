@@ -39,6 +39,9 @@ const _multisample = bool.fromEnvironment('MULTISAMPLE', defaultValue: true);
 /// Tests run at once: each has its own engine and draws off screen.
 const _parallel = int.fromEnvironment('PARALLEL', defaultValue: 6);
 
+/// Seconds a map gets to come to rest before its picture is taken anyway.
+const _patience = int.fromEnvironment('PATIENCE', defaultValue: 20);
+
 /// Whether each test, once drawn, is also watched for a second for frames
 /// that still ask for another: a map that is not moving should draw none.
 const _idleCheck = bool.fromEnvironment('IDLE_CHECK');
@@ -246,7 +249,9 @@ Future<_Result> _runOne(String id, String dir) async {
       ['wait', num _] => true,
       _ => false,
     };
-    if (!timed) await session.settle();
+    if (!timed && !await session.settle()) {
+      result.note ??= 'still busy after $_patience seconds';
+    }
     if (_idleCheck) {
       final busy = await session.framesAskedWhileIdle();
       if (busy > 2) result.note ??= 'asked for $busy frames while idle';
@@ -318,15 +323,17 @@ class _Session {
   VmapEngine _make() =>
       VmapEngine(
           style: VmapStyle.json(_localize(_document) as Map<String, Object?>),
-          network: VmapNetworkOptions(spritePixelRatio: ratio),
-          rendering: VmapRenderOptions(
-            renderer: _gpu ? VmapRenderer.gpu : VmapRenderer.canvas,
-            antialias: _multisample,
-            maxCachedTiles: 200,
-            farBuildings: false,
-            // MapLibre shows a vector tile the frame it is ready, and a
-            // test's wait ends on that frame.
-            tileFade: Duration.zero,
+          config: VmapConfig(
+            spritePixelRatio: ratio,
+            rendering: VmapRenderOptions(
+              renderer: _gpu ? VmapRenderer.gpu : VmapRenderer.canvas,
+              antialias: _multisample,
+              maxCachedTiles: 200,
+              farBuildings: false,
+              // MapLibre shows a vector tile the frame it is ready, and a
+              // test's wait ends on that frame.
+              tileFade: Duration.zero,
+            ),
           ),
           labels: VmapLabelOptions(
             crossSourceCollisions: crossSourceCollisions,
@@ -335,7 +342,7 @@ class _Session {
         ..onError = onError
         ..showCollisionBoxes = collisionBoxes;
 
-  Future<void> settle() => _settle(_engine, () => _paintNow(false));
+  Future<bool> settle() => _settle(_engine, () => _paintNow(false));
 
   /// Of the frames drawn over the second after the first 300 ms, how many
   /// left the engine busy.
@@ -416,10 +423,14 @@ class _Session {
           pixelRatio: (options['pixelRatio'] as num? ?? 1).toDouble(),
           sdf: options['sdf'] == true,
         );
-        _engine.overlay = VmapOverlay(images: {..._images});
+        _engine.data = [
+          VmapData.json(images: {..._images}),
+        ];
       case 'removeImage':
         _images.remove(o[1]);
-        _engine.overlay = VmapOverlay(images: {..._images});
+        _engine.data = [
+          VmapData.json(images: {..._images}),
+        ];
       case 'setGlobalStateProperty':
         _edit(VmapStyleEdit.state(o[1] as String, o[2]));
       case 'setPaintProperty':
@@ -649,13 +660,14 @@ ui.Image? _paint(
 
 /// Paints whenever the engine asks, until its style has loaded and it has
 /// nothing left to load, fade or draw for a couple of frames.
-Future<void> _settle(VmapEngine engine, void Function() paint) async {
+Future<bool> _settle(VmapEngine engine, void Function() paint) async {
   var dirty = true;
   void listen() => dirty = true;
   engine.addListener(listen);
   final clock = Stopwatch()..start();
   var lastPaint = 0;
-  while (clock.elapsedMilliseconds < 20000) {
+  var settled = false;
+  while (clock.elapsedMilliseconds < _patience * 1000) {
     if (dirty) {
       dirty = false;
       paint();
@@ -674,10 +686,12 @@ Future<void> _settle(VmapEngine engine, void Function() paint) async {
         engine.stats.resourcesLoading == 0 &&
         !engine.stats.busy &&
         clock.elapsedMilliseconds - lastPaint > 100) {
+      settled = true;
       break;
     }
   }
   engine.removeListener(listen);
+  return settled;
 }
 
 /// Paints until nothing [engine] needs is still loading, without waiting

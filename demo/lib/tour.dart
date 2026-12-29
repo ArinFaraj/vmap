@@ -72,7 +72,8 @@ const tourStops = [
     caption:
         'Lower Manhattan, with depth tested buildings, sky and fog past the '
         'horizon.',
-    code: 'Vmap(maxPitch: 85, style: VmapStyle.url(liberty))',
+    code:
+        'Vmap(limits: VmapLimits(maxPitch: 85), style: VmapStyle.url(liberty))',
     camera: VmapCamera(
       center: LatLng(40.7069, -74.0113),
       zoom: 15.7,
@@ -87,7 +88,7 @@ const tourStops = [
     caption:
         'The Matterhorn from elevation tiles, the map laid over the ground '
         'it raises.',
-    code: "VmapOverlay(terrain: {'source': 'dem', 'exaggeration': 1.5})",
+    code: "VmapStyle.url(liberty, hills: VmapHills(exaggeration: 1.5))",
     camera: VmapCamera(
       center: LatLng(45.9763, 7.6586),
       zoom: 12.6,

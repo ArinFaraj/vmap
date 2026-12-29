@@ -1,13 +1,15 @@
 # vmap example
 
-One screen: a map of Erbil you can drag, pinch, turn and tilt, with a style
-switcher, a marker with a name, a tap that tells what is under it, a button
-that frames the old town, and one that flies to a view of 3D buildings.
+A list of small pages, one for each thing an app does with a map: markers,
+points in clusters, a route, taps, the camera, controls, styles and languages,
+terrain, an area kept offline, and loading and errors. Each is one file in
+[lib/samples](lib/samples).
 
 ```bash
 flutter run
 ```
 
-Flutter GPU is switched on in the iOS and macOS `Info.plist` and the
-Windows and Linux runners. Android needs nothing: vmap's own manifest
-switches it on.
+Flutter GPU is switched on in the iOS and macOS `Info.plist` and the Windows
+and Linux runners. Android and the web need nothing. In an app of your own the
+[guides](https://github.com/ArinFaraj/vmap/blob/main/doc/guides/README.md) say
+which lines to add.
