@@ -16,8 +16,8 @@ jobs:
       matrix:
         include:
           - {tour: again, try: 1, vmap: fbac833}
-          - {tour: again, try: 2, vmap: fbac833}
           - {tour: again, try: 1, vmap: fbac833, bare: 1}
+          - {tour: again, try: 1, vmap: fbac833, flat: 1}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,7 +53,7 @@ jobs:
           disable-animations: false
           script: |
             mkdir -p $RUNNER_TEMP/pictures
-            [ ${{ matrix.tour }} = again ] && export AGAIN=7 NO_MAP=${{ matrix.bare }} || export OLD=$(ls $RUNNER_TEMP/old/*.apk); TOUR=${{ matrix.tour }} phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
+            [ ${{ matrix.tour }} = again ] && export AGAIN=7 NO_MAP=${{ matrix.bare }} FLAT=${{ matrix.flat }} || export OLD=$(ls $RUNNER_TEMP/old/*.apk); TOUR=${{ matrix.tour }} phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
       - name: The pictures, small, in the log
         if: always()
         run: |
