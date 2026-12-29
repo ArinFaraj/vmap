@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../apart.dart';
 import '../camera/view.dart';
@@ -284,15 +285,31 @@ class GpuFrames {
   /// What the device's state is warmed up in.
   PassTarget get spare => _ring.last.map.target;
 
+  /// Whether the app was left and what is drawn now would stay in memory.
+  /// Flutter starts one more frame after an app is left. On OpenGL ES the
+  /// screen is gone by then, Impeller holds the commands until it is back,
+  /// and an engine that ends first never frees them or their buffers.
+  static bool get left =>
+      keepsUnseen && !SchedulerBinding.instance.framesEnabled;
+
+  @visibleForTesting
+  static bool keepsUnseen = GpuDevice.gles;
+
   /// Shows the last frame again for [view] when the GPU has fallen behind:
   /// a GPU that falls behind blocks the thread that queues more work for
   /// it, so while two frames are still in flight the last image is shown
   /// again and the frame comes back once one finishes. With [planes] the
-  /// frame goes to the page's elements.
+  /// frame goes to the page's elements. An app that was [left] shows it
+  /// again too.
   @apart
-  bool showAgain(MapView view, int frame, {bool planes = false}) {
+  bool showAgain(
+    MapView view,
+    int frame, {
+    bool planes = false,
+    bool left = false,
+  }) {
     if (!shown.hasFrameFor(planes: planes) ||
-        !(_inFlight >= 2 || (debugReuseFrames && frame.isOdd))) {
+        !(_inFlight >= 2 || left || (debugReuseFrames && frame.isOdd))) {
       return false;
     }
     shown.again(view);

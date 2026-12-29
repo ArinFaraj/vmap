@@ -207,6 +207,24 @@ started lives on, in the same heap. So nothing in that heap was collected, the
 map's textures and buffers with it. A worker now ends with the isolate that
 started it: 0 MB after each of three ends.
 
+On Android emulators, which draw with OpenGL ES, 240 MB stayed each time before and
+25 to 45 after. Android's heap profiler names the rest: copies of vertex buffers
+the emulator's own OpenGL library keeps once the context has ended, 136 of 162 MB
+after four ends, and other blocks of the same library. Without a map 40 MB stayed.
+Whether a phone's OpenGL driver frees them is not checked. On Vulkan nothing stays.
+
+Looking for it on Linux with OpenGL ES showed another fault: 48, 96, 152, 192 and
+240 MB after five ends while the map moved, in the 4 MB blocks vmap's buffers are
+made of, and nothing without a map. Impeller queues OpenGL commands and runs them
+where its context is current (read in `reactor_gles.cc`). Once the screen is gone
+they wait. A waiting command holds its buffers, and those hold the queue, so an
+engine that ends first frees neither. Flutter starts one more frame after an app is
+left, and a moving map drew it, 6 command buffers here. On OpenGL ES the map now
+shows its last frame again instead, and draws once the app is back: 0 command
+buffers after the app is left. An engine ended right after leaving, without a
+pause, kept 0, 56 and 56 MB after three ends, against 48, 108 and 148. What was
+already on its way still stays.
+
 ## A fourth run on a phone
 
 The same phone, 266 MB for graphics before the first map, 831 at most and 371
