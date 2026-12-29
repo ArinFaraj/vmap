@@ -129,9 +129,9 @@ class AheadTiles {
         parse: (text) => parseTileJson(url, text),
       );
       template = read.template;
-      deepest = read.maxZoom ?? deepest;
+      deepest ??= read.maxZoom;
       if (_refused || _template != null) return;
-      _inbox.add(UseTemplate(template).toWire());
+      _inbox.add(UseTemplate(template, read.cover).toWire());
     }
     _template = template;
     if (_adopted) return;
@@ -237,19 +237,21 @@ class AheadTiles {
       _refuse();
       return false;
     }
-    if (wanted.template.isNotEmpty) _use(wanted.template);
+    if (wanted.template.isNotEmpty) {
+      _use(UseTemplate(wanted.template, wanted.cover));
+    }
     for (final url in _fetched) {
       _send(FetchWanted(url).toWire());
     }
     return true;
   }
 
-  /// Has the worker fetch from [template], and forgets the tiles it built
-  /// from another.
-  void _use(String template) {
-    final other = _template != null && _template != template;
-    _template = template;
-    _inbox.add(UseTemplate(template).toWire());
+  /// Has the worker fetch from the address in [use], and forgets the tiles
+  /// it built from another.
+  void _use(UseTemplate use) {
+    final other = _template != null && _template != use.template;
+    _template = use.template;
+    _inbox.add(use.toWire());
     if (!other) return;
     _coming.clear();
     _built.clear();
@@ -262,7 +264,9 @@ class AheadTiles {
 
   void ask(Object? message) {
     final wire = message! as List<Object?>;
-    if (wire[1] == 'template') return _use(wire[2]! as String);
+    if (wire[1] == 'template') {
+      return _use(WorkerRequest.fromWire(wire) as UseTemplate);
+    }
     if (wire[1] == 'build') {
       final request = WorkerRequest.fromWire(wire) as BuildTile;
       final BuildTile(:job, :tile, :parts) = request;

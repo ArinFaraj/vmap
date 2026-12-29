@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/platform.dart';
+import 'package:vmap/src/style/style_model.dart' show TileCover;
 import 'package:vmap/src/tiles/built_tile.dart';
 import 'package:vmap/src/tiles/protocol.dart';
 import 'package:vmap/src/tiles/tile_id.dart';
@@ -26,9 +27,13 @@ void main() {
 
   test('a worker started early is told its tile address', () {
     final use = WorkerRequest.fromWire(
-      const UseTemplate('https://tiles/{z}/{x}/{y}.pbf').toWire(),
+      const UseTemplate(
+        'https://tiles/{z}/{x}/{y}.pbf',
+        TileCover(minZoom: 3, bounds: [1, 2, 3, 4.5], tms: true),
+      ).toWire(),
     );
     expect((use as UseTemplate).template, 'https://tiles/{z}/{x}/{y}.pbf');
+    expect(use.cover.signature, '3|1.0,2.0,3.0,4.5|true');
   });
 
   test('a worker tells whether it read the data at an address', () {

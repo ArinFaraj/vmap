@@ -142,7 +142,9 @@ class _Session {
     if (_def case final GeoJsonSource def) {
       _geoJson = _readData(def, setup.data);
     }
-    if (setup.template.isNotEmpty) _useTemplate(setup.template);
+    if (setup.template.isNotEmpty) {
+      _useTemplate(setup.template, setup.cover);
+    }
   }
 
   final _Shared _shared;
@@ -222,13 +224,20 @@ class _Session {
   final Completer<void> _storeReady = Completer();
   TileStore? _store;
 
-  void _useTemplate(String template) {
+  void _useTemplate(String template, TileCover told) {
     final def = _def;
-    if (def is! TiledSource || _store?.template == template) return;
+    if (def is! TiledSource) return;
+    final cover = def.cover.or(told);
+    final store = _store;
+    if (store != null &&
+        store.template == template &&
+        store.cover.signature == cover.signature) {
+      return;
+    }
     _store?.close();
     _store = TileStore.vector(
       template,
-      cover: def.cover,
+      cover: cover,
       config: _config,
       source: def.address,
       grew: (bytes) => _answer(TileKept(bytes)),
@@ -351,8 +360,8 @@ class _Session {
       case BuildForCanvas():
         _builder.gpu = false;
         return null;
-      case UseTemplate(:final template):
-        _useTemplate(template);
+      case UseTemplate(:final template, :final cover):
+        _useTemplate(template, cover);
         return null;
       case CancelTile(:final job):
         _cancelJob(job);
@@ -437,8 +446,9 @@ class _Session {
             job,
             TileFailure(
               '$e',
-              corrupt: e is FormatException,
-              unanswered: e is! FormatException && e is! HttpFailure,
+              corrupt: e is FormatException || e is Error,
+              unanswered:
+                  e is! FormatException && e is! Error && e is! HttpFailure,
             ),
           );
         } finally {

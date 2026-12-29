@@ -167,7 +167,7 @@ class StyleCompiler {
                   'g|${data is String ? data : identityHashCode(data)}'
                   '|${cluster?.signature}|${from['promoteId']}'
                   '|${from['generateId']}|${jsonText(from['filter'])}'
-                  '|${from['buffer']}',
+                  '|${from['buffer']}|$maxZoom',
             )
           : TiledSource(
               name: '$name',
@@ -179,7 +179,8 @@ class StyleCompiler {
               mlt: from['encoding'] == 'mlt',
               signature:
                   'v|${from['url']}|$direct|${from['promoteId']}'
-                  '|${TileCover.of(from).signature}|${from['encoding']}',
+                  '|${TileCover.of(from).signature}|${from['encoding']}'
+                  '|$maxZoom',
             ),
     );
     return _vectorSources.length - 1;
