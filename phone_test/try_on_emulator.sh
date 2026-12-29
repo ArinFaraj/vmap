@@ -255,6 +255,16 @@ for step in $(seq "$from" "${TO:-$count}"); do
       open
       sleep 3
       ;;
+    short-3)
+      # Left in the middle of a flight, the map should draw on afterwards.
+      sleep 6
+      leave || give_up "The app did not leave the screen"
+      sleep 20
+      open
+      sleep 5
+      picture 03-back
+      sleep 15
+      ;;
     full-6 | full-9 | full-13 | full-14 | full-19 | full-21 | full-23 | full-24 | short-*) sleep 25 ;;
     full-27) sleep 65 ;;
   esac
