@@ -159,5 +159,24 @@ void main() {
         roofs: true,
       );
     expect(indices(roofs), 1600 * 6);
+    expect(roofs.runs.length, greaterThan(3));
+
+    // All in view, and the walls between two roofs cost less than a draw.
+    final few = PartsInView()
+      ..look(
+        built,
+        PartSight()..down(
+          onto: const Rect.fromLTRB(-100, -100, 5000, 5000),
+          left: 0,
+          top: 0,
+          unit: 1,
+          leanX: 0,
+          leanY: 0,
+        ),
+        roofs: true,
+        over: 1 << 20,
+      );
+    expect(few.runs.length, all.runs.length);
+    expect(indices(few), inInclusiveRange(1600 * 6, indices(all)));
   });
 }

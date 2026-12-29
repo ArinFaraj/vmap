@@ -846,6 +846,7 @@ class FramePainter {
             'glyphs=${_labels.glyphs.rasterized}/${_labels.glyphs.rasterMicros} '
             'pages=${_labels.glyphs.pageCount} '
             'buildings=$_buildingMicros '
+            'shadows=${_stats.shadowsDrawn} '
             'z=${f.camera.zoom.toStringAsFixed(2)} '
             'tiles=$ideal+$fallback cached=$cached',
       );

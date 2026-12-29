@@ -44,8 +44,15 @@ class PartsInView {
   }
 
   /// Takes the parts of [buildings] that reach into [sight], or with [roofs]
-  /// their roofs alone where they are apart.
-  void look(BuiltExtrusion buildings, PartSight sight, {bool roofs = false}) {
+  /// their roofs alone where they are apart. What lies between two runs is
+  /// taken too where that is at most [over] indices and saves a draw; it is not
+  /// in [vertices].
+  void look(
+    BuiltExtrusion buildings,
+    PartSight sight, {
+    bool roofs = false,
+    int over = 0,
+  }) {
     final parts = buildings.parts;
     if (parts.isEmpty) return all(buildings);
     runs.clear();
@@ -62,10 +69,11 @@ class PartsInView {
       }
       vertices += parts[p + 3].toInt();
       final last = runs.length - 3;
-      if (last >= 0 &&
-          runs[last] == piece &&
-          runs[last + 1] + runs[last + 2] == first) {
-        runs[last + 2] += count;
+      final between = last >= 0 && runs[last] == piece
+          ? first - runs[last + 1] - runs[last + 2]
+          : -1;
+      if (between >= 0 && between <= over) {
+        runs[last + 2] += between + count;
       } else {
         runs
           ..add(piece)
