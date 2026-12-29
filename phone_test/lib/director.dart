@@ -3,15 +3,21 @@ import 'package:vmap/vmap.dart';
 
 /// Moves the camera of a step until the step ends or a finger takes the map.
 class Director {
-  Director(this._controller);
+  Director(this._controller, {this.onStyle, this.onRead, this.onRound});
 
   final VmapController _controller;
+  final void Function(VmapStyle style)? onStyle;
+  final Future<void> Function(String when)? onRead;
+
+  /// Called each time the script has played to its end.
+  final void Function()? onRound;
   bool stopped = false;
 
   Future<void> play(Future<void> Function(Director) script) async {
     try {
       while (!stopped) {
         await script(this);
+        onRound?.call();
         await rest(0.1);
       }
     } on _Stopped {
@@ -24,6 +30,18 @@ class Director {
   Future<void> rest(double seconds) async {
     _check();
     await Future<void>.delayed(_time(seconds));
+    _check();
+  }
+
+  /// Draws the map in [style] from now on.
+  void show(VmapStyle style) {
+    _check();
+    onStyle?.call(style);
+  }
+
+  /// Reads the memory, the first time the script comes here.
+  Future<void> read(String when) async {
+    await onRead?.call(when);
     _check();
   }
 

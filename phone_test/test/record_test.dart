@@ -186,7 +186,7 @@ Rss:                   0 kB
     final again = Record.open(folder.path);
     expect(again.short, isTrue);
     expect(again.text(), startsWith('vmap phone test, short tour: 0 fine'));
-    expect(shortTour, hasLength(14));
+    expect(shortTour, hasLength(7));
     expect(fullTour, containsAll(shortTour));
   });
 

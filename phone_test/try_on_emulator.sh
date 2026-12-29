@@ -157,13 +157,10 @@ END
   fi
   for round in $(seq 0 "$AGAIN"); do
     if [ -z "${NO_MAP:-}" ]; then
-      tap "Short tour" || give_up "No start in round $round"
-      sleep 27
-      if [ -z "${FLAT:-}" ]; then
-        # On to New York, which holds the most.
-        tap Fine || give_up "No answer in round $round"
-        sleep 40
-      fi
+      # The short tour starts with New York, which holds the most.
+      [ -n "${FLAT:-}" ] && first="Full tour" || first="Short tour"
+      tap "$first" || give_up "No start in round $round"
+      sleep 50
     fi
     picture "again-$round"
     adb shell cat $file | python3 -c '
@@ -216,7 +213,7 @@ print("; ".join(f"{n} {k >> 10} MB in {count[n]}" for n, k in sums.most_common(9
   fi
   exit 0
 fi
-[ "${TOUR:-full}" = short ] && begin="Short tour" count=14 || begin="Full tour" count=28
+[ "${TOUR:-full}" = short ] && begin="Short tour" count=7 || begin="Full tour" count=30
 from="${FROM:-1}"
 if [ "$from" -gt 1 ]; then
   tap "$begin" || give_up "No start"
@@ -248,13 +245,13 @@ for step in $(seq "$from" "${TO:-$count}"); do
       tap "Go on" || exit 1
       sleep 6
       ;;
-    full-26)
+    full-28)
       tap "Keep the map" || exit 1
       sleep 25
       adb shell cmd connectivity airplane-mode enable
       sleep 10
       ;;
-    full-27)
+    full-29)
       adb shell cmd connectivity airplane-mode disable
       sleep 8
       leave || give_up "The app did not leave the screen"
@@ -274,8 +271,9 @@ for step in $(seq "$from" "${TO:-$count}"); do
       picture 03-back
       sleep 15
       ;;
-    full-28 | short-14) sleep 125 ;;
-    full-6 | full-9 | full-13 | full-14 | full-19 | full-21 | full-22 | full-24 | full-25 | short-*) sleep 25 ;;
+    full-30 | short-7) sleep 125 ;;
+    full-22 | short-5) sleep 55 ;;
+    full-6 | full-9 | full-13 | full-14 | full-19 | full-21 | full-23 | full-24 | full-26 | full-27 | short-*) sleep 25 ;;
   esac
   sleep 5
   picture "$(printf %02d "$step")"

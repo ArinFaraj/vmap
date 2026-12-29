@@ -4,7 +4,9 @@ import 'director.dart';
 import 'scenes.dart';
 
 /// What a step needs of the page besides a map and two buttons.
-enum StepKind { usual, pins, offline, background, long }
+///
+/// A step that is [once] can be answered when it has played to its end.
+enum StepKind { usual, once, pins, offline, background, long }
 
 /// One thing to look at or to do.
 class CheckStep {
@@ -55,6 +57,43 @@ const _matterhorn = VmapCamera(
 
 const _alps = VmapCamera(center: LatLng(46.4, 9.2), zoom: 3.6, pitch: 60);
 const _overParis = VmapCamera(center: _paris, zoom: 14.6, pitch: 60);
+
+/// A plain map with every name in [font], on ground of the colour [land].
+VmapStyle _names(String font, String land) => VmapStyle.json({
+  'version': 8,
+  'glyphs': 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  'sources': {
+    'map': {'type': 'vector', 'url': 'https://tiles.openfreemap.org/planet'},
+  },
+  'layers': [
+    {
+      'id': 'land',
+      'type': 'background',
+      'paint': {'background-color': land},
+    },
+    {
+      'id': 'water',
+      'type': 'fill',
+      'source': 'map',
+      'source-layer': 'water',
+      'paint': {'fill-color': '#a8c8e0'},
+    },
+    {
+      'id': 'names',
+      'type': 'symbol',
+      'source': 'map',
+      'source-layer': 'place',
+      'layout': {
+        'text-field': '{name}',
+        'text-font': [font],
+        'text-size': 20,
+      },
+    },
+  ],
+});
+
+final _thick = _names('Noto Sans Bold', '#ffffff');
+final _slanted = _names('Noto Sans Italic', '#cfe8cf');
 
 const _amsterdam = VmapCamera(center: LatLng(52.3731, 4.8926), zoom: 12);
 
@@ -141,7 +180,7 @@ Future<void> _cities(Director d, {bool flat = false}) async {
 /// Where the map stays still after each part.
 const longRest = VmapCamera(center: LatLng(-30, -130), zoom: 6);
 
-/// Every step, about eight minutes and a long run.
+/// Every step, about nine minutes and a long run.
 final fullTour = <CheckStep>[
   const CheckStep(
     'First picture',
@@ -354,6 +393,44 @@ final fullTour = <CheckStep>[
     paints: true,
   ),
   CheckStep(
+    'Hills switched off',
+    'The mountains rise and go flat again, three quarters of a minute in all. '
+        'Leave the map alone until Fine can be pressed. The flat map should '
+        'be whole, without a trace of the hills.',
+    camera: _matterhorn,
+    kind: StepKind.once,
+    play: (d) async {
+      d.show(VmapStyle.light);
+      await d.rest(10);
+      await d.read('before the hills');
+      d.show(_hills);
+      await d.rest(15);
+      await d.read('with hills');
+      d.show(VmapStyle.light);
+      await d.rest(5);
+      await d.read('5 s after they were switched off');
+      await d.rest(10);
+      await d.read('15 s after');
+    },
+  ),
+  CheckStep(
+    'Two fonts',
+    'The same names in two styles. On white ground every letter should be '
+        'thick and upright, on green ground every letter thin and slanted. '
+        'Look for names that mix the two.',
+    camera: const VmapCamera(center: _paris, zoom: 9.5),
+    style: _thick,
+    kind: StepKind.once,
+    play: (d) async {
+      for (var i = 0; i < 2; i++) {
+        d.show(_thick);
+        await d.rest(4);
+        d.show(_slanted);
+        await d.rest(4);
+      }
+    },
+  ),
+  CheckStep(
     'A route',
     'A car drives round the citadel and the map follows. The way behind it '
         'turns grey, and the car should not shake.',
@@ -410,23 +487,16 @@ final fullTour = <CheckStep>[
   ),
 ];
 
-/// What went wrong on a phone before and what is new, in about four minutes and
+/// What only a phone can tell of the last changes, in about three minutes and
 /// a long run.
 final shortTour = [
   for (final title in const [
-    'Tilt',
     'New York by day',
-    'Dive to Erbil',
-    'Hills going flat',
-    'Hills on the globe',
     'A city over hills',
-    'A route',
-    'A thousand moving things',
+    'Hills on the globe',
     '3D cars',
-    'A crowd of people',
-    'Globe',
-    'Roads, land and water',
-    'Road signs and icons',
+    'Hills switched off',
+    'Two fonts',
     'Long run',
   ])
     fullTour.firstWhere((step) => step.title == title),
