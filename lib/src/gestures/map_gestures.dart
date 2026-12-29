@@ -146,6 +146,13 @@ class MapGestureRecognizer {
   /// trackpad, or a wheel zoom not yet come to rest.
   bool get active => _fingers.isNotEmpty || _trackpad || _scrollZoom.zooming;
 
+  /// Ends a wheel zoom where it is. Returns whether one was under way.
+  bool stopZoom() {
+    final zooming = _scrollZoom.zooming;
+    _scrollZoom.reset();
+    return zooming;
+  }
+
   /// The next pointer down is on something above the map that takes its
   /// own tap, as a marker: it may still pan the map.
   void claimPointer() => _onMarker = true;
@@ -558,25 +565,22 @@ class MapGestureRecognizer {
     switch (release) {
       case _Release.box:
         _zoomToBox(drawn!);
-      case _Release.held:
-        onSettle?.call();
+      case _Release.held || _Release.markerTap:
+        break;
       case _Release.twoFingerTap:
         _zoomBy(-1, focal);
       case _Release.doubleTap:
         _zoomBy(_zoomOutTap ? -1 : 1, e.localPosition);
       case _Release.quickZoomDrag:
         _coast(focal, end);
-      case _Release.markerTap:
-        break;
       case _Release.tap:
         _tapUpAt = end;
         _tapUpPosition = e.localPosition;
         if (!_caught) onTap?.call(e.localPosition);
-        onSettle?.call();
       case _Release.fling:
         _coast(focal, end, most: most);
-        onSettle?.call();
     }
+    onSettle?.call();
   }
 
   _Release _released(

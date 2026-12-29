@@ -113,11 +113,12 @@ class _Properties {
 
   void ramp(String name, String along, List<(double, Color)>? stops) {
     if (stops == null || stops.isEmpty) return;
+    final sorted = [...stops]..sort((a, b) => a.$1.compareTo(b.$1));
     parts[_paint][name] = [
       'interpolate',
       const ['linear'],
       [along],
-      for (final (at, color) in stops) ...[at, _plain(color)],
+      for (final (at, color) in sorted) ...[at, _plain(color)],
     ];
   }
 }

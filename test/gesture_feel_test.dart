@@ -23,6 +23,8 @@ Future<VmapController> _pump(
   VmapGestureOptions gestures = const VmapGestureOptions(),
   void Function(LatLng)? onTap,
   void Function(LatLng)? onLongPress,
+  void Function(VmapCamera)? onCameraIdle,
+  List<VmapMarker> markers = const [],
 }) async {
   final controller = VmapController(camera);
   addTearDown(controller.dispose);
@@ -39,6 +41,8 @@ Future<VmapController> _pump(
         attribution: false,
         onTap: onTap,
         onLongPress: onLongPress,
+        onCameraIdle: onCameraIdle,
+        markers: markers,
       ),
     ),
   );
@@ -162,6 +166,53 @@ void main() {
     expect(c.camera.center.latitude, closeTo(36.19, 1e-7));
   });
 
+  testWidgets('the camera rests after each way of letting go', (tester) async {
+    var rests = 0;
+    final c = await _pump(
+      tester,
+      onCameraIdle: (_) => rests++,
+      markers: [VmapMarker(point: _erbil.center, name: 'Erbil', onTap: () {})],
+    );
+    final fingers = Fingers(tester);
+    const middle = Offset(400, 300);
+
+    c.flyTo(_erbil.copyWith(zoom: 10)).ignore();
+    await fingers.frame();
+    await fingers.frame(200);
+    c.camera = _erbil;
+    await fingers.frame(200);
+    final before = rests;
+    c.easeTo(_erbil.copyWith(bearing: 40)).ignore();
+    await fingers.frame();
+    await fingers.frame(100);
+    expect(c.isMoving, isTrue);
+    await fingers.down(1, middle);
+    await fingers.frame();
+    await fingers.up(1);
+    await fingers.frame(1000);
+    expect(c.isMoving, isFalse);
+    expect(c.camera.bearing, inExclusiveRange(0, 40));
+    expect(rests, before + 1, reason: 'a tap on a marker stops the map');
+
+    const place = Offset(150, 150);
+    await fingers.down(1, place);
+    await fingers.frame();
+    await fingers.up(1);
+    await fingers.frame(60);
+    await fingers.down(1, place);
+    for (var i = 1; i <= 10; i++) {
+      await fingers.frame();
+      await fingers.move(1, place + Offset(0, 6.0 * i));
+    }
+    await fingers.frame(400);
+    final zoomed = c.camera.zoom;
+    expect(zoomed, greaterThan(_erbil.zoom));
+    await fingers.up(1);
+    await fingers.frame(1000);
+    expect(c.camera.zoom, zoomed);
+    expect(rests, before + 2, reason: 'a held double tap comes to rest');
+  });
+
   testWidgets('a wheel notch on a map at rest eases over many frames', (
     tester,
   ) async {
@@ -202,6 +253,50 @@ void main() {
     expect(await flight, isFalse);
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('the app takes the map from a turn of the wheel', (tester) async {
+    const away = VmapCamera(center: LatLng(36.3, 44.2), zoom: 12);
+    final moves = <String, void Function(VmapController)>{
+      'a stop': (c) => c.stop(),
+      'another zoom': (c) => c.camera = away,
+      'another place': (c) => c.camera = away.copyWith(zoom: c.camera.zoom),
+    };
+    for (final MapEntry(key: name, value: move) in moves.entries) {
+      var rests = 0;
+      final controller = await _pump(tester, onCameraIdle: (_) => rests++);
+      final mouse = TestPointer(1, PointerDeviceKind.mouse)
+        ..hover(const Offset(600, 150));
+      await tester.sendEventToBinding(mouse.scroll(const Offset(0, -300)));
+      await tester.pump(const Duration(milliseconds: 48));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(controller.camera.zoom, greaterThan(_erbil.zoom), reason: name);
+      expect(rests, 0, reason: name);
+      move(controller);
+      final told = controller.camera;
+      expect(rests, 1, reason: name);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(seconds: 1));
+      expect(controller.camera, told, reason: name);
+      expect(rests, 1, reason: name);
+    }
+  });
+
+  testWidgets('the wheel zooms a map the app keeps on something moving', (
+    tester,
+  ) async {
+    final controller = await _pump(tester);
+    final mouse = TestPointer(1, PointerDeviceKind.mouse)
+      ..hover(const Offset(400, 300));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, -300)));
+    for (var i = 1; i <= 30; i++) {
+      controller.camera = controller.camera.copyWith(
+        center: LatLng(36.19 + i * 1e-5, 44.01),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pumpAndSettle();
+    expect(controller.camera.zoom, greaterThan(_erbil.zoom + .3));
   });
 
   testWidgets('a slow tap is a tap, up to a long press', (tester) async {

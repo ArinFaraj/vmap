@@ -1,11 +1,13 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import '../engine.dart';
 import '../text/bidi.dart' show textIsRightToLeft;
 
 /// The credit the style's sources ask for, small in the bottom right, or
-/// the bottom left where text runs right to left, light or dark as the map is. `Vmap` shows it by itself; another map widget that
-/// draws with [engine] puts it over the map.
+/// the bottom left where text runs right to left, light or dark as the map
+/// is. `Vmap` shows it by itself; another map widget that draws with
+/// [engine] puts it over the map.
 class VmapCredit extends StatefulWidget {
   const VmapCredit(this.engine, {super.key});
 
@@ -24,15 +26,21 @@ class _VmapCreditState extends State<VmapCredit> {
     _read(),
   );
 
+  /// The credits [_text] was made from.
+  List<String> _credits = const [];
+  String _text = '';
+
   ({String text, bool night}) _read() {
     final engine = widget.engine;
-    return (
-      text: {
-        for (final a in engine.attributions)
+    final credits = engine.attributions;
+    if (!listEquals(credits, _credits)) {
+      _credits = credits;
+      _text = {
+        for (final a in credits)
           a.replaceAll(_tags, '').replaceAll('&copy;', '©').trim(),
-      }.where((a) => a.isNotEmpty).join(' '),
-      night: (engine.backgroundColor?.computeLuminance() ?? 1) < 0.2,
-    );
+      }.where((a) => a.isNotEmpty).join(' ');
+    }
+    return (text: _text, night: engine.darkBackground);
   }
 
   void _changed() => _now.value = _read();

@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import '../options.dart';
 import '../platform.dart';
 import '../style/json_equals.dart';
+import '../style/style_model.dart' show TileCover;
 import 'built_tile.dart';
 import 'tile_id.dart';
 
@@ -79,6 +80,7 @@ class WorkerSetup {
     required this.source,
     this.data,
     this.gpu = false,
+    this.cover = const TileCover(),
   });
 
   factory WorkerSetup.fromWire(List<Object?> wire) => WorkerSetup(
@@ -96,11 +98,15 @@ class WorkerSetup {
     source: wire[6]! as int,
     data: wire[7],
     gpu: wire[8]! as bool,
+    cover: TileCover.fromWire(wire[9]! as List),
   );
 
   /// The addresses of the tiles, `geojson` for data the style holds, a
   /// `pmtiles://` archive, or empty until a [UseTemplate] gives it.
   final String template;
+
+  /// Which tiles the source's TileJSON says there are.
+  final TileCover cover;
 
   /// How the tiles are fetched and kept.
   final VmapNetworkOptions config;
@@ -128,6 +134,7 @@ class WorkerSetup {
     source,
     data,
     gpu,
+    cover.toWire(),
   ];
 }
 
@@ -165,7 +172,10 @@ sealed class WorkerRequest {
       ),
       'cancel' => CancelTile(job),
       'canvas' => const BuildForCanvas(),
-      'template' => UseTemplate(wire[2]! as String),
+      'template' => UseTemplate(
+        wire[2]! as String,
+        TileCover.fromWire(wire[3]! as List),
+      ),
       'fetched' => Fetched(wire[2]! as String, wire[3] as Uint8List?),
       'states' => UseStates(job, [
         for (final pair in wire[2]! as List)
@@ -245,12 +255,15 @@ final class BuildForCanvas extends WorkerRequest {
 /// The tile address a worker fetches from, which a worker started before
 /// the source's TileJSON answered waits for. Not answered.
 final class UseTemplate extends WorkerRequest {
-  const UseTemplate(this.template) : super(0);
+  const UseTemplate(this.template, [this.cover = const TileCover()]) : super(0);
 
   final String template;
 
+  /// Which tiles the TileJSON says there are.
+  final TileCover cover;
+
   @override
-  List<Object?> toWire() => [job, 'template', template];
+  List<Object?> toWire() => [job, 'template', template, cover.toWire()];
 }
 
 /// The bytes at an address a worker asked the page for, null when the
