@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show Rect;
 
 import '../tiles/extrusion.dart';
 
@@ -42,16 +43,23 @@ class PartsInView {
     }
   }
 
-  /// Takes the parts of [buildings] that reach into [sight].
-  void look(BuiltExtrusion buildings, PartSight sight) {
+  /// Takes the parts of [buildings] that reach into [sight], or with [roofs]
+  /// their roofs alone where they are apart.
+  void look(BuiltExtrusion buildings, PartSight sight, {bool roofs = false}) {
     final parts = buildings.parts;
     if (parts.isEmpty) return all(buildings);
     runs.clear();
     vertices = 0;
     for (var p = 0; p < parts.length; p += BuiltExtrusion.partStride) {
       if (!sight.reaches(parts, p + 4)) continue;
-      final piece = parts[p].toInt(), first = parts[p + 1].toInt();
-      final count = parts[p + 2].toInt();
+      final piece = parts[p].toInt();
+      var first = parts[p + 1].toInt(), count = parts[p + 2].toInt();
+      if (roofs) {
+        final walls = count - parts[p + 9].toInt();
+        first += walls;
+        count -= walls;
+        if (count == 0) continue;
+      }
       vertices += parts[p + 3].toInt();
       final last = runs.length - 3;
       if (last >= 0 &&
@@ -111,10 +119,10 @@ class PartSight {
     _reach = reach;
   }
 
-  /// Looks straight down at a square from -1 to 1, in which the tile's corner
-  /// is at [left], [top] and a unit of it [unit] long, and a metre up moves
+  /// Looks straight down at [onto], in which the tile's corner is at [left], [top] and a unit of it [unit] long, and a metre up moves
   /// by [leanX], [leanY].
-  void onto({
+  void down({
+    required Rect onto,
     required double left,
     required double top,
     required double unit,
@@ -122,10 +130,10 @@ class PartSight {
     required double leanY,
   }) {
     _planes
-      ..setAll(0, [unit, 0, leanX, left + 1])
-      ..setAll(4, [-unit, 0, -leanX, 1 - left])
-      ..setAll(8, [0, unit, leanY, top + 1])
-      ..setAll(12, [0, -unit, -leanY, 1 - top]);
+      ..setAll(0, [unit, 0, leanX, left - onto.left])
+      ..setAll(4, [-unit, 0, -leanX, onto.right - left])
+      ..setAll(8, [0, unit, leanY, top - onto.top])
+      ..setAll(12, [0, -unit, -leanY, onto.bottom - top]);
     _low = _high = 0;
     _reach = double.infinity;
   }

@@ -70,13 +70,14 @@ class BuiltExtrusion extends GpuGeometry {
 
   /// The triangles by where they stand, so that a frame draws those in view
   /// alone, [partStride] numbers each: the piece, the first index and how many,
-  /// how many vertices, the bounds as x0, y0, x1, y1 in tile units, and the
-  /// height of the tallest building in metres. They follow each other in the
+  /// how many vertices, the bounds as x0, y0, x1, y1 in tile units, the
+  /// height of the tallest building in metres, and how many of the indices, the
+  /// last ones, are of roofs. They follow each other in the
   /// order of the indices, near ones one after another. Empty where the
   /// triangles are only drawn together.
   final Float32List parts;
 
-  static const partStride = 9;
+  static const partStride = 10;
 
   /// The buildings by where they stand, for what hides labels.
   final BuildingIndex index;
@@ -651,17 +652,12 @@ class ExtrusionBuilder {
       bounds,
       parts.length ~/ 5 * 4 + _roof.length ~/ 2,
     );
-    var square = -1;
-    for (final n in order) {
+    double level(double z) => metre == null ? z : _eighths(z);
+    void wallsOf(int n) {
       final p = n * _polygonStride;
       final i = _polygons[p].toInt() * BuiltExtrusion.stride;
-      if (squares[n] != square) {
-        square = squares[n];
-        writer.startPart();
-      }
       writer.reach(bounds, n * 4, _info[i], metre);
       var part = partsFrom[n];
-      double level(double z) => metre == null ? z : _eighths(z);
       final own = _opacities[i ~/ BuiltExtrusion.stride];
       final top = _info[i], bottom = _info[i + 1];
       final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1;
@@ -736,6 +732,15 @@ class ExtrusionBuilder {
           ..triangle(a, b, c)
           ..triangle(a, c, d);
       }
+    }
+
+    void roofOf(int n) {
+      final p = n * _polygonStride;
+      final i = _polygons[p].toInt() * BuiltExtrusion.stride;
+      final top = _info[i];
+      final own = _opacities[i ~/ BuiltExtrusion.stride];
+      final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1;
+      final rgb = pattern > 0 ? 0.0 : _rgb(i);
       final firstRoof = _polygons[p + 3].toInt();
       final roofs = _polygons[p + 4].toInt() - firstRoof;
       int corner(int j) {
@@ -764,6 +769,21 @@ class ExtrusionBuilder {
           roofVertex.fillRange(0, roofVertex.length, -1);
         }
         writer.triangle(corner(j), corner(j + 1), corner(j + 2));
+      }
+    }
+
+    for (var from = 0, to = 0; from < order.length; from = to) {
+      final square = squares[order[from]];
+      while (to < order.length && squares[order[to]] == square) {
+        to++;
+      }
+      writer.startPart();
+      for (var o = from; o < to; o++) {
+        wallsOf(order[o]);
+      }
+      writer.startRoofs();
+      for (var o = from; o < to; o++) {
+        roofOf(order[o]);
       }
     }
     return writer;
@@ -905,7 +925,7 @@ class _BuildingWriter {
 
   final List<double> _parts = [];
   final Float64List _reach = Float64List(5);
-  int _partVertex = 0, _partIndex = 0;
+  int _partVertex = 0, _partIndex = 0, _roofIndex = -1;
 
   void _endPart() {
     if (_shortCount > _partIndex) {
@@ -916,7 +936,12 @@ class _BuildingWriter {
           (_shortCount - _partIndex).toDouble(),
           (out.vertexCount - _partVertex).toDouble(),
         ])
-        ..addAll(_reach);
+        ..addAll(_reach)
+        ..add(
+          _roofIndex < 0
+              ? 0
+              : (_shortCount - math.max(_roofIndex, _partIndex)).toDouble(),
+        );
     }
     _partVertex = out.vertexCount;
     _partIndex = _shortCount;
@@ -925,11 +950,15 @@ class _BuildingWriter {
   /// Starts a part of [BuiltExtrusion.parts], which holds nothing yet.
   void startPart() {
     _endPart();
+    _roofIndex = -1;
     _reach
       ..fillRange(0, 2, double.infinity)
       ..fillRange(2, 4, double.negativeInfinity)
       ..[4] = 0;
   }
+
+  /// Has what comes next in the part be roofs.
+  void startRoofs() => _roofIndex = _shortCount;
 
   /// Has the part reach over the building with its bounds in [bounds] from
   /// [at], [top] metres tall. With [metre] its walls may stand a little out of
