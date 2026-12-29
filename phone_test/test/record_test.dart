@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:phone_test/measure.dart';
 import 'package:phone_test/record.dart';
 import 'package:phone_test/steps.dart';
+import 'package:vmap/debug.dart';
 
 void main() {
   test('frames are told by median, 99th percentile, slowest and late', () {
@@ -11,8 +12,49 @@ void main() {
     for (var i = 1; i <= 100; i++) {
       frames.add(i * 100, 1000, 9950);
     }
-    expect('$frames', 'ui 5.0/9.9/10.0, raster 1.0/1.0/1.0, 1.0% of 100 late');
+    expect(
+      '$frames',
+      'ui 5.0/9.9/10.0, raster 1.0/1.0/1.0, 1.0% of 100 late '
+          '(1 by ui, 0 by raster, 0 by both)',
+    );
     expect('${Frames()}', 'no frames');
+    final late = Frames()
+      ..add(9, 1, 8)
+      ..add(1, 9, 8)
+      ..add(1, 9, 8)
+      ..add(9, 9, 8)
+      ..add(1, 1, 8);
+    expect(
+      '$late',
+      endsWith('80.0% of 5 late (1 by ui, 2 by raster, 1 by both)'),
+    );
+  });
+
+  test('the slowest paints are told, slowest first, without empty parts', () {
+    final timings = VmapTimings();
+    expect(paintsOf(timings), 'the map painted nothing');
+    for (var i = 1; i <= 12; i++) {
+      timings.frame(
+        paint: i * 1000,
+        labels: 500,
+        place: 100,
+        raster: 0,
+        prep: 200,
+        draw: 0,
+        unpack: 0,
+        describe: () =>
+            't=$i paint=${i * 1000} prep=0 glyphs=0/0 z=15.10 '
+            'tiles=20+0 cached=0',
+      );
+    }
+    final lines = paintsOf(timings).split('\n      ');
+    expect(
+      lines.first,
+      '12 paints, mean 6.5 (labels 0.5, of it placing 0.1), '
+      'most 12.0 (labels 0.5, tiles 0.2), 4 over 8 ms',
+    );
+    expect(lines[1], 't=12 paint=12000 z=15.10 tiles=20+0');
+    expect(lines, hasLength(8));
   });
 
   test('a run goes on where the app ended', () {

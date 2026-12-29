@@ -16,6 +16,7 @@ class CheckStep {
     this.play,
     this.scene,
     this.kind = StepKind.usual,
+    this.paints = false,
   });
 
   final String title, text;
@@ -24,6 +25,9 @@ class CheckStep {
   final Future<void> Function(Director)? play;
   final Scene Function()? scene;
   final StepKind kind;
+
+  /// Whether the result tells what the map's own paints took.
+  final bool paints;
 }
 
 const erbil = LatLng(36.1912, 44.0092);
@@ -144,6 +148,7 @@ final fullTour = <CheckStep>[
         'patch should be without a building.',
     camera: _newYork,
     play: _riseAndCircle,
+    paints: true,
   ),
   const CheckStep(
     'New York by night',
@@ -152,6 +157,7 @@ final fullTour = <CheckStep>[
     camera: _newYork,
     style: VmapStyle.dark,
     play: _circle,
+    paints: true,
   ),
   CheckStep(
     'Flat and tilted again',
@@ -229,6 +235,7 @@ final fullTour = <CheckStep>[
       }
       await d.ease(_overParis, 6);
     },
+    paints: true,
   ),
   const CheckStep(
     'Hills under a finger',
@@ -279,8 +286,8 @@ final fullTour = <CheckStep>[
   CheckStep(
     'Road signs and icons',
     'Frankfurt, then New Jersey: signs with road numbers, and the numbers '
-        'should fit them. Then a street in Erbil: icons of shops and places, '
-        'which should be sharp, and no signs. It ends in Frankfurt.',
+        'should fit them. Then a street in Erbil: sharp icons of shops and '
+        'places, and few or no signs.',
     camera: const VmapCamera(center: LatLng(50.09, 8.6), zoom: 11.5),
     play: (d) => _through(d, const [
       VmapCamera(center: LatLng(40.74, -74.14), zoom: 12),
