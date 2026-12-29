@@ -630,7 +630,7 @@ Map<String, Object?> builtInStyle(
       ],
       'text-field': ['get', 'ref'],
       'text-font': ['Semibold'],
-      'text-size': 10.5,
+      'text-size': 11,
       'text-rotation-alignment': 'viewport',
       'text-pitch-alignment': 'viewport',
       'icon-image': SignShapes.road,
@@ -638,7 +638,7 @@ Map<String, Object?> builtInStyle(
       'icon-pitch-alignment': 'viewport',
       'icon-text-fit': 'both',
       'icon-text-fit-padding': [0, 4, 0, 4],
-      'icon-padding': 6,
+      'icon-padding': 3,
     },
     'paint': {
       'text-color': _sign(night ? _nightSigns(tones) : _daySigns(tones), 0),
@@ -1050,20 +1050,24 @@ List<(int, String)> _walls(Color building, bool night) {
   ];
 }
 
-/// The ink, plate and edge of the signs of motorways, trunk roads and the
-/// rest, in the colours the roads have.
-List<List<String>> _daySigns(List<int> tones) => [
-  for (final (plate, edge) in [
-    (tones[Tone.motorway], tones[Tone.motorwayCasing]),
-    (tones[Tone.trunk], tones[Tone.trunkCasing]),
-    (tones[Tone.road], tones[Tone.casing]),
-  ])
+/// Text, plate and rim of the signs of motorways, trunk roads and the rest. A
+/// plate in its road's own colour would be lost on the road, so motorways have
+/// a dark one and the others a pale one with a dark rim.
+List<List<String>> _daySigns(List<int> tones) {
+  final ink = Color(tones[Tone.labelPrimary]);
+  String deep(int casing, double share) =>
+      _blend(Color(tones[casing]), ink, share);
+  final pale = _blend(Color(tones[Tone.halo]), ink, 0);
+  return [
     [
-      _blend(Color(tones[Tone.labelPrimary]), Color(edge), 0.1),
-      _blend(Color(plate), Color(plate), 0),
-      _blend(Color(edge), Color(tones[Tone.labelRoad]), 0.25),
+      pale,
+      _blend(Color(tones[Tone.motorway]), const Color(0xFF000000), 0.48),
+      pale,
     ],
-];
+    [deep(Tone.trunkCasing, 0.75), pale, deep(Tone.trunkCasing, 0.4)],
+    [deep(Tone.casing, 0.75), pale, deep(Tone.casing, 0.45)],
+  ];
+}
 
 List<List<String>> _nightSigns(List<int> tones) => [
   for (final road in [Tone.motorway, Tone.trunk, Tone.roadMajor])

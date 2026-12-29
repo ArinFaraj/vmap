@@ -177,6 +177,8 @@ class FillMesher {
 
   final MeshSink _sink;
 
+  static final IndexBuffer _noPoles = IndexBuffer(1);
+
   /// The tile is at the top or the bottom of the world: what reaches its
   /// edge there is cut at it and drawn on to the pole, as MapLibre's
   /// `_fillPoles` does, with vertices at [northPole] or [southPole].
@@ -199,21 +201,22 @@ class FillMesher {
     final sink = _sink;
     var count = end - start;
     if (count < 3 || count > _maxVertices) return;
-    var flat = Float64List.sublistView(coords, start * 2, end * 2);
     if (north || south) {
-      (flat, holeStarts) = _cutAtPoles(flat, holeStarts);
-      count = flat.length ~/ 2;
+      (coords, holeStarts) = _cutAtPoles(
+        Float64List.sublistView(coords, start * 2, end * 2),
+        holeStarts,
+      );
+      start = 0;
+      count = coords.length ~/ 2;
       if (count < 3 || count > _maxVertices) return;
     }
-    final triangles = triangulate(flat, holeStarts);
+    final triangles = triangulate(coords, start, start + count, holeStarts);
     if (triangles.isEmpty) return;
-    final poles = north || south
-        ? _poleEdges(flat, triangles)
-        : const <(int, int, double)>[];
-    sink.room(count + poles.length);
+    final poles = north || south ? _poleEdges(coords, triangles) : _noPoles;
+    sink.room(count + poles.length ~/ 3);
     final base = sink.vertexCount;
-    for (var i = 0; i < count; i++) {
-      sink.point(flat[i * 2], flat[i * 2 + 1]);
+    for (var i = start * 2; i < (start + count) * 2; i += 2) {
+      sink.point(coords[i], coords[i + 1]);
     }
     for (var t = 0; t + 2 < triangles.length; t += 3) {
       sink.triangle(
@@ -230,9 +233,13 @@ class FillMesher {
       }
     }
     // A triangle from each edge along the end of the world to its pole.
-    for (final (i0, i1, pole) in poles) {
-      final v = sink.point((flat[i0 * 2] + flat[i1 * 2]) / 2, pole);
-      sink.triangle(base + i0, base + i1, v);
+    for (var e = 0; e < poles.length; e += 3) {
+      final a = poles[e], b = poles[e + 1];
+      final v = sink.point(
+        (coords[a * 2] + coords[b * 2]) / 2,
+        poles[e + 2] == 0 ? northPole : southPole,
+      );
+      sink.triangle(base + a, base + b, v);
     }
   }
 
@@ -277,16 +284,16 @@ class FillMesher {
   }
 
   /// The edges of [triangles] over the points of [flat] on the world's top
-  /// or bottom edge, each with the y of its pole.
-  List<(int, int, double)> _poleEdges(Float64List flat, List<int> triangles) {
-    final edges = <(int, int, double)>[];
+  /// or bottom edge, two points each and 0 for the north pole or 1.
+  IndexBuffer _poleEdges(Float64List flat, IndexBuffer triangles) {
+    final edges = IndexBuffer();
     for (var t = 0; t + 2 < triangles.length; t += 3) {
       for (var e = 0; e < 3; e++) {
         final i0 = triangles[t + e], i1 = triangles[t + (e + 1) % 3];
         final y0 = flat[i0 * 2 + 1], y1 = flat[i1 * 2 + 1];
         if (y0 != y1) continue;
-        if (north && y0 == 0) edges.add((i0, i1, northPole));
-        if (south && y0 == tileExtent) edges.add((i0, i1, southPole));
+        if (north && y0 == 0) edges.add3(i0, i1, 0);
+        if (south && y0 == tileExtent) edges.add3(i0, i1, 1);
       }
     }
     return edges;
@@ -522,16 +529,20 @@ class LineMesher {
       final cosAngle = pnx * nnx + pny * nny;
       final cosHalf = jx * nnx + jy * nny;
       final miterLength = cosHalf != 0 ? 1 / cosHalf : double.infinity;
-      final approxAngle = 2 * math.sqrt(math.max(0, 2 - 2 * cosHalf));
+      final approxAngle = 2 * math.sqrt(math.max(0.0, 2 - 2 * cosHalf));
       final sharp = cosHalf < _cosHalfSharpCorner && hasPrev && hasFollowing;
       final turnsLeft = pnx * nny - pny * nnx > 0;
       final reach = math.min(miterLength, _maxOffsetMiter);
       final ojx = jx * reach;
       final ojy = jy * reach;
-      final fallback =
-          ((miterLength - _offsetFallbackStart) /
-                  (_offsetFallbackEnd - _offsetFallbackStart))
-              .clamp(0.0, 1.0);
+      final fallback = math.min(
+        math.max(
+          (miterLength - _offsetFallbackStart) /
+              (_offsetFallbackEnd - _offsetFallbackStart),
+          0.0,
+        ),
+        1.0,
+      );
 
       if (sharp && i > 0) {
         final ddx = cx - px;
@@ -591,7 +602,7 @@ class LineMesher {
                 miterLength *
                 math.sqrt(sx * sx + sy * sy) /
                 math.sqrt(dx * dx + dy * dy);
-            final k = bevel * (turnsLeft ? -1 : 1);
+            final k = bevel * (turnsLeft ? -1.0 : 1.0);
             bx = -jy * k;
             by = jx * k;
           }
@@ -622,7 +633,7 @@ class LineMesher {
               var ex = (nnx - pnx) * t + pnx;
               var ey = (nny - pny) * t + pny;
               final el = math.sqrt(ex * ex + ey * ey);
-              final k = (turnsLeft ? -1 : 1) / el;
+              final k = (turnsLeft ? -1.0 : 1.0) / el;
               ex *= k;
               ey *= k;
               _ox = turnsLeft ? -ojx : ojx;

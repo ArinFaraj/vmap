@@ -72,12 +72,34 @@ scale 3 [M]:
     hold was passed by a quarter there, still under the 180 MB that Arm's GPUs
     keep.
 
+## After a longer run on a phone
+
+- **A canvas that never drew** [M]. A new map called itself drawn by the canvas
+  until its shaders had loaded, so a test that watches `drawingWith` read that
+  the GPU renderer had given up. It now says the GPU from the start. On a phone
+  a renderer that gives up stays off as long as its map lives [R].
+- **Frames over New York** [M], a quarter turn while tiles come in, 478 frames
+  at 60 a second: half of them send 59 draws, 98 of 100 fewer than 112. Three
+  frames, in which the wide shadows' map moved, sent up to 717, because roofs
+  lie apart in the buffers and each group was a draw. Walls between two groups
+  are now drawn along where that is cheaper: 211 draws, and 2.8 million indices
+  in the frame instead of 2.5.
+- **Spreading the wide map over frames was not done.** It moves in about one
+  frame of 160, and a phone had 4 to 7% of its frames late [J]. What can be
+  split without a wrong picture is the view from above, which no frame reads:
+  it could be drawn a frame ahead of the rest.
+- **The slowest frames here are those in which Dart collects garbage** [M]: 5 to
+  7 of 478 in five of six runs and none in the sixth, 2 to 3.5 ms in all where
+  the others take 1, and nearly all of them among the slowest 5%. The tile
+  workers share the heap with the map, so their garbage stops it too. That is
+  the next thing to look into.
+- `stats.shadowsDrawn` counts how often the map of shadows was drawn, and the
+  lines in `stats.timings.slowPaints` hold it.
+
 ## Left as it is
 
 - Buildings with a pattern or an opacity each, and a single tile, are not split
   into several passes. What an app's own layers hand on is not counted.
-- The wide shadows' map moves in one frame. Spreading it over several is the
-  next thing to try if a phone still falls behind.
 - `city.vert` could hand on 64 bytes instead of 80.
 - A GPU once found slow is taken for slow until the map is made again.
 - Raised ground breaks where a height source has deep tiles and lacks the
