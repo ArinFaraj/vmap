@@ -4,7 +4,9 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/src/labels/label_sprites.dart';
 import 'package:vmap/src/labels/label_state.dart';
+import 'package:vmap/src/net/net.dart' show HttpFailure;
 import 'package:vmap/src/labels/labels.dart';
 import 'package:vmap/src/labels/text_style.dart';
 import 'package:vmap/src/options.dart';
@@ -238,6 +240,71 @@ void main() {
     ]);
     expect(shown, {home.key});
     expect(asked, isEmpty);
+  });
+
+  testWidgets('a name takes the style\'s glyphs once a range that failed can '
+      'be had', (tester) async {
+    final range = Uint8List.fromList([
+      0x0A, 0x0A, // one stack of ten bytes
+      0x1A, 0x08, // one glyph of eight
+      0x08, 0x41, 0x18, 0x00, 0x20, 0x00, 0x38, 0x0A, // A, ten wide
+    ]);
+    var asked = 0, errors = 0;
+    final sheet = StyleSheet.compile({
+      'version': 8,
+      'glyphs': 'https://example.org/{fontstack}/{range}.pbf',
+      'sources': {
+        'places': {'type': 'vector', 'url': 'https://example.org/planet'},
+      },
+      'layers': [
+        {
+          'id': 'names',
+          'type': 'symbol',
+          'source': 'places',
+          'source-layer': 'place',
+          'layout': {
+            'text-field': ['get', 'name'],
+            'text-font': ['Somewhere Sans'],
+          },
+        },
+      ],
+    });
+    final labels = _engine()
+      ..useGlyphs(
+        GlyphFonts([
+          File('assets/fonts/Vazirmatn-Variable.ttf').readAsBytesSync(),
+        ]),
+      )
+      ..useRanges(
+        'https://example.org/{fontstack}/{range}.pbf',
+        const VmapNetworkOptions(),
+        () {},
+        onError: (_) => errors++,
+        fetch: (_) async =>
+            ++asked < 3 ? throw const HttpFailure(503, 'glyphs') : range,
+      )
+      ..symbols = sheet.symbols;
+    final name = _place('a', 'AAA', 200, 200, 1);
+    Future<void> settle(Duration step) async {
+      for (var i = 0; i < 6; i++) {
+        _paintOnce(labels, [
+          [name],
+        ]);
+        await tester.pump(step);
+      }
+    }
+
+    await settle(const Duration(milliseconds: 100));
+    expect((asked, errors), (1, 1));
+    expect(name.state!.sprite, isNot(isA<RangeSprite>()));
+
+    await settle(const Duration(seconds: 2));
+    expect((asked, errors), (3, 1));
+    expect(labels.shownKeys, {'a'});
+    expect(name.state!.sprite, isA<RangeSprite>());
+
+    await settle(const Duration(minutes: 1));
+    expect(asked, 3);
   });
 
   test('a name is written along a straight road', () async {

@@ -73,12 +73,13 @@ class LabelGlyphs {
 
   /// Takes the glyph ranges at [url], a style's `glyphs`, fetched with
   /// [config], or none when it is null; [onArrived] runs as each range
-  /// lands. False when [url] is the one already in use.
+  /// lands, and [onMended] when one lands that had failed. False when [url] is the one already in use.
   bool useRanges(
     String? url,
     VmapNetworkOptions config,
     void Function() onArrived, {
     void Function(Object error)? onError,
+    void Function()? onMended,
     FetchBytes? fetch,
   }) {
     if (url == _rangesUrl) return false;
@@ -96,6 +97,7 @@ class LabelGlyphs {
               onArrived();
             },
             onError: onError,
+            onMended: onMended,
           );
     _pages?.fields.ranges = ranges;
     return true;
