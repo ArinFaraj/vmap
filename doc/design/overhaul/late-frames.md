@@ -57,3 +57,20 @@ list given back filled with junk first.
 - 16 MB for each worker was not enough for Paris: 57 to 60 collections in that
   leg, 40 to 46 with 32 MB, 70 to 77 before.
 - Whether fewer frames are late on a phone, only a phone shows.
+
+## Memory in the hard-use run "moves"
+
+It passed its 60 MB limit by 32 MB once. Played for 40 rounds, old and new code
+side by side, memory climbs with both [M]:
+
+| | MB a round | mean |
+|---|---|---|
+| before this change | +3.4, +3.7 | 652, 619 MB |
+| with it | +2.5, +5.2, and +4.5 played alone | 592, 691, 634 MB |
+
+- The spread between runs is as large as any difference, so this change is not
+  shown to add to it, nor quite cleared.
+- Dart's own memory is level at 121 to 125 MB in all five. What climbs is outside
+  it, and the cause is not found.
+- memory-at-rest.md called moves level after one run of the same code. That was
+  too early.
