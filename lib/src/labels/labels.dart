@@ -465,6 +465,10 @@ class LabelEngine {
       config,
       onArrived,
       onError: onError,
+      onMended: () {
+        _sprites.clear();
+        _drawTextAgain();
+      },
       fetch: fetch,
     )) {
       return;
@@ -479,6 +483,10 @@ class LabelEngine {
   /// Lets go of the label images not drawn in the last pass.
   void trimMemory() {
     _sprites.drop(_pass);
+    _drawTextAgain();
+  }
+
+  void _drawTextAgain() {
     _undressed = _untargeted = true;
     _aimWaited = _aimWaits;
   }

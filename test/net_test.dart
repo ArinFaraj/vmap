@@ -10,6 +10,7 @@ import 'package:vmap/src/engine.dart';
 import 'package:vmap/src/errors.dart';
 import 'package:vmap/src/net/net.dart';
 import 'package:vmap/src/style/style.dart';
+import 'package:vmap/src/style/style_model.dart' show TileCover;
 import 'package:vmap/src/options.dart';
 import 'package:vmap/src/platform/io.dart';
 
@@ -42,6 +43,7 @@ void main() {
       '/ok': (
         200,
         '{"tiles":["https://t/{z}/{x}/{y}"],"maxzoom":11.0,'
+            '"minzoom":2,"bounds":[1,2,3,4],"scheme":"tms",'
             '"attribution":"one\\ntwo"}',
       ),
       '/bare': (200, '{"tiles":["https://t/{z}/{x}/{y}"]}'),
@@ -58,20 +60,16 @@ void main() {
     });
     final client = Net(userAgent: 'test');
     addTearDown(client.close);
-    Future<({String template, int? maxZoom, String? attribution})> read(
-      String path,
-    ) => readTileJson(client, 'http://127.0.0.1:${server.port}$path', {});
+    Future<TileJson> read(String path) =>
+        readTileJson(client, 'http://127.0.0.1:${server.port}$path', {});
 
-    expect(await read('/ok'), (
-      template: 'https://t/{z}/{x}/{y}',
-      maxZoom: 11,
-      attribution: 'one two',
-    ));
-    expect(await read('/bare'), (
-      template: 'https://t/{z}/{x}/{y}',
-      maxZoom: null,
-      attribution: null,
-    ));
+    final ok = await read('/ok');
+    expect(ok.template, 'https://t/{z}/{x}/{y}');
+    expect((ok.maxZoom, ok.attribution), (11, 'one two'));
+    expect(ok.cover.signature, '2|1.0,2.0,3.0,4.0|true');
+    final bare = await read('/bare');
+    expect((bare.maxZoom, bare.attribution), (null, null));
+    expect(bare.cover.signature, const TileCover().signature);
     await expectLater(
       read('/down'),
       throwsA(isA<HttpFailure>().having((e) => e.status, 'status', 503)),

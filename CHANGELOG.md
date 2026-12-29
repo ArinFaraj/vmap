@@ -415,6 +415,23 @@ after this one.
   drawn in several now, and its buildings no longer pop up.
 - Fixed: an app was told that its own layers are not drawn while the style was
   still loading.
+- Fixed: in a tile with more than 64 different values of a property, the
+  features past them took the paint of another. The limit is 4,096.
+- Fixed: one odd value in an expression, such as a number without end, could
+  lose a whole tile.
+- Fixed: a sprite sheet or a range of letters lost to a bad connection is asked
+  for again, and a lost sheet reaches onError.
+- Fixed: controller.stop() and a jump of the camera end the zoom of a mouse
+  wheel; the map went on to another zoom.
+- Fixed: an ease after a jump or over the 180th meridian could shoot off;
+  padding was dropped while following; onCameraIdle did not come after a held
+  double tap.
+- Fixed: a paint change made while another ran jumped.
+- Fixed: with a marker on the map, texts that may overlap, such as counts on
+  circles, moved or went missing.
+- Fixed: scheme, bounds and minzoom of a TileJSON are read.
+- Fixed: a cluster of a thousand reads 1k, and clusters with minPoints or a
+  radius of 0 gather as MapLibre's.
 
 **The API**
 

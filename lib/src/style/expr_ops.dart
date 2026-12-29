@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'format.dart';
@@ -66,14 +65,16 @@ String _withoutMarks(String s) =>
     String.fromCharCodes(s.runes.map((r) => _baseLetters[r] ?? r));
 
 bool compareValues(String op, Object? a, Object? b) {
-  final int order;
   if (a is num && b is num) {
-    order = a.compareTo(b);
-  } else if (a is String && b is String) {
-    order = a.compareTo(b);
-  } else {
-    return false;
+    return switch (op) {
+      '<' => a < b,
+      '<=' => a <= b,
+      '>' => a > b,
+      _ => a >= b,
+    };
   }
+  if (a is! String || b is! String) return false;
+  final order = a.compareTo(b);
   return switch (op) {
     '<' => order < 0,
     '<=' => order <= 0,
@@ -118,7 +119,9 @@ Expr compileOp(String op, List<Object?> args) {
           _ => false,
         };
       }
-      return (c) => c.props.containsKey(name);
+      if (name is String) return (c) => c.props.containsKey(name);
+      final inner = arg(0);
+      return (c) => c.props.containsKey(inner(c));
     case '!has':
       final name = args.isEmpty ? null : args.first;
       return (c) => !c.props.containsKey(name);
@@ -223,7 +226,7 @@ Expr compileOp(String op, List<Object?> args) {
         if (v is! List) return null;
         final length = v.length;
         int at(Object? raw, int fallback) {
-          var i = asNumber(raw)?.toInt() ?? fallback;
+          var i = wholeOf(raw) ?? fallback;
           if (i < 0) i += length;
           return i.clamp(0, length);
         }
@@ -239,7 +242,7 @@ Expr compileOp(String op, List<Object?> args) {
       return (c) {
         final h = haystack(c);
         final n = needle(c);
-        final start = math.max(0, asNumber(fromIndex?.call(c))?.toInt() ?? 0);
+        final start = math.max(0, wholeOf(fromIndex?.call(c)) ?? 0);
         if (h is String) {
           final runes = h.runes.toList();
           final units = String.fromCharCodes(runes.take(start)).length;
@@ -247,7 +250,7 @@ Expr compileOp(String op, List<Object?> args) {
           return i < 0 ? -1 : h.substring(0, i).runes.length;
         }
         if (h is List) {
-          var from = asNumber(fromIndex?.call(c))?.toInt() ?? 0;
+          var from = wholeOf(fromIndex?.call(c)) ?? 0;
           if (from < 0) from = math.max(0, from + h.length);
           return from >= h.length ? -1 : h.indexOf(n, from);
         }
@@ -407,9 +410,10 @@ Expr compileOp(String op, List<Object?> args) {
         'interpolate-lab' ||
         'interpolate-oklab' ||
         'interpolate-oklch':
-      final kind = args.isNotEmpty && args.first is List
-          ? args.first! as List
-          : const ['linear'];
+      final kind = switch (args.firstOrNull) {
+        final List<Object?> k when k.isNotEmpty => k,
+        _ => const ['linear'],
+      };
       final stops = <double>[];
       final outs = <Expr>[];
       for (var i = 2; i + 1 < args.length; i += 2) {
@@ -441,8 +445,8 @@ Expr compileOp(String op, List<Object?> args) {
         final Rgba v =>
           'rgba(${(v.r * 255).round()},${(v.g * 255).round()},'
               '${(v.b * 255).round()},${asText(v.a)})',
-        final List<Object?> v => jsonEncode(v),
-        final Map<Object?, Object?> v => jsonEncode(v),
+        final List<Object?> v => jsJson(v),
+        final Map<Object?, Object?> v => jsJson(v),
         final v => jsText(v) == 'null' ? '' : jsText(v),
       };
     case 'number-format':
@@ -455,12 +459,9 @@ Expr compileOp(String op, List<Object?> args) {
       return (c) {
         final value = asNumber(a(c));
         if (value == null) return '';
-        final min = asNumber(least(c))?.toInt() ?? 0;
-        return _grouped(
-          value,
-          min,
-          math.max(min, asNumber(most(c))?.toInt() ?? 3),
-        );
+        final min = (wholeOf(least(c)) ?? 0).clamp(0, 20);
+        final max = (wholeOf(most(c)) ?? 3).clamp(min, 20);
+        return _grouped(value, min, max);
       };
     case 'split':
       final a = arg(0), by = arg(1);
@@ -526,7 +527,7 @@ Expr compileOp(String op, List<Object?> args) {
       final item = args.length > 1 && args.first is String
           ? args.first! as String
           : null;
-      final length = args.length > 2 ? asNumber(args[1])?.toInt() : null;
+      final length = args.length > 2 ? wholeOf(args[1]) : null;
       final value = args.isEmpty ? constantExpr(null) : compileExpr(args.last);
       return (c) {
         final v = value(c);
@@ -572,7 +573,10 @@ Expr compileOp(String op, List<Object?> args) {
               _ => null,
             },
             color: Rgba.of(options['text-color']?.call(c)),
-            align: options['vertical-align']?.call(c) as String?,
+            align: switch (options['vertical-align']?.call(c)) {
+              final String align => align,
+              _ => null,
+            },
           ),
       ]);
     case 'concat':
@@ -627,7 +631,7 @@ Expr compileOp(String op, List<Object?> args) {
         return switch (op) {
           '-' => x - y,
           '/' => x / y,
-          '%' => x % y,
+          '%' => x.remainder(y),
           _ => math.pow(x, y).toDouble(),
         };
       };
@@ -678,19 +682,21 @@ Expr compileOp(String op, List<Object?> args) {
       final index = arg(0), list = arg(1);
       return (c) {
         final l = list(c);
-        final i = asNumber(index(c))?.toInt();
+        final i = wholeOf(index(c));
         return l is List && i != null && i >= 0 && i < l.length ? l[i] : null;
       };
     case 'rgb' || 'rgba':
       final parts = all();
       return (c) {
         final v = [for (final p in parts) asNumber(p(c)) ?? 0];
-        if (v.length < 3) return null;
+        if (v.length < 3 || !v.take(3).every((e) => e >= 0 && e <= 255)) {
+          return null;
+        }
         return Rgba(
           v[0] / 255,
           v[1] / 255,
           v[2] / 255,
-          v.length > 3 ? v[3] : 1,
+          v.length > 3 ? finiteOr(v[3], 1).clamp(0, 1) : 1,
         );
       };
   }
@@ -705,7 +711,7 @@ String _grouped(double value, int least, int most) {
   final dot = shortest.indexOf('.');
   var text = !shortest.contains('e') && shortest.length - dot - 1 <= most
       ? shortest
-      : value.abs().toStringAsFixed(math.min(most, 20));
+      : value.abs().toStringAsFixed(most);
   var (whole, fraction) = text.contains('.')
       ? (
           text.substring(0, text.indexOf('.')),

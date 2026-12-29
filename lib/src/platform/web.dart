@@ -78,10 +78,13 @@ class Net {
           ).toDart;
       final body = await response.arrayBuffer().toDart;
       return Reply(response.status, body.toDart.asUint8List());
-    } catch (_) {
+    } catch (e) {
       if (timedOut) throw TimeoutException('No answer from $url', timeout);
       if (cancel?.cancelled ?? false) throw const Cancelled();
-      rethrow;
+      if (e is Exception) rethrow;
+      // JavaScript's TypeError for an unreachable server, which Dart would
+      // take for an error in the program.
+      throw Exception('No answer from $url: $e');
     } finally {
       timer.cancel();
     }
@@ -435,6 +438,8 @@ Object pack(TypedData data) => data.lengthInBytes == data.buffer.lengthInBytes
         Float32List() => Float32List.fromList(data),
         Uint16List() => Uint16List.fromList(data),
         Uint32List() => Uint32List.fromList(data),
+        Int32List() => Int32List.fromList(data),
+        Uint8List() => Uint8List.fromList(data),
         _ => data,
       };
 
