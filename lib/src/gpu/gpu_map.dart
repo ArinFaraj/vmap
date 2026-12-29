@@ -96,6 +96,10 @@ class GpuMap extends MapRenderer {
   GpuFrames _frames;
   int _frame = 0;
 
+  /// What waits for later is given this: a closure made while a frame is
+  /// drawn would keep all of that frame.
+  void _askFrame() => onNeedsFrame?.call();
+
   /// Shows the last frame again every other frame, as a GPU that cannot
   /// keep up does, to see the map stay with its labels.
   @visibleForTesting
@@ -469,7 +473,7 @@ class GpuMap extends MapRenderer {
                 terrain != null ||
                 CustomLayers.needSamples(f.custom) ||
                 (view.pitch > 0 && sheet.extrusions.any(f.shows))),
-        onSettled: () => onNeedsFrame?.call(),
+        onSettled: _askFrame,
       );
     // Making a pipeline compiles its shaders on this thread, which on iOS
     // is the app's main thread. The first frame makes only the pipelines it
@@ -502,9 +506,7 @@ class GpuMap extends MapRenderer {
     if (again) {
       f.stats.gpuFramesReused++;
       if (left) {
-        SchedulerBinding.instance.scheduleFrameCallback(
-          (_) => onNeedsFrame?.call(),
-        );
+        SchedulerBinding.instance.scheduleFrameCallback((_) => _askFrame());
       }
       return true;
     }
@@ -537,7 +539,7 @@ class GpuMap extends MapRenderer {
       device,
       clip,
       sampled: _frames.sampled,
-      onReady: () => onNeedsFrame?.call(),
+      onReady: _askFrame,
     );
     // The drape is drawn before the frame's own pass, which samples it.
     if (raised) {

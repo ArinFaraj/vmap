@@ -377,6 +377,8 @@ after this one.
   of the last frame, some 50 MB. The map no longer draws once the app is left.
 - A dense city hands the GPU about 40% fewer bytes a frame from its vertices,
   which a phone's driver may keep room for: 66 MB over New York, from 107.
+- A frame that was drawn lets go of its passes. One could stay, with images as large
+  as the screen, up to 97 MB.
 - A phone lets go of 80 MB of a tilted map's GPU memory once the map has been
   flat for a while, as desktops did.
 - A closed map gives its GPU memory back within a second or so. An app at
