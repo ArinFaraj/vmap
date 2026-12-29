@@ -11,6 +11,7 @@
 # for that end in the result; both need the same key. CRASH=1 then ends the app with a signal, to see what it tells
 # of that. AGAIN=4 only leaves the app that often with a map on the screen, by
 # the back key, opens it again in the same process and tells of its memory.
+# With NO_MAP=1 it does so without a map, to compare.
 #
 # Needs an emulator that lets adb be root, such as one of a google_apis image.
 set -uo pipefail
@@ -140,11 +141,13 @@ picture start
 if [ -n "${AGAIN:-}" ]; then
   rounds=() process=$(adb shell pidof $app)
   for round in $(seq 0 "$AGAIN"); do
-    tap "Short tour" || give_up "No start in round $round"
-    sleep 27
-    # On to New York, which holds the most.
-    tap Fine || give_up "No answer in round $round"
-    sleep 40
+    if [ -z "${NO_MAP:-}" ]; then
+      tap "Short tour" || give_up "No start in round $round"
+      sleep 27
+      # On to New York, which holds the most.
+      tap Fine || give_up "No answer in round $round"
+      sleep 40
+    fi
     picture "again-$round"
     adb shell cat $file | python3 -c '
 import json, sys
@@ -153,7 +156,7 @@ print("\n".join(f for f in json.load(sys.stdin)["facts"] if f.startswith(("OPENE
     grep -E "TOTAL PSS|Native Heap:|Graphics:|Unknown:|Private Other:" "$out/../mem-$round.txt"
     echo "Threads: $(adb shell ls /proc/$process/task | wc -l)"
     adb shell input keyevent BACK
-    sleep 12
+    sleep 40
     [ "$(adb shell pidof $app)" = "$process" ] || give_up "The process did not stay"
     on_top && give_up "The back key did not leave the app"
     all=$(adb shell dumpsys meminfo $app | grep -oE "TOTAL PSS: +[0-9]+" | grep -oE "[0-9]+")
