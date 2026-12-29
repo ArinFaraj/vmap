@@ -332,4 +332,81 @@ void main() {
     final red = middle('oklch', 'white', 'red');
     expect(red[0], greaterThan(red[1] + 40), reason: 'a grey has no hue');
   });
+
+  test('numbers without end write as JavaScript writes them', () {
+    const endless = ['/', 1, 0];
+    expect(_run(['concat', endless, '']), 'Infinity');
+    expect(_run(['to-string', 1e20]), '100000000000000000000');
+    expect(_run(['to-string', -0.0]), '0');
+    expect(
+      _run([
+        'to-string',
+        [
+          'literal',
+          [1.0, 'a', null, double.nan],
+        ],
+      ]),
+      '[1,"a",null,null]',
+    );
+  });
+
+  test('an index that is no number does not throw', () {
+    const endless = ['/', 1, 0];
+    expect(_run(['slice', 'abc', endless]), 'abc');
+    expect(_run(['index-of', 'c', 'abc', endless]), 2);
+    expect(
+      _run([
+        'at',
+        endless,
+        [
+          'literal',
+          [1],
+        ],
+      ]),
+      isNull,
+    );
+    expect(
+      _run([
+        'number-format',
+        1.5,
+        {'min-fraction-digits': endless, 'max-fraction-digits': -3},
+      ]),
+      '2',
+    );
+  });
+
+  test('a remainder has the sign of what is divided, as in JavaScript', () {
+    expect(_run(['%', -7, 5]), -2);
+    expect(_run(['%', 7, -5]), 2);
+  });
+
+  test('what is not a number is neither over nor under another', () {
+    const none = ['/', 0, 0];
+    for (final op in ['<', '<=', '>', '>=']) {
+      expect(_run([op, none, 1]), isFalse);
+    }
+    expect(_run(['<=', 0, -0.0]), isTrue);
+  });
+
+  test('a colour channel out of range makes no colour', () {
+    expect(_run(['rgb', 256, 0, 0]), isNull);
+    expect(
+      _run([
+        'rgb',
+        ['/', 1, 0],
+        0,
+        0,
+      ]),
+      isNull,
+    );
+  });
+
+  test('a property is looked for by a name worked out', () {
+    const has = [
+      'has',
+      ['concat', 'name:', 'ku'],
+    ];
+    expect(_eval(has, const {'name:ku': 'x'}), isTrue);
+    expect(_eval(has, const {'name': 'x'}), isFalse);
+  });
 }
