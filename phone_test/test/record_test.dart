@@ -83,8 +83,9 @@ Rss:               16000 kB
       'mali 1 MB in 3, 0 MB of it resident (2 x 64 KB, 1 x 1024 KB); '
       'dmabuf and gralloc 8 MB in 1, 8 MB of it resident (1 x 8192 KB)',
     );
-    expect(mappings.largest(), hasLength(2));
-    expect(mappings.largest().first, startsWith('/dmabuf:gralloc_'));
+    expect(mappings.largest(), hasLength(3));
+    expect(mappings.largest().first, startsWith('[anon:scudo:primary]: 16 MB'));
+    expect(mappings.largest()[1], startsWith('/dmabuf:gralloc_'));
     expect(
       Mappings.of(const []).summary(),
       'mali none; dmabuf and gralloc none',

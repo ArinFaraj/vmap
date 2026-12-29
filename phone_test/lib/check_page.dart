@@ -435,8 +435,6 @@ class _CheckPageState extends State<CheckPage>
     _longDone = false;
     _heat.clear();
     _heat.add('\n   start: ${await Phone.heat()}, ${await _reading()}');
-    final largest = (await _mappings()).largest();
-    _heat.add('\n   largest device mappings: ${largest.join('; ')}');
     for (final (i, part) in longParts.indexed) {
       if (over()) return;
       oneFrameWaits(part.oneFrame);
@@ -455,13 +453,20 @@ class _CheckPageState extends State<CheckPage>
       final stats = _controller.engine?.stats;
       final paints = stats == null
           ? ''
-          : paintsOf(stats.timings, shadows: stats.shadowsDrawn - _shadows);
+          : paintsOf(
+              stats.timings,
+              shadows: stats.shadowsDrawn - _shadows,
+              most: 3,
+            );
       final reading = await _reading();
       final heat = await Phone.heat();
+      // The part that holds the most.
+      final largest = i == 1 ? (await _mappings()).largest() : null;
       if (over()) return;
       _heat.add(
         '\n   Part ${i + 1}, ${part.name}: $frames; $heat'
-        '\n      moving: $reading\n      $paints',
+        '\n      moving: $reading\n      $paints'
+        '${largest == null ? '' : '\n      largest mappings: ${largest.join('; ')}'}',
       );
       director.stop();
       _controller
