@@ -80,6 +80,47 @@ class GpuStream extends GpuGeometry {
   ];
   static const heavyIndices = 6000;
 
+  (StyleSheet, List<int>)? _plain;
+
+  /// The fewest indices of plain layers in a row drawn apart; tests set it.
+  static int plainFrom = heavyIndices;
+
+  /// The runs of [sheet]'s layers worth a draw apart that are fills and lines
+  /// of one colour: where each starts and ends among the indices drawn.
+  List<int> plainIn(StyleSheet sheet) {
+    if (_plain case (final of, final runs) when identical(of, sheet)) {
+      return runs;
+    }
+    final runs = <int>[];
+    var from = 0;
+    void end(int at) {
+      if (at > from && at - from >= plainFrom) runs.addAll([from, at]);
+    }
+
+    if (!wide) {
+      for (var l = 0; l < sheet.layers.length; l++) {
+        if (layerFirst[l] == layerFirst[l + 1] || _isPlain(sheet.layers[l])) {
+          continue;
+        }
+        end(layerFirst[l]);
+        from = layerFirst[l + 1];
+      }
+      end(layerFirst.last);
+    }
+    _plain = (sheet, runs);
+    return runs;
+  }
+
+  static bool _isPlain(PaintLayer layer) => switch (kindOf(layer)) {
+    fill => true,
+    line =>
+      layer is LineLayer &&
+          layer.dash == null &&
+          layer.dashStops.isEmpty &&
+          layer.dashPick == null,
+    _ => false,
+  };
+
   /// How many of its vertices an index stands for: a vertex is in several
   /// triangles.
   late final double verticesPerIndex = indexCount == 0

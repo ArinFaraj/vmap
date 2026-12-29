@@ -1,6 +1,7 @@
 @Tags(['gpu'])
 library;
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -12,6 +13,7 @@ import 'package:vmap/src/render/map_renderer.dart';
 import 'package:vmap/src/stats.dart';
 import 'package:vmap/src/style/expr.dart';
 import 'package:vmap/src/style/style_model.dart';
+import 'package:vmap/src/tiles/gpu_stream.dart';
 import 'package:vmap/src/tiles/tile_builder.dart';
 import 'package:vmap/src/tiles/tile_id.dart';
 import 'package:vmap/src/tiles/tiles.dart';
@@ -167,6 +169,87 @@ void main() {
     },
   );
 
+  for (final pitch in [0.0, 60.0]) {
+    test(
+      'plain fills and lines look the same with a pipeline of their own, '
+      'tilted by $pitch',
+      skip: gpuSkip,
+      () async {
+        final kept = GpuStream.plainFrom;
+        addTearDown(() => GpuStream.plainFrom = kept);
+        const layers = [
+          {
+            'type': 'fill',
+            'paint': {'fill-color': '#3080c0', 'fill-opacity': 0.7},
+          },
+          {
+            'type': 'line',
+            'paint': {
+              'line-color': '#ffd020',
+              'line-width': 2,
+              'line-gap-width': 6,
+              'line-blur': 1,
+            },
+          },
+          {
+            'type': 'circle',
+            'paint': {'circle-color': '#208040', 'circle-radius': 4},
+          },
+          {
+            'type': 'line',
+            'layout': {'line-join': 'round'},
+            'paint': {
+              'line-color': '#c02060',
+              'line-width': 5,
+              'line-offset': 7,
+            },
+          },
+          {
+            'type': 'fill',
+            'paint': {
+              'fill-color': '#a0f0a0',
+              'fill-outline-color': '#000000',
+              'fill-translate': [9, 5],
+            },
+          },
+        ];
+        final random = math.Random(1);
+        int near(int v) => v + random.nextInt(700);
+        final areas = [
+          for (var y = 0; y < 4; y++)
+            for (var x = 0; x < 4; x++)
+              [
+                for (final (dx, dy) in [
+                  (0, 0),
+                  (500, 0),
+                  (500, 500),
+                  (0, 500),
+                ]) ...[near(x * 1000 + dx) - 300, near(y * 1000 + dy) - 300],
+              ],
+        ];
+        Future<(Uint8List, double)> picture(int from) async {
+          GpuStream.plainFrom = from;
+          late double bytes;
+          final pixels = await _picture(
+            layers,
+            areas: areas,
+            pitch: pitch,
+            drawn: (map) => bytes = map.debugMostBytes,
+          );
+          return (pixels, bytes);
+        }
+
+        final (all, allBytes) = await picture(1 << 30);
+        final (plain, plainBytes) = await picture(1);
+        expect(plainBytes, lessThan(allBytes * 0.7));
+        expect(all.toSet().length, greaterThan(50));
+        for (var i = 0; i < all.length; i++) {
+          expect(plain[i], closeTo(all[i], 1), reason: 'byte $i');
+        }
+      },
+    );
+  }
+
   test(
     'a large layer that does not show takes no vertices',
     skip: gpuSkip,
@@ -182,7 +265,7 @@ void main() {
             {'type': 'fill', 'paint': _white},
           ],
           areas: many,
-          passBytes: 1500000,
+          passBytes: 750000,
           drawn: (map) => images = map.images,
         );
         return images;
