@@ -182,4 +182,37 @@ void main() {
       'most',
     ]);
   });
+
+  test('a thousand points are counted as 1k', () {
+    final many = GeoJsonTiles({
+      'type': 'FeatureCollection',
+      'features': [for (var i = 0; i < 1000; i++) _point(10, 50, '$i')],
+    }, cluster: const ClusterOptions());
+    expect(_shown(many, 0).single['point_count_abbreviated'], '1k');
+  });
+
+  test('points too few for a cluster join no other', () {
+    // The first reaches the second alone, and the second all the rest.
+    final few = GeoJsonTiles({
+      'type': 'FeatureCollection',
+      'features': [
+        for (final (i, x) in const [0.0, 0.015, 0.03, 0.03].indexed)
+          _point(x, 0, '$i'),
+      ],
+    }, cluster: const ClusterOptions(minPoints: 3, radius: 30, maxZoom: 10));
+    expect(few.clusters!.at(10), hasLength(4));
+    expect(few.clusters!.at(8), hasLength(1));
+  });
+
+  test('a radius of nothing gathers points at one place', () {
+    final same = GeoJsonTiles({
+      'type': 'FeatureCollection',
+      'features': [
+        _point(10, 50, 'a'),
+        _point(10, 50, 'b'),
+        _point(10.1, 50, 'c'),
+      ],
+    }, cluster: const ClusterOptions(radius: 0, maxZoom: 5));
+    expect(_shown(same, 3), hasLength(2));
+  });
 }
