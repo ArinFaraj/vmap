@@ -281,4 +281,165 @@ void main() {
     expect(at, lessThan(25));
     expect(at, greaterThan(0));
   });
+
+  test('oklab, oklch and display-p3 colours are read', () {
+    List<int> bytes(String color) {
+      final c = Rgba.of(color)!;
+      return [
+        for (final v in [c.r, c.g, c.b, c.a]) (v * 255).round(),
+      ];
+    }
+
+    expect(bytes('oklab(100% 0 0)'), [255, 255, 255, 255]);
+    expect(bytes('oklch(62.8% 0.2577 29.23)'), [255, 0, 0, 255]);
+    expect(bytes('oklch(0.628 0.2577 0.0812turn / 50%)'), [255, 0, 0, 128]);
+    expect(bytes('color(display-p3 1 1 1)'), [255, 255, 255, 255]);
+    expect(bytes('color(display-p3 0 1 none)'), [0, 255, 0, 255]);
+    for (final wrong in ['oklab(1 2)', 'oklch(1 2 3%)', 'color(srgb 1 1 1)']) {
+      expect(Rgba.of(wrong), isNull, reason: wrong);
+    }
+  });
+
+  test('colours are mixed through OKLab and OKLCH', () {
+    List<int> middle(String space, String from, String to) {
+      final c =
+          _eval(
+                [
+                  'interpolate-$space',
+                  ['linear'],
+                  ['get', 'x'],
+                  0,
+                  from,
+                  1,
+                  to,
+                ],
+                {'x': 0.5},
+              )!
+              as Rgba;
+      return [
+        for (final v in [c.r, c.g, c.b]) (v * 255).round(),
+      ];
+    }
+
+    expect(middle('oklab', 'black', 'white'), [99, 99, 99]);
+    expect(middle('oklch', 'black', 'white'), [99, 99, 99]);
+    final grey = middle(
+      'oklab',
+      'oklab(0.7 0.1 0.05)',
+      'oklab(0.7 -0.1 -0.05)',
+    );
+    expect(grey.toSet(), hasLength(1));
+    final red = middle('oklch', 'white', 'red');
+    expect(red[0], greaterThan(red[1] + 40), reason: 'a grey has no hue');
+  });
+
+  test('numbers without end write as JavaScript writes them', () {
+    const endless = ['/', 1, 0];
+    expect(_run(['concat', endless, '']), 'Infinity');
+    expect(_run(['to-string', 1e20]), '100000000000000000000');
+    expect(_run(['to-string', -0.0]), '0');
+    expect(
+      _run([
+        'to-string',
+        [
+          'literal',
+          [1.0, 'a', null, double.nan],
+        ],
+      ]),
+      '[1,"a",null,null]',
+    );
+  });
+
+  test('an index that is no number does not throw', () {
+    const endless = ['/', 1, 0];
+    expect(_run(['slice', 'abc', endless]), 'abc');
+    expect(_run(['index-of', 'c', 'abc', endless]), 2);
+    expect(
+      _run([
+        'at',
+        endless,
+        [
+          'literal',
+          [1],
+        ],
+      ]),
+      isNull,
+    );
+    expect(
+      _run([
+        'number-format',
+        1.5,
+        {'min-fraction-digits': endless, 'max-fraction-digits': -3},
+      ]),
+      '2',
+    );
+  });
+
+  test('a remainder has the sign of what is divided, as in JavaScript', () {
+    expect(_run(['%', -7, 5]), -2);
+    expect(_run(['%', 7, -5]), 2);
+  });
+
+  test('what is not a number is neither over nor under another', () {
+    const none = ['/', 0, 0];
+    for (final op in ['<', '<=', '>', '>=']) {
+      expect(_run([op, none, 1]), isFalse);
+    }
+    expect(_run(['<=', 0, -0.0]), isTrue);
+  });
+
+  test('a colour channel out of range makes no colour', () {
+    expect(_run(['rgb', 256, 0, 0]), isNull);
+    expect(
+      _run([
+        'rgb',
+        ['/', 1, 0],
+        0,
+        0,
+      ]),
+      isNull,
+    );
+  });
+
+  test('a property is looked for by a name worked out', () {
+    const has = [
+      'has',
+      ['concat', 'name:', 'ku'],
+    ];
+    expect(_eval(has, const {'name:ku': 'x'}), isTrue);
+    expect(_eval(has, const {'name': 'x'}), isFalse);
+  });
+
+  test('a line is within one of several polygons, whatever the others cut', () {
+    Map<String, Object?> square(num from, num to) => {
+      'type': 'Polygon',
+      'coordinates': [
+        [
+          [from, from],
+          [to, from],
+          [to, to],
+          [from, to],
+          [from, from],
+        ],
+      ],
+    };
+    final within = compileExpr([
+      'within',
+      {
+        'type': 'GeometryCollection',
+        'geometries': [square(0, 10), square(4, 20)],
+      },
+    ]);
+    bool holds(String type, List<double> lonLats) =>
+        within(
+              EvalContext()
+                ..geometryType = type
+                ..lonLats = () => [lonLats],
+            )!
+            as bool;
+    expect(holds('LineString', [1, 1, 9, 9]), isTrue);
+    expect(holds('LineString', [1, 1, 15, 15]), isFalse);
+    expect(holds('Point', [4, 5]), isTrue);
+    expect(holds('Point', [10, 3]), isFalse);
+  });
 }

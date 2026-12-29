@@ -1,5 +1,6 @@
 import '../net/net.dart' show FetchBytes;
 import '../options.dart';
+import '../platform.dart';
 import '../text/glyphs/glyph_layout.dart';
 import '../text/glyphs/glyph_pages.dart';
 import '../text/glyphs/glyph_pbf.dart' show PbfGlyphs;
@@ -8,6 +9,9 @@ import '../text/glyphs/glyph_ranges.dart';
 /// The glyphs labels are shaped and drawn from: vmap's own fonts with the
 /// pages they are drawn in, and a style's glyph ranges.
 class LabelGlyphs {
+  /// A running worker to draw glyphs in beside its own work, if any.
+  Worker? Function()? beside;
+
   /// Where glyph text is drawn from, once vmap's fonts are loaded.
   GlyphPages? get pages => _pages;
   GlyphPages? _pages;
@@ -15,6 +19,40 @@ class LabelGlyphs {
   /// vmap's own fonts, once loaded: text they cover is shaped by vmap and
   /// drawn from [pages], the rest is drawn as before.
   GlyphFonts? get fonts => _pages?.fonts;
+
+  /// Whether vmap's fonts are on their way: until they are here no label is
+  /// drawn, as Flutter's own text would only stand in for a moment.
+  bool fontsComing = false;
+
+  /// Loads vmap's own fonts, while they are left out until a label has to be
+  /// drawn from them.
+  void Function()? _loadLeft;
+  bool _loadingLeft = false;
+
+  /// Leaves vmap's own fonts out until [load] is called by a label that the
+  /// style's glyph ranges cannot write; [onDone] runs once it is done.
+  void leaveFonts(Future<void> Function() load, void Function() onDone) =>
+      _loadLeft = () => load().whenComplete(() {
+        _loadingLeft = false;
+        onDone();
+      });
+
+  /// Whether a label drawn from vmap's own fonts has to wait for them. Asks
+  /// for them the first time.
+  bool waitsForFonts() {
+    if (_loadLeft case final load?) {
+      _loadLeft = null;
+      _loadingLeft = true;
+      load();
+    }
+    return _loadingLeft;
+  }
+
+  /// Whether vmap's own fonts wait for a label that needs them.
+  bool get fontsLeft => _loadLeft != null;
+
+  /// Fonts asked for and not here yet.
+  bool get fontsPending => fontsComing || _loadingLeft;
 
   /// The style's glyph ranges, which labels are laid out and drawn with
   /// instead of [fonts] when set.
@@ -30,17 +68,19 @@ class LabelGlyphs {
   /// Shapes and draws text with [fonts] from now on, where they cover it.
   void useFonts(GlyphFonts fonts) {
     _pages?.dispose();
-    _pages = GlyphPages(fonts)..fields.ranges = _ranges;
+    _pages = GlyphPages(fonts, beside: beside)..fields.ranges = _ranges;
   }
 
   /// Takes the glyph ranges at [url], a style's `glyphs`, fetched with
   /// [config], or none when it is null; [onArrived] runs as each range
-  /// lands. False when [url] is the one already in use.
+  /// lands, and [onMended] when one lands that had failed. False when [url]
+  /// is the one already in use.
   bool useRanges(
     String? url,
     VmapNetworkOptions config,
     void Function() onArrived, {
     void Function(Object error)? onError,
+    void Function()? onMended,
     FetchBytes? fetch,
   }) {
     if (url == _rangesUrl) return false;
@@ -58,6 +98,7 @@ class LabelGlyphs {
               onArrived();
             },
             onError: onError,
+            onMended: onMended,
           );
     _pages?.fields.ranges = ranges;
     return true;

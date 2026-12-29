@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -50,6 +51,10 @@ jobs:
       - run: dart run tool/build_web_worker.dart
       - run: flutter analyze lib test tool
       - run: flutter test
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - run: flutter test --enable-impeller --enable-flutter-gpu --tags gpu
+      - run: flutter test --enable-impeller --enable-flutter-gpu --tags gpu
+        working-directory: vmap_scene
 
   gpu:
     strategy:
@@ -70,6 +75,14 @@ jobs:
       - run: flutter pub get
       - run: dart run tool/build_web_worker.dart
       - run: flutter test --enable-impeller --enable-flutter-gpu --tags gpu
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: own-style-${{ matrix.os }}
+          path: build/own_style
+          if-no-files-found: ignore
+      - run: flutter test --enable-impeller --enable-flutter-gpu --tags gpu
+        working-directory: vmap_scene
 
   example-web:
     runs-on: ubuntu-latest
@@ -97,17 +110,83 @@ jobs:
       - run: flutter build apk --debug
         working-directory: example
 
+  # Android phones draw on Vulkan, whose drivers say nothing of a wrong call and
+  # may crash on it. The emulator draws on OpenGL ES.
+  vulkan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: >
+          sudo apt-get update && sudo apt-get install -y ninja-build clang cmake
+          libgtk-3-dev libvulkan-dev vulkan-validationlayers
+          mesa-vulkan-drivers
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get && dart run tool/build_web_worker.dart
+      - run: tool/vulkan.sh
+        env:
+          OUT: ${{ runner.temp }}/vulkan
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: vulkan
+          path: ${{ runner.temp }}/vulkan/*.log
+
+  # Building says nothing of whether the map runs on Android.
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get && dart run tool/build_web_worker.dart
+      - run: flutter build apk --debug
+        working-directory: example
+      - name: Let the emulator use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: A flat, a tilted and a globe view on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          ram-size: 4096M
+          cores: 4
+          script: tool/draw_on_emulator.sh
+      - name: What was drawn, beside the run
+        if: always()
+        run: |
+          grep -hoE 'map_draws: .*' "$RUNNER_TEMP/draws.txt" | sed 's/^/::notice::/' || true
+
   example-linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev xvfb libegl1 libgl1-mesa-dri
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - run: flutter pub get
+      - run: dart run tool/build_web_worker.dart
       - run: flutter build linux --debug
+        working-directory: example
+      - name: The map draws
+        run: xvfb-run -a flutter test integration_test/map_draws_test.dart -d linux
         working-directory: example
 
   example-windows:
@@ -117,15 +196,27 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - run: flutter pub get
+      - run: dart run tool/build_web_worker.dart
       - run: flutter build windows --debug
         working-directory: example
+      - name: The map draws
+        run: flutter test integration_test/map_draws_test.dart -d windows
+        working-directory: example
 
-  example-ios:
+  example-apple:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - run: flutter pub get
+      - run: dart run tool/build_web_worker.dart
       - run: flutter build ios --debug --no-codesign
+        working-directory: example
+      - run: flutter build macos --debug
+        working-directory: example
+      - name: The map draws
+        run: flutter test integration_test/map_draws_test.dart -d macos
         working-directory: example

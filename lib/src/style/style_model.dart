@@ -3,6 +3,7 @@ import 'json_equals.dart';
 import 'dart:typed_data';
 
 import 'expr.dart';
+import 'look.dart';
 import 'raster_style.dart';
 import 'style_compiler.dart';
 import 'style_extrusion.dart';
@@ -38,6 +39,7 @@ class Bucket {
     this.variantKeys = const [],
     this.extrude,
     this.sortKey,
+    this.roundedCorners,
   });
 
   /// Set for a bucket of buildings to stand up.
@@ -46,6 +48,9 @@ class Bucket {
   /// `fill-sort-key` and the like: the features are drawn by it, lowest
   /// first.
   final Expr? sortKey;
+
+  /// `fill-rounded-corner-distance`, in metres; null where corners stay sharp.
+  final Expr? roundedCorners;
 
   /// Index into the style's sources.
   final int source;
@@ -90,6 +95,48 @@ class Bucket {
   double maxZoom = 0;
 
   bool get isLine => kind == BucketKind.line;
+
+  /// Whether the same shapes make the same triangles here as in [other].
+  bool meshesAs(Bucket other) =>
+      kind == other.kind &&
+      outline == other.outline &&
+      dashed == other.dashed &&
+      offset == other.offset &&
+      edged == other.edged &&
+      join == other.join;
+}
+
+/// How a layer's colours are mixed with those under it, as the values of
+/// `fill-layer-blend` other than normal.
+enum LayerBlend {
+  multiply('multiply'),
+  color('color'),
+  luminosity('luminosity'),
+  plusLighter('plus-lighter'),
+  screen('screen'),
+  overlay('overlay'),
+  difference('difference'),
+  exclusion('exclusion'),
+  softLight('soft-light'),
+  hardLight('hard-light'),
+  darken('darken'),
+  lighten('lighten'),
+  colorDodge('color-dodge'),
+  colorBurn('color-burn'),
+  hue('hue'),
+  saturation('saturation');
+
+  const LayerBlend(this.word);
+
+  /// The style spec's word for it.
+  final String word;
+
+  static LayerBlend? of(Object? word) {
+    for (final blend in values) {
+      if (blend.word == word) return blend;
+    }
+    return null;
+  }
 }
 
 /// How the ends of a dash are drawn.
@@ -190,8 +237,12 @@ final class FillLayer extends MeshLayer implements PatternedLayer {
   final Expr? patternTint;
 
   /// The colour of the outline MapLibre draws round an antialiased fill
-  /// that names no `fill-outline-color`; null for none.
+  /// that names no `fill-outline-color`; null for none. A layer may give it a
+  /// colour of its own under [edgeKey] in its `metadata`, which costs nothing,
+  /// where `fill-outline-color` is drawn as wide lines. It is not seen where
+  /// the map is multisampled, which leaves the outline out.
   final Expr? outline;
+  static const edgeKey = 'vmap:fill-edge-color';
 
   /// The flat stand-in of a `fill-extrusion` layer, left out where the
   /// buildings are drawn standing.
@@ -566,11 +617,14 @@ class StyleProjection {
         : StyleProjection._(stops);
   }
 
-  static double? _amount(Object? type) => switch (type) {
-    'mercator' => 0,
-    'vertical-perspective' => 1,
-    _ => null,
-  };
+  static double? _amount(Object? type) {
+    if (type is! String) return null;
+    return switch (type) {
+      'mercator' => 0,
+      'vertical-perspective' => 1,
+      _ => null,
+    };
+  }
 
   static List<(double, double)>? _stopsOf(Object? type) {
     if (type == 'globe') return const [(11, 1), (12, 0)];
@@ -604,6 +658,10 @@ class StyleProjection {
   /// Whether the style asks for the globe at some zoom.
   bool get isGlobe => _stops.isNotEmpty;
 
+  /// Whether a tile of zoom [z] can be drawn on the globe: at its own zoom,
+  /// or standing in for coarser ones while the map zooms out.
+  bool bendsAt(int z) => globeAt(z - 4.0) > 0 || globeAt(z + 1.0) > 0;
+
   /// How much globe at [zoom]: 0 is the flat map, 1 the globe.
   double globeAt(double zoom) {
     final stops = _stops;
@@ -636,12 +694,15 @@ class StyleSheet {
     List<(String, String)>? spriteSheets,
     this.glyphs,
     this.layerOpacity = const {},
+    this.layerBlend = const {},
+    this.rasterBlend = const {},
     this.aboveLabels = -1,
     int? labelsRun,
     this.terrain,
     this.sky,
     this.projection = StyleProjection.mercator,
     this.light = const ExtrusionLight(),
+    this.look,
     required this.rasters,
     required this.attributions,
     this.extrusions = const [],
@@ -653,6 +714,9 @@ class StyleSheet {
 
   /// The heights the root `terrain` raises the ground by, when it has one.
   final TerrainLayer? terrain;
+
+  /// The light of the built in styles, null for any other.
+  final MapLook? look;
 
   /// The root `light` buildings are shaded by.
   final ExtrusionLight light;
@@ -682,6 +746,15 @@ class StyleSheet {
   /// laid over what is under it, so its own overlaps do not darken.
   final Map<int, Expr> layerOpacity;
 
+  /// How the paint layers with a `fill-layer-blend` or `line-layer-blend`
+  /// other than normal mix with what is under them, by index: each is a run
+  /// of its own. [rasterBlend] has those of [rasters].
+  final Map<int, LayerBlend> layerBlend, rasterBlend;
+
+  /// Whether any layer mixes with what is under it other than by lying over
+  /// it.
+  bool get blends => layerBlend.isNotEmpty || rasterBlend.isNotEmpty;
+
   /// The building layer [run] stands for: a run of its own at the place of
   /// the building layer's fill in the style, so buildings are drawn in the
   /// style's order. Null for any other run.
@@ -695,10 +768,44 @@ class StyleSheet {
         (l.dash != null || l.dashStops.isNotEmpty || l.dashChoices.isNotEmpty),
   );
 
+  /// Whether [source]'s polygons are drawn in a way that shows where a tile
+  /// cut them: with rounded corners, or outlined beside their edges or in
+  /// dashes. Not for buildings, whose walls would stand in the tiles beside.
+  bool showsCuts(int source) => buckets.any(
+    (b) =>
+        b.source == source &&
+        !buildingSources.contains(source) &&
+        (b.roundedCorners != null || b.offset || b.dashed),
+  );
+
   /// The sources with buildings to stand up.
   late final Set<int> buildingSources = {
     for (final e in extrusions) buckets[e.bucket].source,
   };
+
+  /// Whether [source]'s buildings stand at style zoom [zoom] on a map tilted
+  /// [pitch] degrees, or are about to, so that its tiles are wanted with
+  /// them: always, but for the layer a [look] raises.
+  bool raises(int source, double zoom, double pitch) {
+    final look = this.look;
+    return look == null ||
+        look.wantsBuildings(zoom, pitch) ||
+        extrusions.any(
+          (e) => e.id != look.buildings && buckets[e.bucket].source == source,
+        );
+  }
+
+  /// The sources whose labels read otherwise here than in [before], the same
+  /// style in another language, by their index. Null when the two do not have
+  /// the same labels.
+  Set<int>? renamedFrom(StyleSheet before) {
+    if (symbols.length != before.symbols.length) return null;
+    return {
+      for (final (i, layer) in symbols.indexed)
+        if (layer.build.signature != before.symbols[i].build.signature)
+          layer.build.source,
+    };
+  }
 
   /// The sources whose buildings are built from `feature-state`.
   late final Set<int> stateBuiltSources = {
@@ -717,6 +824,31 @@ class StyleSheet {
     final opacity = layerOpacity[run.first];
     if (opacity == null) return null;
     return (asNumber(opacity(context)) ?? 1).clamp(0.0, 1.0);
+  }
+
+  /// The last of [runs] shown at [zoom] that lies on the ground, and the last
+  /// of its layers that does: a background, raster, fill or line, and no
+  /// circle, heatmap or building. -1 for none.
+  (int, int) lastOnGround(double zoom) {
+    for (var i = runs.length - 1; i >= 0; i--) {
+      final run = runs[i];
+      if (run.background >= 0) {
+        final b = backgrounds[run.background];
+        if (zoom >= b.minZoom && zoom < b.maxZoom) return (i, -1);
+      } else if (run.raster >= 0) {
+        final r = rasters[run.raster];
+        if (zoom >= r.minZoom && zoom < r.maxZoom) return (i, -1);
+      } else if (extrusionAt(run) == null) {
+        for (var at = run.end - 1; at >= run.first; at--) {
+          final layer = layers[at];
+          if ((layer is FillLayer || layer is LineLayer) &&
+              layer.showsAt(zoom)) {
+            return (i, at);
+          }
+        }
+      }
+    }
+    return (-1, -1);
   }
 
   /// Compiles a MapLibre style document. [nameKeys] are the properties a

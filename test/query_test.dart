@@ -73,10 +73,9 @@ Future<VmapController> _drawn(
   VmapStyle style = _style,
   void Function(VmapFeature feature, LatLng point)? onFeatureTap,
   List<String>? tappableLayers,
+  VmapCamera camera = const VmapCamera(center: LatLng(36.19, 44.01), zoom: 13),
 }) async {
-  final controller = VmapController(
-    const VmapCamera(center: LatLng(36.19, 44.01), zoom: 13),
-  );
+  final controller = VmapController(camera);
   addTearDown(controller.dispose);
   await tester.pumpWidget(
     Directionality(
@@ -184,6 +183,87 @@ void main() {
     expect(await names(['middle']), ['b']);
   });
 
+  testWidgets('a circle and a line take a tap up to their edge', (
+    tester,
+  ) async {
+    // On both sides of the edge between two tiles, whatever the zoom.
+    const edge = 44.12109375, north = 36.19;
+    Map<String, Object?> spot(int id, double longitude) => {
+      'type': 'Feature',
+      'id': id,
+      'properties': const <String, Object?>{},
+      'geometry': {
+        'type': 'Point',
+        'coordinates': [longitude, north],
+      },
+    };
+    final controller = await _drawn(
+      tester,
+      style: VmapStyle.json({
+        'version': 8,
+        'sources': {
+          'mine': {
+            'type': 'geojson',
+            'data': {
+              'type': 'FeatureCollection',
+              'features': [
+                spot(1, edge + 0.0001),
+                spot(2, edge - 0.02),
+                {
+                  'type': 'Feature',
+                  'id': 3,
+                  'properties': const <String, Object?>{},
+                  'geometry': {
+                    'type': 'LineString',
+                    'coordinates': [
+                      [edge - 0.1, 36.2],
+                      [edge + 0.1, 36.2],
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
+        'layers': [
+          {
+            'id': 'route',
+            'type': 'line',
+            'source': 'mine',
+            'paint': {'line-width': 24},
+          },
+          {
+            'id': 'spots',
+            'type': 'circle',
+            'source': 'mine',
+            'paint': {'circle-radius': 30, 'circle-stroke-width': 4},
+          },
+        ],
+      }),
+      camera: const VmapCamera(center: LatLng(north, edge), zoom: 13),
+    );
+    Future<List<Object?>> at(LatLng from, Offset by) async {
+      final place = controller.toLatLng(controller.toScreen(from)! + by)!;
+      return [
+        for (final f in (await tester.runAsync(
+          () => controller.featuresAt(place),
+        ))!)
+          f.id,
+      ];
+    }
+
+    const near = LatLng(north, edge + 0.0001);
+    for (final x in [-38.0, 38.0]) {
+      expect(await at(near, Offset(x, 0)), [1], reason: '$x');
+    }
+    expect(await at(near, Offset.zero), [1]);
+    expect(await at(near, const Offset(-43, 0)), isEmpty);
+    expect(await at(near, const Offset(43, 0)), isEmpty);
+    const way = LatLng(36.2, edge + 0.01);
+    expect(await at(way, const Offset(0, 16)), [3]);
+    expect(await at(way, const Offset(0, 21)), isEmpty);
+  });
+
   testWidgets('an area finds what touches it', (tester) async {
     final controller = await _drawn(tester);
     final found = (await tester.runAsync(
@@ -192,6 +272,24 @@ void main() {
       ),
     ))!;
     expect(found.map((f) => f.id), contains(7));
+  });
+
+  testWidgets('an area finds only what the layers asked for draw', (
+    tester,
+  ) async {
+    final controller = await _drawn(tester);
+    const area = VmapBounds(LatLng(36.1, 43.9), LatLng(36.5, 44.4));
+    Future<List<VmapFeature>> within([List<String>? layers]) async =>
+        (await tester.runAsync(
+          () => controller.featuresIn(area, layers: layers),
+        ))!;
+    final all = await within();
+    final layer = all.first.layers.first;
+    final some = await within([layer]);
+    expect(some, isNotEmpty);
+    expect(some.length, lessThan(all.length));
+    expect(some.every((f) => f.layers.contains(layer)), isTrue);
+    expect(await within(['no such layer']), isEmpty);
   });
 
   testWidgets('a cluster lists its points at their places', (tester) async {

@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -45,9 +46,21 @@ GpuStream _stream() => GpuStream(
   Float32List(3 * GpuStream.floatsPerVertex),
   Uint16List.fromList([0, 1, 2]),
   [(0, null)],
-  Int32List.fromList([0, 3, 0]),
+  Int32List.fromList([0, 3, 0, 0]),
   Int32List.fromList([0, 3]),
 );
+
+List<BuiltExtrusion> _building() => [
+  (ExtrusionBuilder(0)..add(
+        Float64List.fromList([0, 0, 9, 0, 9, 9, 0, 9, 0, 0]),
+        [0],
+        [5],
+        12,
+        0,
+        const Rgba(1, 0, 0, 1),
+      ))
+      .finish()!,
+];
 
 const _size = ui.Size(512, 512);
 
@@ -132,19 +145,9 @@ void main() {
   }
 
   LoadedTile built(TileId id) {
-    final building =
-        (ExtrusionBuilder(0)..add(
-              Float64List.fromList([0, 0, 9, 0, 9, 9, 0, 9, 0, 0]),
-              [0],
-              [5],
-              12,
-              0,
-              const Rgba(1, 0, 0, 1),
-            ))
-            .finish()!;
     final tile = LoadedTile(
       id,
-      BuiltTile(const [], const [], [building], _stream()),
+      BuiltTile(const [], const [], _building(), _stream()),
       sheet,
     );
     prepare(tile, 1);
@@ -227,6 +230,63 @@ void main() {
     expect(tilesOf(source.shown), contains(tile));
   });
 
+  TileSource renamed(TileSource before, Set<int> changed) => reconcileSources(
+    [before],
+    [before.def],
+    keep: false,
+    renamed: changed,
+    make: (_) => TileSource(
+      before.def,
+      TilePool(
+        const VmapNetworkOptions(workers: 1),
+        style: style,
+        nameKeys: null,
+        sheet: sheet,
+        source: 0,
+        onLoaded: (_, _) {},
+        shared: SharedFetches().fetch,
+        onFailed: (_, _) {},
+      ),
+    ),
+  ).single;
+
+  test('a renamed map shows each tile until its own is built', () {
+    final camera = _frame(5.2);
+    step(camera);
+    for (final (id, _) in [...source.missing]) {
+      ready(id);
+    }
+    step(camera);
+    step(camera, nowMs: 1000);
+    expect(fade.running, isFalse);
+    final old = [...tilesOf(source.shown)];
+    expect(old.length, greaterThan(1));
+    ready(const TileId(9, 3, 3));
+
+    source = renamed(source, {0});
+    addTearDown(source.dispose);
+    expect(source.previous.values, unorderedEquals(old));
+    step(camera, nowMs: 1000);
+    expect(tilesOf(source.shown), unorderedEquals(old));
+    expect(source.missing, hasLength(old.length));
+
+    final first = old.first.id;
+    final built = ready(first);
+    source.tiles.remove(first);
+    source.put(built);
+    step(camera, nowMs: 1000);
+    expect(source.previous.keys, unorderedEquals(old.skip(1).map((t) => t.id)));
+    expect(tilesOf(source.shown), unorderedEquals([built, ...old.skip(1)]));
+    expect(fade.running, isFalse);
+  });
+
+  test('a source without a name that changed keeps its tiles', () {
+    step(_frame(5.2));
+    final tile = ready(source.missing.first.$1);
+    expect(renamed(source, {}), same(source));
+    expect(source.tiles.values, [tile]);
+  });
+
   test('a tile at a place the view has just reached shows at once', () {
     step(_frame(5.2));
     final far = _frame(5.2, x: 0.9, y: 0.3);
@@ -247,6 +307,24 @@ void main() {
     expect(tilesOf(source.shown), contains(arrived));
     expect(fade.running, isFalse);
     expect(arrived.joined, 0);
+  });
+
+  test('a map farther out than a whole world asks for no tile above it', () {
+    cover(
+      _frame(
+        -2.2,
+        y: 0.1,
+        soon: cameraAt(x: 0.5, y: 0.1, zoom: 2.5),
+        ahead: cameraAt(x: 0.5, y: 0.1, zoom: 2.5),
+      ),
+    );
+    final asked = [
+      ...source.wantedFirst,
+      ...source.wantedNow,
+      ...source.wantedLater,
+    ];
+    expect(asked, isNotEmpty);
+    expect(asked.map((id) => id.z), everyElement(greaterThanOrEqualTo(0)));
   });
 
   test('with no fade every tile joins at once', () {
@@ -314,6 +392,31 @@ void main() {
     expect(standIn.gate(6.4), 6.4);
   });
 
+  test('the tile over ones that failed is asked for to stand in', () {
+    final camera = _frame(6.4, x: 16.5 / 32, y: 16.5 / 32);
+    cover(camera);
+    final failed = [for (final (id, _) in source.missing) id];
+    expect(source.standIns, isEmpty);
+    for (final id in failed) {
+      source.retries.fail(id, 0, corrupt: false);
+    }
+    cover(camera);
+    final parents = {for (final id in failed) id.parent};
+    expect(source.standIns, parents);
+    expect(source.wantedNow, containsAll(parents));
+
+    source.retries.fail(parents.first, 0, corrupt: false);
+    cover(camera);
+    expect(source.standIns, contains(parents.first.parent));
+
+    for (final id in parents) {
+      ready(id).joined = 0;
+    }
+    cover(camera);
+    expect(source.standIns, isEmpty);
+    expect(source.shown.uncovered, 0);
+  });
+
   test('a tile of the deepest zoom keeps its layers at every zoom past it', () {
     cover(_frame(3));
     final z = source.maxDataZoom, n = 1 << z;
@@ -326,6 +429,129 @@ void main() {
     expect(standIn.builtFor, (z.toDouble(), double.infinity));
     expect(standIn.gate(z + 1.4), z + 1.4);
     expect(standIn.gate(z - 1.0), z);
+  });
+
+  group('a tile that let its buildings go', () {
+    const over = TileId(4, 8, 8), under = TileId(5, 16, 16);
+    final out = _frame(4.2, x: 0.505, y: 0.505);
+    final close = _frame(5.2, x: 0.505, y: 0.505);
+
+    /// Shows [under] with its buildings, zooms out until they are let go,
+    /// and has those of [over] stand.
+    LoadedTile dive({required bool fades}) {
+      final deep = built(under);
+      step(close, fades: fades);
+      source.raises = false;
+      step(out, nowMs: 1000, fades: fades);
+      step(out, nowMs: 5000, fades: fades);
+      expect(deep.lacksBuildings, isTrue);
+      source.raises = true;
+      built(over);
+      step(out, nowMs: 6000, fades: fades);
+      step(out, nowMs: 7000, fades: fades);
+      return deep;
+    }
+
+    bool stands() => source.shown.ideal
+        .followedBy(source.shown.fallback)
+        .any((d) => d.tile.extrusions.isNotEmpty && d.sunk == 0);
+
+    for (final fades in [true, false]) {
+      test('waits for them while others stand, fading: $fades', () {
+        final deep = dive(fades: fades);
+        for (var now = 7016; now < 7100; now += 16) {
+          expect(step(close, nowMs: now, fades: fades).waiting, isTrue);
+          expect(stands(), isTrue);
+          expect(tilesOf(source.shown), isNot(contains(deep)));
+          expect(source.lacking, contains(deep));
+        }
+        deep.raise(_building());
+        for (var now = 7100; now < 8000; now += 16) {
+          step(close, nowMs: now, fades: fades);
+          expect(stands(), isTrue);
+        }
+        expect(tilesOf(source.shown), contains(deep));
+      });
+    }
+
+    for (final fades in [true, false]) {
+      test('has them stand when they came before it shows, fading: $fades', () {
+        final deep = dive(fades: fades)..raise(_building());
+        final soon = _frame(
+          4.9,
+          x: 0.505,
+          y: 0.505,
+          soon: cameraAt(x: 0.505, y: 0.505, zoom: 5.2),
+        );
+        step(soon, nowMs: 7016, fades: fades);
+        expect(tilesOf(source.shown), isNot(contains(deep)));
+        expect(deep.wantsBuildings, isFalse);
+        for (var now = 7032; now < 8000; now += 16) {
+          step(close, nowMs: now, fades: fades);
+          expect(stands(), isTrue);
+        }
+        expect(tilesOf(source.shown), contains(deep));
+      });
+    }
+
+    test('shows when they cannot be had', () {
+      final deep = dive(fades: false);
+      source.retries.fail(under, 7000, corrupt: false);
+      step(close, nowMs: 7016, fades: false);
+      expect(tilesOf(source.shown), contains(deep));
+    });
+
+    test('shows flat where nothing stands, and they rise', () {
+      final deep = built(under);
+      step(close, fades: false);
+      source.raises = false;
+      step(close, nowMs: 1000, fades: false);
+      step(close, nowMs: 5000, fades: false);
+      source.raises = true;
+      step(close, nowMs: 6000, fades: false);
+      expect(tilesOf(source.shown), contains(deep));
+      deep.raise(_building());
+      step(close, nowMs: 6016, fades: false);
+      final rising = step(close, nowMs: 6032, fades: false).rising;
+      expect(rising, isTrue);
+    });
+  });
+
+  test(
+    'buildings past the ground tiles are asked for where a tile lacks them',
+    () {
+      final camera = tilted();
+      void look() => step(
+        camera,
+        nowMs: 5000,
+        dataZoom: 15.3,
+        standing: true,
+        farBuildings: camera.view.buildingReach(),
+      );
+      ready(const TileId(14, 8000, 8000)).joined = 0;
+      final fine = built(const TileId(15, 16000, 16000))
+        ..joined = 0
+        ..lower();
+      look();
+      expect(source.shown.far, isEmpty);
+      expect(source.lacking, contains(fine));
+      fine.raise(_building());
+      look();
+      look();
+      expect(source.shown.far.map((d) => d.tile), contains(fine));
+    },
+  );
+
+  test('buildings that stood far away do not rise again nearer', () {
+    final tile = built(const TileId(5, 16, 16))..joined = 0;
+    tile
+      ..lower()
+      ..raise(_building());
+    prepare(tile, 1);
+    expect(tile.risesNow, isTrue);
+    tile.standWhole(1000);
+    expect(tile.risesNow, isFalse);
+    expect(tile.sunkAt(1000), 0);
   });
 
   test('buildings past the ground tiles stand at once', () {
@@ -343,6 +569,53 @@ void main() {
     final far = source.shown.far.single;
     expect(far.tile, same(ahead));
     expect(far.sunk, 0);
+  });
+
+  test('ground in deeper tiles keeps its buildings to itself', () {
+    final camera = tilted();
+    built(const TileId(15, 16000, 16001));
+    void look() => step(
+      camera,
+      nowMs: 5000,
+      dataZoom: 16.3,
+      standing: true,
+      farBuildings: camera.view.buildingReach(),
+    );
+    look();
+    for (final t in source.picked) {
+      if (t.z > 15) built(TileId(t.z, t.x, t.y)).joined = 0;
+    }
+    look();
+    final ground = {
+      for (final t in source.picked)
+        if (t.z > 15) (t.x >> (t.z - 15), t.y >> (t.z - 15)),
+    };
+    expect(ground, contains((16000, 16001)));
+    expect([
+      for (final d in source.shown.far)
+        if (ground.contains((d.tile.id.x, d.tile.id.y))) d.tile.id,
+    ], isEmpty);
+  });
+
+  test('buildings past the ground tiles are missing until they come', () {
+    final camera = tilted();
+    ready(const TileId(14, 8000, 8000)).joined = 0;
+    void look({BuildingReach? reach}) => step(
+      camera,
+      nowMs: 5000,
+      dataZoom: 15.3,
+      standing: true,
+      farBuildings: reach,
+    );
+
+    look(reach: camera.view.buildingReach());
+    const id = TileId(15, 16000, 16000);
+    expect(source.farMissing, contains(id));
+    built(id);
+    look(reach: camera.view.buildingReach());
+    expect(source.farMissing, isNot(contains(id)));
+    look();
+    expect(source.farMissing, isEmpty);
   });
 
   test('buildings past the ground tiles fade in with the next picture', () {
@@ -423,8 +696,32 @@ void main() {
     ];
     expect(step(camera, nowMs: 1000).rising, isFalse);
     expect(fade.picture, 1);
-    expect(finer.every((t) => t.stoodSinceMs == 650), isTrue);
+    expect(finer.every((t) => t.sunkAt(1000) == 0), isTrue);
   });
+
+  for (final (fades, name) in [(true, 'fading in'), (false, 'at once')]) {
+    test('buildings go on rising in the tiles that come $name', () {
+      const over = TileId(5, 16, 16);
+      final coarse = built(over);
+      final camera = _frame(6.4, x: 16.5 / 32, y: 16.5 / 32);
+      step(camera, nowMs: 1000, fades: fades);
+      coarse.stoodSinceMs = 1000;
+      step(camera, nowMs: 1100, fades: false);
+      final sunk = coarse.sunkAt(1100);
+      expect(sunk, inExclusiveRange(0.5, 1));
+      final finer = [
+        for (final (id, _) in [...source.missing])
+          if (id.overlaps(over)) built(id),
+      ];
+      expect(step(camera, nowMs: 1100, fades: fades).rising, isTrue);
+      final drawn = [
+        for (final d in source.shown.ideal)
+          if (finer.contains(d.tile)) d.sunk,
+      ];
+      expect(drawn, isNotEmpty);
+      expect(drawn, everyElement(sunk));
+    });
+  }
 
   test('the tiles the view will need by the time they come go first', () {
     const here = 6.2;
@@ -538,6 +835,17 @@ void main() {
       final soon = forecast.after(10, target: at(8))!;
       expect(soon.zoom, 8);
       expect(forecast.after(0.5, target: at(8))!.zoom, lessThan(6));
+    });
+
+    test('a jump away from the target is not taken to go on for long', () {
+      final forecast = CameraForecast();
+      forecast.see(at(2.2, x: 0.4), 0);
+      forecast.see(at(12.8, x: 0.4001, bearing: 90), 16000);
+      final soon = forecast.after(0.5, target: at(3, x: 0.3))!;
+      expect(soon.zoom, closeTo(14.3, 1e-9));
+      expect(soon.bearing, closeTo(120, 1e-9));
+      final pixels = 512 * math.pow(2, 12.8);
+      expect((soon.worldX - 0.4001) * pixels, closeTo(1000, 1e-3));
     });
 
     test('a long gap between frames is no movement', () {

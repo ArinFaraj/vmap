@@ -86,6 +86,8 @@ class MapView {
     this.globeness = 0,
     this.groundElevation = 0,
     this.groundLowest = 0,
+    this.groundHighest = 0,
+    this.isRaised = false,
     this.latitude,
   }) : pitch = pitch.clamp(0, maxPitch) {
     final b = bearing * math.pi / 180;
@@ -128,6 +130,21 @@ class MapView {
             math.tan((89.25 - pitch) * math.pi / 180),
           );
 
+  /// Where MapLibre starts the sky of the flat map: [horizonY], or where the
+  /// far plane cuts the lowest ground in view, less a pixel, when that is
+  /// higher on the screen.
+  late final double skyY = () {
+    if (_sinP <= 1e-6) return horizonY;
+    final lowest = math.min(0.0, math.min(groundElevation, groundLowest));
+    final height =
+        cameraToCenterDistance * _cosP +
+        (groundElevation - lowest) * _pixelsPerMeter;
+    if (height <= 0) return horizonY;
+    final above =
+        cameraToCenterDistance * (_cosP - height / farDistance) / _sinP - 1;
+    return math.min(horizonY, _sy - above);
+  }();
+
   /// The centre as a fraction of the world's width and height.
   final double centerX, centerY;
   final double zoom;
@@ -158,9 +175,13 @@ class MapView {
 
   /// Over raised ground, the height in metres of the ground under the
   /// centre, as MapLibre's center elevation, and the lowest height in the
-  /// tile of heights there, as its `minElevationForCurrentTile`. Both 0
-  /// over flat ground.
-  final double groundElevation, groundLowest;
+  /// tile of heights there, as its `minElevationForCurrentTile`, and the
+  /// highest in those between the camera and the centre. All 0 over flat
+  /// ground.
+  final double groundElevation, groundLowest, groundHighest;
+
+  /// Whether hills raise the ground.
+  final bool isRaised;
 
   /// The centre's latitude when the camera was given one: past the flat
   /// map's edge, the globe can still be centred nearer the pole.
@@ -186,27 +207,33 @@ class MapView {
     globeness: amount,
     groundElevation: groundElevation,
     groundLowest: groundLowest,
+    groundHighest: groundHighest,
+    isRaised: isRaised,
     latitude: latitude,
   );
 
   /// The same view over raised ground, the centre [elevation] metres high
-  /// and the tile of heights under it reaching down to [lowest].
-  MapView withGround(double elevation, double lowest) => MapView(
-    centerX: centerX,
-    centerY: centerY,
-    zoom: zoom,
-    width: width,
-    height: height,
-    bearing: bearing,
-    pitch: pitch,
-    roll: roll,
-    fov: fov,
-    pad: pad,
-    globeness: globeness,
-    groundElevation: elevation,
-    groundLowest: lowest,
-    latitude: latitude,
-  );
+  /// the tile of heights under it reaching down to [lowest], and the ground
+  /// from there to the camera up to [highest].
+  MapView withGround(double elevation, double lowest, double highest) =>
+      MapView(
+        centerX: centerX,
+        centerY: centerY,
+        zoom: zoom,
+        width: width,
+        height: height,
+        bearing: bearing,
+        pitch: pitch,
+        roll: roll,
+        fov: fov,
+        pad: pad,
+        globeness: globeness,
+        groundElevation: elevation,
+        groundLowest: lowest,
+        groundHighest: highest,
+        isRaised: true,
+        latitude: latitude,
+      );
 
   late final double worldSize;
   late final double cameraToCenterDistance;
@@ -265,6 +292,8 @@ class MapView {
     globeness: globeness,
     groundElevation: groundElevation,
     groundLowest: groundLowest,
+    groundHighest: groundHighest,
+    isRaised: isRaised,
     latitude: latitude,
   );
 
@@ -290,8 +319,11 @@ class MapView {
   double depth(double x, double y) =>
       1 - _k * (-_sinB * (x - _cx) + _cosB * (y - _cy));
 
-  /// Where [projectTo] put the last point on the screen, and its [depth].
+  /// Where [projectAt] put the last point on the screen, and its [depth].
   double outX = 0, outY = 0, outDepth = 1;
+
+  /// [projectAt] on the ground.
+  void projectTo(double x, double y, [double h = 0]) => projectAt(x, y, h);
 
   /// [project] without making an object: the result goes to [outX],
   /// [outY] and [outDepth]. Labels project thousands of points a frame,
@@ -299,7 +331,7 @@ class MapView {
   ///
   /// A point [h] world pixels above the ground comes nearer the camera and
   /// rises on the screen with it.
-  void projectTo(double x, double y, [double h = 0]) {
+  void projectAt(double x, double y, double h) {
     if (globe case final globe?) {
       _projectGlobe(globe, x, y, h);
       return;
@@ -314,15 +346,16 @@ class MapView {
     final amount = globe.transition;
     var sx = globe.outX, sy = globe.outY;
     var depth = globe.outW / cameraToCenterDistance;
-    if (!globe.outFaces) {
-      sx = sy = -1e6;
-    }
+    // Mixed before the division by depth, as the shaders mix the two: mixed
+    // after it, a place behind the flat map's camera landed on the screen.
     if (amount < 1) {
-      _projectFlat(x, y, h);
-      sx = outX + (sx - outX) * amount;
-      sy = outY + (sy - outY) * amount;
-      depth = outDepth + (depth - outDepth) * amount;
+      _projectFlat(x, y, h, rolls: false);
+      final flat = outDepth * (1 - amount), round = depth * amount;
+      depth = flat + round;
+      sx = (outX * flat + sx * round) / depth;
+      sy = (outY * flat + sy * round) / depth;
     }
+    if (!globe.outFaces) sx = sy = -1e6;
     if (roll != 0 && sx > -1e5) {
       final dx = sx - _sx, dy = sy - _sy;
       sx = dx * _cosR + dy * _sinR + _sx;
@@ -337,7 +370,7 @@ class MapView {
   /// applies to a point given from the centre in fractions of the world:
   /// the world's width and the tilt's pull, the bearing's cosine and sine
   /// and the pitch's cosine, then the roll's cosine and sine and the
-  /// screen point the camera looks at. What [projectTo] does at no height.
+  /// screen point the camera looks at. What [projectAt] does at no height.
   void flatProjection(Float32List out) {
     out
       ..[0] = 0
@@ -354,15 +387,20 @@ class MapView {
       ..[11] = _sy;
   }
 
-  void _projectFlat(double x, double y, double h) {
+  void _projectFlat(double x, double y, double h, {bool rolls = true}) {
     final dx = x - _cx, dy = y - _cy;
     final u = _cosB * dx + _sinB * dy;
     final v = -_sinB * dx + _cosB * dy;
     final w = 1 - _k * v - h * _cosP / cameraToCenterDistance;
     final ox = u / w, oy = (_cosP * v - _sinP * h) / w;
+    outDepth = w;
+    if (!rolls) {
+      outX = ox + _sx;
+      outY = oy + _sy;
+      return;
+    }
     outX = ox * _cosR + oy * _sinR + _sx;
     outY = -ox * _sinR + oy * _cosR + _sy;
-    outDepth = w;
   }
 
   /// Where a ground point lands on the screen, in logical pixels.
@@ -407,6 +445,88 @@ class MapView {
   WorldPoint? unproject(double sx, double sy) {
     final dx = sx - _sx, dy = sy - _sy;
     return _unprojectUnrolled(dx * _cosR - dy * _sinR, dx * _sinR + dy * _cosR);
+  }
+
+  /// The point [t] of the way along the line of sight through a screen
+  /// point: 0 is the camera, 1 as far as the point the camera looks at.
+  /// It is in world pixels, its height above the ground at the centre.
+  ({double x, double y, double height}) alongSight(
+    double sx,
+    double sy,
+    double t,
+  ) {
+    final dx = sx - _sx, dy = sy - _sy;
+    final rx = dx * _cosR - dy * _sinR, ry = dx * _sinR + dy * _cosR;
+    if (globe case final globe?) return _overGlobe(globe, rx, ry, t);
+    final eyeV = cameraToCenterDistance * _sinP;
+    final eyeH = cameraToCenterDistance * _cosP;
+    final u = rx * t;
+    final v = eyeV + (ry * _cosP - eyeV) * t;
+    return (
+      x: _cx + _cosB * u - _sinB * v,
+      y: _cy + _sinB * u + _cosB * v,
+      height: eyeH + (-ry * _sinP - eyeH) * t,
+    );
+  }
+
+  /// [alongSight] on [globe]. Part of the way to the flat map each place is
+  /// that far between where the two put it as the camera sees them, so the
+  /// place is found by correcting a first guess by what it misses.
+  ({double x, double y, double height}) _overGlobe(
+    Globe globe,
+    double rx,
+    double ry,
+    double t,
+  ) {
+    final (px, py, pz) = globe.alongSight(rx, ry, t);
+    final far = math.sqrt(px * px + py * py + pz * pz);
+    final under = Globe.toWorld(px / far, py / far, pz / far);
+    final aside = under.x - centerX;
+    var x = (centerX + aside - aside.roundToDouble()) * worldSize;
+    var y = under.y * worldSize, height = (far - 1) * globe.radius;
+    final amount = globe.transition;
+    if (amount >= 1) return (x: x, y: y, height: height);
+    final (east, north, up) = globe.fromMiddle(px, py, pz);
+    for (var i = 0; i < 6; i++) {
+      final (gx, gy, gz) = Globe.surface(x / worldSize, y / worldSize);
+      final lift = 1 + height / globe.radius;
+      final (e, n, u) = globe.fromMiddle(gx * lift, gy * lift, gz * lift);
+      final offX = east - (x - _cx) * (1 - amount) - e * amount;
+      final offY = north - (_cy - y) * (1 - amount) - n * amount;
+      final offUp = up - height * (1 - amount) - u * amount;
+      x += offX;
+      y -= offY;
+      height += offUp;
+      if (offX.abs() + offY.abs() + offUp.abs() < 1e-3) break;
+    }
+    return (x: x, y: y, height: height);
+  }
+
+  /// How many pixels of ground a drag moves for one pixel of the finger, at
+  /// most: nearer the horizon a pixel is worth more than anyone can steer.
+  static const _mostGrip = 30.0;
+
+  /// The point under screen point [sx], [sy] on a plane [height] world
+  /// pixels above the ground at the centre, for a drag that holds it. Close
+  /// to the horizon and above it, where there is no such point, it goes on
+  /// from the last one at an even pace.
+  WorldPoint grip(double sx, double sy, double height) {
+    final dx = sx - _sx, dy = sy - _sy;
+    final rx = dx * _cosR - dy * _sinR, ry = dx * _sinR + dy * _cosR;
+    final d = cameraToCenterDistance;
+    final eyeV = d * _sinP, eyeH = d * _cosP;
+    final above = eyeH - math.min(height, eyeH * 0.8);
+    final nearest = math.sqrt(above * d / _mostGrip);
+    final sinks = eyeH + ry * _sinP;
+    final held = math.max(sinks, nearest);
+    final heldY = _sinP == 0 ? ry : (held - eyeH) / _sinP;
+    final t = above / held;
+    final u = rx * t;
+    final v =
+        eyeV +
+        (heldY * _cosP - eyeV) * t +
+        (ry - heldY) * above * d / (held * held);
+    return (x: _cx + _cosB * u - _sinB * v, y: _cy + _sinB * u + _cosB * v);
   }
 
   /// [unproject] for an offset from the screen's centre in the unrolled
@@ -601,7 +721,7 @@ class MapView {
     final r = roll * math.pi / 180;
     final zfov =
         fov * (math.cos(r).abs() * height + math.sin(r).abs() * width) / height;
-    final above = zfov * (0.5 + offsetY / height);
+    final above = math.min(zfov * (0.5 + offsetY / height), math.pi / 2);
     final horizon = _sy - horizonY;
     final horizonAngle = math.atan(horizon / d);
     const least = (90 - 89.25) * math.pi / 180;
@@ -660,10 +780,12 @@ class MapView {
         more.add((x: ex + dx * k, y: ey + dy * k));
       }
     }
-    final above = standing * _pixelsPerMeter;
+    final above =
+        math.max(standing, groundHighest - groundElevation) * _pixelsPerMeter;
     if (above > 0) {
-      // A building stands into view from ground below the screen's bottom
-      // where each corner's line of sight passes its top.
+      // A building, or a slope beside the camera, stands into view from
+      // ground below the screen's bottom where each corner's line of sight
+      // passes its top.
       final k = math.max(0.0, (eh - above) / eh);
       for (final c in corners) {
         more.add((x: ex + (c.x - ex) * k, y: ey + (c.y - ey) * k));
@@ -729,76 +851,44 @@ class MapView {
       return globe.cover(maxZoom: maxZoom, minZoom: minZoom, hold: hold);
     }
     final camH = eye.height;
-    final top = math.min((zoom + hold).floor(), maxZoom);
     final tileZoom = variableZoom || pitch > 60 ? _TileZoom(this) : null;
-    return _tilesOver(ground(beyond: beyond, standing: standing), (
-      z,
-      flat,
-      distance,
-    ) {
-      final asked = tileZoom == null
-          ? (zoom + hold).floor()
-          : tileZoom.at(zoom + hold, flat, camH).floor();
-      // Tiles nearer the camera than the centre ask for deeper zooms than
-      // the view's own, as deep as [maxZoom].
-      final wanted = tileZoom == null ? top : asked;
-      final deepest = tileZoom == null ? top : maxZoom;
-      return z >= deepest || (z >= minZoom && z >= wanted)
-          ? math.max(z, asked)
-          : _descend;
-    });
+    return _tilesOver(
+      ground(beyond: beyond, standing: standing),
+      tileZoom == null
+          ? _OneZoom(
+              (zoom + hold).floor(),
+              math.min((zoom + hold).floor(), maxZoom),
+            )
+          : _ZoomByDistance(tileZoom, zoom + hold, camH, maxZoom, minZoom),
+    );
   }
 
   static const _copies = 4;
-  static const _descend = -1, _leaveOut = -2;
 
-  /// The tiles over [quad], nearest the camera first. From the whole world
-  /// down, [rule] says of the tile at zoom `z`, whose nearest ground is
-  /// `flat` world pixels from the point under the camera and `distance`
-  /// from the camera, whether to [_leaveOut] it and all under it, to
-  /// [_descend] to its four children, or to take it, by answering the
-  /// zoom it is laid out for.
-  List<CoverTile> _tilesOver(
-    List<WorldPoint> quad,
-    int Function(int z, double flat, double distance) rule,
-  ) {
-    final (x: camX, y: camY, height: camH) = eye;
-    final out = <CoverTile>[];
-    final hull = _Hull(quad);
-
-    void visit(int z, int x, int y) {
-      final span = worldSize / (1 << z);
-      final left = x * span, upper = y * span;
-      if (!hull.meets(left, upper, left + span, upper + span)) return;
-      final nx = (camX - left).clamp(0, span) + left;
-      final ny = (camY - upper).clamp(0, span) + upper;
-      final ddx = nx - camX, ddy = ny - camY;
-      final flat = math.sqrt(ddx * ddx + ddy * ddy);
-      final distance = math.sqrt(flat * flat + camH * camH);
-      final over = rule(z, flat, distance);
-      if (over == _leaveOut) return;
-      if (over != _descend) {
-        out.add((z: z, x: x, y: y, distance: distance, over: over));
-        return;
-      }
-      for (var j = 0; j < 2; j++) {
-        for (var i = 0; i < 2; i++) {
-          visit(z + 1, x * 2 + i, y * 2 + j);
-        }
-      }
-    }
-
+  /// The tiles over [quad], nearest the camera first, taken from the whole
+  /// world down as [rule] says.
+  List<CoverTile> _tilesOver(List<WorldPoint> quad, _CoverRule rule) {
+    final walk = _CoverWalk(this, _Hull(quad), rule);
     // A tilted view's ground can reach far past the horizon; a few copies
     // of the world each side of the centre's are as far as tiles are drawn.
-    final xs = [for (final p in quad) p.x / worldSize];
-    final first = math.max(xs.reduce(math.min).floor(), -_copies);
-    final last = math.min(xs.reduce(math.max).floor(), _copies);
-    for (var copy = first; copy <= last; copy++) {
-      visit(0, copy, 0);
+    var west = double.infinity, east = double.negativeInfinity;
+    for (final p in quad) {
+      west = math.min(west, p.x / worldSize);
+      east = math.max(east, p.x / worldSize);
     }
-    out.sort((a, b) => a.distance.compareTo(b.distance));
-    return out;
+    final first = math.max(west.floor(), -_copies);
+    final last = math.min(east.floor(), _copies);
+    for (var copy = first; copy <= last; copy++) {
+      walk.visit(0, copy, 0);
+    }
+    return walk.out..sort(_nearestFirst);
   }
+
+  static int _nearestFirst(CoverTile a, CoverTile b) => a.distance < b.distance
+      ? -1
+      : a.distance > b.distance
+      ? 1
+      : 0;
 
   /// How far from the camera buildings stand in this view, when its cover
   /// gives far tiles coarser zooms; null where every tile is at the view's
@@ -818,14 +908,111 @@ class MapView {
   /// [cover] gives the ground under them.
   List<CoverTile> coverWithin(int z, double reach, {double standing = 0}) {
     if (globe != null) return const [];
-    return _tilesOver(
-      ground(standing: standing),
-      (tz, _, distance) => distance > reach
-          ? _leaveOut
-          : tz >= z
-          ? tz
-          : _descend,
-    );
+    return _tilesOver(ground(standing: standing), _WithinReach(z, reach));
+  }
+}
+
+/// What to do with a tile a cover comes to: the zoom to take it laid out
+/// for, or [descend] to its four children, or [leaveOut] it and all under
+/// it. The tile is at zoom `z`, its nearest ground `flat` world pixels from
+/// the point under the camera and `distance` from the camera.
+abstract class _CoverRule {
+  static const descend = -1, leaveOut = -2;
+
+  int over(int z, double flat, double distance);
+}
+
+/// Every tile at the view's zoom, [_asked], as far as there are any.
+class _OneZoom implements _CoverRule {
+  _OneZoom(this._asked, this._top);
+
+  final int _asked, _top;
+
+  @override
+  int over(int z, double flat, double distance) =>
+      z >= _top ? math.max(z, _asked) : _CoverRule.descend;
+}
+
+/// Each tile at the zoom its distance asks for. Those nearer the camera
+/// than the centre ask for deeper zooms than the view's own, as deep as
+/// [_deepest].
+class _ZoomByDistance implements _CoverRule {
+  _ZoomByDistance(
+    this._tileZoom,
+    this._zoom,
+    this._height,
+    this._deepest,
+    this._least,
+  );
+
+  final _TileZoom _tileZoom;
+  final double _zoom, _height;
+  final int _deepest, _least;
+
+  @override
+  int over(int z, double flat, double distance) {
+    final asked = _tileZoom.at(_zoom, flat, _height).floor();
+    return z >= _deepest || (z >= _least && z >= asked)
+        ? math.max(z, asked)
+        : _CoverRule.descend;
+  }
+}
+
+/// The tiles of zoom [_at] no farther than [_reach].
+class _WithinReach implements _CoverRule {
+  _WithinReach(this._at, this._reach);
+
+  final int _at;
+  final double _reach;
+
+  @override
+  int over(int z, double flat, double distance) => distance > _reach
+      ? _CoverRule.leaveOut
+      : z >= _at
+      ? z
+      : _CoverRule.descend;
+}
+
+/// Collects the tiles of a cover.
+class _CoverWalk {
+  _CoverWalk(MapView view, this._hull, this._rule)
+    : _worldSize = view.worldSize,
+      _camX = view._cx - view._sinB * view.cameraToCenterDistance * view._sinP,
+      _camY = view._cy + view._cosB * view.cameraToCenterDistance * view._sinP,
+      _camH = view.cameraToCenterDistance * view._cosP;
+
+  final double _worldSize, _camX, _camY, _camH;
+  final _Hull _hull;
+  final _CoverRule _rule;
+  final List<CoverTile> out = [];
+
+  void visit(int z, int x, int y) {
+    final span = _worldSize / (1 << z);
+    final left = x * span, upper = y * span;
+    final right = left + span, lower = upper + span;
+    if (!_hull.meets(left, upper, right, lower)) return;
+    final ddx = _camX < left
+        ? left - _camX
+        : _camX > right
+        ? right - _camX
+        : 0.0;
+    final ddy = _camY < upper
+        ? upper - _camY
+        : _camY > lower
+        ? lower - _camY
+        : 0.0;
+    final flat = math.sqrt(ddx * ddx + ddy * ddy);
+    final distance = math.sqrt(flat * flat + _camH * _camH);
+    final over = _rule.over(z, flat, distance);
+    if (over == _CoverRule.leaveOut) return;
+    if (over != _CoverRule.descend) {
+      out.add((z: z, x: x, y: y, distance: distance, over: over));
+      return;
+    }
+    visit(z + 1, x * 2, y * 2);
+    visit(z + 1, x * 2 + 1, y * 2);
+    visit(z + 1, x * 2, y * 2 + 1);
+    visit(z + 1, x * 2 + 1, y * 2 + 1);
   }
 }
 

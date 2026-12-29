@@ -2,14 +2,12 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/raster/raster_dem.dart';
+import 'package:vmap/src/raster/shade_light.dart';
 
 ShadeLight light({int method = 0, List<double> accent = const [0, 0, 0, 1]}) =>
     ShadeLight(
       method: method,
       intensity: 0.5,
-      zoom: 12,
-      north: 0,
-      south: 0,
       accent: accent,
       lights: const [
         335 * 3.141592653589793 / 180, 45 * 3.141592653589793 / 180, //
@@ -34,7 +32,7 @@ Uint8List slope(int size, int rise) {
 void main() {
   test('an even slope is shaded the same up to the edge of the tile', () {
     const size = 8;
-    final shaded = shadeHeights(slope(size, 40), size, size, true, light());
+    final shaded = shadeHeights(slope(size, 40), size, size, true, 12, light());
     const ring = size + 2;
     expect(shaded, hasLength(ring * ring * 4));
     final middle = shaded[(4 * ring + 4) * 4 + 3];
@@ -46,7 +44,7 @@ void main() {
 
   test('flat ground is clear', () {
     const size = 8;
-    final shaded = shadeHeights(slope(size, 0), size, size, true, light());
+    final shaded = shadeHeights(slope(size, 0), size, size, true, 12, light());
     for (var i = 3; i < shaded.length; i += 4) {
       expect(shaded[i], 0);
     }
@@ -59,12 +57,13 @@ void main() {
       right[i * 4] = 129;
     }
     final flat = slope(size, 0);
-    final alone = shadeHeights(flat, size, size, true, light());
+    final alone = shadeHeights(flat, size, size, true, 12, light());
     final beside = shadeHeights(
       flat,
       size,
       size,
       true,
+      12,
       light(),
       sides: [null, null, null, right],
     );
@@ -78,12 +77,13 @@ void main() {
   test('the accent colour tints steep ground', () {
     const size = 8;
     final pixels = slope(size, 40);
-    final black = shadeHeights(pixels, size, size, true, light());
+    final black = shadeHeights(pixels, size, size, true, 12, light());
     final red = shadeHeights(
       pixels,
       size,
       size,
       true,
+      12,
       light(accent: const [1, 0, 0, 1]),
     );
     const at = (4 * (size + 2) + 4) * 4;
@@ -98,6 +98,7 @@ void main() {
         size,
         size,
         true,
+        12,
         light(method: method),
       );
       expect(

@@ -5,30 +5,83 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import '../options.dart';
 import '../platform.dart';
+import '../style/json_equals.dart';
+import '../style/style_model.dart' show TileCover;
 import 'built_tile.dart';
 import 'tile_id.dart';
 
-/// What a worker is started with.
+/// What every source of a style is built with. The data of its GeoJSON
+/// sources is left out of the [style]; each goes with its own
+/// [WorkerSetup].
+class TileLook {
+  const TileLook({
+    required this.style,
+    this.nameKeys,
+    this.zoomOffset = 0,
+    this.fonts,
+    this.families,
+  });
+
+  factory TileLook.fromWire(List<Object?> wire) => TileLook(
+    style: (wire[0]! as Map).cast<String, Object?>(),
+    nameKeys: (wire[1] as List?)?.cast<String>(),
+    zoomOffset: (wire[2]! as num).toDouble(),
+    fonts: (wire[3] as List?)?.cast<Uint8List>(),
+    families: (wire[4] as List?)?.cast<String>(),
+  );
+
+  final Map<String, Object?> style;
+  final List<String>? nameKeys;
+  final double zoomOffset;
+
+  /// The fonts labels are shaped with, or null to leave shaping to the page.
+  final List<Uint8List>? fonts;
+
+  /// The family of each of [fonts].
+  final List<String>? families;
+
+  /// [document] without the data of its GeoJSON sources.
+  static Map<String, Object?> withoutData(Map<String, Object?> document) {
+    bool holds(Object? source) =>
+        source is Map && source['type'] == 'geojson' && source['data'] is Map;
+    final sources = document['sources'];
+    if (sources is! Map || !sources.values.any(holds)) return document;
+    return {
+      ...document,
+      'sources': {
+        for (final MapEntry(:key, :value) in sources.entries)
+          '$key': holds(value)
+              ? {...value as Map, 'data': const <String, Object?>{}}
+              : value,
+      },
+    };
+  }
+
+  bool same(TileLook other) =>
+      zoomOffset == other.zoomOffset &&
+      listEquals(nameKeys, other.nameKeys) &&
+      listEquals(fonts, other.fonts) &&
+      listEquals(families, other.families) &&
+      jsonEquals(style, other.style);
+
+  List<Object?> toWire() => [style, nameKeys, zoomOffset, fonts, families];
+}
+
+/// What a worker is given to build the tiles of one source.
 class WorkerSetup {
   const WorkerSetup({
     required this.template,
     required this.config,
-    required this.style,
-    required this.nameKeys,
-    required this.zoomOffset,
+    required this.look,
     required this.source,
-    this.fonts,
-    this.families,
+    this.data,
     this.gpu = false,
+    this.cover = const TileCover(),
   });
-
-  /// Whether workers build each tile for the GPU renderer, not the canvas.
-  final bool gpu;
-
-  /// The family of each of [fonts].
-  final List<String>? families;
 
   factory WorkerSetup.fromWire(List<Object?> wire) => WorkerSetup(
     template: wire[0]! as String,
@@ -36,44 +89,52 @@ class WorkerSetup {
       cacheDirectory: wire[1] as String?,
       userAgent: wire[2]! as String,
       headers: (wire[3]! as Map).cast<String, String>(),
+      maxCacheBytes: wire[4] as int?,
     ),
-    style: (wire[4]! as Map).cast<String, Object?>(),
-    nameKeys: (wire[5] as List?)?.cast<String>(),
-    zoomOffset: (wire[6]! as num).toDouble(),
-    source: wire[7]! as int,
-    fonts: (wire[8] as List?)?.cast<Uint8List>(),
-    families: (wire[9] as List?)?.cast<String>(),
-    gpu: wire[10]! as bool,
+    look: switch (wire[5]) {
+      final List<Object?> look => TileLook.fromWire(look),
+      _ => null,
+    },
+    source: wire[6]! as int,
+    data: wire[7],
+    gpu: wire[8]! as bool,
+    cover: TileCover.fromWire(wire[9]! as List),
   );
-
-  /// The fonts labels are shaped with, or null to leave shaping to the page.
-  final List<Uint8List>? fonts;
 
   /// The addresses of the tiles, `geojson` for data the style holds, a
   /// `pmtiles://` archive, or empty until a [UseTemplate] gives it.
   final String template;
 
+  /// Which tiles the source's TileJSON says there are.
+  final TileCover cover;
+
   /// How the tiles are fetched and kept.
   final VmapNetworkOptions config;
-  final Map<String, Object?> style;
-  final List<String>? nameKeys;
-  final double zoomOffset;
+
+  /// The style, or null for the one the worker was given last.
+  final TileLook? look;
 
   /// Which of the style's sources the worker builds.
   final int source;
 
-  List<Object?> toWire() => [
+  /// The data of a GeoJSON source, or its address.
+  final Object? data;
+
+  /// Whether workers build each tile for the GPU renderer, not the canvas.
+  final bool gpu;
+
+  /// This setup for a worker whose last look [known] is.
+  List<Object?> toWire({TileLook? known}) => [
     template,
     config.cacheDirectory,
     config.userAgent,
     config.headers,
-    style,
-    nameKeys,
-    zoomOffset,
+    config.maxCacheBytes,
+    identical(look, known) ? null : look?.toWire(),
     source,
-    fonts,
-    families,
+    data,
     gpu,
+    cover.toWire(),
   ];
 }
 
@@ -90,6 +151,7 @@ sealed class WorkerRequest {
         job,
         tile().at(wire[6]! as int),
         maxZoom: wire[5]! as int,
+        parts: TileParts.values[wire[7]! as int],
       ),
       'find' => FindInTile(
         job,
@@ -99,6 +161,7 @@ sealed class WorkerRequest {
         radius: number(7),
         styleZoom: number(8),
         box: wire[9] == null ? null : (number(9), number(10)),
+        pixel: number(11),
       ),
       'cluster' => AskCluster(
         job,
@@ -109,7 +172,10 @@ sealed class WorkerRequest {
       ),
       'cancel' => CancelTile(job),
       'canvas' => const BuildForCanvas(),
-      'template' => UseTemplate(wire[2]! as String),
+      'template' => UseTemplate(
+        wire[2]! as String,
+        TileCover.fromWire(wire[3]! as List),
+      ),
       'fetched' => Fetched(wire[2]! as String, wire[3] as Uint8List?),
       'states' => UseStates(job, [
         for (final pair in wire[2]! as List)
@@ -125,9 +191,30 @@ sealed class WorkerRequest {
   List<Object?> toWire();
 }
 
+/// How much of a tile a worker builds: all of it, all but its buildings,
+/// its buildings alone, for a tile that is here without them, or its labels
+/// alone.
+enum TileParts {
+  whole,
+  ground,
+  buildings,
+  labels;
+
+  bool get hasBuildings => this == whole || this == buildings;
+  bool get hasGround => this == whole || this == ground;
+  bool get hasLabels => this != buildings;
+}
+
 /// Build a tile's meshes and labels.
 final class BuildTile extends WorkerRequest {
-  const BuildTile(super.job, this.tile, {required this.maxZoom});
+  const BuildTile(
+    super.job,
+    this.tile, {
+    required this.maxZoom,
+    this.parts = TileParts.whole,
+  });
+
+  final TileParts parts;
 
   final TileId tile;
 
@@ -143,6 +230,7 @@ final class BuildTile extends WorkerRequest {
     tile.y,
     maxZoom,
     tile.over,
+    parts.index,
   ];
 }
 
@@ -167,12 +255,15 @@ final class BuildForCanvas extends WorkerRequest {
 /// The tile address a worker fetches from, which a worker started before
 /// the source's TileJSON answered waits for. Not answered.
 final class UseTemplate extends WorkerRequest {
-  const UseTemplate(this.template) : super(0);
+  const UseTemplate(this.template, [this.cover = const TileCover()]) : super(0);
 
   final String template;
 
+  /// Which tiles the TileJSON says there are.
+  final TileCover cover;
+
   @override
-  List<Object?> toWire() => [job, 'template', template];
+  List<Object?> toWire() => [job, 'template', template, cover.toWire()];
 }
 
 /// The bytes at an address a worker asked the page for, null when the
@@ -216,6 +307,7 @@ final class FindInTile extends WorkerRequest {
     required this.y,
     required this.radius,
     required this.styleZoom,
+    this.pixel = 0,
     this.box,
   });
 
@@ -226,6 +318,10 @@ final class FindInTile extends WorkerRequest {
   final double y;
   final double radius;
   final double styleZoom;
+
+  /// The tile units a logical pixel spans, for circles and lines to be found
+  /// by their size, or 0.
+  final double pixel;
 
   /// Half the width and half the height of the box, in tile units, when
   /// the features touching it are wanted instead of those near the point.
@@ -244,6 +340,7 @@ final class FindInTile extends WorkerRequest {
     styleZoom,
     box?.$1,
     box?.$2,
+    pixel,
   ];
 }
 
@@ -287,16 +384,18 @@ sealed class WorkerReply {
     return switch (wire[1]) {
       'built' => TileBuilt(job, BuiltTile.fromMessage(body! as List<Object?>)),
       'failed' => switch (body! as List) {
-        [final String message, final bool corrupt] => TileNotBuilt(
-          job,
-          TileFailure(message, corrupt: corrupt),
-        ),
+        [final String message, final bool corrupt, final bool unanswered] =>
+          TileNotBuilt(
+            job,
+            TileFailure(message, corrupt: corrupt, unanswered: unanswered),
+          ),
         _ => throw FormatException('A failure the worker cannot send: $body'),
       },
       'found' => FeaturesFound(job, [
         for (final hit in body! as List) TileHit.fromWire(hit! as List),
       ]),
       'fetch' => FetchWanted(body! as String),
+      'kept' => TileKept(body! as int),
       'read' => DataRead(switch (body as List?) {
         null => null,
         [final int status, final String url] => HttpFailure(status, url),
@@ -340,6 +439,16 @@ final class FetchWanted extends WorkerReply {
 
   @override
   List<Object?> toWire() => [job, 'fetch', url];
+}
+
+/// A tile of so many [bytes] went into the cache directory.
+final class TileKept extends WorkerReply {
+  const TileKept(this.bytes) : super(0);
+
+  final int bytes;
+
+  @override
+  List<Object?> toWire() => [job, 'kept', bytes];
 }
 
 /// The GeoJSON at the source's address was read, or why it was not.
@@ -397,10 +506,17 @@ final class TileBuilt extends TileOutcome {
 /// A [corrupt] tile's data could not be read, so asking for it again soon
 /// will not help.
 final class TileFailure {
-  const TileFailure(this.message, {required this.corrupt});
+  const TileFailure(
+    this.message, {
+    required this.corrupt,
+    this.unanswered = false,
+  });
 
   final String message;
   final bool corrupt;
+
+  /// No server answered, as without a network.
+  final bool unanswered;
 
   @override
   String toString() => message;
@@ -415,7 +531,7 @@ final class TileNotBuilt extends TileOutcome {
   List<Object?> toWire() => [
     job,
     'failed',
-    [failure.message, failure.corrupt],
+    [failure.message, failure.corrupt, failure.unanswered],
   ];
 }
 
@@ -477,6 +593,7 @@ class TileHit {
     required this.layers,
     required this.properties,
     this.rings = const [],
+    this.past = 0,
   });
 
   factory TileHit.fromWire(List<Object?> wire) => TileHit(
@@ -486,6 +603,7 @@ class TileHit {
     layers: (wire[3]! as List).cast<String>(),
     properties: (wire[4]! as Map).cast<String, Object?>(),
     rings: (wire[5]! as List).cast<Float64List>(),
+    past: (wire[6]! as num).toDouble(),
   );
 
   /// The highest place among the style layers drawing it, for putting the
@@ -506,6 +624,10 @@ class TileHit {
   /// tile is 4096 across.
   final List<Float64List> rings;
 
+  /// How far the place asked about is past its edge, in the same units, and
+  /// 0 on it.
+  final double past;
+
   List<Object?> toWire() => [
     order,
     sourceLayer,
@@ -513,5 +635,6 @@ class TileHit {
     layers,
     properties,
     rings,
+    past,
   ];
 }

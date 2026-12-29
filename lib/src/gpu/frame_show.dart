@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../camera/view.dart';
 import '../render/frame_planes.dart';
+import '../render/layer_blend.dart';
 import 'frame_layers.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 import 'gpu_shim/shared/page_image.dart';
@@ -15,14 +16,23 @@ import 'gpu_shim/shared/page_image.dart';
 class FrameShow {
   _KeptFrame? _frame;
 
+  /// The frame before [_frame], in textures no frame has drawn into since.
+  _KeptFrame? _before;
+
   /// The copies of the frames before this one, let go when this one's
-  /// first is taken: the canvas may still be showing them until then.
+  /// first is taken or handed to the page: the canvas may still be showing
+  /// them until then.
   final List<ui.Image> _stale = [];
 
   final ui.Paint _paint = ui.Paint()..filterQuality = ui.FilterQuality.low;
 
-  /// Whether there is a frame to show.
-  bool get hasFrame => _frame != null;
+  /// Whether there is a frame to show on the canvas, or with [planes] in
+  /// the page's elements. On the web a frame leaves its texture for the one
+  /// it was first shown on, and the other would find nothing in it.
+  bool hasFrameFor({required bool planes}) => switch (_frame) {
+    null => false,
+    final frame => !kIsWeb || frame.copies != planes,
+  };
 
   /// Keeps [images], drawn for [view] and split at [splits], as the frame
   /// to show, with [text] the pass held back for its labels. With
@@ -36,7 +46,17 @@ class FrameShow {
     required bool copies,
   }) {
     _retire();
+    _before = _frame;
     _frame = _KeptFrame(images, splits, view, text, copies: copies);
+  }
+
+  /// How many images the frame has.
+  int get images => _frame?.images.length ?? 0;
+
+  /// Forgets the frame, which the GPU refused, for the one before it.
+  void undo() {
+    _frame = _before;
+    _before = null;
   }
 
   /// Shows the kept frame again, for [view].
@@ -59,7 +79,7 @@ class FrameShow {
   void drop() {
     sendText();
     _retire();
-    _frame = null;
+    _frame = _before = null;
   }
 
   void _retire() => _stale.addAll(_frame?.snapshots ?? const []);
@@ -95,7 +115,9 @@ class FrameShow {
     final images = all.getRange(frame.presented, until);
     final warp = warps ? frame.warp : null;
     if (planes != null) {
-      _hand(planes, images, warp, whole: all.length == 1);
+      if (planes.takes?.call(all.length) ?? true) {
+        _hand(planes, images, warp, whole: all.length == 1 && !planes.waits);
+      }
     } else {
       if (frame.copies) _copy(frame, images);
       _lay(canvas, images, frame.view, warp);
@@ -106,7 +128,7 @@ class FrameShow {
   /// Hands [planes] each of [images] as the backend takes it out of its
   /// texture now, each shown before the next is taken: Safari blanks a
   /// bitmap whose canvas is drawn into again before it is shown. With
-  /// [whole] they are all of the frame. An image shown again stays as the
+  /// [whole] they are all of the frame, and show at once. An image shown again stays as the
   /// page has it.
   void _hand(
     FramePlanes planes,
@@ -121,16 +143,19 @@ class FrameShow {
       image.handed = true;
       planes.hand([page], warp);
     }
+    _dropStale();
+  }
+
+  void _dropStale() {
+    for (final copy in _stale) {
+      copy.dispose();
+    }
+    _stale.clear();
   }
 
   /// Copies those of [images] not copied yet out of their textures.
   void _copy(_KeptFrame frame, Iterable<FrameImage> images) {
-    if (frame.snapshots.isEmpty) {
-      for (final copy in _stale) {
-        copy.dispose();
-      }
-      _stale.clear();
-    }
+    if (frame.snapshots.isEmpty) _dropStale();
     for (final image in images) {
       if (image.copied) continue;
       final copy = image.texture.asImage();
@@ -153,12 +178,13 @@ class FrameShow {
         ..save()
         ..transform(warp);
     }
-    for (final FrameImage(:image) in images) {
+    for (final FrameImage(:image, :blend, :opacity) in images) {
+      if (image == null) continue;
       canvas.drawImageRect(
         image,
         ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
         to,
-        _paint,
+        blend == null ? _paint : blendPaint(blend, opacity),
       );
     }
     if (warp != null) canvas.restore();

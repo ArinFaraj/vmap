@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import '../apart.dart';
 import 'expr.dart';
 import 'style_model.dart';
 import '../tiles/tessellate.dart';
@@ -53,6 +54,9 @@ class VectorLayers {
   final StringBuffer shape;
   final Map<String, int> _bucketIndex = {};
 
+  /// The first symbol layer of each source, filter, zooms and layout.
+  final Map<String, SymbolLayer> _firstLike = {};
+
   /// Whether a layer of [type] is one of these.
   static bool draws(Object? type) => switch (type) {
     'symbol' || 'heatmap' || 'circle' || 'line' => true,
@@ -68,8 +72,10 @@ class VectorLayers {
     _ => _fill(vector),
   };
 
+  @apart
   void _symbol(VectorLayerJson vector) {
-    final VectorLayerJson(:layer, :source, :sourceLayer, :filter) = vector;
+    final VectorLayerJson(:layer, :source, :sourceLayer) = vector;
+    final (filter, cameraFilter) = splitByCamera(vector.filter);
     final paint = layer.paint;
     final layout = layer.layout;
     var field = layout['text-field'];
@@ -78,7 +84,14 @@ class VectorLayers {
     final hasIcon = image != null && image != '';
     if (!hasText && !hasIcon) return;
     final nameKeys = this.nameKeys;
-    if (hasText && nameKeys != null && jsonText(field).contains('name')) {
+    final metadata = switch (layer.raw['metadata']) {
+      final Map metadata => metadata,
+      _ => const <String, Object?>{},
+    };
+    if (hasText &&
+        nameKeys != null &&
+        metadata[SymbolLayer.ownNamesKey] != true &&
+        jsonText(field).contains('name')) {
       field = [
         'coalesce',
         for (final k in nameKeys) ['get', k],
@@ -91,8 +104,12 @@ class VectorLayers {
     final textUpright = layout['text-rotation-alignment'] == 'viewport';
     final iconUpright = layout['icon-rotation-alignment'] == 'viewport';
     final anchor = layout['text-anchor'];
+    final sided = layout['text-variable-anchor-offset'];
+    final sidesBy = isExpression(sided) && (sided! as List).first != 'literal'
+        ? sided
+        : null;
     final (anchors, anchorOffsets) = anchorOffsetsOf(
-      layout['text-variable-anchor-offset'],
+      sidesBy == null ? sided : null,
       layout['text-variable-anchor'],
     );
     final iconAnchor = layout['icon-anchor'];
@@ -106,6 +123,8 @@ class VectorLayers {
     collectReads(layout['icon-offset'], paintKeys);
     collectReads(layout['text-offset'], paintKeys);
     collectReads(layout['symbol-height-offset'], paintKeys);
+    collectReads(cameraFilter, paintKeys);
+    collectReads(sidesBy, paintKeys);
     for (final key in _layoutByFeature) {
       collectReads(layout[key], paintKeys);
     }
@@ -129,145 +148,167 @@ class VectorLayers {
       SymbolBuild.iconRotateKey: layout['icon-rotate'] ?? 0,
       SymbolBuild.paintKeysKey: paintKeys.toList()..sort(),
     });
-    symbols.add(
-      SymbolLayer(
-        id: layer.id,
-        build: build,
-        size: exprOr(layout['text-size'], 16),
-        color: exprOr(paint['text-color'], '#000000'),
-        opacity: exprOr(paint['text-opacity'], 1),
-        haloColor: compileExpr(paint['text-halo-color']),
-        haloWidth: exprOr(paint['text-halo-width'], 0),
-        weight: fontWeightOf(font),
-        italic: font.contains('italic') || font.contains('oblique'),
-        fontStack: hasText ? fontStackOf(layout['text-font']) : const [],
-        uppercase: layout['text-transform'] == 'uppercase',
-        layoutAt: SymbolLayout(
-          transform:
-              varying('text-transform') ??
-              (layout['text-transform'] == 'lowercase'
-                  ? compileExpr('lowercase')
-                  : null),
-          letterSpacing: varying('text-letter-spacing'),
-          maxWidth: varying('text-max-width'),
-          justify: varying('text-justify'),
-          anchor: varying('text-anchor'),
-          rotate: varying('text-rotate'),
-          font: varying('text-font'),
-        ),
-        writingModes: placement == 'point'
-            ? switch (layout['text-writing-mode']) {
-                final List modes => [
-                  for (final m in modes)
-                    if (m == 'vertical' || m == 'horizontal') m == 'vertical',
-                ],
-                _ => const [],
-              }
-            : const [],
-        letterSpacing: asNumber(layout['text-letter-spacing']) ?? 0,
-        lineHeight: asNumber(layout['text-line-height']),
-        justify: switch (layout['text-justify']) {
-          'left' => ui.TextAlign.left,
-          'right' => ui.TextAlign.right,
-          _ => ui.TextAlign.center,
-        },
-        justifyAuto: layout['text-justify'] == 'auto',
-        textPadding: asNumber(layout['text-padding']),
-        textAlongMap: layout['text-rotation-alignment'] == 'map',
-        glyphsUpright: layout['text-rotation-alignment'] == 'viewport-glyph',
-        iconAlongMap: layout['icon-rotation-alignment'] == 'map',
-        iconPadding: asNumber(layout['icon-padding']),
-        iconPaddings: sidesOf(layout['icon-padding']),
-        textIgnored: layout['text-ignore-placement'] == true,
-        iconOnGround: switch (layout['icon-pitch-alignment']) {
-          'map' => true,
-          'viewport' => false,
-          _ => switch (layout['icon-rotation-alignment']) {
-            'map' => true,
-            'viewport' => false,
-            _ => placement is String && placement.startsWith('line'),
-          },
-        },
-        textOnGround: switch (layout['text-pitch-alignment']) {
-          'map' => true,
-          'viewport' => false,
-          _ => switch (layout['text-rotation-alignment']) {
-            'map' => true,
-            'viewport' || 'viewport-glyph' => false,
-            _ => placement is String && placement.startsWith('line'),
-          },
-        },
-        keepUpright: layout['text-keep-upright'] != false,
-        iconIgnored: layout['icon-ignore-placement'] == true,
-        haloBlur: exprOr(paint['text-halo-blur'], 0),
-        maxWidth: asNumber(layout['text-max-width']) ?? 10,
-        iconSize: exprOr(layout['icon-size'], 1),
-        iconOpacity: exprOr(paint['icon-opacity'], 1),
-        iconColor: exprOr(paint['icon-color'], '#000000'),
-        textRotate: asNumber(layout['text-rotate']) ?? 0,
-        anchor: anchor is String ? anchor : 'center',
-        offsetX: offset.$1,
-        offsetY: offset.$2,
-        offsetBy: isPair(layout['text-offset'])
-            ? null
-            : compileExpr(layout['text-offset']),
-        textOptional: layout['text-optional'] == true,
-        iconOptional: layout['icon-optional'] == true,
-        iconOverlaps: overlapOf(layout, 'icon') == 'always',
-        textOverlaps: overlapOf(layout, 'text') == 'always',
-        iconCooperative: overlapOf(layout, 'icon') == 'cooperative',
-        textCooperative: overlapOf(layout, 'text') == 'cooperative',
-        drawnByScreenY: drawnByScreenY(layout),
-        placedByScreenY: layout['symbol-z-order'] == 'viewport-y',
-        drawnByKey: layout['symbol-sort-key'] != null,
-        iconSizeByFeature: readsAny(layout['icon-size']),
-        textFit: (layout['icon-text-fit'] ?? 'none') != 'none',
-        iconTextFit: switch (layout['icon-text-fit']) {
-          final String fit => fit,
-          _ => 'none',
-        },
-        iconTextFitPadding: switch (layout['icon-text-fit-padding']) {
-          [final num t, final num r, final num b, final num l] => [
-            t.toDouble(),
-            r.toDouble(),
-            b.toDouble(),
-            l.toDouble(),
-          ],
-          _ => const [0, 0, 0, 0],
-        },
-        anchors: anchors,
-        anchorOffsets: anchorOffsets,
-        radialOffset: asNumber(layout['text-radial-offset'])?.toDouble(),
-        iconAnchor: iconAnchor is String ? iconAnchor : 'center',
-        iconAnchorBy: iconAnchor is List || iconAnchor is Map
-            ? compileExpr(iconAnchor)
-            : null,
-        iconOffsetX: iconOffset.$1,
-        iconOffsetBy: isPair(layout['icon-offset'])
-            ? null
-            : compileExpr(layout['icon-offset']),
-        iconOffsetY: iconOffset.$2,
-        textTranslate: exprOrNull(paint['text-translate']),
-        textTranslateOnScreen: paint['text-translate-anchor'] == 'viewport',
-        iconHaloColor: exprOrNull(paint['icon-halo-color']),
-        iconHaloWidth: exprOrNull(paint['icon-halo-width']),
-        iconTranslate: exprOrNull(paint['icon-translate']),
-        iconHaloBlur: exprOrNull(paint['icon-halo-blur']),
-        iconTranslateOnScreen: paint['icon-translate-anchor'] == 'viewport',
-        heightOffset: switch (layout['symbol-height-offset']) {
-          null || 0 => null,
-          final offset => compileExpr(offset),
-        },
-        heightFromSea: layout['symbol-height-anchor'] == 'absolute',
-        maxBend: switch (asNumber(layout['text-max-angle'])) {
-          final degrees? => degrees * math.pi / 180,
-          null => null,
-        },
+    final made = SymbolLayer(
+      id: layer.id,
+      build: build,
+      size: exprOr(layout['text-size'], 16),
+      color: exprOr(paint['text-color'], '#000000'),
+      opacity: exprOr(paint['text-opacity'], 1),
+      haloColor: compileExpr(paint['text-halo-color']),
+      haloWidth: exprOr(paint['text-halo-width'], 0),
+      weight: fontWeightOf(font),
+      italic: font.contains('italic') || font.contains('oblique'),
+      fontStack: hasText ? fontStackOf(layout['text-font']) : const [],
+      uppercase: layout['text-transform'] == 'uppercase',
+      layoutAt: SymbolLayout(
+        transform:
+            varying('text-transform') ??
+            (layout['text-transform'] == 'lowercase'
+                ? compileExpr('lowercase')
+                : null),
+        letterSpacing: varying('text-letter-spacing'),
+        maxWidth: varying('text-max-width'),
+        justify: varying('text-justify'),
+        anchor: varying('text-anchor'),
+        rotate: varying('text-rotate'),
+        font: varying('text-font'),
       ),
+      writingModes: placement == 'point'
+          ? switch (layout['text-writing-mode']) {
+              final List modes => [
+                for (final m in modes)
+                  if (m == 'vertical' || m == 'horizontal') m == 'vertical',
+              ],
+              _ => const [],
+            }
+          : const [],
+      letterSpacing: asNumber(layout['text-letter-spacing']) ?? 0,
+      lineHeight: asNumber(layout['text-line-height']),
+      justify: switch (layout['text-justify']) {
+        'left' => ui.TextAlign.left,
+        'right' => ui.TextAlign.right,
+        _ => ui.TextAlign.center,
+      },
+      justifyAuto: layout['text-justify'] == 'auto',
+      textPadding: asNumber(layout['text-padding']),
+      textAlongMap: layout['text-rotation-alignment'] == 'map',
+      glyphsUpright: layout['text-rotation-alignment'] == 'viewport-glyph',
+      iconAlongMap: layout['icon-rotation-alignment'] == 'map',
+      iconPadding: asNumber(layout['icon-padding']),
+      iconPaddings: sidesOf(layout['icon-padding']),
+      textIgnored: layout['text-ignore-placement'] == true,
+      iconOnGround: switch (layout['icon-pitch-alignment']) {
+        'map' => true,
+        'viewport' => false,
+        _ => switch (layout['icon-rotation-alignment']) {
+          'map' => true,
+          'viewport' => false,
+          _ => placement is String && placement.startsWith('line'),
+        },
+      },
+      textOnGround: switch (layout['text-pitch-alignment']) {
+        'map' => true,
+        'viewport' => false,
+        _ => switch (layout['text-rotation-alignment']) {
+          'map' => true,
+          'viewport' || 'viewport-glyph' => false,
+          _ => placement is String && placement.startsWith('line'),
+        },
+      },
+      keepUpright: layout['text-keep-upright'] != false,
+      iconIgnored: layout['icon-ignore-placement'] == true,
+      haloBlur: exprOr(paint['text-halo-blur'], 0),
+      maxWidth: asNumber(layout['text-max-width']) ?? 10,
+      iconSize: exprOr(layout['icon-size'], 1),
+      iconOpacity: exprOr(paint['icon-opacity'], 1),
+      iconColor: exprOr(paint['icon-color'], '#000000'),
+      textRotate: asNumber(layout['text-rotate']) ?? 0,
+      anchor: anchor is String ? anchor : 'center',
+      offsetX: offset.$1,
+      offsetY: offset.$2,
+      offsetBy: isPair(layout['text-offset'])
+          ? null
+          : compileExpr(layout['text-offset']),
+      textOptional: layout['text-optional'] == true,
+      iconOptional: layout['icon-optional'] == true,
+      iconOverlaps: overlapOf(layout, 'icon') == 'always',
+      textOverlaps: overlapOf(layout, 'text') == 'always',
+      iconCooperative: overlapOf(layout, 'icon') == 'cooperative',
+      textCooperative: overlapOf(layout, 'text') == 'cooperative',
+      drawnByScreenY: drawnByScreenY(layout),
+      placedByScreenY: layout['symbol-z-order'] == 'viewport-y',
+      drawnByKey: layout['symbol-sort-key'] != null,
+      iconSizeByFeature: readsAny(layout['icon-size']),
+      textFit: (layout['icon-text-fit'] ?? 'none') != 'none',
+      iconTextFit: switch (layout['icon-text-fit']) {
+        final String fit => fit,
+        _ => 'none',
+      },
+      iconTextFitPadding: switch (layout['icon-text-fit-padding']) {
+        [final num t, final num r, final num b, final num l] => [
+          t.toDouble(),
+          r.toDouble(),
+          b.toDouble(),
+          l.toDouble(),
+        ],
+        _ => const [0, 0, 0, 0],
+      },
+      anchors: anchors,
+      anchorOffsets: anchorOffsets,
+      sidesBy: sidesBy == null ? null : compileExpr(sidesBy),
+      cameraFilter: cameraFilter == null ? null : compileFilter(cameraFilter),
+      radialOffset: asNumber(layout['text-radial-offset'])?.toDouble(),
+      iconAnchor: iconAnchor is String ? iconAnchor : 'center',
+      iconAnchorBy: iconAnchor is List || iconAnchor is Map
+          ? compileExpr(iconAnchor)
+          : null,
+      iconOffsetX: iconOffset.$1,
+      iconKeepsSize:
+          layout['icon-offset'] != null &&
+          (layout['icon-text-fit'] ?? 'none') == 'none',
+      iconOffsetBy: isPair(layout['icon-offset'])
+          ? null
+          : compileExpr(layout['icon-offset']),
+      iconOffsetY: iconOffset.$2,
+      textTranslate: exprOrNull(paint['text-translate']),
+      textTranslateOnScreen: paint['text-translate-anchor'] == 'viewport',
+      iconHaloColor: exprOrNull(paint['icon-halo-color']),
+      iconHaloWidth: exprOrNull(paint['icon-halo-width']),
+      iconTranslate: exprOrNull(paint['icon-translate']),
+      iconHaloBlur: exprOrNull(paint['icon-halo-blur']),
+      iconTranslateOnScreen: paint['icon-translate-anchor'] == 'viewport',
+      heightOffset: switch (layout['symbol-height-offset']) {
+        null || 0 => null,
+        final offset => compileExpr(offset),
+      },
+      heightFromSea: layout['symbol-height-anchor'] == 'absolute',
+      hiddenByBuildings: metadata[SymbolLayer.hiddenByBuildingsKey] == true,
+      maxBend: switch (asNumber(layout['text-max-angle'])) {
+        final degrees? => degrees * math.pi / 180,
+        null => null,
+      },
     );
+    symbols.add(made);
+    final first = _firstLike.putIfAbsent(
+      jsonText([
+        source,
+        sourceLayer,
+        filter,
+        layer.minZoom,
+        layer.maxZoom,
+        layout,
+      ]),
+      () => made,
+    );
+    if (!identical(first, made)) {
+      made.twins = first.twins = first.twins == 0
+          ? symbols.length
+          : first.twins;
+    }
     shape.write(jsonText(['s', build.signature]));
   }
 
+  @apart
   void _heatmap(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -296,6 +337,7 @@ class VectorLayers {
     );
   }
 
+  @apart
   void _circle(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -338,6 +380,7 @@ class VectorLayers {
     );
   }
 
+  @apart
   void _line(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -437,6 +480,7 @@ class VectorLayers {
     );
   }
 
+  @apart
   void _fill(VectorLayerJson vector) {
     final layer = vector.layer;
     final paint = layer.paint;
@@ -449,6 +493,10 @@ class VectorLayers {
       '$prefix-pattern',
     ]);
     final image = paint['$prefix-pattern'];
+    final edge = switch (layer.raw['metadata']) {
+      final Map metadata => metadata[FillLayer.edgeKey],
+      _ => null,
+    };
     shape.write(jsonText(['f', image != null]));
     layers.add(
       FillLayer(
@@ -472,7 +520,7 @@ class VectorLayers {
                 paint['fill-antialias'] != false &&
                 (image != null || paint['fill-outline-color'] == null)
             ? (image == null
-                  ? exprOr(color, '#000000')
+                  ? exprOr(edge ?? color, '#000000')
                   : compileExpr('#ffffff'))
             : null,
         perFeature: names.isNotEmpty,
@@ -480,6 +528,9 @@ class VectorLayers {
       ),
     );
     if (prefix == 'fill-extrusion') {
+      final ownOpacity = readsAny(opacity);
+      final wallShade =
+          paint['fill-extrusion-ambient-occlusion-wall-intensity'];
       final key = jsonText([
         'extrusion',
         vector.source,
@@ -491,6 +542,7 @@ class VectorLayers {
         paint['fill-extrusion-vertical-gradient'],
         layer.layout['fill-extrusion-rounded-corner-distance'],
         image,
+        ownOpacity ? opacity : null,
       ]);
       final index = _shared(
         key,
@@ -510,10 +562,12 @@ class VectorLayers {
               layer.layout['fill-extrusion-rounded-corner-distance'] ?? 0,
             ),
             pattern: image == null ? null : compileImage(image),
+            opacity: ownOpacity ? compileExpr(opacity) : null,
             readsState: readsState([
               paint['fill-extrusion-height'],
               paint['fill-extrusion-base'],
               if (image == null) color,
+              if (ownOpacity) opacity,
             ]),
           ),
         ),
@@ -525,14 +579,23 @@ class VectorLayers {
           fill: layers.length - 1,
           minZoom: layer.minZoom,
           maxZoom: layer.maxZoom,
-          opacity: compileExpr(opacity),
+          opacity: ownOpacity ? constantExpr(1) : compileExpr(opacity),
+          byFeature: ownOpacity,
+          nearestOnly: ownOpacity || image != null,
+          wallShade: wallShade == null ? null : compileExpr(wallShade),
+          wallShadeReach: wallShade == null
+              ? null
+              : exprOr(
+                  paint['fill-extrusion-ambient-occlusion-wall-radius'],
+                  3,
+                ),
           translate: layer.translate,
           translateOnScreen: layer.translateOnScreen,
         ),
       );
     }
-    final edge = paint['fill-outline-color'];
-    if (edge == null || image != null || paint['fill-antialias'] == false) {
+    final outline = paint['fill-outline-color'];
+    if (outline == null || image != null || paint['fill-antialias'] == false) {
       return;
     }
     final edgeNames = readsOf(paint, const [
@@ -547,7 +610,7 @@ class VectorLayers {
         bucket: _bucket(vector, BucketKind.line, edgeNames, outline: true),
         minZoom: layer.minZoom,
         maxZoom: layer.maxZoom,
-        color: compileExpr(edge),
+        color: compileExpr(outline),
         opacity: compileExpr(opacity),
         width: (_) => 1,
         perFeature: edgeNames.isNotEmpty,
@@ -558,6 +621,7 @@ class VectorLayers {
 
   /// The bucket that builds what [vector] draws, shared with every other
   /// layer that draws the same features the same way.
+  @apart
   int _bucket(
     VectorLayerJson vector,
     BucketKind kind,
@@ -584,6 +648,7 @@ class VectorLayers {
         : null;
     final keys = reads.toList()..sort();
     final sortKey = layer.layout['${layer.type}-sort-key'];
+    final rounded = layer.paint['fill-rounded-corner-distance'];
     final key = jsonText([
       sortKey,
       kind.index,
@@ -602,6 +667,7 @@ class VectorLayers {
       ?capBy,
       ?miter,
       ?round,
+      if (rounded != null) ['rounded', rounded],
     ]);
     return _shared(
       key,
@@ -626,6 +692,7 @@ class VectorLayers {
         roundLimit: round == null ? null : compileExpr(round),
         variantKeys: keys,
         sortKey: sortKey == null ? null : compileExpr(sortKey),
+        roundedCorners: rounded == null ? null : compileExpr(rounded),
       ),
     );
   }

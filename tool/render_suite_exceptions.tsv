@@ -41,7 +41,6 @@ line-layer-opacity/line-offset	equal	edge pixels
 line-miter-limit/default	equal	edge pixels
 line-overlap	equal	edge pixels
 line-pattern/@2x	equal	edge pixels
-line-pattern/overscaled	skip	MapLibre sizes a line pattern at the whole zoom and stretches the image along the line up to twice until the next; vmap keeps the image's shape
 mlt/render-layers/render-building-extrusion	equal	edge pixels
 mlt/render-layers/render-building-extrusion-untessellated	equal	edge pixels
 overscale	equal	edge pixels
@@ -50,8 +49,6 @@ projection/globe/atmosphere/atmosphere-blend/base	equal	the globe's rim is antia
 projection/globe/atmosphere/base	equal	the globe's rim is antialiased
 projection/globe/atmosphere/light-position-map	equal	the globe's rim is antialiased
 projection/globe/atmosphere/ligth-position-viewport	equal	the globe's rim is antialiased
-projection/globe/circle-pitch-alignment/map-scale-map	equal	edge pixels
-projection/globe/circle-pitch-alignment/map-scale-viewport	equal	edge pixels
 projection/globe/fill-extrusion	equal	edge pixels
 projection/globe/fill-extrusion-translate	equal	edge pixels
 projection/globe/fill-planet-pitched	equal	edge pixels
@@ -66,8 +63,6 @@ projection/globe/terrain/atmosphere/atmosphere-blend/base	equal	the globe's rim 
 projection/globe/terrain/atmosphere/base	equal	the globe's rim is antialiased
 projection/globe/terrain/atmosphere/light-position-map	equal	the globe's rim is antialiased
 projection/globe/terrain/atmosphere/ligth-position-viewport	equal	the globe's rim is antialiased
-projection/globe/terrain/circle-pitch-alignment/map-scale-map	equal	edge pixels
-projection/globe/terrain/circle-pitch-alignment/map-scale-viewport	equal	edge pixels
 projection/globe/terrain/fill-extrusion	equal	edge pixels
 projection/globe/terrain/fill-extrusion-translate	equal	edge pixels
 projection/globe/terrain/fill-planet-pitched	equal	edge pixels
@@ -82,9 +77,9 @@ projection/identity/hillshade	later	the identity projection
 projection/identity/image	later	the identity projection
 projection/identity/tiles	later	the identity projection
 raster-npot-mipmap/pitch-60	equal	edge pixels
-regressions/mapbox-gl-js#6548	equal	edge pixels
+regressions/mapbox-gl-js#4928	equal	a map 70.4 pixels wide in a picture of 70: MapLibre squeezes it, vmap cuts it, so the icon lies 0.2 pixels off
+regressions/mapbox-gl-native#11729	equal	a local font, which differs by machine
 resampling/hillshade/tile-boundaries	equal	edge pixels
-runtime-styling/image-add-1x-image-2x-screen	equal	edge pixels
 sky/atmosphere-blend/default	equal	edge pixels
 sky/atmosphere-blend/function	equal	edge pixels
 sky/fog-color/default	equal	the skyline's edge pixels

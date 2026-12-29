@@ -77,6 +77,22 @@ void main() {
     );
   });
 
+  test('a source with another maxzoom gives other tiles', () {
+    for (final name in ['base', 'mine']) {
+      final sources = _style['sources']! as Map<String, Object?>;
+      final other = StyleSheet.compile({
+        ..._style,
+        'sources': {
+          ...sources,
+          name: {...sources[name]! as Map<String, Object?>, 'maxzoom': 5},
+        },
+      });
+      final at = sheet.sources.indexWhere((s) => s.name == name);
+      expect(other.sources[at].signature, isNot(sheet.sources[at].signature));
+      expect(other.sources[1 - at].signature, sheet.sources[1 - at].signature);
+    }
+  });
+
   test('GeoJSON is cut into the tiles it touches', () {
     final tiles = GeoJsonTiles((sheet.sources[1] as GeoJsonSource).data);
     expect(tiles.featureCount, 2);

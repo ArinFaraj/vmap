@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../../platform.dart' show ownBytes;
 import '../bidi.dart';
 import '../font/font.dart';
 import '../scripts.dart';
@@ -13,17 +14,28 @@ class GlyphFonts {
   /// [faces] in the order they are tried when a label's style names none
   /// of them, each with its family in [families].
   GlyphFonts(List<Uint8List> faces, {List<String>? families})
-    : faceBytes = faces,
-      familyNames = families,
-      _faces = [for (final bytes in faces) Font.parse(bytes)],
-      _families = [
+    : faceBytes = [...faces],
+      familyNames = [
         for (var i = 0; i < faces.length; i++)
-          _family(families != null && i < families.length ? families[i] : ''),
-      ];
+          families != null && i < families.length ? families[i] : '',
+      ],
+      _faces = [for (final bytes in faces) Font.parse(ownBytes(bytes))],
+      _families = [] {
+    _families.addAll(familyNames.map(_family));
+  }
+
+  /// Takes one more font, tried after the ones before.
+  void add(Uint8List bytes, String family) {
+    _faces.add(Font.parse(ownBytes(bytes)));
+    faceBytes.add(bytes);
+    familyNames.add(family);
+    _families.add(_family(family));
+    _orders.clear();
+  }
 
   /// What the fonts were made from, for another isolate to make them again.
   final List<Uint8List> faceBytes;
-  final List<String>? familyNames;
+  final List<String> familyNames;
 
   final List<Font> _faces;
   final List<String> _families;
@@ -59,10 +71,15 @@ class GlyphFonts {
     'ultra',
   };
 
-  static String _family(String name) => [
-    for (final w in name.toLowerCase().split(RegExp(r'[\s_-]+')))
-      if (w.isNotEmpty && !_styleWords.contains(w)) w,
-  ].join();
+  static String _family(String name) =>
+      familyOf(name).toLowerCase().replaceAll(' ', '');
+
+  /// The family a style's font [name] belongs to: Noto Sans for Noto Sans
+  /// Bold.
+  static String familyOf(String name) => [
+    for (final w in name.split(RegExp(r'[\s_-]+')))
+      if (w.isNotEmpty && !_styleWords.contains(w.toLowerCase())) w,
+  ].join(' ');
 
   /// The order to try the faces in for a style's `text-font` [stack]: its
   /// fonts first, in its order, then every other face.
@@ -289,7 +306,7 @@ ShapedText? layoutText(
   double Function(int index)? breakAdvance,
 }) {
   final order = fonts.orderFor(stack);
-  final baseline = mapLibreBreaks ? _rangeBaseline : null;
+  final baseline = mapLibreBreaks ? rangeBaseline : null;
   if (mapLibreBreaks && !singleLine && maxWidth.isFinite) {
     return _layoutLines(
       fonts,
@@ -354,7 +371,7 @@ ShapedText? layoutText(
 /// How far below the middle of its line, in ems, MapLibre sets the baseline
 /// of a glyph from glyph ranges: they place a glyph 17 units of 24 above the
 /// line's y and measure its top from 26 units above the baseline.
-const _rangeBaseline = (26 - 17) / 24;
+const rangeBaseline = (26 - 17) / 24;
 
 /// A line's code points, the levels its paragraph resolved for them, and
 /// that paragraph's embedding level.

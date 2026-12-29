@@ -40,7 +40,7 @@ Future<void> main(List<String> arguments) async {
   final entry = File('.dart_tool/vmap/worker_entry.dart')
     ..createSync(recursive: true)
     ..writeAsStringSync(
-      "import 'package:vmap/web_worker.dart';\n\n"
+      "import 'package:vmap/src/web_worker.dart';\n\n"
       'void main() => runVmapWorker();\n',
     );
   final dart = Platform.isWindows
@@ -49,7 +49,7 @@ Future<void> main(List<String> arguments) async {
   final result = await Process.run(dart, [
     'compile',
     'js',
-    '-O2',
+    '-O3',
     '--no-source-maps',
     '--libraries-spec=$sdk/libraries.json',
     '--platform-binaries=$sdk/kernel',

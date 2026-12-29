@@ -58,7 +58,11 @@ abstract base class WebBackend {
 
   void checkPipeline(RenderPipeline pipeline);
 
-  void forgetFramebuffers();
+  void forgetFramebuffers(List<Texture> drop);
+
+  bool isGpuLost(GpuContext context);
+  void onGpuLost(GpuContext context, void Function() lost, bool listen);
+  bool renewGpu();
 }
 
 final WebBackend _backend = createWebGlBackend();
@@ -323,15 +327,17 @@ DeviceBuffer createUniformBuffer(int sizeInBytes) =>
 /// reads a buffer before writing any part of it.
 const bool geometryInOwnBuffers = true;
 
-/// Writes rows [top] to [top] + [rows] of [texels], a whole texture's
-/// bytes at one byte a texel, into [texture], and only those: crossing
-/// to WebGL copies every byte sent.
+/// Writes [texels], [rows] whole rows at one byte a texel, into [texture]
+/// from row [top].
 void overwriteTextureRows(
   Texture texture,
   ByteData texels, {
   required int top,
   required int rows,
 }) => _backend.overwriteTextureRows(texture, texels, top: top, rows: rows);
+
+/// Readies [texture] for passes that keep what it holds: WebGL's do as it is.
+void readyToKeep(Texture texture) {}
 
 /// Frees a buffer from [createGeometryBuffers] the GPU has finished with.
 void releaseGeometryBuffer(DeviceBuffer buffer) =>
@@ -355,10 +361,39 @@ void checkPipeline(RenderPipeline pipeline) => _backend.checkPipeline(pipeline);
 
 /// Lets go of the framebuffers kept for render targets, which hold their
 /// textures, when those textures are about to go. The ones still drawn
-/// into are made again as they are next used.
-void forgetFramebuffers() => _backend.forgetFramebuffers();
+/// into are made again as they are next used. Those of [drop] are deleted
+/// at once, not when the garbage collector finds them.
+void forgetFramebuffers({List<Texture> drop = const []}) =>
+    _backend.forgetFramebuffers(drop);
 
 /// Submits [commands], a frame's last, and calls [done] once the GPU has
 /// finished them.
 void submitCounted(CommandBuffer commands, void Function() done) =>
     commands.submit(completionCallback: (_) => done());
+
+/// Whether what was made in [context] is gone: the browser took the context
+/// back, or another has taken its place since.
+bool isGpuLost(GpuContext context) => _backend.isGpuLost(context);
+
+/// Calls [lost] once when the browser takes [context] back, or with
+/// [listen] false no longer does.
+void onGpuLost(
+  GpuContext context,
+  void Function() lost, {
+  bool listen = true,
+}) => _backend.onGpuLost(context, lost, listen);
+
+/// Has [gpuContext] answer a new context where the browser took it back.
+/// Returns whether it is one to draw with. Shaders are loaded again, as is
+/// all else made in the old one.
+bool renewGpu() => _backend.renewGpu();
+
+/// As the native weighTexture: a browser counts for itself.
+Texture weighTexture(Texture texture) => texture;
+
+/// As the native collectSoon, for the same reason nothing.
+void collectSoon(Object gone) {}
+
+/// As the native counts, which are not kept here.
+int get gpuHeld => 0;
+int get gpuHeldInPasses => 0;

@@ -2,32 +2,56 @@ import '../tiles/cluster.dart';
 import 'expr.dart';
 import '../camera/mercator.dart';
 
-/// Where features come from: vector tiles, or GeoJSON cut into tiles here.
 /// The tiles a source has: from which zoom, over which part of the world,
 /// and in which order its rows are numbered.
 class TileCover {
-  const TileCover({this.minZoom = 0, this.bounds, this.tms = false});
+  const TileCover({this._minZoom, this.bounds, this._tms});
 
-  /// Reads `minzoom`, `bounds` and `scheme` from a style's source.
+  /// Reads `minzoom`, `bounds` and `scheme` from a style's source or its
+  /// TileJSON.
   factory TileCover.of(Map<Object?, Object?> source) {
     final bounds = source['bounds'];
     return TileCover(
-      minZoom: asNumber(source['minzoom'])?.toInt() ?? 0,
+      minZoom: wholeOf(source['minzoom']),
       bounds:
           bounds is List && bounds.length == 4 && bounds.every((b) => b is num)
           ? [for (final b in bounds) (b as num).toDouble()]
           : null,
-      tms: source['scheme'] == 'tms',
+      tms: switch (source['scheme']) {
+        final String scheme => scheme == 'tms',
+        _ => null,
+      },
     );
   }
 
-  final int minZoom;
+  /// A cover [toWire] wrote.
+  factory TileCover.fromWire(List<Object?> wire) => TileCover(
+    minZoom: wire[0] as int?,
+    tms: wire[1] as bool?,
+    bounds: wire.length > 2
+        ? [for (final b in wire.skip(2)) (b! as num).toDouble()]
+        : null,
+  );
+
+  List<Object?> toWire() => [_minZoom, _tms, ...?bounds];
+
+  /// This with what it leaves out from [other]: as MapLibre's, what a
+  /// style says of its source wins over the source's TileJSON.
+  TileCover or(TileCover other) => TileCover(
+    minZoom: _minZoom ?? other._minZoom,
+    bounds: bounds ?? other.bounds,
+    tms: _tms ?? other._tms,
+  );
+
+  final int? _minZoom;
+  int get minZoom => _minZoom ?? 0;
 
   /// West, south, east and north in degrees. Null for the whole world.
   final List<double>? bounds;
 
   /// Rows are numbered from the south, as a TMS server does.
-  final bool tms;
+  bool get tms => _tms ?? false;
+  final bool? _tms;
 
   /// Whether the source has the tile [x], [y] at zoom [z].
   bool has(int z, int x, int y) {
@@ -73,7 +97,10 @@ sealed class VectorSource {
   /// when they keep the id they come with.
   String? idKey(String sourceLayer) => switch (promoteId) {
     final String name => name,
-    final Map<Object?, Object?> names => names[sourceLayer] as String?,
+    final Map<Object?, Object?> names => switch (names[sourceLayer]) {
+      final String name => name,
+      _ => null,
+    },
     _ => null,
   };
 
@@ -132,6 +159,10 @@ final class TiledSource extends VectorSource {
   /// The tile addresses, when the style lists them itself.
   final String? tiles;
   final TileCover cover;
+
+  /// What the style gives for the tiles, which stays while the addresses a
+  /// TileJSON names change.
+  String get address => tiles ?? tileJsonUrl ?? '';
 
   /// The tiles are in the MapLibre Tile format, as `"encoding": "mlt"`
   /// says, rather than Mapbox Vector Tiles.

@@ -33,13 +33,71 @@ abstract class GpuGeometry {
   /// Whether [vertices] and [indices] are here to draw from.
   bool get held => _vertices != null;
 
+  /// [indices] in 16 bits though they name more vertices than that tells
+  /// apart, with their pages: where each starts among them and the vertex it
+  /// counts from. The first [triangles] go three together, the rest two. Null
+  /// where that takes too many pages to be worth their draws.
+  static (Uint16List, Int32List)? paged(
+    TypedDataList<int> indices,
+    int triangles,
+  ) {
+    final count = indices.length;
+    final short = Uint16List(count);
+    final pages = <int>[];
+    var start = 0, low = 0, high = -1;
+    void close(int end) {
+      pages.addAll([start, low]);
+      for (var i = start; i < end; i++) {
+        short[i] = indices[i] - low;
+      }
+    }
+
+    for (var at = 0; at < count;) {
+      final end = at + (at < triangles ? 3 : 2);
+      var least = indices[at], most = least;
+      for (var i = at + 1; i < end; i++) {
+        final v = indices[i];
+        if (v < least) least = v;
+        if (v > most) most = v;
+      }
+      if (most - least >= shortVertices) return null;
+      final lower = math.min(low, least), upper = math.max(high, most);
+      if (at > start && upper - lower < shortVertices) {
+        low = lower;
+        high = upper;
+      } else {
+        if (at > start) close(at);
+        if (pages.length > count ~/ pagedIndices * 2 + 2) return null;
+        start = at;
+        low = least;
+        high = most;
+      }
+      at = end;
+    }
+    close(count);
+    return (short, Int32List.fromList(pages));
+  }
+
+  /// The indices a page has to have on average, past the first two.
+  static const pagedIndices = 16384;
+
   void letGo() => _vertices = _indices = null;
 
   /// A tile coordinate in 17 bits, in eighths of a tile unit from
   /// [_least]: two tiles either way of the tile's corner, where MapLibre
   /// cuts geometry off too. The lowest and highest codes are left free.
-  static int packPosition(double v) =>
-      ((v - _least) * 8).round().clamp(1, positionCodes - 2);
+  static int packPosition(double v) {
+    final code = nearest((v - _least) * 8);
+    return code < 1
+        ? 1
+        : code > positionCodes - 2
+        ? positionCodes - 2
+        : code;
+  }
+
+  /// [v] rounded as `round` rounds it, which is a slow call in JavaScript.
+  static int nearest(double v) =>
+      v < 0 ? -(0.5 - v).toInt() : (v + 0.5).toInt();
 
   /// What a coordinate's code in the low bits of a float leaves is counted
   /// in.
@@ -90,6 +148,19 @@ class GeometryWriter {
   }
 
   void triangle(int a, int b, int c) {
+    final shorts = _shorts, n = indexCount;
+    if (shorts != null &&
+        n + 3 <= shorts.length &&
+        a < GpuGeometry.shortVertices &&
+        b < GpuGeometry.shortVertices &&
+        c < GpuGeometry.shortVertices) {
+      shorts
+        ..[n] = a
+        ..[n + 1] = b
+        ..[n + 2] = c;
+      indexCount = n + 3;
+      return;
+    }
     index(a);
     index(b);
     index(c);
@@ -135,6 +206,9 @@ class GeometryWriter {
       index((_shorts?[i] ?? _words[i]) + shift);
     }
   }
+
+  /// Float [part] of a vertex written.
+  double at(int vertex, int part) => _floats[vertex * stride + part];
 
   /// Drops the vertices from [count] on.
   void dropVertices(int count) => _floatCount = count * stride;

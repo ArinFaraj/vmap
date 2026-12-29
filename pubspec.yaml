@@ -64,12 +64,25 @@ flutter:
         package: dev.vmap
         pluginClass: VmapPlugin
   shaders:
-    - shaders/atmosphere.frag
-    - shaders/sky.frag
+    - shaders/hillshade.frag
   assets:
-    - build/shaderbundles/vmap_gpu.shaderbundle
+    - path: build/shaderbundles/vmap_web.shaderbundle
+      platforms:
+        - web
+    - path: build/shaderbundles/vmap_metal.shaderbundle
+      platforms:
+        - ios
+        - macos
+    - path: build/shaderbundles/vmap_vulkan.shaderbundle
+      platforms:
+        - android
+        - linux
+        - windows
     - assets/fonts/Vazirmatn-Variable.ttf
     - assets/fonts/NotoSansSyriacEastern-Variable.ttf
     - path: assets/vmap_worker.js
+      platforms:
+        - web
+    - path: assets/vmap_start.js
       platforms:
         - web

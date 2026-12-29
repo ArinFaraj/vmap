@@ -43,25 +43,53 @@ const bool geometryInOwnBuffers = false;
 /// with: here its memory goes when it is no longer referenced.
 void releaseGeometryBuffer(DeviceBuffer buffer) {}
 
-/// Writes rows [top] to [top] + [rows] of [texels], a whole single-plane
-/// texture's bytes, into [texture]; here the whole texture goes over.
+/// Writes [texels], [rows] whole rows at one byte a texel, into [texture]
+/// from row [top].
 void overwriteTextureRows(
   Texture texture,
   ByteData texels, {
   required int top,
   required int rows,
-}) => texture.overwrite(texels);
+}) => throw UnimplementedError();
+
+/// As the native readyToKeep.
+void readyToKeep(Texture texture) => throw UnimplementedError();
 
 /// Makes sure [pipeline] was built, throwing an [Exception] when it could
 /// not be: here [GpuContext.createRenderPipeline] already did.
 void checkPipeline(RenderPipeline pipeline) {}
 
 /// Lets go of the framebuffers kept for textures that are about to go.
-/// Native keeps none.
-void forgetFramebuffers() {}
+/// Native keeps none, and lets the textures of [drop] go with their last
+/// reference.
+void forgetFramebuffers({List<Texture> drop = const []}) {}
 
 /// As the native submitCounted.
 void submitCounted(CommandBuffer commands, void Function() done) {
   commands.submit();
   gpuContext.createCommandBuffer().submit(completionCallback: (_) => done());
 }
+
+/// Whether what was made in [context] is gone. Only a browser takes a
+/// context back.
+bool isGpuLost(GpuContext context) => false;
+
+/// Calls [lost] once when [context] is taken back, which is never.
+void onGpuLost(
+  GpuContext context,
+  void Function() lost, {
+  bool listen = true,
+}) {}
+
+/// Has [gpuContext] answer a new context where the old one was taken back.
+bool renewGpu() => true;
+
+/// As the native weighTexture: here nothing.
+Texture weighTexture(Texture texture) => texture;
+
+/// As the native collectSoon, for the same reason nothing.
+void collectSoon(Object gone) {}
+
+/// As the native counts, which are not kept here.
+int get gpuHeld => 0;
+int get gpuHeldInPasses => 0;

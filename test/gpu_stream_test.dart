@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -126,5 +127,65 @@ void main() {
       along.reduce((a, b) => a > b ? a : b),
       closeTo(GpuStream.progressSpan * (100 + 111.8) / 300, 1),
     );
+  });
+
+  test('fills cut for the globe hold each corner once', () {
+    final fills = StyleSheet.compile({
+      'version': 8,
+      'sources': {
+        'mine': {
+          'type': 'geojson',
+          'data': {'type': 'FeatureCollection', 'features': <Object>[]},
+        },
+      },
+      'layers': [
+        {
+          'id': 'land',
+          'type': 'fill',
+          'source': 'mine',
+          'paint': {'fill-color': '#0f0', 'fill-antialias': false},
+        },
+      ],
+    });
+    const points = 400;
+    final ring = Float64List(points * 2 + 2);
+    for (var i = 0; i <= points; i++) {
+      final turn = i % points / points * 2 * math.pi;
+      final radius = i.isEven ? 1900 : 1500;
+      ring[i * 2] = 2048 + radius * math.cos(turn);
+      ring[i * 2 + 1] = 2048 + radius * math.sin(turn);
+    }
+    GpuStream build(int cells) => GpuStream.build(fills, [
+      TileShapes(fills.layers.first.bucket, null)
+        ..addPolygon(ring, 0, points + 1, const []),
+    ], fillCells: cells)!;
+    double area(GpuStream stream) {
+      final v = stream.vertices, order = stream.indices;
+      double at(int i, int part) => GpuGeometry.unpackPosition(
+        v[order[i] * GpuStream.floatsPerVertex + part].toInt() %
+            GpuGeometry.positionCodes,
+      );
+      var sum = 0.0;
+      for (var i = 0; i < order.length; i += 3) {
+        sum +=
+            ((at(i + 1, 0) - at(i, 0)) * (at(i + 2, 1) - at(i, 1)) -
+                    (at(i + 2, 0) - at(i, 0)) * (at(i + 1, 1) - at(i, 1)))
+                .abs() /
+            2;
+      }
+      return sum;
+    }
+
+    final whole = area(build(0));
+    for (final cells in [2, 16]) {
+      final cut = build(cells);
+      final places = {
+        for (var o = 0; o < cut.vertices.length; o += 4)
+          (cut.vertices[o], cut.vertices[o + 1]),
+      };
+      expect(places.length, cut.vertices.length ~/ 4);
+      expect(area(cut), closeTo(whole, whole * 1e-3));
+    }
+    expect(build(2).vertices.length ~/ 4, lessThan(points * 1.5));
   });
 }

@@ -1,0 +1,13 @@
+{
+  "ModelVertex": {"type": "vertex", "file": "shaders/model.vert"},
+  "ModelMovingVertex": {"type": "vertex", "file": "shaders/model_moving.vert"},
+  "ModelFragment": {"type": "fragment", "file": "shaders/model.frag"},
+  "ModelBumpsFragment": {"type": "fragment", "file": "shaders/model_bumps.frag"},
+  "FallVertex": {"type": "vertex", "file": "shaders/fall.vert"},
+  "FallMovingVertex": {"type": "vertex", "file": "shaders/fall_moving.vert"},
+  "FallFragment": {"type": "fragment", "file": "shaders/fall.frag"},
+  "ShadowVertex": {"type": "vertex", "file": "shaders/shadow.vert"},
+  "ShadowMovingVertex": {"type": "vertex", "file": "shaders/shadow_moving.vert"},
+  "ShadowFragment": {"type": "fragment", "file": "shaders/shadow.frag"},
+  "ShadowMovingFragment": {"type": "fragment", "file": "shaders/shadow_moving.frag"}
+}

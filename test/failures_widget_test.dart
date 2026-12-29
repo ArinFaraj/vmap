@@ -32,6 +32,10 @@ const _places = <String, Object?>{
 const _canvas = VmapRenderOptions(renderer: VmapRenderer.canvas);
 
 /// Lets sockets and isolates run, and the map draw, for [ms].
+const _dot =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4'
+    'z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+
 Future<void> _run(WidgetTester tester, int ms) async {
   for (var i = 0; i < ms ~/ 50; i++) {
     await tester.runAsync(
@@ -95,6 +99,14 @@ void main() {
         response.write('not json');
       } else if (request.uri.path.startsWith('/style')) {
         response.write(jsonEncode(_plain));
+      } else if (request.uri.path == '/signs.json') {
+        response.write(
+          jsonEncode({
+            'dot': {'x': 0, 'y': 0, 'width': 1, 'height': 1, 'pixelRatio': 1},
+          }),
+        );
+      } else if (request.uri.path == '/signs.png') {
+        response.add(base64Decode(_dot));
       } else {
         response.statusCode = 204;
       }
@@ -176,6 +188,46 @@ void main() {
     await _until(tester, () => controller.engine!.stats.tilesDrawn > 0);
   });
 
+  testWidgets('without a network, tiles are told of once', (tester) async {
+    await start(tester);
+    final port = server.port;
+    await tester.runAsync(() => server.close(force: true));
+    final errors = <VmapError>[];
+    final controller = VmapController(
+      const VmapCamera(center: LatLng(36, 44), zoom: 5),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _ltr(
+        Vmap(
+          controller: controller,
+          rendering: _canvas,
+          style: VmapStyle.json({
+            ..._plain,
+            'sources': {
+              'land': {
+                'type': 'vector',
+                'tiles': ['http://127.0.0.1:$port/{z}/{x}/{y}'],
+              },
+            },
+            'layers': [
+              {
+                'id': 'land',
+                'type': 'fill',
+                'source': 'land',
+                'source-layer': 'land',
+              },
+            ],
+          }),
+          onError: errors.add,
+        ),
+      ),
+    );
+    await _until(tester, () => errors.isNotEmpty);
+    await _run(tester, 4000);
+    expect(errors.single.source, 'land');
+  });
+
   testWidgets('so is an answer that is not GeoJSON', (tester) async {
     await start(tester);
     down = false;
@@ -227,6 +279,54 @@ void main() {
     await _run(tester, 4000);
     expect(asked, hasLength(2));
     expect(loaded, 1);
+  });
+
+  testWidgets('a sprite sheet that fails is told of and asked for again', (
+    tester,
+  ) async {
+    await start(tester);
+    final errors = <VmapError>[];
+    var idle = 0;
+    await tester.pumpWidget(
+      _ltr(
+        Vmap(
+          rendering: _canvas,
+          onError: errors.add,
+          onIdle: () => idle++,
+          style: VmapStyle.json({
+            ..._plain,
+            'sprite': 'http://127.0.0.1:${server.port}/signs',
+          }),
+        ),
+      ),
+    );
+    await _until(tester, () => errors.isNotEmpty);
+    expect(errors.single.kind, VmapErrorKind.sprite);
+    expect(errors.single.willRetry, isTrue);
+    await _until(tester, () => idle > 0);
+    down = false;
+    asked.clear();
+    await _until(tester, () => asked.contains('/signs.png'));
+    await _run(tester, 4000);
+    expect(errors, hasLength(1));
+    expect(asked.where((path) => path == '/signs.png'), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a style of the app that is none is told of', (tester) async {
+    final errors = <VmapError>[];
+    await tester.pumpWidget(
+      Vmap(
+        rendering: _canvas,
+        onError: errors.add,
+        style: const VmapStyle.json({'sources': 'x', 'layers': 5}),
+      ),
+    );
+    await _run(tester, 200);
+    expect(tester.takeException(), isNull);
+    expect(errors.single.kind, VmapErrorKind.style);
+    expect(errors.single.willRetry, isFalse);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('a style no longer wanted is not asked for again', (
@@ -328,6 +428,45 @@ void main() {
     expect(find.text('Someone'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('Map')), findsOneWidget);
     semantics.dispose();
+  });
+
+  testWidgets('the credit is light on a dark map and dark on a light one', (
+    tester,
+  ) async {
+    Future<double> brightness(String background) async {
+      await tester.pumpWidget(
+        Vmap(
+          key: ValueKey(background),
+          rendering: _canvas,
+          style: VmapStyle.json({
+            'version': 8,
+            'sources': {
+              'mine': {
+                'type': 'geojson',
+                'attribution': 'Someone',
+                'data': {
+                  'type': 'Point',
+                  'coordinates': [0, 0],
+                },
+              },
+            },
+            'layers': [
+              {
+                'id': 'ground',
+                'type': 'background',
+                'paint': {'background-color': background},
+              },
+            ],
+          }),
+        ),
+      );
+      await _run(tester, 500);
+      final text = tester.widget<Text>(find.text('Someone'));
+      return text.style!.color!.computeLuminance();
+    }
+
+    expect(await brightness('#0b1020'), greaterThan(0.5));
+    expect(await brightness('#f0eeea'), lessThan(0.1));
   });
 
   testWidgets('a map keeps the direction of the app around it', (tester) async {

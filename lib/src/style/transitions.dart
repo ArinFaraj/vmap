@@ -5,6 +5,17 @@ import 'paint_defaults.dart';
 /// Paint properties on their way from one value to another after a style
 /// changed, as MapLibre animates a changed paint property.
 class PaintTransitions {
+  /// What MapLibre changes at once, as the spec has no transition for it.
+  static const _atOnce = {
+    'hillshade-illumination-direction',
+    'hillshade-illumination-altitude',
+    'hillshade-method',
+  };
+
+  /// How many changes in a row, each made while the one before it runs, are
+  /// followed back to where they began, as when a finger drags a slider.
+  static const _mostNested = 6;
+
   /// The document last applied, before its transitions were written in.
   Map<String, Object?>? _applied;
 
@@ -45,7 +56,7 @@ class PaintTransitions {
         final paint = l['paint'] is Map ? l['paint'] as Map : const {};
         final prior = was['paint'] is Map ? was['paint'] as Map : const {};
         for (final key in {...paint.keys, ...prior.keys}) {
-          if ('$key'.endsWith('-transition')) continue;
+          if ('$key'.endsWith('-transition') || _atOnce.contains(key)) continue;
           final a = prior[key] ?? paintDefaults[key];
           final b = paint[key] ?? paintDefaults[key];
           if (a == null || b == null || jsonEquals(a, b)) continue;
@@ -57,11 +68,13 @@ class PaintTransitions {
           final duration = timing('duration', 300);
           final delay = timing('delay', 0);
           if (duration <= 0 && delay <= 0) continue;
-          _transitions['$id\u0000$key'] = _Transition(
+          final name = '$id\u0000$key';
+          _transitions[name] = _Transition(
             id,
             '$key',
-            a,
-            b,
+            _transitions[name],
+            _quoted(a),
+            _quoted(b),
             now,
             duration,
             delay,
@@ -81,7 +94,8 @@ class PaintTransitions {
               'paint': {
                 ...?(l['paint'] as Map?),
                 for (final t in _transitions.values)
-                  if (t.layer == '${l['id']}') t.key: t.expression,
+                  if (t.layer == '${l['id']}')
+                    t.key: t.expressionAt(now, _mostNested),
               },
             }
           else
@@ -96,6 +110,7 @@ class _Transition {
   _Transition(
     this.layer,
     this.key,
+    this._prior,
     this.from,
     this.to,
     this.startMs,
@@ -104,28 +119,38 @@ class _Transition {
   );
 
   final String layer, key;
+
+  /// The change this one began in the middle of, whose value it is from then.
+  _Transition? _prior;
+
+  /// What it passes between, as expressions.
   final Object? from, to;
   final double startMs, duration, delay;
 
   bool over(double nowMs) => nowMs >= startMs + delay + duration;
 
-  /// The property's value as an expression of the frame's time.
-  List<Object?> get expression => [
-    r'$transition',
-    _quoted(from),
-    _quoted(to),
-    startMs,
-    duration,
-    delay,
-  ];
-
-  /// [v] as an expression: a list that is not one is a literal.
-  static Object? _quoted(Object? v) =>
-      v is List && (v.isEmpty || v.first is! String) ||
-          v is Map && !_isFunction(v)
-      ? ['literal', v]
-      : v;
-
-  static bool _isFunction(Map<Object?, Object?> v) =>
-      v.containsKey('stops') || v.containsKey('property');
+  /// The property's value as an expression of the frame's time, with [most]
+  /// changes in it.
+  Object? expressionAt(double nowMs, int most) {
+    if (_prior?.over(nowMs) ?? false) _prior = null;
+    if (most == 0) return to;
+    return [
+      r'$transition',
+      _prior?.expressionAt(nowMs, most - 1) ?? from,
+      to,
+      startMs,
+      duration,
+      delay,
+    ];
+  }
 }
+
+/// [v] as an expression: a list that is not one is a literal.
+Object? _quoted(Object? v) =>
+    v is List && (v.isEmpty || v.first is! String) ||
+        v is Map && !_isFunction(v)
+    ? ['literal', v]
+    : v;
+
+bool _isFunction(Map<Object?, Object?> v) =>
+    v.containsKey('stops') || v.containsKey('property');

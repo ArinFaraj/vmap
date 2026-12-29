@@ -117,7 +117,7 @@ class _BenchState extends State<_Bench> with SingleTickerProviderStateMixin {
   final engine = VmapEngine(
     style: const VmapStyle.builtIn(),
     labels: const VmapLabelOptions(visible: false),
-    rendering: const VmapRenderOptions(maxCachedTiles: 400),
+    config: const VmapConfig(rendering: VmapRenderOptions(maxCachedTiles: 400)),
   );
   final boundary = GlobalKey();
   final counters = _Counters();

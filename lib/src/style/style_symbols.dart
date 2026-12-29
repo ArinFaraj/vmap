@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'expr.dart';
+import 'style_reading.dart';
 
 /// What the tile builder reads from a symbol layer, made from the JSON it
 /// came from. [signature] is that JSON, so two layers that build the same
@@ -141,9 +142,12 @@ class SymbolLayer {
     this.anchors = const [],
     this.radialOffset,
     this.anchorOffsets,
+    this.sidesBy,
+    this.cameraFilter,
     this.iconAnchor = 'center',
     this.iconAnchorBy,
     this.iconOffsetX = 0,
+    this.iconKeepsSize = false,
     this.iconOffsetBy,
     this.iconOffsetY = 0,
     this.textTranslate,
@@ -156,12 +160,18 @@ class SymbolLayer {
     this.iconHaloBlur,
     this.heightOffset,
     this.heightFromSea = false,
+    this.hiddenByBuildings = false,
   });
 
   final String id;
 
   /// Everything the tile builder reads from the layer.
   final SymbolBuild build;
+
+  /// The same number for layers that differ only in paint, as one written
+  /// twice for a glow, and zero for one like no other. MapLibre places the
+  /// labels of such layers once and draws them for each.
+  int twins = 0;
 
   int get source => build.source;
   String get sourceLayer => build.sourceLayer;
@@ -307,6 +317,8 @@ class SymbolLayer {
   /// `text-offset` read per feature or zoom, when it is not one pair.
   final Expr? offsetBy;
 
+  late final (double, double) _offset = (offsetX, offsetY);
+
   /// The text's offset in ems for the feature and zoom of [context].
   (double, double) textOffset(EvalContext context) {
     final by = offsetBy?.call(context);
@@ -316,7 +328,7 @@ class SymbolLayer {
         (asNumber(by[1]) ?? 0).toDouble(),
       );
     }
-    return (offsetX, offsetY);
+    return _offset;
   }
 
   /// `text-variable-anchor`: the anchors tried in turn until the text fits.
@@ -333,6 +345,26 @@ class SymbolLayer {
   /// layer gives anchors alone.
   final List<(double, double)>? anchorOffsets;
 
+  /// `text-variable-anchor-offset` read from each feature or the zoom.
+  final Expr? sidesBy;
+
+  /// Whether the text may take one of several sides of its point.
+  bool get hasSides => anchors.isNotEmpty || sidesBy != null;
+
+  /// [anchors] and [anchorOffsets] for the feature of [c].
+  (List<String>, List<(double, double)>?) sidesAt(EvalContext c) =>
+      switch (sidesBy?.call(c)) {
+        final List<Object?> given when given.length >= 2 => anchorOffsetsOf(
+          given,
+          null,
+        ),
+        _ => (anchors, anchorOffsets),
+      };
+
+  /// The part of the filter that reads the camera, asked of each symbol as
+  /// it is placed; null for a layer whose filter does not.
+  final bool Function(EvalContext)? cameraFilter;
+
   /// Which part of the icon sits on the point.
   final String iconAnchor;
 
@@ -348,8 +380,15 @@ class SymbolLayer {
   final double iconOffsetX;
   final double iconOffsetY;
 
+  /// Whether a picture that takes no colour is drawn at the same size however
+  /// far it lies on a tilted map: MapLibre leaves its perspective out where
+  /// the layer names an `icon-offset`, so what is offset keeps to its lane.
+  final bool iconKeepsSize;
+
   /// `icon-offset` read per feature or zoom, when it is not one pair.
   final Expr? iconOffsetBy;
+
+  late final (double, double) _iconOffset = (iconOffsetX, iconOffsetY);
 
   /// The icon's offset for the feature and zoom of [context].
   (double, double) iconOffset(EvalContext context) {
@@ -360,7 +399,7 @@ class SymbolLayer {
         (asNumber(by[1]) ?? 0).toDouble(),
       );
     }
-    return (iconOffsetX, iconOffsetY);
+    return _iconOffset;
   }
 
   /// How far the text and the icon are drawn from their place, in logical
@@ -381,6 +420,15 @@ class SymbolLayer {
   /// (`symbol-height-anchor: absolute`). Null for none.
   final Expr? heightOffset;
   final bool heightFromSea;
+
+  /// Names along lines give way to the buildings that stand in front of
+  /// their line, which a layer asks for under [hiddenByBuildingsKey] in its
+  /// `metadata`. MapLibre draws them across the buildings.
+  final bool hiddenByBuildings;
+  static const hiddenByBuildingsKey = 'vmap:hidden-by-buildings';
+
+  /// In a layer's metadata, that its text picks the language of names itself.
+  static const ownNamesKey = 'vmap:own-names';
 
   /// `text-max-angle` in radians: the sharpest turn a name bent along a
   /// line takes. Null for the package's own.

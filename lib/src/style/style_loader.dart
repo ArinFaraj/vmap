@@ -23,7 +23,12 @@ Future<void> loadStyle(
   final document = style.document;
   if (document != null) {
     await ready;
-    if (!cancel.cancelled) use(document);
+    if (cancel.cancelled) return;
+    try {
+      use(document);
+    } catch (e) {
+      onError(VmapError(VmapErrorKind.style, e), drawn: false);
+    }
     return;
   }
   final url = style.url!;
@@ -44,7 +49,7 @@ Future<void> loadStyle(
   } catch (_) {
     remembered = null;
   }
-  final client = Net(userAgent: network.userAgent);
+  final client = Net(userAgent: network.userAgent, directory: directory);
   try {
     final reply = await client.get(
       url,
@@ -60,7 +65,10 @@ Future<void> loadStyle(
     if (file != null) await writeFile(file, reply.bytes);
   } catch (e) {
     if (!cancel.cancelled) {
-      onError(VmapError(VmapErrorKind.style, e, url: url), drawn: drawn);
+      onError(
+        VmapError(VmapErrorKind.style, e, url: url, willRetry: !drawn),
+        drawn: drawn,
+      );
     }
   } finally {
     client.close();

@@ -2,10 +2,12 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import '../apart.dart';
 import '../camera/globe.dart';
 import '../camera/mercator.dart';
 import '../camera/view.dart';
 import '../platform.dart' show imagePixels;
+import '../render/map_renderer.dart' show RenderFrame;
 import '../render/pattern_growth.dart';
 import '../render/zoom_history.dart';
 import '../style/expr.dart';
@@ -13,6 +15,7 @@ import '../style/sprites.dart';
 import '../style/style_model.dart';
 import '../tiles/extrusion.dart';
 import '../tiles/gpu_stream.dart';
+import '../tiles/built_tile.dart' show tileExtent;
 import '../tiles/tile_id.dart';
 import '../tiles/tiles.dart';
 import 'gpu_buffers.dart';
@@ -20,6 +23,7 @@ import 'gpu_pipelines.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 import 'layer_paint.dart';
 import 'line_ramps.dart';
+import 'pixel_texture.dart';
 
 /// The style's sprite sheet on the GPU, for patterned fills, buildings and
 /// icons, and the uniform blocks that say where its patterns are.
@@ -37,15 +41,12 @@ class SpriteTextures {
   /// on the drape is cut from.
   ByteData? pixels;
 
+  final Retry _retry = Retry();
+
   /// The sheet's pixels are on their way to the GPU.
   bool loading = false;
 
-  late final gpu.Texture blank = gpu.gpuContext.createTexture(
-    gpu.StorageMode.hostVisible,
-    1,
-    1,
-    format: gpu.PixelFormat.r8g8b8a8UNormInt,
-  )..overwrite(ByteData(4));
+  late final gpu.Texture blank = pixelTexture(1, 1, ByteData(4));
 
   /// The sheet's size and the line ramps' size, as flat.frag takes them.
   final Float32List _frag = Float32List(4);
@@ -65,16 +66,12 @@ class SpriteTextures {
       final read = await imagePixels(from);
       if (read == null || !identical(from, image)) return;
       pixels = read;
-      texture = gpu.gpuContext.createTexture(
-        gpu.StorageMode.hostVisible,
-        from.width,
-        from.height,
-        format: gpu.PixelFormat.r8g8b8a8UNormInt,
-      )..overwrite(read);
+      texture = pixelTexture(from.width, from.height, read);
+      _retry.done();
     } catch (e) {
-      _onFailure(e);
+      if (identical(from, image) && _retry.refused()) _onFailure(e);
     } finally {
-      loading = false;
+      if (identical(from, image)) loading = false;
     }
   }
 
@@ -86,7 +83,11 @@ class SpriteTextures {
       image = now;
       texture = null;
       pixels = null;
+      loading = false;
+      _retry.done();
       if (now != null) _load(now);
+    } else if (!loading && now != null && _retry.due) {
+      _load(now);
     }
     final shown = texture ?? blank;
     _frag
@@ -113,8 +114,16 @@ class SpriteTextures {
   }
 
   /// The sprite sheet for patterned buildings.
-  void bindBuildings(gpu.RenderPass pass, GpuPipelines p, UniformArena host) {
+  ///
+  /// [wallShade] is how dark walls get at the ground.
+  void bindBuildings(
+    gpu.RenderPass pass,
+    GpuPipelines p,
+    UniformArena host, {
+    double wallShade = 0,
+  }) {
     final texture = current();
+    _frag[2] = wallShade;
     pass
       ..bindUniform(p.buildingSheet, host.emplace(_fragBytes))
       ..bindTexture(
@@ -169,6 +178,11 @@ class SpriteTextures {
   }
 }
 
+/// How the outlines of fills are drawn, as `outline_info.x` of `map.vert` has
+/// it: the quads among the fills, the lines after them, none, or the quads in
+/// one tile of raised ground's texture.
+enum FillEdges { quads, lines, none, quadsInPart }
+
 /// The uniform blocks the GPU renderer's shaders read, as their structs lay
 /// them out: the frame's, written once a frame and then per tile, the map
 /// shader's, and a tile's buildings'.
@@ -177,11 +191,33 @@ class FrameBlocks {
   late final ByteData frameBytes = ByteData.sublistView(frame);
   final Float32List map = Float32List(64);
   late final ByteData mapBytes = ByteData.sublistView(map);
-  final Float32List _buildingTile = Float32List(36);
-  late final ByteData _buildingTileBytes = ByteData.sublistView(_buildingTile);
 
-  /// The bytes of a tile's building block.
-  int get buildingTileLength => _buildingTileBytes.lengthInBytes;
+  /// The frame block of a tile's buildings: [frame], then what the tile gives
+  /// them, then at [place] where it lies in the light map.
+  final Float32List building = Float32List(80);
+  late final ByteData buildingBytes = ByteData.sublistView(building);
+  late final Float32List _buildingTile = Float32List.sublistView(
+    building,
+    40,
+    76,
+  );
+
+  /// Under the style's own light, what lights every face.
+  static const place = 76;
+  final Float32List _ambient = Float32List(4);
+
+  /// Clip space from a tile's square, stretched over the whole screen.
+  static final wholeScreen = () {
+    const k = 2 / tileExtent;
+    final m = Float32List(16);
+    m[0] = k;
+    m[5] = k;
+    m[10] = 1;
+    m[12] = -1;
+    m[13] = -1;
+    m[15] = 1;
+    return ByteData.sublistView(m);
+  }();
 
   /// How far one screen pixel reaches across clip space, each way.
   (double, double) clipPerPixel = (0, 0);
@@ -196,7 +232,8 @@ class FrameBlocks {
     final sky = sheet.sky;
     final opacity = sky == null
         ? 0.0
-        : ((view.pitch - 60) / 10).clamp(0.0, 1.0);
+        : (sheet.look == null ? (view.pitch - 60) / 10 : (view.pitch - 25) / 20)
+              .clamp(0.0, 1.0);
     out[31] = opacity;
     if (sky == null || opacity == 0) return;
     final fog = Rgba.of(sky.fogColor(context)) ?? const Rgba(1, 1, 1, 1);
@@ -228,6 +265,12 @@ class FrameBlocks {
       ..[36] = light.color.r
       ..[37] = light.color.g
       ..[38] = light.color.b;
+    final left = 1 - light.intensity, ambient = light.ambient;
+    _ambient
+      ..[0] = ambient?.r ?? light.color.r * left
+      ..[1] = ambient?.g ?? light.color.g * left
+      ..[2] = ambient?.b ?? light.color.b * left
+      ..[3] = ambient == null ? 1 : 0;
   }
 
   /// [clip] times a tile's placement into the frame info block: tile units
@@ -253,15 +296,16 @@ class FrameBlocks {
     out[19] = clipPerPixel.$2;
   }
 
-  /// building.vert's TileInfo for tile [id], whose buildings have [sunk]
-  /// of their height yet to rise.
+  /// Writes [building] for tile [id], whose buildings have [sunk] of their
+  /// height yet to rise, in the frame [times] last wrote.
   ///
   /// On [globe] it holds where the tile lies on the sphere and the layer's
   /// translate [shiftX], [shiftY]. On the flat map it holds the camera at
   /// [eyeX], [eyeY], [eyeHeight] above the ground, and how far from it
   /// buildings stand, [reach]; a [reach] of zero lets every building
-  /// stand. All in tile units.
-  ByteData buildingTile(
+  /// stand. All in tile units. With [deep] the globe's own depth hides what
+  /// is behind it.
+  void buildingTile(
     Globe? globe,
     TileId id, {
     required double shiftX,
@@ -271,7 +315,13 @@ class FrameBlocks {
     required double eyeHeight,
     required double reach,
     required double sunk,
+    double wallShadeReach = 0,
+    bool deep = false,
   }) {
+    building
+      ..setAll(0, frame)
+      ..setAll(place, _ambient)
+      ..[39] = wallShadeReach > 0 ? 1 / wallShadeReach : 0;
     final out = _buildingTile;
     if (globe == null) {
       out
@@ -281,7 +331,7 @@ class FrameBlocks {
         ..[33] = eyeY
         ..[34] = eyeHeight
         ..[35] = reach;
-      return _buildingTileBytes;
+      return;
     }
     out[35] = 0;
     final n = 1 << id.z;
@@ -298,6 +348,7 @@ class FrameBlocks {
       ..[20] = globe.camera[0]
       ..[21] = globe.camera[1]
       ..[22] = globe.camera[2]
+      ..[23] = deep ? 0 : 1
       ..[24] = shiftX
       ..[25] = shiftY
       ..[26] = sunk;
@@ -321,38 +372,49 @@ class FrameBlocks {
       ..[28] = rx * lx + dx * ly + px * lz
       ..[29] = ry * lx + dy * ly + py * lz
       ..[30] = rz * lx + dz * ly + pz * lz;
-    return _buildingTileBytes;
   }
 
   /// The frame info block map.vert reads for a tile [id]: [frame]'s first
   /// 28 floats, then where it lays the tile on [globe], zero on the flat
   /// map, and the frame's dash cross-fade [dashMix] and ramp rows. With
-  /// [outline] the block is for the lines around the tile's fills.
+  /// [edges] is how the block has the outlines of the tile's fills drawn, and
+  /// [outlines] how much of them shows; with [deep] hills are in the depth
+  /// buffer.
   ByteData mapFor(
     Globe? globe,
     TileId id,
     int zoom, {
     required double dashMix,
     required int rampRows,
-    bool outline = false,
+    FillEdges edges = FillEdges.quads,
+    bool deep = false,
+    double outlines = 1,
   }) {
     final out = map;
     for (var i = 0; i < 28; i++) {
       out[i] = frame[i];
     }
-    final tilePixels = 512 * math.pow(2, zoom - id.z).toDouble();
-    final cornerX = (id.x * tilePixels).floor(),
-        cornerY = (id.y * tilePixels).floor();
+    // In doubles throughout, as an int made one is an object.
+    final tilePixels = zoom >= id.z
+        ? 512.0 * (1 << (zoom - id.z))
+        : 512.0 / (1 << (id.z - zoom));
+    final cornerX = (id.x * tilePixels).floorToDouble();
+    final cornerY = (id.y * tilePixels).floorToDouble();
+    final highX = (cornerX / 65536).floorToDouble();
+    final highY = (cornerY / 65536).floorToDouble();
     out
-      ..[56] = (cornerX >> 16).toDouble()
-      ..[57] = (cornerY >> 16).toDouble()
-      ..[58] = (cornerX & 0xFFFF).toDouble()
-      ..[59] = (cornerY & 0xFFFF).toDouble()
-      ..[60] = outline ? 1 : 0
+      ..[56] = highX
+      ..[57] = highY
+      ..[58] = cornerX - highX * 65536
+      ..[59] = cornerY - highY * 65536
+      ..[60] = edges.index.toDouble()
       ..[61] = dashMix
-      ..[62] = rampRows.toDouble();
+      ..[62] = rampRows.toDouble()
+      ..[63] = outlines;
     if (globe == null) {
-      out.fillRange(28, 56, 0);
+      out
+        ..fillRange(28, 56, 0)
+        ..[53] = deep ? 1 : 0;
       return mapBytes;
     }
     final n = 1 << id.z;
@@ -361,7 +423,8 @@ class FrameBlocks {
       ..[29] = id.y / n
       ..[30] = 1 / n
       ..[31] = globe.transition
-      ..[52] = math.cos(latitudeAt(globe.view.centerY) * math.pi / 180);
+      ..[52] = math.cos(latitudeAt(globe.view.centerY) * math.pi / 180)
+      ..[53] = deep ? 1 : 0;
     for (var i = 0; i < 4; i++) {
       out[32 + i] = globe.plane[i];
     }
@@ -375,8 +438,9 @@ class FrameBlocks {
   }
 }
 
-/// Each style layer's paint for the tiles drawn this frame, written into
-/// the slot table flat.vert reads per draw.
+/// Each style layer's paint, written into the slot table flat.vert reads
+/// per draw. What is written stays for the frames after it while nothing
+/// it follows from changes, as on a map moved at one zoom.
 class LayerSlots {
   LayerSlots(this._ramps, this._sprites);
 
@@ -386,50 +450,72 @@ class LayerSlots {
   List<Map<Object, Map<String, Object?>>?> _states = const [];
   DashFade _dashFade = ZoomHistory.settled;
 
-  final Float32List slots = Float32List(240 * 4);
+  final Float32List slots = Float32List(GpuStream.slotsPerDraw * 12);
   late final ByteData slotBytes = ByteData.sublistView(slots);
 
-  /// One layer's paint this frame, in screen pixels, before a tile's scale.
+  final UniformArena _arena = UniformArena(blockBytes: 128 << 10);
+
+  /// What the slots kept follow from, and their number: a tile's slots of
+  /// another number are out of date.
+  _PaintKey? _key;
+  int _kept = 0;
+
+  /// How much is written before all of it starts again, though nothing
+  /// changed: the slots of tiles long gone are among it.
+  static const _mostBytes = 256 << 10;
+
+  StyleSheet? _turnsOf;
+  bool _turns = false;
+
+  /// One layer's paint, in screen pixels, before a tile's scale.
   final Map<int, LayerPaint> _layerPaint = {};
 
-  /// Each tile's slots as written this frame: over raised ground a tile is
-  /// drawn into every slot of the atlas it reaches, with the same paint
-  /// each time.
-  final Map<TileGpu, _TileSlots> _written = Map.identity();
-
-  /// The slots [write] puts in place for segment [segment] of [data] at
-  /// [scale], its layers shown as at zoom [gate], written once a frame.
-  gpu.BufferView written(
-    TileGpu data,
-    int segment,
-    double scale,
-    double gate,
-    gpu.BufferView Function() write,
-  ) {
-    final first = _written[data];
+  /// The slots kept of [data] at [scale], its layers shown as at zoom
+  /// [gate].
+  TileSlots slotsOf(TileGpu data, double scale, double gate) {
+    final first = data.paintsKept == _kept ? data.paints : null;
     var slots = first;
     while (slots != null && (slots.scale != scale || slots.gate != gate)) {
       slots = slots.next;
     }
-    slots ??= _written[data] = _TileSlots(
-      scale,
-      gate,
-      data.stream!.segments.length,
-      first,
-    );
-    return slots.views[segment] ??= write();
+    if (slots == null) {
+      slots = TileSlots(scale, gate, data.stream!.segments.length, first);
+      data
+        ..paints = slots
+        ..paintsKept = _kept;
+    }
+    return slots;
   }
 
-  /// Forgets the last frame's paint, for a frame with the features'
-  /// [states] by source and its [dashFade].
-  void begin(
-    List<Map<Object, Map<String, Object?>>?> states,
-    DashFade dashFade,
-  ) {
+  /// Sends [filled], the slots of one segment, to be kept in [TileSlots].
+  gpu.BufferView write(ByteData filled) =>
+      _arena.emplace(filled, boundBytes: slotBytes.lengthInBytes);
+
+  /// Begins frame [f], forgetting the paint kept when it no longer holds.
+  @apart
+  void begin(RenderFrame f) {
+    final sheet = f.sheet;
+    if (!identical(sheet, _turnsOf)) {
+      _turnsOf = sheet;
+      _turns = sheet.layers.any((l) => l.translateOnScreen);
+    }
+    final key = _PaintKey(
+      sheet,
+      f.sprites,
+      _ramps.texture,
+      f.styleZoom,
+      _turns ? f.view.bearing : 0,
+      f.dashFade,
+      f.states,
+    );
+    final held = !f.transitioning && (_key?.same(key) ?? false);
+    _key = f.transitioning ? null : key;
+    if (held && _arena.written < _mostBytes) return;
+    _kept++;
+    _arena.reset();
     _layerPaint.clear();
-    _written.clear();
-    _states = states;
-    _dashFade = dashFade;
+    _states = f.states;
+    _dashFade = f.dashFade;
   }
 
   /// A layer's paint at [styleZoom], for the feature of [props] or for
@@ -467,6 +553,7 @@ class LayerSlots {
     final gate = d.gate(styleZoom);
     for (var i = from; i < to; i++) {
       final (layerIndex, props) = stream.slots[i];
+      if (layerIndex < 0) continue;
       final layer = sheet.layers[layerIndex];
       // Out of its zooms MapLibre hides a layer at once; a tile standing in
       // for others shows its layers as at the zoom it was built for.
@@ -505,13 +592,38 @@ class LayerSlots {
   }
 }
 
-/// One tile's slots as written this frame at one scale, by segment, and
-/// those written at another scale after it.
-class _TileSlots {
-  _TileSlots(this.scale, this.gate, int segments, this.next)
-    : views = List.filled(segments, null);
+/// What a frame's paint follows from, besides the tiles.
+class _PaintKey {
+  _PaintKey(
+    this.sheet,
+    this.sprites,
+    this.ramps,
+    this.zoom,
+    this.bearing,
+    this.dashFade,
+    this.states,
+  );
 
-  final double scale, gate;
-  final List<gpu.BufferView?> views;
-  final _TileSlots? next;
+  final StyleSheet sheet;
+  final SpriteSheet? sprites;
+  final gpu.Texture? ramps;
+  final double zoom, bearing;
+  final DashFade dashFade;
+  final List<Map<Object, Map<String, Object?>>?> states;
+
+  bool same(_PaintKey other) {
+    if (!identical(sheet, other.sheet) ||
+        !identical(sprites, other.sprites) ||
+        !identical(ramps, other.ramps) ||
+        zoom != other.zoom ||
+        bearing != other.bearing ||
+        dashFade != other.dashFade ||
+        states.length != other.states.length) {
+      return false;
+    }
+    for (var i = 0; i < states.length; i++) {
+      if (!identical(states[i], other.states[i])) return false;
+    }
+    return true;
+  }
 }

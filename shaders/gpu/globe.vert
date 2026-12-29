@@ -1,3 +1,5 @@
+#include "sphere.glsl"
+
 uniform FrameInfo {
   mat4 mvp;
   mat4 flat_mvp;
@@ -17,19 +19,12 @@ out vec2 v_uv;
 out vec4 v_bounds;
 out float v_opacity;
 
-const float PI = 3.141592653589793;
-
 void main() {
   bool north = position.y < -0.5;
   bool south = position.y > 1.5;
   vec2 at = vec2(position.x, clamp(position.y, 0.0, 1.0));
   vec2 mercator = frame_info.tile.xy + at * frame_info.tile.z;
-  float lng = mercator.x * PI * 2.0 + PI;
-  // MapLibre's projectToSphere: the latitude's sine and cosine from exp
-  // alone, which keeps float precision near the equator.
-  float t = exp(PI - mercator.y * PI * 2.0);
-  float t2 = t * t;
-  vec3 pos = vec3(sin(lng) * 2.0 * t / (t2 + 1.0), (t2 - 1.0) / (t2 + 1.0), cos(lng) * 2.0 * t / (t2 + 1.0));
+  vec3 pos = sphere_at(mercator);
   if (north) {
     pos = vec3(0.0, 1.0, 0.0);
   }

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import '../text/glyphs/glyph_files.dart';
 import '../text/glyphs/glyph_layout.dart';
+import '../text/glyphs/glyph_ranges.dart';
 import '../text/glyphs/vmap_font.dart';
 import '../errors.dart';
 import '../labels/labels.dart';
@@ -50,6 +51,10 @@ class StyleResources {
   int _spritesLoading = 0;
   bool _closed = false;
 
+  /// Whether the style has no glyphs of its own, so its labels are drawn
+  /// from the fonts.
+  bool _drawsFonts = false;
+
   /// The fonts' bytes and families, sent to the tile workers so they
   /// shape labels; null when the workers do not shape.
   List<Uint8List>? fontBytes;
@@ -58,31 +63,67 @@ class StyleResources {
   SpriteSheet? get sprites => _joined ?? _styleSprites;
 
   /// Sprite sheets and glyph ranges asked for and not yet answered.
-  int get loading => _spritesLoading + _labels.glyphs.rangesPending;
+  int get loading =>
+      _spritesLoading +
+      (_labels.glyphs.fontsPending ? 1 : 0) +
+      _labels.glyphs.rangesPending;
 
   /// Loads [given] and vmap's own fonts for labels. The tile workers shape
-  /// with them unless [shapeInWorkers] is false.
+  /// with them unless [shapeInWorkers] is false: then labels are written with
+  /// the style's glyph ranges, and with no font [given] vmap's own wait for the
+  /// first label the ranges cannot write.
   Future<void> loadFonts(
     List<VmapFont> given, {
     required bool shapeInWorkers,
   }) async {
+    if (given.isEmpty && !shapeInWorkers) {
+      _labels.useGlyphs(GlyphFonts(const []));
+      _labels.glyphs.leaveFonts(_loadLeftFonts, () {
+        if (!_closed) onChange();
+      });
+      return;
+    }
+    _labels.glyphs.fontsComing = true;
     try {
-      // One after the other: flutter_test answers an asset with a
-      // SynchronousFuture, and Future.wait of those completes empty.
-      final vazirmatn = await rootBundle.load(defaultGlyphFont);
-      final syriac = await rootBundle.load(syriacGlyphFont);
-      final all = [
-        ...given,
-        VmapFont('Vazirmatn', vazirmatn.buffer.asUint8List()),
-        VmapFont('Noto Sans Syriac Eastern', syriac.buffer.asUint8List()),
-      ];
+      final all = [...given, ...await _ownFonts()];
       if (_closed) return;
       final faces = [for (final f in all) f.bytes];
       final names = [for (final f in all) f.family];
       if (shapeInWorkers) fontBytes = faces;
       families = names;
+      _labels.glyphs.fontsComing = false;
       _labels.useGlyphs(GlyphFonts(faces, families: names));
+      if (_drawsFonts) _labels.glyphs.pages?.start();
       onChange();
+    } catch (e) {
+      _labels.glyphs.fontsComing = false;
+      if (!_closed) onChange();
+      onError(VmapError(VmapErrorKind.fonts, e));
+    }
+  }
+
+  static Future<List<VmapFont>> _ownFonts() async {
+    // Awaited one after the other: flutter_test answers an asset with a
+    // SynchronousFuture, and Future.wait of those completes empty.
+    final loads = [
+      for (final font in const [defaultGlyphFont, syriacGlyphFont])
+        rootBundle.load(font)..ignore(),
+    ];
+    final vazirmatn = await loads[0];
+    final syriac = await loads[1];
+    return [
+      VmapFont('Vazirmatn', vazirmatn.buffer.asUint8List()),
+      VmapFont('Noto Sans Syriac Eastern', syriac.buffer.asUint8List()),
+    ];
+  }
+
+  Future<void> _loadLeftFonts() async {
+    try {
+      final own = await _ownFonts();
+      if (_closed) return;
+      for (final font in own) {
+        _labels.glyphs.pages?.addFont(font.bytes, font.family);
+      }
     } catch (e) {
       onError(VmapError(VmapErrorKind.fonts, e));
     }
@@ -91,6 +132,11 @@ class StyleResources {
   /// Draws labels from the glyph ranges at [url], kept in the cache
   /// directory when there is one, or from font files when it is null.
   void useGlyphRanges(String? url) {
+    _drawsFonts = url == null;
+    if (_drawsFonts) {
+      _labels.glyphs.waitsForFonts();
+      _labels.glyphs.pages?.start();
+    }
     final directory = _config.cacheDirectory;
     shared.kept = url == null || directory == null
         ? null
@@ -101,7 +147,9 @@ class StyleResources {
       () {
         if (!_closed) onChange();
       },
-      onError: (e) => onError(VmapError(VmapErrorKind.fonts, e)),
+      onError: (e) => onError(
+        VmapError(VmapErrorKind.fonts, e, willRetry: GlyphRanges.passing(e)),
+      ),
       fetch: shared.fetch,
     );
   }
@@ -118,6 +166,7 @@ class StyleResources {
   late final SharedFetches shared = SharedFetches(
     userAgent: _config.userAgent,
     headers: _config.headers,
+    directory: _config.cacheDirectory,
   );
 
   /// Loads the sprite [sheets], each its images' prefix and its address,
@@ -157,48 +206,72 @@ class StyleResources {
   /// Makes the next [useSprites] load again whatever it is given.
   void forgetSprites() => _spriteUrl = null;
 
+  /// Asks again for the sheets that could not be had.
+  RetryTimer _spriteRetry = RetryTimer();
+
   Future<void> _loadSprites(String? url, List<(String, String)> sheets) async {
     _spriteUrl = url;
+    _spriteRetry.stop();
+    final retry = _spriteRetry = RetryTimer();
     _styleSprites?.dispose();
     _styleSprites = null;
     _join();
     if (url == null) return;
-    SpriteSheet? loaded;
-    _spritesLoading++;
-    try {
-      final each = await Future.wait([
-        for (final (_, address) in sheets)
-          SpriteSheet.load(
+    var most = 0;
+    Future<void> ask() async {
+      var again = false;
+      Future<(String, SpriteSheet)?> load(String prefix, String address) async {
+        try {
+          final sheet = await SpriteSheet.load(
             address,
             cacheDirectory: _config.cacheDirectory,
             userAgent: _config.userAgent,
             headers: _config.headers,
             pixelRatio: _config.spritePixelRatio,
-          ),
-      ]);
-      loaded = each.length == 1 && sheets.single.$1.isEmpty
-          ? each.single
-          : SpriteSheet.merge([
-              for (var i = 0; i < each.length; i++)
-                if (each[i] case final sheet?) (sheets[i].$1, sheet),
-            ]);
-    } catch (e) {
-      onError(VmapError(VmapErrorKind.sprite, e));
-    } finally {
+          );
+          return (prefix, sheet);
+        } catch (e) {
+          final passing = e is! HttpFailure || e.passing;
+          again = again || passing;
+          if (!_closed && retry == _spriteRetry) {
+            onError(VmapError(VmapErrorKind.sprite, e, willRetry: passing));
+          }
+          return null;
+        }
+      }
+
+      _spritesLoading++;
+      final loaded = [
+        ...(await Future.wait([
+          for (final (prefix, address) in sheets) load(prefix, address),
+        ])).nonNulls,
+      ];
       _spritesLoading--;
+      final wanted = !_closed && retry == _spriteRetry;
+      if (!wanted || loaded.length <= most) {
+        for (final (_, sheet) in loaded) {
+          sheet.dispose();
+        }
+      } else {
+        most = loaded.length;
+        _styleSprites?.dispose();
+        _styleSprites = switch (loaded) {
+          [('', final only)] => only,
+          _ => SpriteSheet.merge(loaded),
+        };
+        _join();
+      }
+      if (!wanted) return;
+      onChange();
+      if (again) retry.later(ask);
     }
-    if (loaded == null) return;
-    if (_closed || url != _spriteUrl) {
-      loaded.dispose();
-      return;
-    }
-    _styleSprites = loaded;
-    _join();
-    onChange();
+
+    await ask();
   }
 
   void dispose() {
     _closed = true;
+    _spriteRetry.stop();
     shared.close();
     _labels.useRanges(null, _config, () {});
     _joined?.dispose();

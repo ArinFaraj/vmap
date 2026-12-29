@@ -1,0 +1,52 @@
+{
+  "rival": "maplibre 0.5.0",
+  "runs": 3,
+  "joined": {
+    "commit": "e0249a1",
+    "moves": [
+      ["Tilted Erbil", 332, 404],
+      ["Tilted New York", 340, 389],
+      ["Flat zoom", 406, 449]
+    ],
+    "footprint": [[480, 478, 411], [537, 541, 547]],
+    "others": [
+      ["UI thread, p99 build of a frame, tilted Erbil, ms", "2.5 to 2.9", "**0.5**"],
+      ["The same, tilted New York, ms", "2.5 to 2.6", "**0.5**"],
+      ["The same, flat zoom, ms", "2.7", "**0.5**"],
+      ["Processor time at rest, ms a second", "1 to 2", "not recorded"]
+    ],
+    "browsers": [
+      ["Chrome", 1033, 400, 349, 420],
+      ["Firefox", 1307, 648, 483, 677],
+      ["WebKit", 1149, 601, 481, 326]
+    ]
+  },
+  "processor": {
+    "builds": ["vmap before round 2", "vmap with the labels experiment", "maplibre"],
+    "moves": [
+      ["Tilted Erbil", 361, 293, 327],
+      ["Tilted New York", 338, 291, 297, "tie"],
+      ["Flat zoom", 289, 245, 334]
+    ]
+  },
+  "later": {
+    "build": "vmap with labels, web start and look",
+    "moves": [
+      ["Tilted Erbil", 352, 342],
+      ["Tilted New York", 277, 268],
+      ["Flat zoom", 347, 302]
+    ],
+    "others": [
+      ["UI thread, p99 build of a frame, ms", "2.1 to 4.0", "**0.2 to 0.5**"],
+      ["Memory footprint of the app (single runs), MB", "571 (511, 609, 593)", "**545** (547, 539, 548)"],
+      ["Frames drawn at rest", "none", "none"]
+    ]
+  },
+  "others": [
+    ["UI thread, p99 build of a frame, ms", "3.2 to 4.0", "2.4 to 3.8", "**0.3 to 0.5**"],
+    ["Memory footprint of the app, MB", "574", "604", "**544**"],
+    ["Graphics memory in that, MB", "not recorded", "255", "**213**"],
+    ["Frames drawn at rest", "none", "none", "none"],
+    ["Kurdish text", "**joined**", "**joined**", "letters left unjoined"]
+  ]
+}

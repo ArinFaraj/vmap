@@ -1,8 +1,10 @@
 import 'package:flutter/animation.dart';
 import 'package:flutter/painting.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vmap/src/camera/grip.dart';
+import 'package:vmap/src/camera/ground.dart';
 import 'package:vmap/src/camera/map_camera.dart';
+import 'package:vmap/src/widget/motion_ticker.dart';
 import 'package:vmap/src/widget/vmap_controller.dart';
 import 'package:vmap/vmap.dart';
 
@@ -13,6 +15,8 @@ const _sulaymaniyah = VmapCamera(
   pitch: 50,
   bearing: 40,
 );
+
+final _grip = CameraGrip((camera) => GroundView(camera.view(1080, 2200)));
 
 void main() {
   test('a flight starts and ends where asked', () {
@@ -46,11 +50,45 @@ void main() {
     );
   });
 
+  test('one step from the globe to the flat map keeps the place held', () {
+    GroundView see(VmapCamera camera) {
+      final view = camera.view(700, 450);
+      final amount = (6 - camera.zoom).clamp(0.0, 1.0);
+      return GroundView(amount == 0 ? view : view.withGlobe(amount));
+    }
+
+    const about = Offset(420, 180);
+    for (final longitude in [44.0, 179.9, -179.9]) {
+      for (final zoom in [4.5, 5.9]) {
+        for (final pitch in [0.0, 40.0]) {
+          final from = VmapCamera(
+            center: LatLng(36.2, longitude),
+            zoom: zoom,
+            pitch: pitch,
+          );
+          final place = see(from).toGround(about)!;
+          final to = CameraGrip(see)
+              .zoomAbout(from, about, zoom: 6.5, turn: 12);
+          final then = see(to).toGround(about)!;
+          final across = then.x - place.x;
+          expect(across - across.roundToDouble(), closeTo(0, 1e-6));
+          expect(then.y, closeTo(place.y, 1e-6));
+          expect(to.zoom, 6.5);
+        }
+      }
+    }
+  });
+
   test('zooming and turning about a point keeps the ground under it', () {
     for (final pitch in [0.0, 55.0]) {
       final from = _erbil.copyWith(pitch: pitch, bearing: 20);
       final view = from.view(1080, 2200);
-      final to = from.around(view, 120, 300, newZoom: 16.3, turn: 25);
+      final to = _grip.zoomAbout(
+        from,
+        const Offset(120, 300),
+        zoom: 16.3,
+        turn: 25,
+      );
       final a = view.unproject(120, 300)!;
       final toView = to.view(1080, 2200);
       final b = toView.unproject(120, 300)!;
@@ -63,7 +101,11 @@ void main() {
   test('dragging moves the ground with the finger, tilted too', () {
     final from = _erbil.copyWith(pitch: 45);
     final view = from.view(1080, 2200);
-    final to = from.panned(view, 540, 1500, 700, 900);
+    final to = _grip.drag(
+      from,
+      const Offset(540, 1500),
+      const Offset(700, 900),
+    );
     final a = view.unproject(540, 1500)!;
     final toView = to.view(1080, 2200);
     final b = toView.unproject(700, 900)!;
@@ -133,14 +175,13 @@ void main() {
     tester,
   ) async {
     final controller = VmapController(fiji);
-    final ticker = Ticker(controller.tick);
+    final ticker = MotionTicker(tester, controller.tick);
     addTearDown(ticker.dispose);
     controller
       ..attach(
         ticker: ticker,
-        minZoom: 0,
-        maxZoom: 22,
-        maxPitch: 60,
+        limits: const VmapLimits(),
+        animates: true,
         engine: null,
       )
       ..layout(const Size(800, 600), flat: false);

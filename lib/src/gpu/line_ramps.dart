@@ -1,7 +1,10 @@
 import 'dart:math' as math;
 
+import 'pixel_texture.dart';
+
 import 'package:flutter/foundation.dart';
 
+import '../apart.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 
 import '../style/expr.dart';
@@ -64,8 +67,15 @@ class LineRamps {
     return rows[math.min(at, rows.length - 1)];
   }
 
+  final Retry _retry = Retry();
+
+  @apart
   void update(StyleSheet sheet, EvalContext context) {
-    if (identical(sheet, _sheet)) return;
+    if (!identical(sheet, _sheet)) {
+      _retry.done();
+    } else if (!_retry.due) {
+      return;
+    }
     _sheet = sheet;
     _gradients.clear();
     _dashes.clear();
@@ -140,16 +150,12 @@ class LineRamps {
       }
     }
     try {
-      texture = gpu.gpuContext.createTexture(
-        gpu.StorageMode.hostVisible,
-        width,
-        rows,
-        format: gpu.PixelFormat.r8g8b8a8UNormInt,
-      )..overwrite(ByteData.sublistView(bytes));
+      texture = pixelTexture(width, rows, ByteData.sublistView(bytes));
+      _retry.done();
     } catch (e) {
       _gradients.clear();
       _dashes.clear();
-      _onFailure(e);
+      if (_retry.refused()) _onFailure(e);
     }
   }
 

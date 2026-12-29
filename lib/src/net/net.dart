@@ -4,8 +4,11 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../platform.dart';
+import '../platform/kept_files.dart';
+import '../style/style_model.dart' show TileCover;
 
 export '../platform.dart' show HttpFailure, Net, Reply;
+export '../platform/kept_files.dart' show cacheKey;
 
 /// The addresses a source lists for its tiles, as one template. `{s}` in an
 /// address stands for the hosts a, b and c.
@@ -22,20 +25,48 @@ String? tileTemplate(Object? tiles) {
   return all.isEmpty ? null : all.join(' ');
 }
 
-/// What the TileJSON document at [url] says: the addresses of its tiles as
-/// one template, the deepest zoom it has tiles for, and the credit it asks
-/// for on one line.
-Future<({String template, int? maxZoom, String? attribution})> readTileJson(
+/// What a TileJSON document says: the addresses of its tiles as one
+/// template, the deepest zoom it has tiles for, which tiles it has, and the
+/// credit it asks for on one line.
+typedef TileJson = ({
+  String template,
+  int? maxZoom,
+  TileCover cover,
+  String? attribution,
+});
+
+/// Fetches the TileJSON document at [url]. A [client] with a cache
+/// directory keeps it there, for when the server cannot be reached.
+Future<TileJson> readTileJson(
   Net client,
   String url,
   Map<String, String> headers,
 ) async {
-  final reply = await client.get(
-    url,
-    headers,
-    timeout: const Duration(seconds: 10),
-  );
-  final json = jsonDecode(utf8.decode(reply.okBody(url)));
+  final directory = client.directory;
+  final file = directory == null
+      ? null
+      : '$directory/source-${cacheKey(url)}.json';
+  try {
+    final reply = await client.get(
+      url,
+      headers,
+      timeout: const Duration(seconds: 10),
+    );
+    final bytes = reply.okBody(url);
+    final read = parseTileJson(url, utf8.decode(bytes));
+    if (file != null) {
+      unawaited(writeFile(file, bytes).then<void>((_) {}, onError: (_) {}));
+    }
+    return read;
+  } catch (_) {
+    if (file == null || !fileExists(file)) rethrow;
+    return parseTileJson(url, utf8.decode(await readFile(file)));
+  }
+}
+
+/// Reads [text], the TileJSON document at [url].
+TileJson parseTileJson(String url, String text) {
+  final json = jsonDecode(text);
   if (json is! Map<String, Object?>) {
     throw FormatException('The TileJSON at $url is not an object');
   }
@@ -48,6 +79,7 @@ Future<({String template, int? maxZoom, String? attribution})> readTileJson(
       final num deepest => deepest.toInt(),
       _ => null,
     },
+    cover: TileCover.of(json),
     attribution: switch (json['attribution']) {
       final String credit => credit.replaceAll('\n', ' '),
       _ => null,
@@ -131,24 +163,6 @@ Future<(String, Reply)> getTile(
   }
 }
 
-/// A short name for [text] that stays the same across runs and Dart
-/// versions, for naming what is kept in the cache directory.
-String cacheKey(String text) {
-  var hash = 0x811c9dc5;
-  for (final unit in text.codeUnits) {
-    hash ^= unit;
-    hash =
-        (hash +
-            (hash << 1) +
-            (hash << 4) +
-            (hash << 7) +
-            (hash << 8) +
-            (hash << 24)) &
-        0xffffffff;
-  }
-  return hash.toRadixString(36);
-}
-
 /// The bytes at [url], or null when the server has none (404).
 typedef FetchBytes = Future<Uint8List?> Function(String url);
 
@@ -165,8 +179,14 @@ abstract interface class KeptFetches {
 /// worker, glyph ranges and sprite indexes, so each crosses the network
 /// once however many ask for it.
 class SharedFetches {
-  SharedFetches({this.userAgent = 'vmap', this.headers = const {}});
+  SharedFetches({
+    this.userAgent = 'vmap',
+    this.headers = const {},
+    this.directory,
+  });
 
+  /// The cache directory, whose regions are read before the network is asked.
+  final String? directory;
   final String userAgent;
   final Map<String, String> headers;
   final Map<String, Future<Uint8List?>> _fetched = {};
@@ -193,6 +213,10 @@ class SharedFetches {
       final kept = this.kept;
       final had = await kept?.read(url);
       if (had != null) return had;
+      if (directory case final directory?) {
+        final file = RegionFiles(directory).file(url);
+        if (fileExists(file)) return await readFile(file);
+      }
       final reply = await (_net ??= Net(
         userAgent: userAgent,
       )).get(url, headers);

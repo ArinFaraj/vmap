@@ -6,8 +6,14 @@ Written 2026-12-24 for vmap 0.31.2 (`cbf9baa`), from three reviews:
 [package](https://github.com/ArinFaraj/vmap/blob/overhaul/package-review/doc/design/overhaul/package.md).
 Their strongest claims were checked again first. No engine code was changed.
 
+Updated the same day for round 2: round 1 is on `main` (`819d816`), the web
+start moves forward from round 4 and the new default look from round 3, the API
+redesign and offline move to round 3. The sections up to the verdicts are as
+written for 0.31.2.
+
 Marks: **[M]** measured for this plan, **[E]** **[P]** **[K]** measured in the
-engine, picture or package review and not repeated, **[R]** read, **[J]** judged.
+engine, picture or package review and not repeated, **[1]** measured in round 1
+and not repeated here, **[R]** read, **[J]** judged.
 
 ## In a sentence
 
@@ -130,35 +136,43 @@ GPU. Times on it only compare builds. "Views" are the fixed ones: flat Zurich
 16, flat Paris 14, Paris 16.5 at pitch 60, New York 15.7 at pitch 72, Erbil
 15.7 at pitch 60, a terrain view and the globe.
 
-| What | Today | Target | Measured by |
-| --- | --- | --- | --- |
-| Ten Paris tiles on the GPU | 134 MB [M] | 70 MB or less | Fixed views tool (step 1A) |
-| Bytes written a moving frame, Paris tilted | 436 KB, 103 without symbols [M] | 130 KB | Same |
-| Dart heap a moving frame, Paris tilted | 1.5 MB [M] | 0.5 MB | Same |
-| Labels' share of a moving frame, Paris tilted | 56% [M] | 25% | Same, same run |
-| Uniform binds, New York | 898 [M] | 300 | Same |
-| Draws, New York | 389 [M] | 250 | Same |
-| First full picture on the web against MapLibre | 2.7 to 2.9 times [M] | 1.5 times | `load.js` of the engine experiments, moved into `tool/` |
-| MapLibre 6.23.1 suite, all tests | 1,423 of 1,873 [P] | 1,510 at 1.0 | `tool/render_suite.sh --gpu` |
-| Named faults a user would notice | 66 tests [P] | 10 or fewer | The same run, by the list in the picture review |
-| Package defects open | 9, six of them reproduced [M] | None | One test each |
-| Size vmap adds to a Linux app, compressed | 1.5 MB [K] | 1.8 MB with all of this | Release builds, as in the package review |
-| Moving frames on a middle phone | Not known | 99% within the screen's rate | `tool/bench_device.sh`, a phone |
-| Peak memory of the tour on a phone | 475 to 523 MB on two phones at 0.30.0 [R] | 350 MB | Same |
+| What | 0.31.2 | After round 1 | Target | Step |
+| --- | --- | --- | --- | --- |
+| Ten Paris tiles on the GPU | 134 MB [M] | 68 MB [1] | Stays at 70 MB or less | All |
+| Bytes written a moving frame, Paris tilted | 436 KB, 103 without symbols [M] | 401 KB, 63 without symbols [1] | 130 KB | 2C |
+| Labels' share of a moving frame, Paris tilted | 56% [M] | 57% [1] | 25% | 2C |
+| Dart heap a moving frame, Paris tilted | 1.5 MB [M] | 1.54 MB [1] | 0.5 MB | 2C, 3B |
+| First full picture on the web against MapLibre | 2.7 to 2.9 times [M] | 2.4 times [1] | 1.0 times | 2B |
+| Uniform binds, New York | 898 [M] | 945 [1] | 300 | 3B |
+| Draws, New York | 389 [M] | 401 [1] | 250 | 3B |
+| MapLibre 6.23.1 suite, all tests | 1,423 of 1,873 [P] | 1,423 of 1,873 [1] | 1,510 at 1.0 | All |
+| Named faults a user would notice | 66 tests [P] | 66 tests [1] | 10 or fewer | 3D |
+| Size vmap adds to a Linux app, compressed | 1.5 MB [K] | 1.6 MB [1] | 1.8 MB with all of this | All |
+| Graphics memory of the tour on a Vulkan phone | 366 MB [1] | 292 MB [1] | Stays at 292 MB or less | All |
+| Moving frames on a middle phone | Not known | As smooth as before [1] | 99% within the screen's rate | All |
 
-The targets are judged from what the experiments reached: buildings 45 MB,
-indices about 10 and fills about 11 make 66 MB for Paris.
+`tool/targets.sh` prints all rows but the phone's two, which come from
+`tool/bench_device.sh`. The binds were counted before the last changes of
+round 1, which lowered the draws from 423 to 401.
 
 ## Steps
 
 Four rounds of up to four steps. Steps in one round share no file. A round
-starts when the last one is merged and its numbers are taken.
+starts when the last one is merged, its numbers are taken and the owner says so.
 
 Rules for every step:
 
-- One branch each, from an integration branch `overhaul/next`, which starts at
-  `linux-gpu-tests`. Nothing reaches `main` until the owner says so.
-- `tool/check.sh --gpu` passes and the suite stays at or above its floor.
+- One `overhaul/*` branch each, started from `main`. Nothing reaches `main`
+  until the owner says so. No tags and no release.
+- `tool/check.sh --gpu` passes and the suite stays at or above the floor in
+  `tool/render_suite_floor.txt`, 1,410 now.
+- What round 1 saved stays saved: the first and the graphics memory rows above.
+- A shader that unpacks or compares a packed number leaves room for rounding
+  and unpacks before interpolation. The test without a phone: put `- 4e-6`
+  inside the `floor()` of every unpacking and run the suite.
+- On Vulkan a texture is drawn in one pass a frame.
+- The web's GPU layer clears uniforms when a pipeline is bound, and the suite
+  runs native only. A change to drawing is also looked at in Chrome.
 - New tests go in new files. An existing test file belongs to the step that
   owns the code it tests.
 - `CHANGELOG.md`, `README.md`, `ROADMAP.md` and `lib/vmap.dart` are edited
@@ -168,7 +182,10 @@ Rules for every step:
 
 Sizes [J]: S under 300 changed lines, M to 1,500, L above.
 
-### Round 1: true, right and smaller
+### Round 1: true, right and smaller (done)
+
+On `main` as `819d816`. Checked on macOS, in three browsers and on a Vulkan
+phone: graphics memory went from 366 to 292 MB with the same smoothness [1].
 
 | Step | Files | Accepted when | Size, risk |
 | --- | --- | --- | --- |
@@ -178,59 +195,199 @@ Sizes [J]: S under 300 changed lines, M to 1,500, L above.
 | **1D Smaller tiles** Packed buildings with a second format for patterns, then fills and lines, 16 bit indices, streams written once | `tiles/extrusion.dart`, `tiles/gpu_stream.dart`, `tiles/gpu_geometry.dart`, `tiles/tile_builder.dart`, `gpu/gpu_buffers.dart`, `gpu/gpu_pipelines.dart`, `gpu/gpu_uniforms.dart`, `gpu/gpu_map_pass.dart`, `shaders/gpu/building.*`, `shaders/gpu/map.*` | Paris at 70 MB or less; no fill-extrusion test lost; under 0.05% of pixels change on the views | M, medium |
 
 In 1C the shade is computed again when the map stops turning. Shading in a
-fragment shader, so it follows every frame, waits for step 3B, which owns the
-pipelines.
+fragment shader, so it follows every frame, waits for step 3B.
 
-### Round 2: look, labels, API, offline
+Left open by round 1:
+
+- The Matterhorn view is 2.02% from MapLibre against a limit of 2%; 0.28 of it
+  is the fog of 6.23 [1].
+- On the globe without terrain, rasters still lie under all vector layers, and
+  a change of hillshade paint does not shade loaded tiles again [R]. Both go
+  to 3B.
+
+### Round 2: look, web start, labels
+
+Three steps, each in two parts:
+
+1. **Experiment.** The boldest version, built quickly on a branch of its own
+   that is never merged. It may be incomplete, but its numbers and pictures are
+   real. Then the step stops and shows the owner what the table names.
+2. **Full build.** Only after the owner approves, on a new branch from `main`,
+   with tests, up to the acceptance below.
+
+| Step | Experiment, then full build | Shown after the experiment |
+| --- | --- | --- |
+| **2A Look** | `overhaul/2a-look-trial`, `overhaul/2a-look` | Pictures before and after: low houses, New York, hills, night. The cost of each effect, and of a real shadow map |
+| **2B Web start** | `overhaul/2b-web-start-trial`, `overhaul/2b-web-start` | Where every 100 ms goes, before any code changes; then the gain measured |
+| **2C Labels on the GPU** | `overhaul/2c-labels-trial`, `overhaul/2c-labels` | Bytes, share of the frame and heap against `main`; the suite's text groups; Kurdish and Arabic pictures |
+
+The approved branches are merged on `overhaul/round-2`, which is checked as a
+whole before the owner takes it to `main`.
+
+#### 2A Look (L, medium risk)
+
+The best looking free map in Flutter with no setup.
+
+- Ground shadows, wall occlusion, ambient light, fog on flat ground and a thin
+  globe rim.
+- 3D buildings and sky in the default styles, clearer roads, and a night made
+  with light, for example lit roads and windows, not only darker colours.
+- A real shadow map, tried beside the projected ground shadow. The projected
+  one changes only 4% of the pixels over New York and 2% over Paris [M],
+  because the shadows on walls and roofs are missing. The trial reports draws,
+  texture memory and CPU time here, and frame times from a phone. It takes one
+  pass on a texture of its own.
+
+Accepted when:
+
+- The owner approves the four pairs of pictures.
+- **Styles an app brings look the same as now.** The fixed views in Liberty
+  differ from `main` by no more than two runs of `main` differ. New light is on
+  for the built in styles only. That includes what MapLibre 6.23 draws and vmap
+  does not yet, such as fog on flat ground: 2A lists the suite tests this keeps
+  failing, and the owner decides about them apart from this step.
+- Without symbols, tilted Paris writes no more than the 63 KB a frame of today
+  in Liberty. For the default styles the same number is reported.
+- The shadow map has a written yes or no, with its cost.
+
+#### 2B Web start (M to L, medium risk)
+
+The first full picture as fast as MapLibre's: 1.0 times by `tool/web_load.sh`,
+2.4 times now [1].
+
+The profile comes first, on unchanged `main`. It splits the time from opening
+the page to the full picture into steps that add up to the whole, in both maps:
+Flutter's own download and start, the style, starting the workers, fetching,
+decoding and building tiles, glyphs and sprites, shader compiling, uploads,
+waiting for the next frame, tile fades, and drawing. It names what runs in a
+row that could run at once. Flutter's own share is given apart, as vmap's code
+cannot shorten it.
+
+Accepted when:
+
+- 1.0 times or better, the median of at least five loads. If Flutter's own
+  share rules that out, the breakdown shows it and the owner sets the target.
+- "Full" still means full: the last picture equals that of `main`, and nothing
+  is left out or faded in later to stop the clock sooner.
+- No blank frame in Chrome, Firefox and Safari; native start is not slower.
+
+`tool/web_load.sh` leaves draw calls out, so shader compiling and drawing are
+too small in it. They need a run on a real GPU.
+
+#### 2C Labels on the GPU (L, high risk)
+
+Glyphs kept in buffers on the GPU and one small record a label, for upright
+labels and for names along roads. Placement runs on a slower beat, and labels
+are sorted only when the set changes.
+
+Accepted when:
+
+- Tilted Paris writes 130 KB or less a moving frame, about 400 now. 63 KB of
+  that is not labels [1], so labels have about 67 KB.
+- Labels take 25% or less of the frame, 57% now [1]. A slower frame without
+  labels would lower the share too, so both times are given, from runs in turn.
+- No text or icon group of the suite loses a test.
+- Kurdish and Arabic stay right: joined forms, marks and direction, compared
+  in pictures at rest and while turning, on straight and curved roads.
+- The filmed pan and zoom still match MapLibre, and no label blinks.
+- A switch hides street names behind buildings. It is off for styles an app
+  brings.
+
+#### Who owns which file
+
+Paths are under `lib/src/` unless they start with another folder.
+
+| Files | Step |
+| --- | --- |
+| `gpu/`, except `gpu/sdf_*.dart` and `gpu/gpu_shim/` | 2A |
+| `shaders/`, except `shaders/gpu/sdf.*` | 2A |
+| `frame_painter.dart`, `canvas/`, `render/`, `raster/`, `terrain/` | 2A |
+| `style/`: `builtin_style`, `palette`, `style`, `style_model`, `style_compiler`, `style_extrusion`, `style_layers`, `raster_style`, `paint_defaults`, `transitions` | 2A |
+| `tiles/`: `extrusion`, `building_index`, `round_corners`, `far_buildings`, `tile_fade` | 2A |
+| `tool/fixed_views/`, `tool/fixed_views.sh`, `bench/lib/fixed_views.dart`, `tool/style_spec_gaps.tsv`, `doc/style-support.md` | 2A |
+| `gpu/gpu_shim/`, `platform/`, `platform.dart`, `net/` | 2B |
+| `tiles/`, except the files named for 2A and 2C | 2B |
+| `style/`, except the files named for 2A and 2C | 2B |
+| `engine.dart`, `engine_options.dart`, `widget/`, `lib/web_worker.dart` | 2B |
+| `tool/web_*`, `tool/style_compare/`, `tool/build_web_worker.dart`, `tool/worker_hash.dart`, `tool/targets.*`, `bench/web/`, `bench/lib/compare_web.dart` | 2B |
+| `labels/`, `text/`, `gpu/sdf_*.dart`, `shaders/gpu/sdf.*` | 2C |
+| `style/style_symbols.dart`, `style/pins.dart` | 2C |
+| `tiles/`: `label_measure`, `line_anchors`, `pole` | 2C |
+| `camera/`, `gestures/`, `options.dart`, `errors.dart`, `stats.dart`, `trace.dart`, `lib/vmap.dart` and the other public libraries, `example/`, `vmap_flutter_map/`, `pubspec.yaml`, `hook/`, `.github/`, the floor and the lists of `tool/render_suite*` | No step. Changed when the round is merged, from the lines each step hands over |
+
+A test file belongs to the step that owns the code it tests, and new tests go
+in new files.
+
+Files that two steps would want:
+
+| File | Owner | What the others do |
+| --- | --- | --- |
+| `gpu/gpu_map.dart`: when pipelines are made, and the warm-up draw | 2A, for its new passes and pipelines | 2B hands over a change to the order or the frame they are made in. 2C prepares its pipelines behind `start()` and `build()` of `gpu/sdf_text_gpu.dart`, which this file already calls |
+| `gpu/gpu_pipelines.dart` | 2A | 2C makes its pipelines in `gpu/sdf_text_gpu.dart`, as now. 2B speeds up compiling inside `gpu/gpu_shim/web/` |
+| `shaders/gpu/vmap_gpu.shaderbundle.json` | 2A | 2C keeps the names `SdfVertex` and `SdfFragment`; an entry for one more shader is a handover |
+| `gpu/gpu_buffers.dart`, `gpu/gpu_device.dart`, `gpu/gpu_uniforms.dart` | 2A | 2C uses the uniform arena and keeps its label buffers in its own files |
+| `frame_painter.dart`: the frame loop | 2A | 2C keeps to `paint`, `occlusion.update` and `placeNow`, and decides inside `labels/` when to place. 2B hands over what the first frames should do differently |
+| `labels/sdf_text.dart`: between labels and GPU | 2C | 2A does not call it |
+| `tiles/built_tile.dart`, `tiles/protocol.dart`, `tiles/tile_builder.dart`: what a worker sends | 2B | 2C derives its records from today's labels on the UI thread, or hands over new fields. 2A keeps building data inside `tiles/extrusion.dart` |
+| `tiles/gpu_stream.dart`, `tiles/gpu_geometry.dart`, `tiles/tessellate.dart` | 2B, for build time | The vertex formats of round 1 stay as they are; 2A needs no new field for fills and lines |
+| `text/glyphs/`: loading glyphs | 2C | 2B measures it, and hands over what should start sooner |
+| `style/builtin_style.dart` | 2A, label colours and sizes too | 2C hands over the line that hides street names behind buildings |
+
+A handover works like this. The asking step says which lines it needs and why.
+The owner makes them in a commit that holds nothing else and pushes it, and the
+asking step takes that commit into its branch. So only the owner edits the
+file, and the merge meets the same lines twice. This holds for the experiments
+too.
+
+### Round 3: API, your own layers, offline
 
 | Step | Files | Accepted when | Size, risk |
 | --- | --- | --- | --- |
-| **2A Labels on the GPU**, first half: upright glyphs kept in buffers, a record a label, placement on a slower beat, sorting only on change. A switch to hide street names behind buildings, made public by 2C | `labels/`, `gpu/sdf_*.dart`, `shaders/gpu/sdf.*` | Written bytes on flat Zurich halved; suite text groups lose nothing; the filmed pan and zoom still match MapLibre | L, high |
-| **2B Light** Ambient light, wall occlusion, `light.shadow-intensity`, fog on flat ground, globe rim | `gpu/gpu_map.dart`, `gpu/gpu_map_pass.dart`, `gpu/gpu_uniforms.dart`, `gpu/gpu_pipelines.dart`, `gpu/gpu_buffers.dart`, `gpu/frame_layers.dart`, `frame_painter.dart`, `canvas/atmosphere.dart`, `style/style_extrusion.dart`, shaders except `sdf` | The new fog, sky, ambient and occlusion tests pass. Three pictures (low houses, New York, hills) approved by the owner. A written trial of a shadow map says yes or no, with its cost | L, medium |
-| **2C The new API shape** One list of settings by lifetime, limits, reasons for camera moves, `statusBuilder`, accessible markers that stand on raised ground, old names deprecated with `dart fix` data | `widget/`, `engine.dart`, `engine_options.dart`, `options.dart`, `errors.dart`, `style/style.dart`, `gestures/`, `camera/`, public libraries, `vmap_flutter_map/`, `example/` | Nine of the ten sample tasks run (typed data comes later); an app written for 0.31 still builds with only deprecation notes; markers and labels agree within a pixel over terrain | L, medium |
-| **2D Offline** Named regions with terrain, sprites and glyphs, a cache limit, one worker pool | `tiles/tile_store.dart`, `tiles/offline.dart`, `tiles/worker.dart`, `tiles/pmtiles.dart`, `platform/`, `net/`, `style/style_resources.dart`, new `lib/src/offline/` | A region with terrain draws after a restart with no network; deleting one keeps tiles another needs; the cache stays under its limit | M, medium |
-
-2D builds `VmapOffline` without the engine. 2C keeps `downloadRegion` as it is
-and marks it deprecated.
-
-### Round 3: your own things on the map
-
-| Step | Files | Accepted when | Size, risk |
-| --- | --- | --- | --- |
-| **3A Labels on the GPU**, second half: names on roads kept too, upright Chinese and Japanese on steep roads | `labels/`, `text/`, `gpu/sdf_*.dart`, `shaders/gpu/sdf.*` | The label targets above; the 26 text faults down to 5 | L, high |
+| **3A The new API shape** One list of settings by lifetime, limits, reasons for camera moves, `statusBuilder`, accessible markers that stand on raised ground, old names deprecated with `dart fix` data | `widget/`, `engine.dart`, `engine_options.dart`, `options.dart`, `errors.dart`, `style/style.dart`, `gestures/`, `camera/`, public libraries, `vmap_flutter_map/`, `example/` | Nine of the ten sample tasks run (typed data comes later); an app written for 0.31 still builds with only deprecation notes; markers and labels agree within a pixel over terrain | L, medium |
 | **3B Fewer binds and the custom layer** Outlines in the stream, a binding set per tile, hillshade in a shader, then a hook inside the map's pass with matrices, depth and sample count | `gpu/`, except `sdf_*`, `raster/`, `tiles/gpu_stream.dart`, `render/`, `frame_painter.dart`, shaders except `sdf`, new `lib/custom_layer.dart` | Bind and draw targets. One lit box stands behind one building and in front of another on native and web, in under 100 lines of app code | L, medium |
-| **3C Typed data** Classes generated from the spec, clusters, taps and states on the data | New `lib/src/data/`, its generator in `tool/`, `widget/vmap.dart`, `engine.dart`, `tiles/geojson.dart`, `tiles/query.dart` | Each type draws as its JSON does; task 3 and 5 of the package review run | L, low |
-| **3D First impression** The new light and dark styles, compass, scale bar, user location | `style/builtin_style.dart`, `style/palette.dart`, new `lib/src/controls/`, `example/` | Default style tilted over New York and Erbil approved by the owner; each control has a test and an example page | M, low |
+| **3C Offline** Named regions with terrain, sprites and glyphs, a cache limit, one worker pool | `tiles/tile_store.dart`, `tiles/offline.dart`, `tiles/worker.dart`, `tiles/pmtiles.dart`, `platform/`, `net/`, `style/style_resources.dart`, new `lib/src/offline/` | A region with terrain draws after a restart with no network; deleting one keeps tiles another needs; the cache stays under its limit; the web start of 2B is not slower | M, medium |
+| **3D Text faults and controls** Upright Chinese and Japanese on steep roads and the other named text faults; then compass, scale bar, user location | `labels/`, `text/`, `gpu/sdf_*.dart`, `shaders/gpu/sdf.*`, new `lib/src/controls/` | The 26 text faults down to 5; the label numbers of 2C hold; each control has a test | M, medium |
 
-3B passes the custom layers in through `render/`; the parameter on `Vmap` is
-added when the round is merged, since 3C owns `widget/vmap.dart`.
+3C builds `VmapOffline` without the engine. 3A keeps `downloadRegion` as it is
+and marks it deprecated. The parameter for custom layers on `Vmap`, and the
+example pages for the controls, are added when the round is merged, since 3A
+owns those files.
 
 Location takes a stream of positions from the app, so vmap adds no permission
 or plugin of its own.
 
-### Round 4: reach, then 1.0
+### Round 4: your data and models, then 1.0
 
 | Step | Files | Accepted when | Size, risk |
 | --- | --- | --- | --- |
-| **4A The web** Profile the workers, shorten the way to the first picture; change presenting only if the race says so | `gpu/gpu_shim/web/`, `platform/web*.dart`, `tiles/worker.dart`, `tiles/protocol.dart`, `widget/planes_view.dart`, `widget/page_plane*.dart` | 1.5 times MapLibre's first picture or better; no blank frame in three browsers | M, medium |
-| **4B Routes and moving things** Trim, border and opacity behind buildings on lines; one instanced layer with position, heading and scale; a camera that follows | `gpu/`, except `gpu_shim/`, `shaders/`, `tiles/gpu_stream.dart`, `style/style_layers.dart`, `data/`, `camera/`, `widget/vmap_controller.dart`, `engine.dart` | Route progress writes one uniform a frame; 1,000 moving things rebuild no tile | L, medium |
+| **4A Typed data** Classes generated from the spec, clusters, taps and states on the data; a camera that follows | New `lib/src/data/`, its generator in `tool/`, `widget/`, `engine.dart`, `camera/`, `tiles/geojson.dart`, `tiles/query.dart` | Each type draws as its JSON does; task 3 and 5 of the package review run | L, low |
+| **4B Routes and moving things** Trim, border and opacity behind buildings on lines; one instanced layer with position, heading and scale | `gpu/`, except `gpu_shim/`, `shaders/`, `tiles/gpu_stream.dart`, `style/style_layers.dart`, new `lib/src/moving/` | Route progress writes one uniform a frame; 1,000 moving things rebuild no tile | L, medium |
 | **4C Models** A package beside vmap that draws glTF through the custom layer | New `vmap_scene/` | A car hidden by one building and in front of another, lit by the map's light, on native and web | M, high |
 | **4D Guides and the adapter** One guide a task, compiled in CI; example pages; the adapter ready to publish | `doc/`, `example/`, `vmap_flutter_map/`, `README.md` | A new user builds the three review apps from the guides without a snag | M, low |
+
+4B's place in the widget's API is added when the round is merged, since 4A owns
+`widget/`.
+
+A new way to present the map on the web is in no round. It waits for the
+uncapped race on a real GPU, and is planned only if the race says it pays.
 
 After round 4: old names go, the beta channel of Flutter is in CI, every
 platform has been run on a real machine, and 1.0 is a question for the owner.
 
-Releases fit after each round. Round 1 has no break. Round 2 deprecates. The
-first release without the old names comes after round 3.
+Releases fit after each round, when the owner asks for one. Rounds 1 and 2
+break no API, but round 2 changes the default map. Round 3 deprecates. The
+first release without the old names comes after round 4.
 
 ## What needs a real device
 
 | Needed | For | When |
 | --- | --- | --- |
-| Any desktop with a real GPU and Chrome | The uncapped race again: today's build, the page canvas build and MapLibre. No code is needed, only the `PAGE_CANVAS` switch on `overhaul/engine-experiments` and `tool/web_race.mjs` | Now; it decides part of 4A |
-| Android phone on Vulkan, another on OpenGL ES | Baseline tour before round 1, then after each round: frames, heat, memory. Far buildings and shadows | Before round 1 is merged |
-| iPhone or iPad | The same tour, returning from the background, VoiceOver | After round 2 |
-| Mac | The suite's floor (CI has one), Metal binding sets, Safari | Rounds 1 and 3 |
+| Any desktop with a real GPU and Chrome | The uncapped race again: today's build, the page canvas build and MapLibre. No code is needed, only the `PAGE_CANVAS` switch on `overhaul/engine-experiments` and `tool/web_race.mjs` | Any time; it decides whether presenting on the web changes |
+| Desktop with a real GPU and Chrome, Firefox and Safari | The first picture again, with draw calls on and real shader compiling | Before 2B is merged |
+| Android phone on Vulkan | The tour after each round: frames, heat, memory. In round 2 the cost of shadows, of a shadow map and of far buildings, and packed numbers in new shaders | Before round 2 is merged |
+| Android phone on OpenGL ES | The same tour, never run yet | Before round 2 is merged |
+| iPhone or iPad | The same tour, returning from the background; VoiceOver after round 3 | After round 2 |
+| Mac | The suite's floor (CI has one), Metal binding sets, Safari | Rounds 2 and 3 |
 | Windows machine | First run ever; a graphics card's own memory | Before 1.0 |
 
 Everything else in the plan can be built and accepted on Linux.
@@ -240,13 +397,19 @@ Everything else in the plan can be built and accepted on Linux.
 - **Flutter GPU is a preview.** A Flutter release can break vmap. CI on the
   beta channel is the only early warning.
 - **Labels are the hardest step.** They decide most of the picture. That is
-  why the work is cut in two, and why the first half must stand alone.
+  why 2C shows an experiment first. Upright Chinese and Japanese and the other
+  text faults wait for 3D.
+- **Part of the web start is Flutter's own.** If the engine's download and
+  start alone take longer than MapLibre's whole first picture, 1.0 times is out
+  of reach for vmap's code. The breakdown in 2B says so before anything is built.
 - **maplibre 0.5.0 closed much of the feature gap.** Platforms and terrain are
   no longer a reason to pick vmap. Look, size and Dart-only 3D are [J].
 - **Depth on phones** lives only while a pass is drawn, so models must draw
   inside the map's own pass. Step 3B proves this before 4C starts.
 
 ## Decisions for the owner
+
+All five were accepted as recommended on 2026-12-24.
 
 1. **Start round 1 as written, on `overhaul/next`?**
    Recommended: yes. It breaks no API, and every later step needs 1A and 1D.
@@ -255,7 +418,7 @@ Everything else in the plan can be built and accepted on Linux.
    are few users today (1,163 downloads in 30 days [M]), so it will never cost less.
 3. **Should the default map change its look?** 3D buildings, light, fog and
    ground shadows on by default, and street names hidden behind buildings.
-   Recommended: yes to all, approved from pictures in 2B and 3D. Styles that
+   Recommended: yes to all, approved from pictures in 2A. Styles that
    an app brings keep MapLibre's look.
 4. **What is the oldest device 1.0 promises?**
    Recommended: Android 10 with OpenGL ES on the GPU renderer; the canvas
