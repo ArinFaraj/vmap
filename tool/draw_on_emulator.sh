@@ -32,8 +32,9 @@ draw() {
       echo "The emulator is gone after $1."
       return 1
     fi
-    [ "$code" = 124 ] || break
-    echo "No answer from $1 in $2 seconds."
+    # flutter test ends with 79 when no test ran.
+    [ "$code" = 124 ] || [ "$code" = 79 ] || break
+    echo "No answer from $1: $code, 124 is after $2 seconds."
   done
   if [ "$code" != 0 ]; then
     timeout 60 adb -s "$device" logcat -d | grep -iE 'flutter|impeller|F DEBUG' |

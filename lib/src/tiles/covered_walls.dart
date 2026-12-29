@@ -74,8 +74,8 @@ class CoveredWalls {
 
   /// Each wall's parts still seen, five numbers a part: the wall, how far
   /// along it from 0 to 1 the part starts and ends, and its foot and top in
-  /// metres. In the order of the walls.
-  Float64List parts() {
+  /// metres. In the order of the walls. Release them once read.
+  DoubleBuffer parts() {
     final count = _walls.length ~/ 4;
     final areas = Float64List(count);
     final found = Int32List(_across * _across);
@@ -148,7 +148,7 @@ class CoveredWalls {
         _cutAtEdges(out, i, _seen[p], _seen[p + 1], _seen[p + 2], _seen[p + 3]);
       }
     }
-    return out.toFloat64List();
+    return out;
   }
 
   static void _part(

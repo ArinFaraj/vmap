@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../style/color.dart';
 import 'gpu_shim/gpu.dart' as gpu;
 import 'make_texture.dart';
 
@@ -17,6 +18,33 @@ gpu.Texture pixelTexture(int width, int height, ByteData pixels) {
     height,
     format: gpu.PixelFormat.r8g8b8a8UNormInt,
   )..overwrite(pixels);
+}
+
+/// One pixel textures of plain colours, each made once. A colour that fades or
+/// follows the zoom is another one in every frame, so they start over after
+/// [most].
+class PlainTextures {
+  static const most = 16;
+
+  final Map<int, gpu.Texture> _made = {};
+
+  @visibleForTesting
+  int get length => _made.length;
+
+  gpu.Texture of(Rgba color) {
+    final argb = color.toArgb();
+    if (_made[argb] case final made?) return made;
+    final a = color.a.clamp(0.0, 1.0);
+    int byte(double v) => (v.clamp(0.0, 1.0) * a * 255).round();
+    final pixel = ByteData(4)
+      ..setUint8(0, byte(color.r))
+      ..setUint8(1, byte(color.g))
+      ..setUint8(2, byte(color.b))
+      ..setUint8(3, (a * 255).round());
+    final texture = pixelTexture(1, 1, pixel);
+    if (_made.length >= most) _made.clear();
+    return _made[argb] = texture;
+  }
 }
 
 /// How many of the next [pixelTexture]s fail, as on a GPU out of memory.

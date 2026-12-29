@@ -100,7 +100,9 @@ class LabelGlyphs {
             onError: onError,
             onMended: onMended,
           );
-    _pages?.fields.ranges = ranges;
+    _pages
+      ?..forgetPbf()
+      ..fields.ranges = ranges;
     return true;
   }
 

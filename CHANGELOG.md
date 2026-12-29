@@ -465,6 +465,19 @@ after this one.
 - Tiles are built in a third less time, and loading them over a city makes a half
   to three quarters less garbage, so Dart stops the map less often.
 - vmap no longer depends on `dart_earcut`.
+- Fixed: a map whose hills were switched off kept their heights, and up to 48 MB
+  of the picture laid over them while it drew no more frames.
+- Memory given back when the system asks for it goes at once, without another
+  frame.
+- Tiles are built in lists kept from the tile before, so Dart stops the map for
+  its memory less often while tiles load: 104 times in place of 171 in the same
+  flight.
+- A map that has just stopped spends less time on labels in one frame.
+- A slow paint in the stats names its parts and the CPU time it took.
+- Fixed: after a change between two styles with different fonts, letters already
+  drawn kept the old style's font.
+- Fixed: a map whose style changed over and over kept the text layers and letters
+  of the styles before.
 
 **The API**
 
