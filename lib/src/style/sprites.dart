@@ -159,9 +159,17 @@ class SpriteSheet {
   /// added images under the base's and in its place where a name is in
   /// both.
   static SpriteSheet join(SpriteSheet? base, Map<String, VmapImage> added) {
-    final width = math.max(
-      base?.image.width ?? 0,
-      added.values.fold(0, (w, a) => math.max(w, a.image.width)),
+    final area = added.values.fold(
+      0,
+      (sum, a) => sum + a.image.width * a.image.height,
+    );
+    // As wide as tall, or many images make a sheet no GPU takes.
+    final across = added.values.fold(
+      math.max(
+        base?.image.width ?? 0,
+        added.length == 1 ? 0 : math.sqrt(area).ceil(),
+      ),
+      (w, a) => math.max(w, a.image.width),
     );
     final entries = {...?base?.entries};
     final recorder = ui.PictureRecorder();
@@ -171,7 +179,7 @@ class SpriteSheet {
     var x = 0, y = base?.image.height ?? 0, shelf = 0;
     for (final MapEntry(key: name, value: a) in added.entries) {
       final w = a.image.width, h = a.image.height;
-      if (x + w > width) {
+      if (x + w > across) {
         x = 0;
         y += shelf;
         shelf = 0;
@@ -199,11 +207,11 @@ class SpriteSheet {
     }
     final picture = recorder.endRecording();
     final image = picture.toImageSync(
-      math.max(width, 1),
+      math.max(across, 1),
       math.max(y + shelf, 1),
     );
     picture.dispose();
-    composedOf(image, math.max(width, 1), math.max(y + shelf, 1), parts);
+    composedOf(image, math.max(across, 1), math.max(y + shelf, 1), parts);
     return SpriteSheet(image, entries);
   }
 
@@ -218,8 +226,9 @@ class SpriteSheet {
   /// Loads the sheet at [url], the address without `.json` or `.png`. The
   /// double density sheet is tried first when [pixelRatio], the screen's
   /// when null, is above 1. A copy in [cacheDirectory] is used
-  /// when there is one, and replaced for the next run.
-  static Future<SpriteSheet?> load(
+  /// when there is one, and replaced for the next run. Fails as the request
+  /// did when neither density can be had.
+  static Future<SpriteSheet> load(
     String url, {
     String? cacheDirectory,
     String userAgent = 'vmap',
@@ -262,7 +271,7 @@ class SpriteSheet {
       densities,
       cacheDirectory,
     );
-    return fetched == null ? null : _decode(fetched.$1, fetched.$2);
+    return _decode(fetched.$1, fetched.$2);
   }
 
   /// The road sign and place icons that come with the package.
@@ -305,7 +314,7 @@ class SpriteSheet {
     });
   }
 
-  static Future<(String, Uint8List)?> _download(
+  static Future<(String, Uint8List)> _download(
     String url,
     String userAgent,
     Map<String, String> headers,
@@ -317,6 +326,7 @@ class SpriteSheet {
     final stem = query < 0 ? url : url.substring(0, query);
     final tail = query < 0 ? '' : url.substring(query);
     final client = Net(userAgent: userAgent, directory: directory);
+    Object? failed;
     try {
       for (final density in densities) {
         try {
@@ -324,28 +334,28 @@ class SpriteSheet {
             for (final kind in const ['json', 'png'])
               _get(client, headers, '$stem$density.$kind$tail'),
           ]);
-          if (index == null || picture == null) continue;
           final text = utf8.decode(index);
           if (saveAs != null) {
             await writeFile('$saveAs.json', index);
             await writeFile('$saveAs.png', picture);
           }
           return (text, picture);
-        } catch (_) {}
+        } catch (e) {
+          if (failed == null || failed is HttpFailure) failed = e;
+        }
       }
-      return null;
+      throw failed!;
     } finally {
       client.close();
     }
   }
 
-  static Future<Uint8List?> _get(
+  static Future<Uint8List> _get(
     Net client,
     Map<String, String> headers,
     String url,
   ) async {
-    final reply = await client.get(url, headers);
-    return reply.status == 200 ? reply.bytes : null;
+    return (await client.get(url, headers)).okBody(url);
   }
 
   static Future<SpriteSheet> _decode(String index, Uint8List picture) async {

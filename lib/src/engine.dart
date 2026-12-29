@@ -581,7 +581,7 @@ class VmapEngine extends ChangeNotifier {
       onError: (e, {required drawn}) {
         if (!drawn) {
           _styleError = e;
-          retry.later(load);
+          if (e.willRetry) retry.later(load);
         }
         onError?.call(e);
         notifyListeners();
