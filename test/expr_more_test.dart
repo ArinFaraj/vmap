@@ -409,4 +409,37 @@ void main() {
     expect(_eval(has, const {'name:ku': 'x'}), isTrue);
     expect(_eval(has, const {'name': 'x'}), isFalse);
   });
+
+  test('a line is within one of several polygons, whatever the others cut', () {
+    Map<String, Object?> square(num from, num to) => {
+      'type': 'Polygon',
+      'coordinates': [
+        [
+          [from, from],
+          [to, from],
+          [to, to],
+          [from, to],
+          [from, from],
+        ],
+      ],
+    };
+    final within = compileExpr([
+      'within',
+      {
+        'type': 'GeometryCollection',
+        'geometries': [square(0, 10), square(4, 20)],
+      },
+    ]);
+    bool holds(String type, List<double> lonLats) =>
+        within(
+              EvalContext()
+                ..geometryType = type
+                ..lonLats = () => [lonLats],
+            )!
+            as bool;
+    expect(holds('LineString', [1, 1, 9, 9]), isTrue);
+    expect(holds('LineString', [1, 1, 15, 15]), isFalse);
+    expect(holds('Point', [4, 5]), isTrue);
+    expect(holds('Point', [10, 3]), isFalse);
+  });
 }
