@@ -449,6 +449,8 @@ after this one.
   texture.
 - With hills, the first whole picture is there sooner: Zermatt in Chrome after
   1.0 s, from 1.26.
+- Fixed: in a style with a sky, fog lay over far buildings in a dense, steeply
+  tilted city, and came and went as the map turned.
 
 **The API**
 

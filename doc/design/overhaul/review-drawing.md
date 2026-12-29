@@ -64,7 +64,10 @@ scale 3 [M]:
    blend in over 0.4 s each, on a map that nobody had seen whole too. They come
    in up to 2.5 times faster until then, in steps no longer than 1/24 s.
    Zermatt in Chrome is at rest after 1.0 s, from 1.26. MapLibre takes 0.7.
-10. **Buildings in a style without vmap's look were counted too small** [R]: 80
+10. **Fog was laid over far buildings** [M] in a style with a sky and a layer on
+    the ground after its buildings, as Liberty, tilted past 60 degrees, once a
+    pass could not hold them all. The haze jumped as the map turned.
+11. **Buildings in a style without vmap's look were counted too small** [R]: 80
     bytes a vertex where the shader hands on 100. The limit on what one pass may
     hold was passed by a quarter there, still under the 180 MB that Arm's GPUs
     keep.
