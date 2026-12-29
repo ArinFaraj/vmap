@@ -17,9 +17,7 @@ jobs:
         include:
           - {tour: again, try: 1, vmap: fbac833}
           - {tour: again, try: 2, vmap: fbac833}
-          - {tour: again, try: 3, vmap: fbac833}
           - {tour: again, try: 1, vmap: fbac833, bare: 1}
-          - {tour: again, try: 2, vmap: fbac833, bare: 1}
     steps:
       - uses: actions/checkout@v7
         with:

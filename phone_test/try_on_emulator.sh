@@ -161,6 +161,17 @@ print("\n".join(f for f in json.load(sys.stdin)["facts"] if f.startswith(("OPENE
     on_top && give_up "The back key did not leave the app"
     all=$(adb shell dumpsys meminfo $app | grep -oE "TOTAL PSS: +[0-9]+" | grep -oE "[0-9]+")
     echo "Left $((round + 1)) times: $((all / 1024)) MB, threads $(adb shell ls /proc/$process/task | wc -l)"
+    # What it is made of, by the names of the process's own memory map.
+    adb shell cat /proc/$process/smaps | python3 -c '
+import collections, re, sys
+sums, count, name = collections.Counter(), collections.Counter(), ""
+for line in sys.stdin:
+    if head := re.match(r"[0-9a-f]+-[0-9a-f]+ \S+ \S+ \S+ \d+ *(.*)", line):
+        name = re.sub(r"[0-9a-f]{6,}|\d+", "N", head[1]) or "no name"
+        count[name] += 1
+    elif line.startswith("Pss:"):
+        sums[name] += int(line.split()[1])
+print("; ".join(f"{n} {k >> 10} MB in {count[n]}" for n, k in sums.most_common(9)))'
     rounds+=($((all / 1024)))
     open
     sleep 8
