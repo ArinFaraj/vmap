@@ -53,7 +53,8 @@ try() {
     2>"$out/$kind.server.log" &
   faults=$!
   until curl -s -o /dev/null "http://127.0.0.1:$port/mode/well"; do sleep 0.2; done
-  KIND=$kind SERVER="http://127.0.0.1:$port" ROUNDS="${ROUNDS:-2}" \
+  CAR="$root/vmap_scene/example/assets/car.glb" \
+    KIND=$kind SERVER="http://127.0.0.1:$port" ROUNDS="${ROUNDS:-2}" \
     SYNC="${SYNC:-off}" LIMIT="${LIMIT:-600}" \
     "$out/host" "$root/bench/build/linux/x64/debug/bundle" 1080 2400 3 \
     >"$log" 2>&1 || status=$?
