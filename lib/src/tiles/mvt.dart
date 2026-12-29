@@ -154,6 +154,7 @@ class MvtLayer implements TileLayer {
         case 25:
           value = r.float64();
         case 32:
+          value = r.signed();
         case 40:
           value = r.varint();
         case 48:
@@ -415,6 +416,22 @@ class _Reader {
       scale *= 128;
     }
     throw const FormatException('A varint runs over ten bytes');
+  }
+
+  /// A varint that may be below zero, which takes all ten bytes: read as
+  /// how far below, since JavaScript rounds a number that large.
+  int signed() {
+    if (bytes.length < pos + 10) return varint();
+    for (var i = 0; i < 9; i++) {
+      if (bytes[pos + i] < 0x80) return varint();
+    }
+    var below = 0, scale = 1;
+    for (var i = 0; i < 9; i++) {
+      below += (~bytes[pos++] & 0x7f) * scale;
+      scale *= 128;
+    }
+    pos++;
+    return -below - 1;
   }
 
   /// A length that keeps inside the message being read. A corrupt one

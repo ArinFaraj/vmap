@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/tiles/mvt.dart';
@@ -53,5 +54,22 @@ void main() {
     final tags = feature.allTags(layer);
     expect(tags[r'$id'], 'own');
     expect(tags['name'], 'Erbil');
+  });
+
+  test('a whole number below zero is read with its sign', () {
+    Object? value(List<int> varint) {
+      final field = [32, ...varint];
+      final body = [10, 1, 97, 26, 1, 98, 34, field.length, ...field];
+      final layer = MvtTile.decode(
+        Uint8List.fromList([26, body.length, ...body]),
+      ).layers['a']!;
+      return layer.value(0);
+    }
+
+    final high = List.filled(8, 0xff);
+    expect(value([0xff, ...high, 1]), -1);
+    expect(value([0xfb, ...high, 1]), -5);
+    expect(value([5]), 5);
+    expect(value([0x80, 0x80, 0x80, 0x80, 0x10]), 1 << 32);
   });
 }
