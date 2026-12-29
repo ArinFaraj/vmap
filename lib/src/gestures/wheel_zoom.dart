@@ -222,6 +222,8 @@ class WheelZoom {
     _active = false;
     _zooming = false;
     _needsRerender = false;
+    _delta = 0;
+    _prevEase = null;
     _targetZoom = null;
     _lastExpectedZoom = null;
     _timeout?.cancel();

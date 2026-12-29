@@ -146,6 +146,13 @@ class MapGestureRecognizer {
   /// trackpad, or a wheel zoom not yet come to rest.
   bool get active => _fingers.isNotEmpty || _trackpad || _scrollZoom.zooming;
 
+  /// Ends a wheel zoom where it is. Returns whether one was under way.
+  bool stopZoom() {
+    final zooming = _scrollZoom.zooming;
+    _scrollZoom.reset();
+    return zooming;
+  }
+
   /// The next pointer down is on something above the map that takes its
   /// own tap, as a marker: it may still pan the map.
   void claimPointer() => _onMarker = true;

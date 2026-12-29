@@ -255,6 +255,50 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('the app takes the map from a turn of the wheel', (tester) async {
+    const away = VmapCamera(center: LatLng(36.3, 44.2), zoom: 12);
+    final moves = <String, void Function(VmapController)>{
+      'a stop': (c) => c.stop(),
+      'another zoom': (c) => c.camera = away,
+      'another place': (c) => c.camera = away.copyWith(zoom: c.camera.zoom),
+    };
+    for (final MapEntry(key: name, value: move) in moves.entries) {
+      var rests = 0;
+      final controller = await _pump(tester, onCameraIdle: (_) => rests++);
+      final mouse = TestPointer(1, PointerDeviceKind.mouse)
+        ..hover(const Offset(600, 150));
+      await tester.sendEventToBinding(mouse.scroll(const Offset(0, -300)));
+      await tester.pump(const Duration(milliseconds: 48));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(controller.camera.zoom, greaterThan(_erbil.zoom), reason: name);
+      expect(rests, 0, reason: name);
+      move(controller);
+      final told = controller.camera;
+      expect(rests, 1, reason: name);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(seconds: 1));
+      expect(controller.camera, told, reason: name);
+      expect(rests, 1, reason: name);
+    }
+  });
+
+  testWidgets('the wheel zooms a map the app keeps on something moving', (
+    tester,
+  ) async {
+    final controller = await _pump(tester);
+    final mouse = TestPointer(1, PointerDeviceKind.mouse)
+      ..hover(const Offset(400, 300));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, -300)));
+    for (var i = 1; i <= 30; i++) {
+      controller.camera = controller.camera.copyWith(
+        center: LatLng(36.19 + i * 1e-5, 44.01),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pumpAndSettle();
+    expect(controller.camera.zoom, greaterThan(_erbil.zoom + .3));
+  });
+
   testWidgets('a slow tap is a tap, up to a long press', (tester) async {
     for (final hold in [100, 300, 450, 600]) {
       for (final listens in [true, false]) {
