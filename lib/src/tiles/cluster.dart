@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../style/expr.dart';
@@ -148,7 +149,7 @@ class PointClusters {
   List<ClusterPoint> at(int z) => _levels[z.clamp(0, options.maxZoom + 1)];
 
   List<ClusterPoint> _gather(List<ClusterPoint> from, int z) {
-    final reach = options.radius / (512 * (1 << z));
+    final reach = math.max(options.radius, 0.01) / (512 * (1 << z));
     final cells = <int, List<int>>{};
     int cell(double x, double y) =>
         (x / reach).floor() * 0x4000000 + (y / reach).floor();
@@ -179,6 +180,11 @@ class PointClusters {
       taken[i] = 1;
       if (near.isEmpty || count < options.minPoints) {
         out.add(p);
+        // As supercluster, points too few for a cluster join no other.
+        for (final j in near) {
+          taken[j] = 1;
+          out.add(from[j]);
+        }
         continue;
       }
       var x = p.x * p.count, y = p.y * p.count;
@@ -201,7 +207,7 @@ class PointClusters {
                 'point_count_abbreviated': count >= 10000
                     ? '${(count / 1000).round()}k'
                     : count >= 1000
-                    ? '${(count / 100).round() / 10}k'
+                    ? '${asText((count / 100).round() / 10)}k'
                     : count,
               })
               ..children = [p, for (final j in near) from[j]]
