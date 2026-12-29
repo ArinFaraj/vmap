@@ -299,6 +299,7 @@ class FramePainter {
         view,
         rise: sheet.look?.raised(view.pitch) ?? 1,
         ease: _shown,
+        opening: !_settled,
         dt: dt,
       );
       if (easing) {
