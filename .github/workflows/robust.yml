@@ -104,3 +104,8 @@ jobs:
           ram-size: 4096M
           cores: 4
           script: tool/robust_android.sh emulator-5554 ${{ matrix.kinds }}
+      - name: What ended an emulator
+        if: failure()
+        run: |
+          free -m
+          sudo dmesg | grep -iE 'oom|killed|segfault|trap|general protection' | tail -20 || true
