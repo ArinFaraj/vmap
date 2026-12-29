@@ -20,7 +20,12 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        private var opened = 0
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        opened++
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         askForFastestScreen()
@@ -55,6 +60,10 @@ class MainActivity : FlutterActivity() {
                         startActivity(Intent.createChooser(send, null))
                         result.success(null)
                     }
+                    "close" -> {
+                        finishAndRemoveTask()
+                        Process.killProcess(Process.myPid())
+                    }
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {
@@ -68,6 +77,7 @@ class MainActivity : FlutterActivity() {
         "model" to "${Build.MANUFACTURER} ${Build.MODEL}",
         "chip" to if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE,
         "android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+        "opened" to opened,
         "startedMsAgo" to SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime(),
         "renderer" to renderer(),
     )

@@ -9,19 +9,21 @@ String _held() =>
 /// The app's memory in words, with what vmap itself holds on the GPU.
 Future<String> memoryNow() async => '${await Phone.memory()}, ${_held()}';
 
-/// Runs after the map is gone, at [width] by [height] pixels. Tells whether
-/// the driver gives memory back once it is freed, and what samples and depth
-/// that live within a pass take on this phone.
+/// Runs without a map, at [width] by [height] pixels. Tells what samples and
+/// depth that live within a pass take on this phone, and with [images] whether
+/// the driver gives memory back once it is freed.
 Future<void> probeGpuMemory(
   int width,
   int height,
-  void Function(String fact) tell,
-) async {
+  void Function(String fact) tell, {
+  required bool images,
+}) async {
   Future<void> step(String name, List<gpu.Texture> Function() make) async {
     final before = await memoryNow();
     final gone = <WeakReference<gpu.Texture>>[];
     final during = await _hold(make, gone);
-    await Future<void>.delayed(const Duration(seconds: 4));
+    // One phone told of freed memory only after 4 to 8 seconds.
+    await Future<void>.delayed(const Duration(seconds: 10));
     final left = gone.where((texture) => texture.target != null).length;
     tell(
       '$name: before $before; with it $during; freed ${await memoryNow()}'
@@ -63,11 +65,13 @@ Future<void> probeGpuMemory(
 
   const private = gpu.StorageMode.devicePrivate;
   const transient = gpu.StorageMode.deviceTransient;
-  await step('Ten plain images', () {
-    final made = [for (var i = 0; i < 10; i++) texture(private, color, 1)];
-    made.forEach(clear);
-    return made;
-  });
+  if (images) {
+    await step('Ten plain images', () {
+      final made = [for (var i = 0; i < 10; i++) texture(private, color, 1)];
+      made.forEach(clear);
+      return made;
+    });
+  }
   await step('One image with samples and depth', () {
     final into = texture(private, color, 1);
     final samples = texture(transient, color, 4);

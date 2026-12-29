@@ -62,7 +62,8 @@ class PhoneTest extends StatefulWidget {
 
 class _PhoneTestState extends State<PhoneTest> {
   late final Record _record = widget.record;
-  bool _running = false, _settling = false;
+  bool _running = false, _preparing = false, _settling = false;
+  final Future<String> _memoryAtOpening = memoryNow();
   Heat? _heat;
   int? _appStart;
 
@@ -113,15 +114,51 @@ class _PhoneTestState extends State<PhoneTest> {
           'Before this run it ended: ${end.join('\n   ')}',
       ])
       ..save();
-    final memory = await memoryNow();
-    if (!mounted) return;
-    _record
-      ..facts.add('Memory before the first map: $memory')
+    setState(() => _preparing = true);
+    void tell(String fact) => _record
+      ..facts.add(fact)
       ..save();
-    setState(() => _running = true);
+    _tellOfOpening();
+    tell('Memory when the app opened: ${await _memoryAtOpening}');
+    tell('Memory before the first map: ${await memoryNow()}');
+    await _probe(size, (fact) => tell('Before the first map. $fact'));
+    if (!mounted) return;
+    setState(() {
+      _preparing = false;
+      _running = true;
+    });
+  }
+
+  void _tellOfOpening() {
+    final opened = widget.phone.opened;
+    if (opened < 2) return;
+    _record
+      ..facts.add(
+        'OPENED $opened TIMES IN ONE PROCESS: the memory figures do not '
+        'compare. Please close the app fully and go through it again.',
+      )
+      ..save();
+  }
+
+  Future<void> _probe(
+    Size size,
+    void Function(String fact) tell, {
+    bool images = false,
+  }) async {
+    try {
+      await probeGpuMemory(
+        size.width.round(),
+        size.height.round(),
+        tell,
+        images: images,
+      );
+    } catch (error) {
+      tell('The graphics memory was not tried: $error');
+    }
   }
 
   void _resume() {
+    _tellOfOpening();
     if (_record.step < (_record.short ? shortTour : fullTour).length) {
       final last = widget.ended.firstOrNull ?? const ['unknown'];
       _record.fault('App ended: ${last.first}', where: last.skip(1).toList());
@@ -160,18 +197,12 @@ class _PhoneTestState extends State<PhoneTest> {
         ..save();
     }
 
-    await Future<void>.delayed(const Duration(seconds: 5));
-    tell('Memory 5 s after the map was gone: ${await memoryNow()}');
-    await Future<void>.delayed(const Duration(seconds: 3));
-    tell('Memory 8 s after the map was gone: ${await memoryNow()}');
-    await Future<void>.delayed(const Duration(seconds: 22));
+    await Future<void>.delayed(const Duration(seconds: 10));
+    tell('Memory 10 s after the map was gone: ${await memoryNow()}');
+    await Future<void>.delayed(const Duration(seconds: 20));
     tell('Memory 30 s after the map was gone: ${await memoryNow()}');
     if (!mounted || !_settling) return;
-    try {
-      await probeGpuMemory(size.width.round(), size.height.round(), tell);
-    } catch (error) {
-      tell('The graphics memory was not tried: $error');
-    }
+    await _probe(size, tell, images: true);
   }
 
   @override
@@ -185,28 +216,34 @@ class _PhoneTestState extends State<PhoneTest> {
             record: _record,
             onDone: () => unawaited(_finished()),
           )
+        : _preparing
+        ? _measuring('Measuring memory for 12 seconds before the first map.')
         : _settling
-        ? _measuring()
+        ? _measuring(
+            'All steps are done.\nMeasuring memory for one more minute.',
+            skip: () => setState(() => _settling = false),
+          )
         : _record.finished
         ? ResultPage(record: _record, onAgain: () => setState(_record.clear))
         : _intro(),
   );
 
-  Widget _measuring() => Scaffold(
+  Widget _measuring(String text, {VoidCallback? skip}) => Scaffold(
     body: Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         spacing: 16,
         children: [
-          const Text(
-            'All steps are done.\nMeasuring memory for 40 more seconds.',
+          Text(
+            text,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 16, height: 1.4),
+            style: const TextStyle(fontSize: 16, height: 1.4),
           ),
-          TextButton(
-            onPressed: () => setState(() => _settling = false),
-            child: const Text('Skip to the result'),
-          ),
+          if (skip != null)
+            TextButton(
+              onPressed: skip,
+              child: const Text('Skip to the result'),
+            ),
         ],
       ),
     ),
@@ -245,6 +282,18 @@ class _PhoneTestState extends State<PhoneTest> {
                     'off first.',
                     style: TextStyle(color: Color(0xFFB3261E), fontSize: 16),
                   ),
+                if (widget.phone.opened > 1) ...[
+                  const Text(
+                    'The app was open before and the phone kept it. Close it '
+                    'here and open it again first, or the memory figures do '
+                    'not compare.',
+                    style: TextStyle(color: Color(0xFFB3261E), fontSize: 16),
+                  ),
+                  const FilledButton.tonal(
+                    onPressed: Phone.close,
+                    child: Text('Close the app'),
+                  ),
+                ],
                 if (cut)
                   FilledButton(
                     onPressed: _resume,

@@ -9,7 +9,8 @@
 # are to be tried. TOUR=short goes through the short tour. OLD=old.apk installs
 # that build first, ends it with a signal, installs the new one over it and looks
 # for that end in the result; both need the same key. CRASH=1 then ends the app with a signal, to see what it tells
-# of that.
+# of that. AGAIN=4 only leaves the app that often with a map on the screen, by
+# the back key, opens it again in the same process and tells of its memory.
 #
 # Needs an emulator that lets adb be root, such as one of a google_apis image.
 set -uo pipefail
@@ -136,6 +137,35 @@ if [ -n "${OLD:-}" ]; then
   sleep 6
 fi
 picture start
+if [ -n "${AGAIN:-}" ]; then
+  rounds=() process=$(adb shell pidof $app)
+  for round in $(seq 0 "$AGAIN"); do
+    tap "Short tour" || give_up "No start in round $round"
+    sleep 27
+    # On to New York, which holds the most.
+    tap Fine || give_up "No answer in round $round"
+    sleep 40
+    picture "again-$round"
+    adb shell cat $file | python3 -c '
+import json, sys
+print("\n".join(f for f in json.load(sys.stdin)["facts"] if f.startswith(("OPENED", "Memory when"))))'
+    adb shell dumpsys meminfo $app >"$out/../mem-$round.txt"
+    grep -E "TOTAL PSS|Native Heap:|Graphics:|Unknown:|Private Other:" "$out/../mem-$round.txt"
+    echo "Threads: $(adb shell ls /proc/$process/task | wc -l)"
+    adb shell input keyevent BACK
+    sleep 12
+    [ "$(adb shell pidof $app)" = "$process" ] || give_up "The process did not stay"
+    on_top && give_up "The back key did not leave the app"
+    all=$(adb shell dumpsys meminfo $app | grep -oE "TOTAL PSS: +[0-9]+" | grep -oE "[0-9]+")
+    echo "Left $((round + 1)) times: $((all / 1024)) MB, threads $(adb shell ls /proc/$process/task | wc -l)"
+    rounds+=($((all / 1024)))
+    open
+    sleep 8
+    picture "opened-$round"
+  done
+  echo "MB after each time the app was left: ${rounds[*]}"
+  exit 0
+fi
 [ "${TOUR:-full}" = short ] && begin="Short tour" count=11 || begin="Full tour" count=27
 from="${FROM:-1}"
 if [ "$from" -gt 1 ]; then
@@ -148,6 +178,7 @@ if [ "$from" -gt 1 ]; then
   tap "Go on" || give_up "No way to go on"
 else
   tap "$begin" || give_up "No start"
+  sleep 15 # Memory is measured before the first map.
 fi
 sleep 12
 for step in $(seq "$from" "${TO:-$count}"); do
@@ -209,7 +240,7 @@ if [ "${TO:-$count}" -lt $count ]; then
   fi
   exit 0
 fi
-sleep 65
+sleep 90
 picture result
 gl_errors
 adb shell cat $file
@@ -225,9 +256,9 @@ print("\n".join(f for f in json.load(sys.stdin)["faults"]
 [ -z "$faults" ] || give_up "Faults: $faults"
 adb shell cat $file | python3 -c '
 import json, sys
-told = [f for f in json.load(sys.stdin)["facts"] if f.startswith(("Memory", "Heights", "Ten plain", "One image", "The graphics"))]
+told = [f for f in json.load(sys.stdin)["facts"] if f.startswith(("Memory", "Before the first map", "OPENED", "Heights", "Ten plain", "One image", "The graphics"))]
 print("\n".join(told))
-sys.exit(not any("before" in f for f in told) or not any("30 s after" in f for f in told) or not any("freed" in f for f in told))' || give_up "The memory is not told"
+sys.exit(not any("before" in f for f in told) or not any("30 s after" in f for f in told) or not any(f.startswith("Before the first map. One image") for f in told) or not any("freed" in f for f in told))' || give_up "The memory is not told"
 if [ -n "${OLD:-}" ]; then
   adb shell cat $file | python3 -c '
 import json, sys
