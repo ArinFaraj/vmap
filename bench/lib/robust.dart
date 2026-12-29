@@ -132,7 +132,17 @@ class _Test extends ChangeNotifier {
       LatLng(random.nextDouble() * 160 - 80, random.nextDouble() * 360 - 180),
   ];
 
+  /// What no server or network can bring about: an error of the engine's own,
+  /// told of a tile that then stays away.
+  static final _own = RegExp(
+    'Unsupported operation|Null check|NoSuchMethod|is not a subtype|'
+    'LateInitialization|Stack Overflow|Infinity|NaN',
+  );
+
   void error(VmapError e) {
+    if (_own.hasMatch('${e.cause}')) {
+      fault('told of ${e.kind}: ${e.cause}', null);
+    }
     final text = '${e.kind}: ${e.cause}'
         .replaceAll(RegExp(r'https?://\S+'), '<url>')
         .replaceAll(RegExp(r'\d+'), 'n')
