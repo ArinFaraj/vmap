@@ -328,7 +328,9 @@ class CityLight {
     _idle = _mapped ? 0 : _idle + 1;
     if (!casts || _idle > 60) _letGo();
     if (_mapped) {
+      final before = made;
       _remake(device, buffers, layers, tiles, sheet, sun);
+      f.stats.shadowsDrawn += made - before;
     }
     // The light map holds the buildings at their full height, so the shade of
     // those that rise comes in as they near it.
@@ -726,6 +728,9 @@ class CityLight {
     );
   }
 
+  /// About how many indices more cost as little as one more draw does.
+  static const _aDraw = 4000;
+
   /// Draws how high the buildings of [tiles] stand into [part] of [square] in
   /// [into], as [sun] sees them or without it from straight above.
   void _drawHeights(
@@ -758,7 +763,7 @@ class CityLight {
         final e = b.extrusion;
         if (!buckets.contains(e.bucket)) continue;
         // Seen from straight above, a wall is nothing.
-        _parts.look(e, _sight, roofs: sun == null);
+        _parts.look(e, _sight, roofs: sun == null, over: _aDraw);
         if (_parts.runs.isEmpty) continue;
         if (!bound) {
           bound = true;
