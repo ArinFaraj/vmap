@@ -39,3 +39,10 @@ builds for an emulator, and `LONG=1` makes the long run one minute.
   renderer.
 - The camera moves in steps that play by themselves, also where the system asks
   for less motion.
+
+`try_on_emulator.sh` goes through a tour on an emulator. With `AGAIN=7` it only
+leaves the app with a map on the screen and opens it again in the same process,
+and prints what stays; `PROFILE=1` and `what_stays.py` name the code that holds
+it. On an emulator 25 to 45 MB stay each time over New York. Five sixths of it
+are copies of vertex buffers that the emulator's own OpenGL library keeps when
+its context ends, so that rest says nothing of a phone.
