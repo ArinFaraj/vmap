@@ -268,13 +268,28 @@ class GpuHeap {
         return indices ? made.index : made.vertex;
       });
 
-  /// Lets go of the slabs nothing is held in, and returns true once the
-  /// GPU has finished with every range given back.
-  bool shrink() {
+  bool _shrinking = false;
+
+  /// Lets go of the slabs nothing is held in: now, and of those that ranges
+  /// given back still keep as soon as the GPU has finished with them, whether
+  /// or not another frame is drawn.
+  void shrink() {
     _release();
-    _slabs.removeWhere((slab) => slab.empty);
-    _indexSlabs.removeWhere((slab) => slab.empty);
-    return _given.isEmpty;
+    gpu.DeviceBuffer? gone;
+    for (final slabs in [_slabs, _indexSlabs]) {
+      for (final slab in slabs) {
+        if (slab.empty) gone = slab.buffer;
+      }
+      slabs.removeWhere((slab) => slab.empty);
+    }
+    _shrinking = _given.isNotEmpty;
+    if (gone != null && !_shrinking) gpu.collectSoon(gone);
+  }
+
+  /// Counts a frame the GPU has finished.
+  void finished() {
+    completed++;
+    if (_shrinking) shrink();
   }
 
   /// The bytes of its slabs and of the ranges too big for one.
@@ -293,6 +308,7 @@ class GpuHeap {
     _slabs.clear();
     _indexSlabs.clear();
     _given.clear();
+    _shrinking = false;
     used = 0;
     _oversize = 0;
   }

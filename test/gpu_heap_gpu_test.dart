@@ -35,6 +35,35 @@ void main() {
     heap.clear();
   });
 
+  testWidgets(
+    'room asked back is let go without another frame',
+    skip: !hasGpu,
+    (tester) async {
+      await tester.runAsync(() async {
+        await gpuDevice();
+        final before = gpu.gpuHeld;
+        final heap = GpuHeap();
+        final ranges = [
+          for (var i = 0; i < 40; i++) heap.take(mb, indices: i.isOdd),
+        ];
+        heap.submitted = 2;
+        ranges.skip(4).forEach(heap.give);
+        ranges.length = 4;
+        heap.shrink();
+        expect(heap.bytes, 40 * mb, reason: 'the GPU may still read it');
+        heap.finished();
+        expect(heap.bytes, 40 * mb, reason: 'the last frame may read it too');
+        heap.finished();
+        expect(heap.bytes, 8 * mb);
+        for (var i = 0; i < 80 && gpu.gpuHeld > before + 8 * mb; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        expect(gpu.gpuHeld, lessThanOrEqualTo(before + 8 * mb));
+        heap.clear();
+      });
+    },
+  );
+
   testWidgets('new tiles fill the fullest room', skip: !hasGpu, (tester) async {
     await tester.runAsync(gpuDevice);
     final heap = GpuHeap();

@@ -25,6 +25,11 @@ class GroundHeights {
   /// filled its border since.
   final Expando<_Sent> _uploaded = Expando();
   Terrain? _last;
+
+  /// Lets go of the raised ground last drawn, and with it of its heights,
+  /// where the ground is flat now.
+  void rest() => _last = null;
+
   late final gpu.Texture _flat = makeTexture(
     gpu.StorageMode.hostVisible,
     1,
