@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 /// [i] as a double. In compiled code `toDouble` makes an object of it, which
@@ -15,44 +16,88 @@ Float32List narrowed(Float64List data, int from, int to) {
   return out;
 }
 
+/// Lists to work in, given back for the next tile. Dart looks through its whole
+/// heap again for each megabyte of large lists made anew, and stops the map for
+/// a few milliseconds at the end of it, whichever isolate made them.
+class Spares<T extends TypedDataList<num>> {
+  Spares._(this._make);
+
+  static final doubles = Spares<Float64List>._(Float64List.new);
+  static final floats = Spares<Float32List>._(Float32List.new);
+  static final shorts = Spares<Uint16List>._(Uint16List.new);
+  static final words = Spares<Uint32List>._(Uint32List.new);
+
+  /// The most bytes this isolate keeps, the lists used last. One tile of a city
+  /// takes several megabytes.
+  static const mostBytes = 32 << 20;
+  static const _leastBytes = 8192;
+
+  /// How long lists that no tile asks for are kept.
+  static const _rests = Duration(seconds: 2);
+
+  /// Every kind's lists, those given back last at the end.
+  static final List<TypedDataList<num>> _kept = [];
+
+  /// The bytes kept.
+  static int bytes = 0;
+  static bool _used = false;
+  static Timer? _resting;
+
+  final T Function(int) _make;
+
+  /// A list with room for [size] numbers or more, with anything in it.
+  T take(int size) {
+    var room = 1024;
+    while (room < size) {
+      room *= 2;
+    }
+    if (size < 1024) return _make(size);
+    _used = true;
+    for (var i = _kept.length - 1; i >= 0; i--) {
+      final list = _kept[i];
+      if (list is! T || list.length < size || list.length > room * 2) continue;
+      _kept.removeAt(i);
+      bytes -= list.lengthInBytes;
+      return list;
+    }
+    return _make(room);
+  }
+
+  /// Keeps [list] for another to write to, so nothing may still look at it.
+  void give(T list) {
+    final size = list.lengthInBytes;
+    if (size < _leastBytes || size > mostBytes) return;
+    _kept.add(list);
+    bytes += size;
+    while (bytes > mostBytes) {
+      bytes -= _kept.removeAt(0).lengthInBytes;
+    }
+    _resting ??= Zone.root.createPeriodicTimer(_rests, _rest);
+  }
+
+  static void _rest(Timer timer) {
+    if (_used) {
+      _used = false;
+      return;
+    }
+    timer.cancel();
+    _resting = null;
+    _kept.clear();
+    bytes = 0;
+  }
+}
+
 /// A growable list of doubles kept in one typed array. A `List<double>`
 /// holds each element as its own heap object, and the tile and glyph
 /// isolates share the UI isolate's heap, so their garbage is collected in
 /// pauses the UI thread waits out.
 class DoubleBuffer {
-  DoubleBuffer([int capacity = 256]) : _data = _list(capacity);
-
-  /// The lists given back, up to [_mostSpare] numbers of them, for the next
-  /// buffers: the lists one tile is collected in take a megabyte and more.
-  static final List<Float64List> _spares = [];
-  static int _spare = 0;
-  static const _mostSpare = 1 << 17, _leastSpare = 1024;
-
-  static Float64List _list(int size) {
-    if (size >= _leastSpare) {
-      for (var i = _spares.length - 1; i >= 0; i--) {
-        final list = _spares[i];
-        if (list.length != size) continue;
-        _spares[i] = _spares.last;
-        _spares.length--;
-        _spare -= size;
-        return list;
-      }
-    }
-    return Float64List(size);
-  }
-
-  static void _give(Float64List list) {
-    final size = list.length;
-    if (size < _leastSpare || _spare + size > _mostSpare) return;
-    _spares.add(list);
-    _spare += size;
-  }
+  DoubleBuffer([int capacity = 256]) : _data = Spares.doubles.take(capacity);
 
   /// Gives the list back for another buffer to write to, so nothing may still
   /// look at [data]. This buffer is empty then, and can be used again.
   void release() {
-    _give(_data);
+    Spares.doubles.give(_data);
     _data = _none;
     length = 0;
   }
@@ -115,8 +160,8 @@ class DoubleBuffer {
     while (size < need) {
       size *= 2;
     }
-    _data = _list(size)..setRange(0, length, old);
-    _give(old);
+    _data = Spares.doubles.take(size)..setRange(0, length, old);
+    Spares.doubles.give(old);
   }
 
   Float32List toFloat32List() => narrowed(_data, 0, length);
@@ -126,7 +171,16 @@ class DoubleBuffer {
 
 /// A growable list of unsigned 32 bit indices kept in one typed array.
 class IndexBuffer {
-  IndexBuffer([int capacity = 256]) : _data = Uint32List(capacity);
+  IndexBuffer([int capacity = 256]) : _data = Spares.words.take(capacity);
+
+  /// As [DoubleBuffer.release].
+  void release() {
+    Spares.words.give(_data);
+    _data = _none;
+    length = 0;
+  }
+
+  static final _none = Uint32List(0);
 
   Uint32List _data;
   int length = 0;
@@ -137,7 +191,10 @@ class IndexBuffer {
 
   void add(int v) {
     if (length == _data.length) {
-      _data = Uint32List(_data.length * 2)..setRange(0, length, _data);
+      final old = _data;
+      _data = Spares.words.take(old.isEmpty ? 64 : old.length * 2)
+        ..setRange(0, length, old);
+      Spares.words.give(old);
     }
     _data[length++] = v;
   }

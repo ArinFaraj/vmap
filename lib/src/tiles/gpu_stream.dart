@@ -821,11 +821,12 @@ class _StreamWriter implements MeshSink {
       for (var i = 0; i < edges.length; i++) {
         out.index(edges[i]);
       }
+      edges.release();
     }
     final indices = out.takeIndices();
     final paged = indices is Uint16List
         ? null
-        : GpuGeometry.paged(indices, triangles);
+        : GpuGeometry.paged(indices, triangles, lend: out.lend);
     return GpuStream(
       out.takeVertices(),
       paged?.$1 ?? indices,
@@ -835,7 +836,7 @@ class _StreamWriter implements MeshSink {
       pages: paged?.$2,
       outlines: Int32List.fromList(outlines),
       wide: wide,
-    );
+    )..written = out;
   }
 }
 
