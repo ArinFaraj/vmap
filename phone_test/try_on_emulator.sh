@@ -169,7 +169,7 @@ for line in sys.stdin:
     if head := re.match(r"[0-9a-f]+-[0-9a-f]+ \S+ \S+ \S+ \d+ *(.*)", line):
         name = re.sub(r"[0-9a-f]{6,}|\d+", "N", head[1]) or "no name"
         count[name] += 1
-    elif line.startswith("Pss:"):
+    elif line.startswith(("Pss:", "SwapPss:")):
         sums[name] += int(line.split()[1])
 print("; ".join(f"{n} {k >> 10} MB in {count[n]}" for n, k in sums.most_common(9)))'
     rounds+=($((all / 1024)))
