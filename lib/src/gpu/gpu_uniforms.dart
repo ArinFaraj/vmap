@@ -15,6 +15,7 @@ import '../style/sprites.dart';
 import '../style/style_model.dart';
 import '../tiles/extrusion.dart';
 import '../tiles/gpu_stream.dart';
+import '../tiles/built_tile.dart' show tileExtent;
 import '../tiles/tile_id.dart';
 import '../tiles/tiles.dart';
 import 'gpu_buffers.dart';
@@ -203,6 +204,19 @@ class FrameBlocks {
   /// Under the style's own light, what lights every face.
   static const place = 76;
   final Float32List _ambient = Float32List(4);
+
+  /// Clip space from a tile's square, stretched over the whole screen.
+  static final wholeScreen = () {
+    const k = 2 / tileExtent;
+    final m = Float32List(16);
+    m[0] = k;
+    m[5] = k;
+    m[10] = 1;
+    m[12] = -1;
+    m[13] = -1;
+    m[15] = 1;
+    return ByteData.sublistView(m);
+  }();
 
   /// How far one screen pixel reaches across clip space, each way.
   (double, double) clipPerPixel = (0, 0);

@@ -1222,19 +1222,6 @@ class MapPass {
   /// above every tile's number.
   static const _drawnBit = 0x80;
 
-  /// Clip space from a tile's square, stretched over the whole screen.
-  static final _wholeScreen = () {
-    const k = 2 / tileExtent;
-    final m = Float32List(16);
-    m[0] = k;
-    m[5] = k;
-    m[10] = 1;
-    m[12] = -1;
-    m[13] = -1;
-    m[15] = 1;
-    return ByteData.sublistView(m);
-  }();
-
   /// Zeroes the stencil over the whole screen, so tiles mark it again.
   void _clearStencil() {
     renderPass
@@ -1260,7 +1247,7 @@ class MapPass {
       )
       ..bindUniform(
         _device.pipelines.stencilFrame,
-        _device.host.emplace(_wholeScreen),
+        _device.host.emplace(FrameBlocks.wholeScreen),
       )
       ..draw(6)
       ..clearBindings();
