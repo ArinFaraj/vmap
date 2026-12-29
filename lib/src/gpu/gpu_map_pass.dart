@@ -159,6 +159,10 @@ class MapPass {
     return bytes;
   }
 
+  int _wallBytes(ExtrusionLayer layer) => _cityOf(layer) == null
+      ? GpuDevice.buildingVertexBytes
+      : GpuDevice.cityVertexBytes;
+
   double _bytesIn(ExtrusionLayer layer, TileDraw d) {
     final data = _device.drawn(d);
     if (data == null) return 0;
@@ -168,7 +172,7 @@ class MapPass {
         vertices += _seenOf(layer, d, b).vertices;
       }
     }
-    return vertices * GpuDevice.buildingVertexBytes.toDouble();
+    return vertices * _wallBytes(layer).toDouble();
   }
 
   static final PartSight _sight = PartSight();
@@ -1353,9 +1357,7 @@ class MapPass {
         b.draw(renderPass, data, seen);
         bytes +=
             seen.vertices *
-            (stand
-                ? GpuDevice.standVertexBytes
-                : GpuDevice.buildingVertexBytes);
+            (stand ? GpuDevice.standVertexBytes : _wallBytes(layer));
       }
     }
   }
