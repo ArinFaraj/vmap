@@ -404,4 +404,137 @@ void main() {
       expect(drape.sending, isFalse);
     },
   );
+
+  test(
+    'ground is not drawn again while the map moves over it',
+    skip: gpuSkip,
+    () async {
+      const zoom = 14, across = 5;
+      final (_, device) = await gpuDevice();
+      final sheet = _sheet([_shade, _fill('a', '#f00')]);
+      final picture = await _picture();
+      final land = tile('land', [
+        (
+          polygon,
+          const {},
+          [
+            [0, 0, 4096, 0, 4096, 4096, 0, 4096],
+          ],
+        ),
+      ]);
+      const first = TileId(zoom, 8517, 5817);
+      final heap = GpuHeap();
+      final map = GpuMap.withShaders((await gpuDevice()).$1, heap);
+      addTearDown(map.dispose);
+      final clock = Stopwatch()..start();
+      final tiles = [
+        for (var i = 0; i < across * across; i++)
+          LoadedTile(
+            TileId(zoom, first.x + i % across, first.y + i ~/ across),
+            TileBuilder(sheet, gpu: true).build(land, zoom),
+            sheet,
+          ),
+      ];
+      for (final t in tiles) {
+        while (!map.makeReady(t, 1, clock, 1 << 40)) {}
+      }
+      final heights = DemTiles()
+        ..add(
+          const TileId(0, 0, 0),
+          DemTile.decode(
+            Uint8List(64 * 64 * 4)..fillRange(0, 64 * 64 * 4, 128),
+            64,
+            terrarium: true,
+          ),
+        );
+      RenderFrame at(double moved) {
+        final view = MapView(
+          centerX: (first.x + 2.5 + moved) / (1 << zoom),
+          centerY: (first.y + 2.5 + moved / 3) / (1 << zoom),
+          zoom: 14.3,
+          width: 512,
+          height: 512,
+          pitch: 40,
+          bearing: 20 + moved * 7,
+        );
+        final span = view.worldSize / (1 << zoom);
+        final origin = ui.Offset(
+          view.centerX * view.worldSize,
+          view.centerY * view.worldSize,
+        );
+        final places = [
+          for (final t in tiles)
+            ui.Rect.fromLTWH(
+              t.id.x * span - origin.dx,
+              t.id.y * span - origin.dy,
+              span,
+              span,
+            ),
+        ];
+        return RenderFrame(
+          view: view,
+          origin: origin,
+          sheet: sheet,
+          fallback: const [[]],
+          ideal: [
+            [
+              for (final (i, t) in tiles.indexed)
+                TileDraw(t, places[i].left, places[i].top, span),
+            ],
+          ],
+          context: EvalContext()..zoom = 14.3,
+          styleZoom: 14.3,
+          devicePixelRatio: 1,
+          stats: VmapStats(),
+          terrain: Terrain(heights, 1, 0, 32896),
+          states: const [null],
+          rasters: [
+            [
+              for (final r in places)
+                (
+                  image: picture,
+                  source: const ui.Rect.fromLTWH(0, 0, 4, 4),
+                  target: ui.Rect.fromLTRB(
+                    r.left.roundToDouble(),
+                    r.top.roundToDouble(),
+                    r.right.roundToDouble(),
+                    r.bottom.roundToDouble(),
+                  ),
+                  opacity: 1,
+                  filter: null,
+                  smooth: true,
+                  meanwhile: null,
+                  shade: null,
+                ),
+            ],
+          ],
+          labelsVisible: false,
+        );
+      }
+
+      final drape = Drape(device);
+      Future<bool> draws(RenderFrame frame) async {
+        device.blocks.frame
+          ..[26] = 1
+          ..[27] = 1;
+        device.host.reset();
+        device.paints.begin(frame);
+        final buffers = <gpu.CommandBuffer>[];
+        drape.drawAtlas(buffers, frame);
+        for (final buffer in buffers) {
+          buffer.submit();
+        }
+        await gpuFinished();
+        return buffers.isNotEmpty;
+      }
+
+      expect(await draws(at(0)), isTrue);
+      for (var i = 0; i < 60 && await draws(at(0)); i++) {}
+      var again = 0;
+      for (var i = 1; i <= 40; i++) {
+        if (await draws(at(i * 0.00137))) again++;
+      }
+      expect(again, lessThan(4));
+    },
+  );
 }

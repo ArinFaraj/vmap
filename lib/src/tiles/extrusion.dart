@@ -26,7 +26,7 @@ import 'typed_buffer.dart';
 /// - the height in metres. On a building with an opacity of its own, minus
 ///   the height in eighths of a metre plus 2^14 times the opacity in 1023rds,
 ///   all that over eight. On a wall with windows, minus the height in
-///   eighths of a metre plus 2^14 times what [_BuildingWriter.reach] gives,
+///   eighths of a metre plus 2^14 times what [_BuildingWriter.windows] gives,
 ///   all that over eight;
 /// - the colour as red plus 256 green plus 65536 blue, from 0 to 255 each,
 ///   or for a patterned building minus one, minus how far round it the
@@ -55,7 +55,9 @@ class BuiltExtrusion extends GpuGeometry {
     this.index, [
     this.patterns = const [],
     Int32List? pieces,
-  ]) : pieces =
+    Float32List? parts,
+  ]) : parts = parts ?? Float32List(0),
+       pieces =
            pieces ??
            (indices.isEmpty
                ? Int32List(0)
@@ -65,6 +67,17 @@ class BuiltExtrusion extends GpuGeometry {
   /// their vertices: for each its first vertex, which its indices count
   /// from, its first index and how many indices it has.
   final Int32List pieces;
+
+  /// The triangles by where they stand, so that a frame draws those in view
+  /// alone, [partStride] numbers each: the piece, the first index and how many,
+  /// how many vertices, the bounds as x0, y0, x1, y1 in tile units, the
+  /// height of the tallest building in metres, and how many of the indices, the
+  /// last ones, are of roofs. They follow each other in the
+  /// order of the indices, near ones one after another. Empty where the
+  /// triangles are only drawn together.
+  final Float32List parts;
+
+  static const partStride = 10;
 
   /// The buildings by where they stand, for what hides labels.
   final BuildingIndex index;
@@ -114,6 +127,7 @@ class BuiltExtrusion extends GpuGeometry {
     patterns,
     indexSize,
     pieces,
+    pack(parts),
   ];
 
   static BuiltExtrusion fromMessage(List<Object?> m) {
@@ -133,6 +147,7 @@ class BuiltExtrusion extends GpuGeometry {
       ),
       (m[11]! as List).cast<String>(),
       ownInts(m[13]! as Int32List),
+      ownFloats(unpackFloats(m[14]!)),
     );
   }
 }
@@ -162,6 +177,12 @@ class ExtrusionBuilder {
   final _roof = DoubleBuffer(4096);
   final _indices = DoubleBuffer(4096);
   final _info = DoubleBuffer(4096);
+
+  /// Each polygon of the buildings, as one of them may hold those of a whole
+  /// town: the building it is of, its first wall and the wall after its last,
+  /// and its first roof index and the one after its last.
+  final _polygons = DoubleBuffer(4096);
+  static const _polygonStride = 5;
   final _ring = DoubleBuffer();
   final _normals = DoubleBuffer(4096);
   final _edges = DoubleBuffer(4096);
@@ -209,10 +230,28 @@ class ExtrusionBuilder {
     final holes = <int>[];
     final wallsFrom = _walls.length ~/ 4;
     final roofFrom = _indices.length;
+    final building = _info.length / BuiltExtrusion.stride;
+    var polygonRoof = roofFrom;
     var sx = 0.0, sy = 0.0, area = 0.0;
     var middleX = 0.0, middleY = 0.0, corners = 0;
     var polygonWalls = _walls.length ~/ 4;
     var (seedX, seedY) = (0.0, 0.0);
+
+    void closePolygon() {
+      final walls = _walls.length ~/ 4, corners = _indices.length;
+      if (walls > polygonWalls || corners > polygonRoof) {
+        _polygons
+          ..add(building)
+          ..add4(
+            polygonWalls.toDouble(),
+            walls.toDouble(),
+            polygonRoof.toDouble(),
+            corners.toDouble(),
+          );
+      }
+      polygonWalls = walls;
+      polygonRoof = corners;
+    }
 
     void roof() {
       if (corners > 0) {
@@ -233,8 +272,8 @@ class ExtrusionBuilder {
       }
       middleX = middleY = 0;
       corners = 0;
-      polygonWalls = _walls.length ~/ 4;
       if (polygonStart < 0 || ring.length < 6) {
+        closePolygon();
         ring.clear();
         holes.clear();
         polygonStart = -1;
@@ -249,6 +288,7 @@ class ExtrusionBuilder {
       for (final t in tris) {
         _indices.add((at + t).toDouble());
       }
+      closePolygon();
       ring.clear();
       holes.clear();
       polygonStart = -1;
@@ -364,7 +404,13 @@ class ExtrusionBuilder {
     }
     roof();
     final walls = _walls.length ~/ 4 - wallsFrom;
-    if (walls == 0 || area == 0) return;
+    if (walls == 0 || area == 0) {
+      while (_polygons.length > 0 &&
+          _polygons[_polygons.length - _polygonStride] == building) {
+        _polygons.length -= _polygonStride;
+      }
+      return;
+    }
     var patternIndex = -1;
     if (pattern != null) {
       patternIndex = _patterns.indexOf(pattern);
@@ -467,7 +513,61 @@ class ExtrusionBuilder {
       BuildingIndex.of(walls, info),
       List.of(_patterns),
       writer.pieces(),
+      writer.parts(),
     );
+  }
+
+  /// About how many vertices a part should have, and the most squares across
+  /// the tile that parts are.
+  static const _partVertices = 1500, _mostAcross = 8;
+
+  /// The polygons by [bounds] in the order to write them, those of one square
+  /// of the tile together and squares beside each other one after another, and
+  /// the square of each.
+  (Int32List, Int32List) _inSquares(Float32List bounds, int vertices) {
+    final n = bounds.length ~/ 4;
+    var across = 1;
+    while (across < _mostAcross &&
+        across * across * 2 * _partVertices < vertices) {
+      across *= 2;
+    }
+    final squares = Int32List(n), starts = Int32List(across * across + 1);
+    int at(double low, double high) =>
+        ((low + high) / 2 / tileExtent * across).floor().clamp(0, across - 1);
+    for (var b = 0; b < n; b++) {
+      final square = _along(
+        across,
+        at(bounds[b * 4], bounds[b * 4 + 2]),
+        at(bounds[b * 4 + 1], bounds[b * 4 + 3]),
+      );
+      squares[b] = square;
+      starts[square + 1]++;
+    }
+    for (var c = 0; c < across * across; c++) {
+      starts[c + 1] += starts[c];
+    }
+    final order = Int32List(n);
+    for (var b = 0; b < n; b++) {
+      order[starts[squares[b]]++] = b;
+    }
+    return (order, squares);
+  }
+
+  /// How far along a Hilbert curve through [across] by [across] squares the
+  /// one at [x], [y] is.
+  static int _along(int across, int x, int y) {
+    var d = 0;
+    for (var s = across ~/ 2; s > 0; s ~/= 2) {
+      final rx = x & s > 0 ? 1 : 0, ry = y & s > 0 ? 1 : 0;
+      d += s * s * ((3 * rx) ^ ry);
+      if (ry == 1) continue;
+      if (rx == 1) {
+        x = across - 1 - x;
+        y = across - 1 - y;
+      }
+      (x, y) = (y, x);
+    }
+    return d;
   }
 
   /// The parts of the walls to draw, as [CoveredWalls.parts] gives them:
@@ -495,9 +595,48 @@ class ExtrusionBuilder {
     return parts;
   }
 
+  /// The bounds of each polygon, as x0, y0, x1, y1 in tile units: of its roof
+  /// too, which goes on where the tile's edge leaves a wall out.
+  Float32List _bounds() {
+    final out = Float32List(_polygons.length ~/ _polygonStride * 4);
+    for (var n = 0; n < out.length ~/ 4; n++) {
+      var x0 = double.infinity, y0 = double.infinity;
+      var x1 = double.negativeInfinity, y1 = double.negativeInfinity;
+      void take(double x, double y) {
+        x0 = math.min(x0, x);
+        y0 = math.min(y0, y);
+        x1 = math.max(x1, x);
+        y1 = math.max(y1, y);
+      }
+
+      final p = n * _polygonStride;
+      for (var j = _polygons[p + 1] * 4; j < _polygons[p + 2] * 4; j += 2) {
+        take(_walls[j.toInt()], _walls[j.toInt() + 1]);
+      }
+      for (var j = _polygons[p + 3].toInt(); j < _polygons[p + 4]; j++) {
+        final v = _indices[j].toInt() * 2;
+        take(_roof[v], _roof[v + 1]);
+      }
+      out
+        ..[n * 4] = x0
+        ..[n * 4 + 1] = y0
+        ..[n * 4 + 2] = x1
+        ..[n * 4 + 3] = y1;
+    }
+    return out;
+  }
+
   _BuildingWriter _write() {
-    final metre = windowed;
+    final metre = windowed, bounds = _bounds();
     final parts = _parts();
+    final partsFrom = Int32List(_polygons.length ~/ _polygonStride);
+    for (var n = 0, part = 0; n < partsFrom.length; n++) {
+      while (part < parts.length &&
+          parts[part] < _polygons[n * _polygonStride + 1]) {
+        part += 5;
+      }
+      partsFrom[n] = part;
+    }
     var triangles = parts.length ~/ 5 * 6;
     for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
       triangles += _info[i + 7].toInt();
@@ -509,9 +648,16 @@ class ExtrusionBuilder {
     );
     final roofVertex = Int32List(_roof.length ~/ 2)
       ..fillRange(0, _roof.length ~/ 2, -1);
-    var part = 0;
-    for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
-      double level(double z) => metre == null ? z : _eighths(z);
+    final (order, squares) = _inSquares(
+      bounds,
+      parts.length ~/ 5 * 4 + _roof.length ~/ 2,
+    );
+    double level(double z) => metre == null ? z : _eighths(z);
+    void wallsOf(int n) {
+      final p = n * _polygonStride;
+      final i = _polygons[p].toInt() * BuiltExtrusion.stride;
+      writer.reach(bounds, n * 4, _info[i], metre);
+      var part = partsFrom[n];
       final own = _opacities[i ~/ BuiltExtrusion.stride];
       final top = _info[i], bottom = _info[i + 1];
       final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1;
@@ -524,7 +670,7 @@ class ExtrusionBuilder {
       );
       final low = shade(bottom),
           high = light.gradient(t: 1, base: bottom, height: top, on: gradient);
-      final wallsEnd = _info[i + 4] + _info[i + 5];
+      final wallsEnd = _polygons[p + 2];
       for (; part < parts.length && parts[part] < wallsEnd; part += 5) {
         final j = parts[part].toInt();
         final from = parts[part + 1], to = parts[part + 2];
@@ -553,7 +699,7 @@ class ExtrusionBuilder {
         }
         final reach = metre == null || _bare[j] == 1
             ? 0
-            : _BuildingWriter.reach(x0, y0, x1, y1, metre);
+            : _BuildingWriter.windows(x0, y0, x1, y1, metre);
         double tall(double z, int end) => own > 0
             ? _faded(z, own)
             : reach == 0
@@ -586,7 +732,17 @@ class ExtrusionBuilder {
           ..triangle(a, b, c)
           ..triangle(a, c, d);
       }
-      final firstRoof = _info[i + 6].toInt(), roofs = _info[i + 7].toInt();
+    }
+
+    void roofOf(int n) {
+      final p = n * _polygonStride;
+      final i = _polygons[p].toInt() * BuiltExtrusion.stride;
+      final top = _info[i];
+      final own = _opacities[i ~/ BuiltExtrusion.stride];
+      final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1;
+      final rgb = pattern > 0 ? 0.0 : _rgb(i);
+      final firstRoof = _polygons[p + 3].toInt();
+      final roofs = _polygons[p + 4].toInt() - firstRoof;
       int corner(int j) {
         final v = _indices[j].toInt();
         if (roofVertex[v] < 0) {
@@ -613,6 +769,21 @@ class ExtrusionBuilder {
           roofVertex.fillRange(0, roofVertex.length, -1);
         }
         writer.triangle(corner(j), corner(j + 1), corner(j + 2));
+      }
+    }
+
+    for (var from = 0, to = 0; from < order.length; from = to) {
+      final square = squares[order[from]];
+      while (to < order.length && squares[order[to]] == square) {
+        to++;
+      }
+      writer.startPart();
+      for (var o = from; o < to; o++) {
+        wallsOf(order[o]);
+      }
+      writer.startRoofs();
+      for (var o = from; o < to; o++) {
+        roofOf(order[o]);
       }
     }
     return writer;
@@ -746,10 +917,63 @@ class _BuildingWriter {
       out.vertexCount - _pieceVertex > GpuGeometry.shortVertices - 4;
 
   void startPiece() {
+    _endPart();
     _pieces.addAll([_pieceVertex, _pieceIndex, _shortCount - _pieceIndex]);
     _pieceVertex = out.vertexCount;
     _pieceIndex = _shortCount;
   }
+
+  final List<double> _parts = [];
+  final Float64List _reach = Float64List(5);
+  int _partVertex = 0, _partIndex = 0, _roofIndex = -1;
+
+  void _endPart() {
+    if (_shortCount > _partIndex) {
+      _parts
+        ..addAll([
+          _pieces.length / 3,
+          _partIndex.toDouble(),
+          (_shortCount - _partIndex).toDouble(),
+          (out.vertexCount - _partVertex).toDouble(),
+        ])
+        ..addAll(_reach)
+        ..add(
+          _roofIndex < 0
+              ? 0
+              : (_shortCount - math.max(_roofIndex, _partIndex)).toDouble(),
+        );
+    }
+    _partVertex = out.vertexCount;
+    _partIndex = _shortCount;
+  }
+
+  /// Starts a part of [BuiltExtrusion.parts], which holds nothing yet.
+  void startPart() {
+    _endPart();
+    _roofIndex = -1;
+    _reach
+      ..fillRange(0, 2, double.infinity)
+      ..fillRange(2, 4, double.negativeInfinity)
+      ..[4] = 0;
+  }
+
+  /// Has what comes next in the part be roofs.
+  void startRoofs() => _roofIndex = _shortCount;
+
+  /// Has the part reach over the building with its bounds in [bounds] from
+  /// [at], [top] metres tall. With [metre] its walls may stand a little out of
+  /// them.
+  void reach(Float32List bounds, int at, double top, double? metre) {
+    final out = metre == null ? 0.0 : metre * 2.2;
+    _reach
+      ..[0] = math.min(_reach[0], bounds[at] - out)
+      ..[1] = math.min(_reach[1], bounds[at + 1] - out)
+      ..[2] = math.max(_reach[2], bounds[at + 2] + out)
+      ..[3] = math.max(_reach[3], bounds[at + 3] + out)
+      ..[4] = math.max(_reach[4], top);
+  }
+
+  Float32List parts() => Float32List.fromList(_parts);
 
   void triangle(int a, int b, int c) {
     final shorts = _shorts!;
@@ -782,7 +1006,7 @@ class _BuildingWriter {
   /// metres, [metre] tile units each, to which its second end adds one:
   /// where the windows have to stop. Zero for a wall 256 metres long or
   /// more, and for one the tile's edge cuts, which goes on in the next.
-  static int reach(double x0, double y0, double x1, double y1, double metre) {
+  static int windows(double x0, double y0, double x1, double y1, double metre) {
     bool cut(double v) => v <= 0 || v >= tileExtent;
     if (cut(x0) || cut(y0) || cut(x1) || cut(y1)) return 0;
     final dx = x1 - x0, dy = y1 - y0;

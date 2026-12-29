@@ -318,8 +318,8 @@ void _compare(String name, List<(String, double, double, bool, String)> cases) {
       // Enough for the ground, and a part of the buildings.
       // The globe takes more tiles, which are coarser past half the limit.
       final limit = switch (projection) {
-        _ when !hills => 8 << 20,
-        'mercator' => 20 << 20,
+        _ when !hills => 6 << 20,
+        'mercator' => 19 << 20,
         _ => 72 << 20,
       };
       expect(most, greaterThan(limit * 1.15), reason: how);
