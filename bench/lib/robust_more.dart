@@ -703,7 +703,8 @@ class _Maps extends StatelessWidget {
           VmapUserLocation(c, positions: m.here.stream),
           Align(alignment: Alignment.topRight, child: VmapCompass(c)),
           Align(alignment: Alignment.bottomLeft, child: VmapScaleBar(c)),
-          Align(alignment: Alignment.centerRight, child: VmapZoomButtons(c)),
+          if (test.size.height > 100)
+            Align(alignment: Alignment.centerRight, child: VmapZoomButtons(c)),
         ],
       );
     }

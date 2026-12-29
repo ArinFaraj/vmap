@@ -7,7 +7,8 @@
 # The filter is a comma separated list of test id prefixes, for example
 # "line-width,fill-color". The checkout only needs test/integration.
 # IDLE_CHECK=true also notes each test whose map, once drawn and still,
-# keeps asking for frames.
+# keeps asking for frames. A map still busy after PATIENCE seconds, 20 when not
+# set, is drawn as it is, with a note in results.json.
 #
 # Linux needs what `flutter build linux` needs, and with no display, Xvfb.
 set -euo pipefail
@@ -74,6 +75,7 @@ flutter build "$platform" --profile -t lib/render_suite.dart \
   --dart-define=GPU="$gpu" \
   --dart-define=MULTISAMPLE="${MULTISAMPLE:-true}" \
   --dart-define=PARALLEL="${PARALLEL:-6}" \
+  --dart-define=PATIENCE="${PATIENCE:-20}" \
   --dart-define=IDLE_CHECK="${IDLE_CHECK:-false}" >"$out/build.log" 2>&1 || {
   tail -20 "$out/build.log"
   exit 1
