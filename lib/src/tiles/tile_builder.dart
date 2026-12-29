@@ -20,6 +20,7 @@ import '../camera/subdivide.dart';
 import 'tessellate.dart';
 import 'built_tile.dart';
 import 'tile_shapes.dart';
+import 'typed_buffer.dart';
 import 'label_measure.dart';
 import 'line_anchors.dart';
 
@@ -480,6 +481,7 @@ class TileBuilder {
         return;
       }
       scaled();
+      if (_sink.ringCount == 0) return;
       final deeper = math.max(0, (symbol.minZoom - styleZoom).ceil());
       // line-center names a line once, at its middle.
       final spacing = placement == 'line-center'
@@ -495,15 +497,7 @@ class TileBuilder {
       context.zoom = zoom;
       final em = maxSize * tileExtent / 512 / overscale;
       if (along && text.isNotEmpty && !symbol.build.textUpright) {
-        final rings = [
-          for (var r = 0; r < _sink.ringCount; r++)
-            Float32List.fromList(
-              _sink.coords.sublist(
-                _sink.ringStart(r) * 2,
-                _sink.ringEnd(r) * 2,
-              ),
-            ),
-        ];
+        final rings = _sinkRings();
         final named = NamedLine(
           priority: base + (symbol.build.sortKey == null ? 50 : order),
           text: text,
@@ -883,9 +877,7 @@ class TileBuilder {
 
   List<Float32List> _sinkRings() => [
     for (var r = 0; r < _sink.ringCount; r++)
-      Float32List.fromList(
-        _sink.coords.sublist(_sink.ringStart(r) * 2, _sink.ringEnd(r) * 2),
-      ),
+      narrowed(_sink.coords, _sink.ringStart(r) * 2, _sink.ringEnd(r) * 2),
   ];
 
   /// A label at each of the feature's points that lies in the tile, as

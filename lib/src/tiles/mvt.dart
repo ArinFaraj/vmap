@@ -2,6 +2,8 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'typed_buffer.dart';
+
 const int mvtPoint = 1;
 const int mvtLine = 2;
 const int mvtPolygon = 3;
@@ -172,13 +174,13 @@ class MvtLayer implements TileLayer {
 
 /// A feature's properties, each read from the tile when it is asked for.
 class _Tags extends MapBase<String, Object?> {
-  _Tags(this._layer, this._id);
+  _Tags(this._layer, this._id, this._pairs);
 
   final MvtLayer _layer;
   Object? _id;
 
   /// The places of each property's key and value in the layer.
-  final List<int> _pairs = [];
+  final Uint32List _pairs;
 
   /// Every property, once something needs them all.
   Map<String, Object?>? _all;
@@ -308,13 +310,16 @@ class MvtFeature implements TileFeature {
   @override
   Map<String, Object?> allTags(TileLayer layer) {
     layer as MvtLayer;
-    final tags = _Tags(layer, id);
-    final r = _Reader(_bytes, _tagsStart, _tagsEnd);
-    while (r.hasMore) {
-      tags._pairs
-        ..add(r.varint())
-        ..add(r.varint());
+    var numbers = 0;
+    for (var i = _tagsStart; i < _tagsEnd; i++) {
+      if (_bytes[i] < 0x80) numbers++;
     }
+    final pairs = Uint32List(numbers & ~1);
+    final r = _Reader(_bytes, _tagsStart, _tagsEnd);
+    for (var i = 0; i < pairs.length; i++) {
+      pairs[i] = r.varint();
+    }
+    final tags = _Tags(layer, id, pairs);
     if (!layer._plain) tags._read();
     return tags;
   }
@@ -357,7 +362,7 @@ class MvtFeature implements TileFeature {
 class GeometrySink {
   Float64List coords = Float64List(4096);
   int coordCount = 0;
-  final List<int> ringStarts = [];
+  final IndexBuffer ringStarts = IndexBuffer(64);
 
   int get ringCount => ringStarts.length - 1;
   int ringStart(int ring) => ringStarts[ring];
@@ -365,12 +370,12 @@ class GeometrySink {
 
   void clear() {
     coordCount = 0;
-    ringStarts.clear();
+    ringStarts.length = 0;
   }
 
   void beginRing() => ringStarts.add(coordCount >> 1);
 
-  void add(int x, int y) => addPoint(x.toDouble(), y.toDouble());
+  void add(int x, int y) => addPoint(real(x), real(y));
 
   void addPoint(double x, double y) {
     if (coordCount + 2 > coords.length) {

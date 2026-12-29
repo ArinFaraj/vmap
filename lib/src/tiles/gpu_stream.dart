@@ -124,7 +124,7 @@ class GpuStream extends GpuGeometry {
 
   /// The packed form of a 2D vector for the shader.
   static double packPair(double x, double y) {
-    return (_twelveBits(x) + _twelveBits(y) * 4096).toDouble();
+    return real(_twelveBits(x) + _twelveBits(y) * 4096);
   }
 
   static int _twelveBits(double v) {
@@ -358,7 +358,7 @@ class _StreamWriter implements MeshSink {
   void _slot(int p, Map<String, Object?>? props) {
     if (_slots.length - _firstSlot >= GpuStream.slotsPerDraw) _endSegment();
     final slot = _slots.length - _firstSlot;
-    _slotWord = (slot * GpuGeometry.positionCodes).toDouble();
+    _slotWord = real(slot * GpuGeometry.positionCodes);
     _slots.add((p, props));
   }
 
@@ -422,8 +422,8 @@ class _StreamWriter implements MeshSink {
       ..repeatVertices(
         before.vertex,
         before.vertexEnd,
-        _slotWord - (before.slot * GpuGeometry.positionCodes).toDouble(),
-        ((kind - before.kind) * GpuGeometry.positionCodes).toDouble(),
+        _slotWord - real(before.slot * GpuGeometry.positionCodes),
+        real((kind - before.kind) * GpuGeometry.positionCodes),
       )
       ..repeatIndices(before.index, before.indexEnd, shift);
   }
@@ -439,12 +439,12 @@ class _StreamWriter implements MeshSink {
     double y,
     int code,
     double third,
-    double fourth, [
-    double fifth = 0,
-  ]) {
+    double fourth,
+    double fifth,
+  ) {
     out.add4(
       GpuGeometry.packPosition(x) + _slotWord,
-      (_row(y) + code * GpuGeometry.positionCodes).toDouble(),
+      real(_row(y) + code * GpuGeometry.positionCodes),
       third,
       fourth,
     );
@@ -459,7 +459,7 @@ class _StreamWriter implements MeshSink {
 
   @override
   int point(double x, double y) {
-    _vertex(x, y, _kind, 0, 0);
+    _vertex(x, y, _kind, 0, 0, 0);
     return out.vertexCount - 1;
   }
 
@@ -611,7 +611,7 @@ class _StreamWriter implements MeshSink {
           GpuStream._kinds;
       out.add4(
         out.at(end, 0),
-        out.at(end, 1) + (code * GpuGeometry.positionCodes).toDouble(),
+        out.at(end, 1) + real(code * GpuGeometry.positionCodes),
         left ? GpuStream.packPair(x, y) : GpuStream.packPair(-x, -y),
         0,
       );
@@ -654,7 +654,7 @@ class _StreamWriter implements MeshSink {
     for (var i = 0; i < group.pointCount; i++) {
       final at = out.vertexCount;
       for (final corner in bent ? _bentPoints : _corners) {
-        _vertex(group.x(i), group.y(i), code, corner, blur);
+        _vertex(group.x(i), group.y(i), code, corner, blur, 0);
       }
       if (bent) {
         for (var v = at; v < at + 12; v += 4) {
@@ -704,7 +704,7 @@ class _StreamWriter implements MeshSink {
       final at = out.vertexCount;
       final column = GpuGeometry.packPosition(x), row = _row(y);
       final known = placed[column * GpuGeometry.positionCodes + row] ??= at;
-      if (known == at) _vertex(x, y, kind, 0, 0);
+      if (known == at) _vertex(x, y, kind, 0, 0, 0);
       return known;
     }
 
