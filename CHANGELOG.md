@@ -373,6 +373,8 @@ after this one.
 - Fixed: an Android app left with a map on screen and opened again, while the
   system kept its process, held on to all of the old map's GPU memory, some
   hundreds of megabytes each time.
+- On OpenGL ES an app left while its map moved, and closed then, kept the buffers
+  of the last frame, some 50 MB. The map no longer draws once the app is left.
 - A phone lets go of 80 MB of a tilted map's GPU memory once the map has been
   flat for a while, as desktops did.
 - A closed map gives its GPU memory back within a second or so. An app at

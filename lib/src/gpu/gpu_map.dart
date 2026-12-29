@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../apart.dart';
 import 'gpu_shim/gpu.dart' as gpu;
@@ -488,10 +489,23 @@ class GpuMap extends MapRenderer {
       if (sheet.look == null) p.makeFog();
     }
     if (_frame >= 3 && f.labelsVisible) sdf.build();
-    final again = _frames.showAgain(view, _frame, planes: f.planes != null);
-    if (_effects == VmapEffects.auto && city.mapped) _slow.count(late: again);
+    final left = GpuFrames.left;
+    final again = _frames.showAgain(
+      view,
+      _frame,
+      planes: f.planes != null,
+      left: left,
+    );
+    if (_effects == VmapEffects.auto && city.mapped) {
+      _slow.count(late: again && !left);
+    }
     if (again) {
       f.stats.gpuFramesReused++;
+      if (left) {
+        SchedulerBinding.instance.scheduleFrameCallback(
+          (_) => onNeedsFrame?.call(),
+        );
+      }
       return true;
     }
     // A render pass encodes into a command buffer of its own: Metal allows
