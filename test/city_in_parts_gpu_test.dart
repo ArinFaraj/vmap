@@ -148,6 +148,10 @@ void main() {
     ('mercator', 0.6, 100.0, false, 'things panes samples'),
     ('mercator', 0.6, 200.0, false, 'two'),
   ]);
+  _compare('fog lies behind buildings under a layer on the ground', const [
+    ('mercator', 1.0, 20.0, false, 'fog'),
+    ('mercator', 0.6, 100.0, false, 'fog'),
+  ]);
 }
 
 void _compare(String name, List<(String, double, double, bool, String)> cases) {
@@ -175,10 +179,16 @@ void _compare(String name, List<(String, double, double, bool, String)> cases) {
       bool panes = false,
       bool two = false,
       bool samples = false,
+      bool fog = false,
       int? passBytes,
     }) async {
       final controller = VmapController(
-        VmapCamera(center: _middle, zoom: 14.4, pitch: 60, bearing: bearing),
+        VmapCamera(
+          center: _middle,
+          zoom: 14.4,
+          pitch: fog ? 75 : 60,
+          bearing: bearing,
+        ),
       );
       final gpu = GpuMap.withShaders(library, GpuHeap(), multisample: samples);
       if (passBytes != null) gpu.debugPassBytes = passBytes;
@@ -186,6 +196,12 @@ void _compare(String name, List<(String, double, double, bool, String)> cases) {
         style: VmapStyle.json({
           'version': 8,
           'projection': {'type': projection},
+          if (fog)
+            'sky': const {
+              'fog-color': '#ff0000',
+              'horizon-color': '#ff0000',
+              'fog-ground-blend': 0,
+            },
           'sources': {
             if (hills)
               'dem': {
@@ -266,6 +282,18 @@ void _compare(String name, List<(String, double, double, bool, String)> cases) {
                   'fill-extrusion-opacity': opacity,
                 },
               },
+            if (fog)
+              const {
+                'id': 'edge',
+                'type': 'line',
+                'source': 'mine',
+                'filter': [
+                  '<',
+                  ['get', 'height'],
+                  105,
+                ],
+                'paint': {'line-color': '#203040', 'line-width': 2},
+              },
           ],
         }),
         debugRenderer: gpu,
@@ -280,6 +308,7 @@ void _compare(String name, List<(String, double, double, bool, String)> cases) {
             controller: controller,
             engine: engine,
             attribution: false,
+            limits: const VmapLimits(maxPitch: 85),
           ),
         ),
       );
@@ -313,11 +342,13 @@ void _compare(String name, List<(String, double, double, bool, String)> cases) {
         panes: beside.contains('panes'),
         two: beside.contains('two'),
         samples: beside.contains('samples'),
+        fog: beside.contains('fog'),
         passBytes: 1 << 30,
       );
       // Enough for the ground, and a part of the buildings.
       // The globe takes more tiles, which are coarser past half the limit.
       final limit = switch (projection) {
+        _ when beside == 'fog' => 8 << 20,
         _ when !hills => 6 << 20,
         'mercator' => 19 << 20,
         _ => 72 << 20,
@@ -332,6 +363,7 @@ void _compare(String name, List<(String, double, double, bool, String)> cases) {
         panes: beside.contains('panes'),
         two: beside.contains('two'),
         samples: beside.contains('samples'),
+        fog: beside.contains('fog'),
         passBytes: limit,
       );
       expect(least, lessThanOrEqualTo(limit), reason: how);
