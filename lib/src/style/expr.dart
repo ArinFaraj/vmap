@@ -50,6 +50,12 @@ double finiteOr(Object? v, double fallback) {
   return n != null && n.isFinite ? n : fallback;
 }
 
+/// [v] without its fraction, or null when it is no finite number.
+int? wholeOf(Object? v) => switch (asNumber(v)) {
+  final n? when n.isFinite => n.toInt(),
+  _ => null,
+};
+
 double? asNumber(Object? v) => v is num
     ? v.toDouble()
     : v is String
@@ -68,9 +74,21 @@ String jsText(Object? v) => v is bool
 
 String asText(Object? v) {
   if (v == null) return '';
-  if (v is double && v == v.roundToDouble()) return v.toInt().toString();
-  return v.toString();
+  if (v is! double) return v.toString();
+  if (v == 0) return '0';
+  final text = v.toString();
+  return text.endsWith('.0') ? text.substring(0, text.length - 2) : text;
 }
+
+/// [v] as JavaScript's `JSON.stringify` writes it.
+String jsJson(Object? v) => switch (v) {
+  null || bool() => '$v',
+  num() => v.isFinite ? asText(v) : 'null',
+  List() => '[${v.map(jsJson).join(',')}]',
+  Map() =>
+    '{${[for (final MapEntry(:key, :value) in v.entries) '${jsonEncode('$key')}:${jsJson(value)}'].join(',')}}',
+  _ => jsonEncode('$v'),
+};
 
 /// The name MapLibre's `typeof` gives [v]'s type.
 String typeName(Object? v) {
@@ -132,7 +150,7 @@ final List<Map<String, Expr>> letScopes = [];
 /// The property a `within` or `distance` [json] is kept under for its
 /// feature: worked out where the tile is built, beside the geometry, since
 /// a paint is evaluated without it.
-String geometryKey(Object? json) => '\$geometry:${jsonEncode(json)}';
+String geometryKey(Object? json) => '\$geometry:${jsJson(json)}';
 
 final Map<String, Expr> _geometryExprs = {};
 
@@ -434,7 +452,7 @@ Expr _legacyFunction(Map<Object?, Object?> json) {
     stops,
     outs,
     base: asNumber(json['base']) ?? 1,
-    space: json['colorSpace'] as String?,
+    space: '${json['colorSpace']}',
   );
   if (property is! String) return curve;
   return (c) => c.props[property] is num ? curve(c) : fallback;
@@ -477,6 +495,6 @@ Expr _compositeFunction(Map<Object?, Object?> json, List<Object?> rawStops) {
         }),
     ],
     base: asNumber(json['base']) ?? 1,
-    space: json['colorSpace'] as String?,
+    space: '${json['colorSpace']}',
   );
 }
