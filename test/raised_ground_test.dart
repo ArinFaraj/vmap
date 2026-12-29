@@ -57,6 +57,23 @@ void main() {
     expect(frames, greaterThan(10));
   });
 
+  test('finer heights come in faster on a map not whole yet', () {
+    int frames({required bool opening}) {
+      final hills = ground();
+      while (hills.raise(view).easing) {}
+      hills.tiles!.heights.add(const TileId(0, 0, 0), flat(4, 1500));
+      var n = 0;
+      while (hills.raise(view, opening: opening).easing) {
+        n++;
+      }
+      return n;
+    }
+
+    final opening = frames(opening: true);
+    expect(opening, greaterThan(8));
+    expect(opening, lessThan(frames(opening: false) * 0.75));
+  });
+
   test('a map not shown yet stands at its height at once', () {
     final hills = ground();
     final (view: raised, :easing) = hills.raise(view, ease: false);
