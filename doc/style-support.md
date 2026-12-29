@@ -13,7 +13,7 @@ does not read. CI fails when the spec has a name that is in neither.
 | --- | --- |
 | Root | `projection` (`mercator`, `globe`, `vertical-perspective`, and a change between them by zoom), `sky`, `terrain`, `light`, `sprite`, `glyphs`, `transition` |
 | Layers | `background` with `background-pattern`, `fill`, `line`, `circle`, `symbol`, `raster`, `hillshade`, `color-relief`, `heatmap`, `fill-extrusion` (standing on a tilted `Vmap`, flat under flutter_map) |
-| Sources | any number of `vector`, `geojson`, `raster`, `raster-dem` and `image` sources. Tiles by TileJSON `url` or `tiles` templates (several addresses are spread over and fall back to one another), with the source's `minzoom`, `maxzoom`, `bounds` and `scheme`, GeoJSON inline or by address, with `cluster`, `clusterRadius`, `clusterMaxZoom`, `clusterMinPoints` and `clusterProperties`. `pmtiles://` archives over HTTP or on disk. Vector tiles as Mapbox Vector Tiles, or in the MapLibre Tile format for a source with `"encoding": "mlt"`. `promoteId`, and `generateId` for GeoJSON |
+| Sources | any number of `vector`, `geojson`, `raster`, `raster-dem` and `image` sources. Tiles by TileJSON `url` or `tiles` templates (several addresses are spread over and fall back to one another), with the `minzoom`, `maxzoom`, `bounds` and `scheme` of the source, or else of its TileJSON, GeoJSON inline or by address, with `cluster`, `clusterRadius`, `clusterMaxZoom`, `clusterMinPoints` and `clusterProperties`. `pmtiles://` archives over HTTP or on disk. Vector tiles as Mapbox Vector Tiles, or in the MapLibre Tile format for a source with `"encoding": "mlt"`. `promoteId`, and `generateId` for GeoJSON |
 | Order | layers are drawn in the style's order, across sources and with raster layers where the style puts them |
 | Fills | colour, opacity, `fill-outline-color`, `fill-pattern`, `fill-rounded-corner-distance`, `fill-translate` with `fill-translate-anchor` |
 | Raster | opacity, `raster-hue-rotate`, `raster-saturation`, `raster-contrast`, `raster-brightness-min` and `-max`, `raster-resampling`. An `image` source is one picture stretched between its four `coordinates`, at any angle, also over raised ground and the globe |
@@ -34,6 +34,17 @@ example a road coloured by its class. So may a label's size, colour, opacity
 and halo and an icon's size, colour and opacity, and all of them may read
 `feature-state`.
 
+Each feature is painted by its own values, up to 4,096 different combinations
+in one tile and layer; the features past that share the last one's.
+
+## Where an expression fails
+
+MapLibre gives a property its default where an expression fails on a feature.
+vmap is more lenient in some of these: a condition that is null or no boolean
+counts as false, and `interpolate` or `step` over a missing value or a text
+takes its first output. So a style may paint a feature in vmap that MapLibre
+paints with the default.
+
 ## What it does not read
 
 - HTML `canvas` and `video` sources, and custom layers drawn by JavaScript.
@@ -45,7 +56,9 @@ and halo and an icon's size, colour and opacity, and all of them may read
   (`fill-extrusion-roof-*`).
 - `line-dasharray` read from a feature's property. The arrays must be written
   in the style.
-- A source's `sparse`, `volatile`, `heightMode` and `tolerance`.
+- A source's `sparse`, `volatile`, `heightMode` and `tolerance`, and the
+  `tileSize`, `encoding` and `sparse` of a TileJSON: write the first two in the
+  style's source.
 - The style's own camera, which is the app's to set.
 - The `identity` projection, a camera pitch beyond 90 degrees, and the
   `font-faces` style property.

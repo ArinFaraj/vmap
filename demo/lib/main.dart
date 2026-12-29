@@ -110,7 +110,7 @@ class _DemoPageState extends State<DemoPage> with TickerProviderStateMixin {
       _touring = true;
       _panel = false;
     });
-    _tour.play();
+    _tour.play(_stop);
   }
 
   void _stopTour() {
