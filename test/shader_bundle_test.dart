@@ -24,6 +24,10 @@ void main() {
         expect(shader.name, whole[i].name);
         expect(shader.openglDesktop, isNull);
         final before = _texts(whole[i]);
+        if (name == webBundle && notOnTheWeb.contains(shader.name)) {
+          expect(_texts(shader).values, everyElement(isNull));
+          continue;
+        }
         _texts(shader).forEach((language, text) {
           if (!languages.contains(language)) return expect(text, isNull);
           expect('$text', '${before[language]}');

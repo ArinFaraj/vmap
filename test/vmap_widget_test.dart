@@ -12,6 +12,15 @@ import 'package:vmap/src/tiles/tiles.dart' show LoadedTile;
 import 'package:vmap/moving.dart' show VmapFleet;
 import 'package:vmap/vmap.dart';
 
+/// A GPU whose shaders load until it is told.
+class _LoadingRenderer extends _FailingRenderer {
+  @override
+  bool loading = true;
+
+  @override
+  bool paint(ui.Canvas canvas, RenderFrame frame) => false;
+}
+
 /// A renderer whose device gives out on the first frame it draws.
 class _FailingRenderer extends MapRenderer {
   bool _failed = false;
@@ -846,6 +855,27 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(errors.single.kind, VmapErrorKind.gpu);
     expect(engine.drawingWith, VmapRenderer.canvas);
+  });
+
+  testWidgets('a GPU still loading is not taken for one that failed', (
+    tester,
+  ) async {
+    final gpu = _LoadingRenderer();
+    final engine = VmapEngine(style: _empty, debugRenderer: gpu);
+    addTearDown(engine.dispose);
+    expect(engine.drawingWith, VmapRenderer.gpu);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Vmap(engine: engine, attribution: false),
+      ),
+    );
+    await _settle(tester);
+    expect(engine.drawingWith, VmapRenderer.gpu);
+    gpu.loading = false;
+    gpu.onNeedsFrame!();
+    await _settle(tester);
+    expect(engine.drawingWith, VmapRenderer.gpu);
   });
 
   testWidgets('a style on its way is no canvas that leaves layers out', (

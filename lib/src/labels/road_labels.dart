@@ -35,6 +35,10 @@ class RoadLabels {
   /// How close two of the same name may be, in logical pixels.
   static const double _repeatDistance = 260;
 
+  /// The same for an upright name along a road, such as its number: it is
+  /// short, and belongs to the one stretch it stands on.
+  static const double signDistance = 160;
+
   /// Finds a straight enough stretch around the road's middle to carry text
   /// [textW] pixels long, and sets the label's anchor and angle to it.
   bool fit(

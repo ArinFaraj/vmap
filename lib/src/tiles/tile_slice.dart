@@ -67,31 +67,46 @@ class _WholeLayer {
   late Float64List coords;
   late Uint32List ringStarts, firstRing;
 
-  /// The least x and y and the most x and y of each feature.
+  /// The least x and y and the most x and y of each feature, and of each
+  /// ring.
   late final Float64List bounds = _read();
+  late Float64List ringBounds;
+
+  static final GeometrySink _sink = GeometrySink();
+  static final DoubleBuffer _points = DoubleBuffer(4096);
+  static final DoubleBuffer _ringBounds = DoubleBuffer();
+  static final IndexBuffer _starts = IndexBuffer(), _first = IndexBuffer();
 
   Float64List _read() {
-    final points = DoubleBuffer(4096);
-    final starts = IndexBuffer(), first = IndexBuffer();
+    final points = _points..clear(), rings = _ringBounds..clear();
+    final starts = _starts..length = 0, first = _first..length = 0;
     final bounds = Float64List(features.length * 4);
-    final sink = GeometrySink();
+    final sink = _sink;
     for (var f = 0; f < features.length; f++) {
       sink.clear();
       features[f].readGeometry(sink);
       first.add(starts.length);
       final before = points.length ~/ 2;
-      for (var r = 0; r < sink.ringCount; r++) {
-        starts.add(before + sink.ringStart(r));
-      }
       var minX = double.infinity, minY = double.infinity;
       var maxX = -double.infinity, maxY = -double.infinity;
       final c = sink.coords;
-      for (var i = 0; i < sink.coordCount; i += 2) {
-        final x = c[i], y = c[i + 1];
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
+      for (var r = 0; r < sink.ringCount; r++) {
+        final start = sink.ringStart(r), end = sink.ringEnd(r);
+        starts.add(before + start);
+        var x0 = double.infinity, y0 = double.infinity;
+        var x1 = -double.infinity, y1 = -double.infinity;
+        for (var i = start * 2; i < end * 2; i += 2) {
+          final x = c[i], y = c[i + 1];
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+        rings.add4(x0, y0, x1, y1);
+        if (x0 < minX) minX = x0;
+        if (x1 > maxX) maxX = x1;
+        if (y0 < minY) minY = y0;
+        if (y1 > maxY) maxY = y1;
       }
       bounds
         ..[f * 4] = minX
@@ -102,7 +117,8 @@ class _WholeLayer {
     }
     first.add(starts.length);
     starts.add(points.length ~/ 2);
-    coords = points.data;
+    coords = points.toFloat64List();
+    ringBounds = rings.toFloat64List();
     ringStarts = starts.toList();
     firstRing = first.toList();
     return bounds;
@@ -143,53 +159,42 @@ class _SlicedLayer implements TileLayer {
         out.add(_MovedFeature(this, f, type));
         continue;
       }
-      final middles = type == mvtPolygon ? <double>[] : null;
-      final rings = _cutRings(f, type, start, end, middles);
-      if (rings.isEmpty) continue;
-      out.add(_CutFeature(this, f, type, rings, middles));
+      out.add(_CutFeature(this, f, type, start, end));
     }
     return out;
   }
 
-  /// The rings of a feature that crosses the edge, scaled and moved, within
-  /// [start] to [end] on both axes, polygons without their closing point.
-  /// The points stay as cut: MapLibre lays out the cut tile from them, not
-  /// from its encoding.
-  List<Float64List> _cutRings(
+  /// Adds to [out] the rings of a feature that crosses the edge, scaled and
+  /// moved, within [start] to [end] on both axes, polygons without their
+  /// closing point, or the middle of each ring's whole to [middles] where they
+  /// are asked for in place of them. The points stay as cut: MapLibre lays out
+  /// the cut tile from them, not from its encoding.
+  void _cutRings(
     int feature,
     int type,
     double start,
-    double end,
-    List<double>? middles,
-  ) {
-    final out = <Float64List>[];
-    final coords = _whole.coords;
+    double end, {
+    GeometrySink? out,
+    DoubleBuffer? middles,
+  }) {
+    final bounds = _whole.ringBounds;
     final last = _whole.firstRing[feature + 1];
     for (var r = _whole.firstRing[feature]; r < last; r++) {
       final from = _whole.ringStarts[r] * 2, to = _whole.ringStarts[r + 1] * 2;
       if (from == to) continue;
-      var minX = double.infinity, minY = double.infinity;
-      var maxX = -double.infinity, maxY = -double.infinity;
-      for (var i = from; i < to; i += 2) {
-        final x = coords[i], y = coords[i + 1];
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-      minX = minX * _scale - _offsetX;
-      maxX = maxX * _scale - _offsetX;
-      minY = minY * _scale - _offsetY;
-      maxY = maxY * _scale - _offsetY;
+      final minX = bounds[r * 4] * _scale - _offsetX;
+      final minY = bounds[r * 4 + 1] * _scale - _offsetY;
+      final maxX = bounds[r * 4 + 2] * _scale - _offsetX;
+      final maxY = bounds[r * 4 + 3] * _scale - _offsetY;
       if (maxX < start || minX > end || maxY < start || minY > end) continue;
       final inside =
           minX >= start && maxX <= end && minY >= start && maxY <= end;
       if (inside) {
-        out.add(_moved(from, to));
+        if (out != null) _addRing(out, type, from, to);
         if (middles != null) _addMiddle(r, middles);
         continue;
       }
-      for (final cut in _clip(
+      final cut = _clip(
         type,
         from,
         to,
@@ -197,30 +202,43 @@ class _SlicedLayer implements TileLayer {
         minY < start || maxY > end,
         start,
         end,
-      )) {
-        out.add(cut);
+      );
+      var at = 0;
+      for (final to in _ends) {
         if (middles != null) _addMiddle(r, middles);
+        if (out != null) {
+          if (type != mvtPoint) out.beginRing();
+          final stop = type == mvtPolygon ? to - 2 : to;
+          for (var i = at; i < stop; i += 2) {
+            out.addPoint(cut[i], cut[i + 1]);
+          }
+        }
+        at = to;
       }
     }
-    return out;
   }
 
-  Float64List _moved(int from, int to) {
-    final coords = _whole.coords, ring = Float64List(to - from);
+  void _addRing(GeometrySink out, int type, int from, int to) {
+    final coords = _whole.coords;
+    final scale = _scale, offsetX = _offsetX, offsetY = _offsetY;
+    if (type != mvtPoint) out.beginRing();
     for (var i = from; i < to; i += 2) {
-      ring[i - from] = coords[i] * _scale - _offsetX;
-      ring[i - from + 1] = coords[i + 1] * _scale - _offsetY;
+      out.addPoint(
+        coords[i] * scale - offsetX,
+        coords[i + 1] * scale - offsetY,
+      );
     }
-    return ring;
   }
 
+  static final DoubleBuffer _middles = DoubleBuffer();
   static final DoubleBuffer _ring = DoubleBuffer(), _cut = DoubleBuffer();
   static final List<int> _cutEnds = [], _ends = [];
 
   /// The ring of points [from] to [to] clipped to [start] to [end] on the
   /// axes it crosses their ends on, as MapLibre's clipGeometryOnAxis does on
-  /// one and then the other.
-  List<Float64List> _clip(
+  /// one and then the other: its pieces after each other, each ending where
+  /// [_ends] says.
+  DoubleBuffer _clip(
     int type,
     int from,
     int to,
@@ -240,18 +258,15 @@ class _SlicedLayer implements TileLayer {
       }
       ring.add2(x, y);
     }
+    _ends.clear();
     if (type == mvtPoint) {
-      return [
-        for (var i = 0; i < ring.length; i += 2)
-          Float64List.fromList([ring[i], ring[i + 1]]),
-      ];
+      if (!ring.isEmpty) _ends.add(ring.length);
+      return ring;
     }
     final polygon = type == mvtPolygon;
     if (polygon) ring.add2(ring[0], ring[1]);
     var cut = ring;
-    _ends
-      ..clear()
-      ..add(ring.length);
+    _ends.add(ring.length);
     if (acrossX) {
       cut = _cut..clear();
       _cutEnds.clear();
@@ -273,13 +288,7 @@ class _SlicedLayer implements TileLayer {
         ..clear()
         ..addAll(_cutEnds);
     }
-    final out = <Float64List>[];
-    var at = 0;
-    for (final to in _ends) {
-      out.add(cut.data.sublist(at, polygon ? to - 2 : to));
-      at = to;
-    }
-    return out;
+    return cut;
   }
 
   /// Adds the numbers [from] to [to] of [line] to [out], clipped along
@@ -349,7 +358,7 @@ class _SlicedLayer implements TileLayer {
     axis == 0 ? out.add2(at, along) : out.add2(along, at);
   }
 
-  void _addMiddle(int ring, List<double> middles) {
+  void _addMiddle(int ring, DoubleBuffer middles) {
     final coords = _whole.coords;
     final from = _whole.ringStarts[ring] * 2;
     var to = _whole.ringStarts[ring + 1] * 2;
@@ -364,9 +373,10 @@ class _SlicedLayer implements TileLayer {
       sumY += coords[i + 1];
     }
     final corners = (to - from) ~/ 2;
-    middles
-      ..add(sumX / corners * _scale - _offsetX)
-      ..add(sumY / corners * _scale - _offsetY);
+    middles.add2(
+      sumX / corners * _scale - _offsetX,
+      sumY / corners * _scale - _offsetY,
+    );
   }
 }
 
@@ -394,7 +404,7 @@ class _MovedFeature extends _SlicedFeature {
   List<double>? get middles {
     if (type != mvtPolygon) return null;
     final whole = _layer._whole;
-    final middles = <double>[];
+    final middles = _SlicedLayer._middles..clear();
     for (
       var r = whole.firstRing[_feature];
       r < whole.firstRing[_feature + 1];
@@ -404,56 +414,40 @@ class _MovedFeature extends _SlicedFeature {
         _layer._addMiddle(r, middles);
       }
     }
-    return middles;
+    return middles.toFloat64List();
   }
 
   @override
   void readGeometry(GeometrySink out) {
-    final whole = _layer._whole, coords = whole.coords;
-    final scale = _layer._scale;
-    final offsetX = _layer._offsetX, offsetY = _layer._offsetY;
+    final whole = _layer._whole;
     final last = whole.firstRing[_feature + 1];
     if (type == mvtPoint) out.beginRing();
     for (var r = whole.firstRing[_feature]; r < last; r++) {
-      final to = whole.ringStarts[r + 1] * 2;
-      var i = whole.ringStarts[r] * 2;
-      if (i == to) continue;
-      if (type != mvtPoint) out.beginRing();
-      for (; i < to; i += 2) {
-        out.addPoint(
-          coords[i] * scale - offsetX,
-          coords[i + 1] * scale - offsetY,
-        );
-      }
+      final from = whole.ringStarts[r] * 2, to = whole.ringStarts[r + 1] * 2;
+      if (from < to) _layer._addRing(out, type, from, to);
     }
     out.end();
   }
 }
 
-/// A feature the edge of its tile cuts.
+/// A feature the edge of its tile cuts, each time it is read.
 class _CutFeature extends _SlicedFeature {
-  _CutFeature(
-    super.layer,
-    super.feature,
-    super.type,
-    this._rings,
-    this.middles,
-  );
+  _CutFeature(super.layer, super.feature, super.type, this._start, this._end);
 
-  final List<Float64List> _rings;
+  final double _start, _end;
 
   @override
-  final List<double>? middles;
+  List<double>? get middles {
+    if (type != mvtPolygon) return null;
+    final middles = _SlicedLayer._middles..clear();
+    _layer._cutRings(_feature, type, _start, _end, middles: middles);
+    return middles.toFloat64List();
+  }
 
   @override
   void readGeometry(GeometrySink out) {
     if (type == mvtPoint) out.beginRing();
-    for (final ring in _rings) {
-      if (type != mvtPoint) out.beginRing();
-      for (var i = 0; i < ring.length; i += 2) {
-        out.addPoint(ring[i], ring[i + 1]);
-      }
-    }
+    _layer._cutRings(_feature, type, _start, _end, out: out);
     out.end();
   }
 }

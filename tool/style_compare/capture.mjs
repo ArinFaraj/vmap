@@ -9,8 +9,10 @@ import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const out = path.resolve(process.argv[2] ?? '/tmp/vmap_style_compare');
-const chrome = process.argv[3] ??
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const chrome = process.argv[3] ?? process.env.CHROME ?? [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
+].find((file) => fs.existsSync(file));
 const config = JSON.parse(fs.readFileSync(new URL('./views.json', import.meta.url)));
 const size = config.size;
 const tests = path.join(out, 'test/integration/render/tests');
@@ -67,7 +69,8 @@ const browser = await puppeteer.launch({
   // Software WebGL: a headless Chrome may have no GPU, and the same
   // rasterizer everywhere keeps the pictures the same from machine to
   // machine.
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars'],
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars',
+    ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])],
   protocolTimeout: 120000,
 });
 const page = await browser.newPage();

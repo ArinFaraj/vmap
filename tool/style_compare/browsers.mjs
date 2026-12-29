@@ -43,6 +43,7 @@ const scenes = [
   {name: 'two'},
   {name: 'play', act: plays},
   {name: 'flat', as: 'gestures', act: gestures},
+  {name: 'tilted', as: 'troubled', act: troubles}, {name: 'hills', as: 'hills-troubled', act: troubles},
   {name: 'tilted', as: 'lost', act: losesContext},
   {name: 'tilted', as: 'reopened', act: reopens},
   {name: 'above', as: 'pictures-lost', lose: 1, act: losesPictures, only: 'chrome'},
@@ -332,6 +333,44 @@ async function plays(b) {
     check(Date.now() < end, 'the flight did not end');
     await wait(300);
   }
+}
+
+// Jumps, wheels and drags, and swaps day, night and hills, none of it waited
+// for. Back where it was the map has to show what it showed.
+async function troubles(b) {
+  const before = (await rests(b)).camera;
+  const first = Buffer.from(await b.picture());
+  let seed = Number(process.env.SEED ?? 1);
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const spot = () => [width, height].map((side) => Math.floor(random() * side));
+  const places = [[36.191, 44.009], [40.706, -74.01], [45.98, 7.66], [48.858, 2.294], [30, 20], [-16.8, 179.99]];
+  const swapped = {night: false, raise: false};
+  for (let i = 0; i < 40; i++) {
+    const at = random();
+    if (at < .5) {
+      const [lat, lng] = places[Math.floor(random() * places.length)];
+      await b.run(`vmapAsk("jump ${lat},${lng},${random() * 17},${random() < .5 ? 0 : random() * 85},${random() * 360}")`);
+    } else if (at < .7) {
+      const what = random() < .5 ? 'night' : 'raise';
+      swapped[what] = !swapped[what];
+      await b.run(`vmapAsk("${what}")`);
+    } else if (at < .85) {
+      await b.wheel(...spot(), Math.floor(random() * 600) - 300);
+    } else {
+      const from = spot();
+      await b.mouse([{to: from, down: 1}, ...path(from, middle, 5).map((to) => ({to: to.map(Math.round)})), {up: 1}]);
+    }
+    await wait(random() * 250);
+  }
+  for (const what of ['night', 'raise']) if (swapped[what]) await b.run(`vmapAsk("${what}")`);
+  // A wheel turned just before goes on for a moment.
+  await wait(600);
+  await b.run(`vmapAsk("jump ${before.join(',')}")`);
+  await wait(400);
+  await rests(b);
+  const apart = await judge.apart(first, Buffer.from(await b.picture()));
+  check(apart <= .015, `the picture is ${(100 * apart).toFixed(2)}% apart from the first`);
+  return {again: +(100 * apart).toFixed(2)};
 }
 
 async function reopens(b) {

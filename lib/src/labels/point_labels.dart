@@ -101,7 +101,7 @@ class PointLabels {
     if (spaced &&
         c.hasText &&
         _style.rules.spreadNames &&
-        _roads.nearSame(st)) {
+        _roads.nearSame(st, RoadLabels.signDistance)) {
       return false;
     }
     final along = symbol?.textAlongMap ?? false;

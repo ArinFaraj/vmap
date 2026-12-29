@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'built_tile.dart';
+import 'typed_buffer.dart';
 
 /// One tile's buildings in a 16 by 16 grid of cells by their bounds, made
 /// with them on the tile worker, for asking what a line on the ground runs
@@ -58,7 +59,7 @@ class BuildingIndex {
           cx++
         ) {
           final c = cy * _cells + cx;
-          cellItems[cellStart[c].toInt() + filled[c]++] = b.toDouble();
+          cellItems[cellStart[c].toInt() + filled[c]++] = real(b);
         }
       }
     }
