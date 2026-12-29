@@ -172,6 +172,19 @@ void main() {
       expect(things.moving, isFalse);
     });
 
+    test('are known to rest where a long way was cut short', () {
+      final things = Things();
+      final i = things.add(0.5, 0.5);
+      things
+        ..send(i, 0.6, 0.5, null, 3600)
+        ..settle(1);
+      expect(things.goesOver(null), isTrue);
+      things
+        ..send(i, 0.6, 0.5, null, 0)
+        ..settle(2);
+      expect(things.goesOver(null), isFalse);
+    });
+
     test('turn the short way round and cross the edge of the world', () {
       final things = Things();
       final i = things.add(0.999, 0.5);

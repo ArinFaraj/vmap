@@ -70,11 +70,12 @@ class GpuDevice {
   /// and may lose the device past that.
   int passBytes = 96 << 20;
 
-  /// What a vertex of map.vert, one of city.vert or building.vert, one of
-  /// stand.vert and one of raised ground hand on, in bytes, their place with
-  /// it.
+  /// What a vertex of map.vert, one of building.vert, one of city.vert, one
+  /// of stand.vert and one of raised ground hand on, in bytes, their place
+  /// with it.
   static const flatVertexBytes = 116,
-      buildingVertexBytes = 80,
+      buildingVertexBytes = 100,
+      cityVertexBytes = 80,
       standVertexBytes = 16,
       groundVertexBytes = 60;
 

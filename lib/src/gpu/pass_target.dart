@@ -28,7 +28,10 @@ class PassTarget {
     this.texture, {
     required this._depth,
     required this._multisampled,
-  }) : keeps = false;
+    this.keeps = false,
+  }) {
+    if (keeps) gpu.readyToKeep(texture);
+  }
 
   final gpu.Texture texture;
 
