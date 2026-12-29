@@ -107,6 +107,10 @@ class TileBuilder {
   }
 
   final Map<String, List<int>> _buckets = {};
+
+  /// Whether the style draws anything of the tiles' layer [name].
+  bool reads(String name) =>
+      _buckets.containsKey(name) || _symbols.containsKey(name);
   final Map<String, List<int>> _symbols = {};
   final EvalContext _context = EvalContext();
   final GeometrySink _sink = GeometrySink();
@@ -128,7 +132,7 @@ class TileBuilder {
     int y = 0,
     int maxZoom = 14,
   }) => buildLayers(
-    MvtTile.decode(bytes).layers.values,
+    MvtTile.decode(bytes, wants: reads).layers.values,
     z,
     x: x,
     y: y,
@@ -699,7 +703,7 @@ class TileBuilder {
     groups.sort((a, b) => a.bucket - b.bucket);
     final north = y == 0, south = y == (1 << z) - 1;
     _shape(labels);
-    return BuiltTile(
+    final built = BuiltTile(
       gpu ? const [] : _meshes(groups, north: north, south: south),
       labels,
       [
@@ -720,6 +724,13 @@ class TileBuilder {
             )
           : null,
     );
+    for (final group in groups) {
+      group.release();
+    }
+    for (final extruder in extruders.values) {
+      extruder.release();
+    }
+    return built;
   }
 
   List<BuiltMesh> _meshes(

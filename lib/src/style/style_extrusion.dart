@@ -106,8 +106,13 @@ class ExtrusionLight {
     required double height,
     bool on = true,
   }) => on
-      ? ((t + math.max(0.0, base)) * math.sqrt(math.max(0.0, height) / 150))
-            .clamp(0.7 + (0.98 - 0.7) * (1 - intensity), 1.0)
+      ? math.min(
+          math.max(
+            (t + math.max(0.0, base)) * math.sqrt(math.max(0.0, height) / 150),
+            0.7 + (0.98 - 0.7) * (1 - intensity),
+          ),
+          1.0,
+        )
       : 1;
 
   /// The direction light falls from, as MapLibre's `sphericalToCartesian`

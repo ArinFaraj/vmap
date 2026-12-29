@@ -201,6 +201,13 @@ class ExtrusionBuilder {
   final _roofMiddles = DoubleBuffer(4096);
   final List<int> _patternOf = [];
 
+  /// The polygon being added: the first point of each of its holes, its first
+  /// wall and roof index, and what its middle is found from.
+  final List<int> _holes = [];
+  int _polygonWalls = 0, _polygonRoof = 0, _corners = 0;
+  bool _inPolygon = false;
+  double _middleX = 0, _middleY = 0, _seedX = 0, _seedY = 0;
+
   /// What each building's heights are lowered by to hold its opacity.
   final _opacities = DoubleBuffer();
   final List<String> _patterns = [];
@@ -226,71 +233,17 @@ class ExtrusionBuilder {
   }) {
     // As MapLibre, a building no taller than its base still has its roof.
     if (height < base) return;
-    var polygonStart = -1;
     final ring = _ring..clear();
-    final holes = <int>[];
+    _holes.clear();
     final wallsFrom = _walls.length ~/ 4;
     final roofFrom = _indices.length;
     final building = _info.length / BuiltExtrusion.stride;
-    var polygonRoof = roofFrom;
+    _polygonWalls = wallsFrom;
+    _polygonRoof = roofFrom;
+    _inPolygon = false;
+    _corners = 0;
+    _middleX = _middleY = _seedX = _seedY = 0;
     var sx = 0.0, sy = 0.0, area = 0.0;
-    var middleX = 0.0, middleY = 0.0, corners = 0;
-    var polygonWalls = _walls.length ~/ 4;
-    var (seedX, seedY) = (0.0, 0.0);
-
-    void closePolygon() {
-      final walls = _walls.length ~/ 4, corners = _indices.length;
-      if (walls > polygonWalls || corners > polygonRoof) {
-        _polygons
-          ..add(building)
-          ..add4(
-            real(polygonWalls),
-            real(walls),
-            real(polygonRoof),
-            real(corners),
-          );
-      }
-      polygonWalls = walls;
-      polygonRoof = corners;
-    }
-
-    void roof() {
-      if (corners > 0) {
-        final mx = windowed == null
-            ? (middleX / corners).floorToDouble()
-            : seedX;
-        final my = windowed == null
-            ? (middleY / corners).floorToDouble()
-            : seedY;
-        for (var w = polygonWalls; w < _walls.length ~/ 4; w++) {
-          _wallMiddles.add2(mx, my);
-        }
-        if (polygonStart >= 0 && ring.length >= 6) {
-          for (var v = 0; v < ring.length ~/ 2; v++) {
-            _roofMiddles.add2(mx, my);
-          }
-        }
-      }
-      middleX = middleY = 0;
-      corners = 0;
-      if (polygonStart < 0 || ring.length < 6) {
-        closePolygon();
-        ring.clear();
-        holes.clear();
-        polygonStart = -1;
-        return;
-      }
-      final tris = triangulate(ring.data, 0, ring.length ~/ 2, holes);
-      final at = _roof.length ~/ 2;
-      _roof.addBuffer(ring);
-      for (var t = 0; t < tris.length; t++) {
-        _indices.add(real(at + tris[t]));
-      }
-      closePolygon();
-      ring.clear();
-      holes.clear();
-      polygonStart = -1;
-    }
 
     for (var r = 0; r < starts.length; r++) {
       final start = starts[r], end = ends[r];
@@ -320,8 +273,8 @@ class ExtrusionBuilder {
       if (a.abs() < 1) continue;
       final outer = a > 0;
       if (outer) {
-        roof();
-        polygonStart = 0;
+        _endPolygon(building);
+        _inPolygon = true;
         area += a;
         if (windowed != null) {
           var x = 0.0, y = 0.0;
@@ -336,22 +289,22 @@ class ExtrusionBuilder {
             x = middles[r * 2];
             y = middles[r * 2 + 1];
           }
-          (seedX, seedY) = _seeded(x, y, cut, height);
+          _seed(x, y, cut, height);
         }
         for (var i = 0; i < count; i++) {
           sx += pts[o + i * 2] * a / count;
           sy += pts[o + i * 2 + 1] * a / count;
         }
-      } else if (polygonStart >= 0) {
-        holes.add(ring.length ~/ 2);
+      } else if (_inPolygon) {
+        _holes.add(ring.length ~/ 2);
       } else {
         continue;
       }
       for (var i = 0; i < count; i++) {
-        middleX += pts[o + i * 2];
-        middleY += pts[o + i * 2 + 1];
+        _middleX += pts[o + i * 2];
+        _middleY += pts[o + i * 2 + 1];
       }
-      corners += count;
+      _corners += count;
       if (_perps.length < count * 2) _perps = Float64List(count * 4);
       final perps = _perps..fillRange(0, count * 2, 0);
       for (var i = 0; i < count; i++) {
@@ -400,7 +353,7 @@ class ExtrusionBuilder {
         }
       }
     }
-    roof();
+    _endPolygon(building);
     final walls = _walls.length ~/ 4 - wallsFrom;
     if (walls == 0 || area == 0) {
       while (_polygons.length > 0 &&
@@ -434,6 +387,52 @@ class ExtrusionBuilder {
       // As MapLibre, the colour's alpha darkens it and is dropped:
       // fill-extrusion-opacity alone sees through buildings.
       ..add4(color.r * color.a, color.g * color.a, color.b * color.a, 1);
+  }
+
+  /// Closes the polygon of [building] whose rings were added last: its roof,
+  /// and the middle its walls and its roof are lifted from.
+  void _endPolygon(double building) {
+    final ring = _ring;
+    final roofed = _inPolygon && ring.length >= 6;
+    if (_corners > 0) {
+      final seeded = windowed != null;
+      final mx = seeded ? _seedX : (_middleX / _corners).floorToDouble();
+      final my = seeded ? _seedY : (_middleY / _corners).floorToDouble();
+      for (var w = _polygonWalls; w < _walls.length ~/ 4; w++) {
+        _wallMiddles.add2(mx, my);
+      }
+      if (roofed) {
+        for (var v = 0; v < ring.length ~/ 2; v++) {
+          _roofMiddles.add2(mx, my);
+        }
+      }
+    }
+    if (roofed) {
+      final tris = triangulate(ring.data, 0, ring.length ~/ 2, _holes);
+      final at = _roof.length ~/ 2;
+      _roof.addBuffer(ring);
+      for (var t = 0; t < tris.length; t++) {
+        _indices.add(real(at + tris[t]));
+      }
+    }
+    final walls = _walls.length ~/ 4, roof = _indices.length;
+    if (walls > _polygonWalls || roof > _polygonRoof) {
+      _polygons
+        ..add(building)
+        ..add4(
+          real(_polygonWalls),
+          real(walls),
+          real(_polygonRoof),
+          real(roof),
+        );
+    }
+    _polygonWalls = walls;
+    _polygonRoof = roof;
+    _middleX = _middleY = 0;
+    _corners = 0;
+    _inPolygon = false;
+    ring.clear();
+    _holes.clear();
   }
 
   /// Which of a ring's [count] walls, by the normals in [perps] as long as
@@ -490,14 +489,38 @@ class ExtrusionBuilder {
   /// the same in every tile the building is in, however deep: the nearest
   /// point of a grid 32 units of the tile it was [cut] from wide, and past
   /// it a number from 0 to 7, in fours of a tile unit, on each axis.
-  static (double, double) _seeded(double x, double y, int cut, double height) {
+  void _seed(double x, double y, int cut, double height) {
     final grid = 32.0 * cut;
     final gx = (x / grid + 0.5).floor(), gy = (y / grid + 0.5).floor();
     final dx = (x / cut).floor() - gx * 32 + 16;
     final dy = (y / cut).floor() - gy * 32 + 16;
     final seed = (dx * 37 + dy * 101 + height.round() * 59) ~/ 3 % 64;
-    double at(int g) => (g * grid).clamp(-2048, 6112).toDouble();
-    return (at(gx) + seed % 8 * 4, at(gy) + seed ~/ 8 * 4);
+    _seedX = _onGrid(gx, grid) + real(seed % 8 * 4);
+    _seedY = _onGrid(gy, grid) + real(seed ~/ 8 * 4);
+  }
+
+  static double _onGrid(int g, double grid) =>
+      math.min(math.max(real(g) * grid, -2048.0), 6112.0);
+
+  /// Gives the lists the buildings were collected in back, once [finish] has
+  /// made of them what it does.
+  void release() {
+    for (final buffer in [
+      _walls,
+      _roof,
+      _indices,
+      _info,
+      _polygons,
+      _ring,
+      _normals,
+      _edges,
+      _bare,
+      _wallMiddles,
+      _roofMiddles,
+      _opacities,
+    ]) {
+      buffer.release();
+    }
   }
 
   /// The buildings collected. Without [vertices] they carry no vertices
