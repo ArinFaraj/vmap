@@ -208,6 +208,7 @@ List<TileHit> queryTile(
       if (owned && beside && f.type != mvtPoint) continue;
       sink.clear();
       f.readGeometry(sink);
+      if (sink.coordCount == 0) continue;
       var away = 0.0;
       final hit = switch (box) {
         (final halfWidth, final halfHeight) => _touches(
