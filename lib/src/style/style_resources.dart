@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import '../text/glyphs/glyph_files.dart';
 import '../text/glyphs/glyph_layout.dart';
+import '../text/glyphs/glyph_ranges.dart';
 import '../text/glyphs/vmap_font.dart';
 import '../errors.dart';
 import '../labels/labels.dart';
@@ -146,7 +147,9 @@ class StyleResources {
       () {
         if (!_closed) onChange();
       },
-      onError: (e) => onError(VmapError(VmapErrorKind.fonts, e)),
+      onError: (e) => onError(
+        VmapError(VmapErrorKind.fonts, e, willRetry: GlyphRanges.passing(e)),
+      ),
       fetch: shared.fetch,
     );
   }
