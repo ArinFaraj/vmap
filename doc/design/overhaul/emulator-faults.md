@@ -89,3 +89,17 @@ its shade came at once on the bare part too. Now shade waits unless buildings
 stood on all of that ground. The case is repeated in
 `test/rising_shadow_gpu_test.dart`. That it is what the emulator showed is
 judged: the band itself did not come up on Linux, with or without this.
+
+## Shade of buildings that others replace only in part
+
+Playing the tilt over Erbil on Linux with a check in every frame, of the shade
+in the light map against the buildings drawn, showed one more gap. When a tile
+goes and others with buildings cover a part of its place, a half or a quarter
+in what was seen, the light map took the whole tile as replaced and kept its
+shade, until the rest of the tiles came or it was made again for another reason.
+
+A tile's shade now goes when one of its buildings in view stands where none of
+the others are. The light map is made as often as before on that route: 15 to
+20 times in four tilts, 15 to 18 before. As it is made over two frames, the
+shade still goes a frame or two after the buildings. The case is repeated in
+`test/rising_shadow_gpu_test.dart`, which failed before.
