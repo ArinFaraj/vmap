@@ -1,3 +1,13 @@
+## Unreleased
+
+- Fixed: zooming over ground seen before swapped its tiles in one frame. They now
+  fade like new ones, and ground just reached at the edges is no longer bare.
+- Fixed: names piled up on a map zooming out fast. They now keep clear of each
+  other where the map will be a moment later.
+- Fixed: on the web, hills were dense spikes in browsers that guard against
+  fingerprinting by changing what a page reads back from a canvas. Heights are
+  read another way there, and so are letters drawn from the device's fonts.
+
 ## 0.32.1
 
 Even flights, and distant buildings whole while their ground loads.
