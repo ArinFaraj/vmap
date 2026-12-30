@@ -9,6 +9,9 @@ import 'worker_hash.dart';
 ///
 ///     dart run tool/build_web_worker.dart
 ///
+/// It does nothing when the worker was compiled from this very code by this
+/// Flutter, unless told to with `--force`.
+///
 /// `--flutter <directory>` names the Flutter SDK when `flutter` is not on
 /// the PATH and `FLUTTER_ROOT` is unset.
 Future<void> main(List<String> arguments) async {
@@ -25,6 +28,18 @@ Future<void> main(List<String> arguments) async {
   if (root == null) {
     stderr.writeln('Flutter was not found. Pass --flutter <directory>.');
     exit(2);
+  }
+  final header = workerHeader(workerSourceHash(Directory('lib')));
+  final stamp = File('.dart_tool/vmap/worker.stamp');
+  String made() =>
+      '$header\n${_madeWith(root)}\n'
+      '${fingerprint(File(output).readAsBytesSync())}';
+  if (!arguments.contains('--force') &&
+      stamp.existsSync() &&
+      File(output).existsSync() &&
+      stamp.readAsStringSync() == made()) {
+    stdout.writeln('$output is up to date.');
+    exit(0);
   }
   final sdk = '$root/bin/cache/flutter_web_sdk';
   if (!File('$sdk/libraries.json').existsSync()) {
@@ -63,12 +78,22 @@ Future<void> main(List<String> arguments) async {
   if (leftover.existsSync()) leftover.deleteSync();
   if (result.exitCode == 0) {
     final script = File(output);
-    script.writeAsStringSync(
-      '${workerHeader(workerSourceHash(Directory('lib')))}\n'
-      '${script.readAsStringSync()}',
-    );
+    script.writeAsStringSync('$header\n${script.readAsStringSync()}');
+    stamp.writeAsStringSync(made());
   }
   exit(result.exitCode);
+}
+
+/// The engine and the packages the worker is compiled with.
+String _madeWith(String root) {
+  final packages = File('.dart_tool/package_config.json');
+  final config = jsonDecode(packages.readAsStringSync()) as Map;
+  final where = [
+    for (final package in config['packages'] as List)
+      '${(package as Map)['rootUri']}',
+  ]..sort();
+  return '${File('$root/bin/cache/engine.stamp').readAsStringSync().trim()} '
+      '${fingerprint(utf8.encode(where.join(' ')))}';
 }
 
 Future<String?> _flutterRoot() async {
