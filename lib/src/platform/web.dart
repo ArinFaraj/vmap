@@ -10,6 +10,7 @@ import 'package:web/web.dart' as web;
 
 import 'types.dart';
 import 'web_codec.dart';
+import 'web_pixels.dart';
 
 export 'types.dart';
 
@@ -228,6 +229,9 @@ void decodedFrom(ui.Image image, Uint8List bytes) => _encodedOf[image] = bytes;
 /// only when it has neither.
 Future<ByteData?> imagePixels(ui.Image image) async {
   if (imagePixelsNow(image) case final pixels?) return pixels;
+  if (_bitmapOf[image] case final bitmap?) {
+    return _read(bitmap, bitmap.width, bitmap.height);
+  }
   if (_partsOf[image] case (final width, final height, final parts)) {
     final out = Uint8List(width * height * 4);
     for (final (part, left, top) in parts) {
@@ -257,7 +261,7 @@ Future<ByteData?> imagePixels(ui.Image image) async {
       .toDart;
   final ByteData pixels;
   try {
-    pixels = _read(bitmap, bitmap.width, bitmap.height);
+    pixels = await _read(bitmap, bitmap.width, bitmap.height);
   } finally {
     bitmap.close();
   }
@@ -278,7 +282,7 @@ Future<ByteData> _throughElement(Uint8List encoded) async {
   try {
     final element = web.HTMLImageElement()..src = url;
     await element.decode().toDart;
-    return _read(element, element.naturalWidth, element.naturalHeight);
+    return await _read(element, element.naturalWidth, element.naturalHeight);
   } finally {
     web.URL.revokeObjectURL(url);
   }
@@ -288,8 +292,10 @@ Future<ByteData> _throughElement(Uint8List encoded) async {
 /// they have to be waited for.
 ByteData? imagePixelsNow(ui.Image image) {
   if (_pixelsOf[image] case final pixels?) return ByteData.sublistView(pixels);
-  if (_bitmapOf[image] case final bitmap?) {
-    return _read(bitmap, bitmap.width, bitmap.height);
+  if (_bitmapOf[image] case final bitmap? when canvasIsExact) {
+    return ByteData.sublistView(
+      canvasPixels(bitmap, bitmap.width, bitmap.height),
+    );
   }
   return null;
 }
@@ -327,29 +333,11 @@ Future<(int, int)?> _sizeOf(ui.Image image) async {
 }
 
 /// [picture]'s premultiplied RGBA pixels.
-ByteData _read(web.CanvasImageSource picture, int width, int height) {
-  final canvas = web.OffscreenCanvas(width, height);
-  final context =
-      canvas.getContext('2d', {'willReadFrequently': true}.jsify())!
-          as web.OffscreenCanvasRenderingContext2D;
-  context.drawImage(picture, 0, 0);
-  final pixels = Uint8List.sublistView(
-    context.getImageData(0, 0, width, height).data.toDart,
-  );
-  // Its memory goes now, not when the browser next collects garbage.
-  canvas
-    ..width = 0
-    ..height = 0;
-  for (var i = 0; i < pixels.length; i += 4) {
-    final a = pixels[i + 3];
-    if (a == 255) continue;
-    pixels
-      ..[i] = (pixels[i] * a + 127) ~/ 255
-      ..[i + 1] = (pixels[i + 1] * a + 127) ~/ 255
-      ..[i + 2] = (pixels[i + 2] * a + 127) ~/ 255;
-  }
-  return ByteData.sublistView(pixels);
-}
+Future<ByteData> _read(
+  web.CanvasImageSource picture,
+  int width,
+  int height,
+) async => ByteData.sublistView(await exactPixels(picture, width, height));
 
 /// Whether a worker sends the page plain pixels from the start. The JavaScript
 /// renderer draws those faster, see [imageFromRgba], and is what Safari and
