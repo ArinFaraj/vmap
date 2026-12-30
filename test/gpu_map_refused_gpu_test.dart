@@ -51,8 +51,8 @@ void main() {
       ..onFailure = failures.add;
     canvas = ui.Canvas(ui.PictureRecorder());
     addTearDown(map.dispose);
-    for (var i = 0; i < 3; i++) {
-      await paintAfterGpu(map, heap, canvas, frame);
+    for (var i = 0; i < 100; i++) {
+      if (!await paintAfterGpu(map, heap, canvas, frame)) break;
     }
   }
 
