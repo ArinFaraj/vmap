@@ -12,7 +12,7 @@ workflow=$1
 if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then echo all && exit; fi
 
 # What needs no more than the check job, and what draws no other map.
-docs='^(doc/|vmap_scene/doc/|[^/]*\.md$|vmap_scene/[^/]*\.md$|vmap_flutter_map/[^/]*\.md$|LICENSE$|NOTICES$)'
+docs='^(doc/|vmap_scene/doc/|[^/]*\.md$|vmap_scene/[^/]*\.md$|vmap_flutter_map/[^/]*\.md$|LICENSE$|NOTICES$|demo/|\.github/workflows/demo\.yml$)'
 tests='^(test/|vmap_scene/test/|vmap_flutter_map/test/)'
 if [ "$workflow" = render-suite.yml ]; then
   docs="$docs|$tests|^(example|demo|vmap_flutter_map|vmap_scene|android)/"
