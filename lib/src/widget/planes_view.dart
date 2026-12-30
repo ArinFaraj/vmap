@@ -141,7 +141,9 @@ class _PlanesViewState extends State<PlanesView> {
   /// Draws the frame into the page's elements.
   void _draw(Size size) {
     _stale = false;
-    _planes.waits = widget.showing == MapShowing.pageWithCanvas;
+    _planes
+      ..waits = widget.showing == MapShowing.pageWithCanvas
+      ..fillsUnder = _shown && !_onCanvas && _pages.containsKey(0);
     widget.engine.paintPlanes(
       _planes,
       size,

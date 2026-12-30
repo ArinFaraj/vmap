@@ -270,9 +270,9 @@ class GpuFrames {
   int _inFlight = 0;
 
   /// How many before the last image is shown again instead. In a browser a
-  /// fence is told of late: a phone's says so some 20 ms after the frame, over
-  /// two of its frames, however fast it draws. The browser holds the page's
-  /// own frames back when the GPU cannot keep up.
+  /// fence is told of late, on a phone of 120 Hz up to two frames after its
+  /// own, and one frame in twenty was shown again though the GPU kept up. The
+  /// browser holds the page's own frames back when it cannot.
   @visibleForTesting
   static int mostInFlight = kIsWeb ? 8 : 2;
 

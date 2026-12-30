@@ -47,9 +47,39 @@ double pageMicros() => web.window.performance.now() * 1000;
 abstract interface class PagePlane {}
 
 class _Plane implements PagePlane {
-  _Plane(this.element);
+  _Plane(this._under, this.element);
 
+  /// What the page fills under the images, a child for each fill.
+  final web.HTMLElement _under;
   final web.HTMLElement element;
+  List<String> _fills = const [];
+
+  /// Fills the page under the images, setting only what changed.
+  void _fillUnder(List<PlainFill> fills) {
+    final styles = [for (final fill in fills) _styleOf(fill)];
+    for (var i = 0; i < styles.length || i < _fills.length; i++) {
+      final style = i < styles.length ? styles[i] : 'display:none';
+      if (i < _fills.length && _fills[i] == style) continue;
+      while (_under.children.length <= i) {
+        _under.append(web.HTMLDivElement());
+      }
+      _under.children.item(i)!.setAttribute('style', style);
+    }
+    _fills = styles;
+  }
+
+  static String _styleOf(PlainFill fill) {
+    String css(Color c) =>
+        'rgba(${(c.r * 255).round()},${(c.g * 255).round()},'
+        '${(c.b * 255).round()},${c.a})';
+    final PlainFill(:top, :bottom, :colors, :stops) = fill;
+    final look = stops == null
+        ? css(colors.single)
+        : 'linear-gradient(${[for (final (i, c) in colors.indexed) '${css(c)} ${stops[i] * 100}%'].join(',')})';
+    return 'position:absolute;left:0;right:0;top:${top}px;'
+        'height:${bottom - top}px;background:$look';
+  }
+
   final List<(web.HTMLCanvasElement, web.ImageBitmapRenderingContext)>
   _canvases = [];
 
@@ -109,6 +139,7 @@ class _Plane implements PagePlane {
   }
 
   void show(GpuPlane plane) {
+    _fillUnder(plane.under);
     final images = plane.images;
     while (_canvases.length < images.length) {
       final canvas = web.HTMLCanvasElement();
@@ -174,7 +205,7 @@ class _Plane implements PagePlane {
       ? ''
       : 'matrix3d(${warp.join(',')})';
 
-  static void _fill(web.HTMLCanvasElement canvas) => canvas.style
+  static void _fill(web.HTMLElement element) => element.style
     ..position = 'absolute'
     ..left = '0'
     ..top = '0'
@@ -210,13 +241,20 @@ Widget pagePlaneView(void Function(PagePlane plane) onCreated) =>
     HtmlElementView.fromTagName(
       tagName: 'div',
       onElementCreated: (Object element) {
-        final div = element as web.HTMLElement;
-        div.style
+        final outer = element as web.HTMLElement;
+        outer.style
           ..position = 'relative'
+          ..overflow = 'hidden'
           ..width = '100%'
           ..height = '100%'
-          ..pointerEvents = 'none'
-          ..transformOrigin = '0 0';
-        onCreated(_Plane(div));
+          ..pointerEvents = 'none';
+        final under = web.HTMLDivElement(), images = web.HTMLDivElement();
+        _Plane._fill(under);
+        _Plane._fill(images);
+        images.style.transformOrigin = '0 0';
+        outer
+          ..append(under)
+          ..append(images);
+        onCreated(_Plane(under, images));
       },
     );

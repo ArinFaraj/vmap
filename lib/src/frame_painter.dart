@@ -454,16 +454,28 @@ class FramePainter {
       f.known(
         f.planes == null ? null : _plainSky(sky, view, size, area),
         () => _backdrop.drawSky(canvas, sky, size, area, horizonY: view.skyY),
+        plain: _plainUnder(f)
+            ? () {
+                final (:colors, :stops) = _backdrop.skyFill(
+                  sky,
+                  size,
+                  area,
+                  horizonY: view.skyY,
+                );
+                return PlainFill(area.top, area.bottom, colors, stops);
+              }
+            : null,
       );
       canvas.restore();
       return;
     }
     if (f.sheet.look == null) return;
     final space = ui.Color.fromRGBO(6, 10, 26, view.globeness.clamp(0, 1));
-    f.known((
-      space,
-      size,
-    ), () => canvas.drawRect(ui.Offset.zero & size, ui.Paint()..color = space));
+    f.known(
+      (space, size),
+      () => canvas.drawRect(ui.Offset.zero & size, ui.Paint()..color = space),
+      plain: _plainUnder(f) ? () => PlainFill(0, size.height, [space]) : null,
+    );
   }
 
   /// The sky around the globe and the air over it, which the renderer draws.
@@ -603,6 +615,7 @@ class FramePainter {
               f.camera,
               _resources.sprites,
             ),
+            plain: _plainUnder(f) ? () => _plainGround(f, layer) : null,
           );
         case _CanvasRun.raster:
           final blend = sheet.rasterBlend[run.raster];
@@ -647,6 +660,39 @@ class FramePainter {
       x,
       y,
     );
+  }
+
+  /// Whether all that lies under the renderer's first image fills the screen's
+  /// width in plain colours, which the page can do as well as the canvas.
+  @apart
+  bool _plainUnder(_Frame f) {
+    if (!(f.planes?.fillsUnder ?? false) || f.view.roll != 0) return false;
+    for (final run in f.sheet.runs) {
+      if (run.source >= 0 && !f.drape) break;
+      switch (_canvasRun(f, run)) {
+        case _CanvasRun.raster:
+          return false;
+        case _CanvasRun.background:
+          final layer = f.sheet.backgrounds[run.background];
+          if (_backdrop.plainLook(layer) == null) return false;
+        case null:
+      }
+    }
+    return true;
+  }
+
+  /// What background [layer], a plain one, fills of the screen.
+  @apart
+  PlainFill _plainGround(_Frame f, BackgroundLayer layer) {
+    final view = f.view, b = view.unrolledBounds;
+    final top = [
+      b.top,
+      view.groundTopY,
+      f.horizon,
+      f.canvasHorizon,
+    ].reduce(math.max);
+    final color = _backdrop.plainLook(layer)! as int;
+    return PlainFill(top, b.bottom, [ui.Color(color)]);
   }
 
   /// What the canvas draws for style run [run], between the renderer's
@@ -1078,11 +1124,15 @@ class _Frame {
   final Float64List viewMatrix;
 
   /// Draws by [draw] what looks the same whenever [what] is the same, or,
-  /// where that is null, what does not say.
-  void known(Object? what, ui.VoidCallback draw) {
+  /// where that is null, what does not say. The page may fill [plain] instead.
+  void known(
+    Object? what,
+    ui.VoidCallback draw, {
+    PlainFill Function()? plain,
+  }) {
     final planes = this.planes;
     if (planes == null || what == null) return draw();
-    planes.known(what, draw);
+    planes.known(what, draw, plain: plain?.call());
   }
 
   bool waiting = false;
