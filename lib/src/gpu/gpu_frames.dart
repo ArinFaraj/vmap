@@ -287,9 +287,6 @@ class GpuFrames {
     return _densities[index];
   }
 
-  /// What the device's state is warmed up in.
-  PassTarget get spare => _ring.last.map.target;
-
   /// Whether the app was left and what is drawn now would stay in memory.
   /// Flutter starts one more frame after an app is left. On OpenGL ES the
   /// screen is gone by then, Impeller holds the commands until it is back,
