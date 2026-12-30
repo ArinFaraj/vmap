@@ -132,15 +132,33 @@ class Backdrop {
       canvas.drawRect(area, _paint..color = ui.Color(top.toArgb()));
       return;
     }
+    // Where a gradient ends at the edges of its rectangle Flutter draws it with
+    // the vertices' colours. Else each pixel looks for its colour in a loop,
+    // which on OpenGL ES brings down emulators that draw without a GPU.
+    if (area.isEmpty) return;
+    final start = horizonY - band;
+    final from = start.clamp(area.top, area.bottom);
+    final to = horizonY.clamp(area.top, area.bottom);
     const steps = 8;
+    final heights = [
+      area.top,
+      for (var i = 0; i <= steps; i++) from + (to - from) * i / steps,
+      area.bottom,
+    ];
     _paint.shader = ui.Gradient.linear(
-      ui.Offset(0, horizonY - band),
-      ui.Offset(0, horizonY),
+      area.topLeft,
+      area.bottomLeft,
       [
-        for (var i = 0; i <= steps; i++)
-          ui.Color(_mix(top, low, math.pow(i / steps, 2).toDouble()).toArgb()),
+        for (final y in heights)
+          ui.Color(
+            _mix(
+              top,
+              low,
+              math.pow(((y - start) / band).clamp(0.0, 1.0), 2).toDouble(),
+            ).toArgb(),
+          ),
       ],
-      [for (var i = 0; i <= steps; i++) i / steps],
+      [for (final y in heights) (y - area.top) / area.height],
     );
     canvas.drawRect(area, _paint);
     _paint.shader = null;

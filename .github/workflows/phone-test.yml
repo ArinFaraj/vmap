@@ -15,12 +15,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {without: shadows-light-fog-buildings-names-edges-flat, try: 0}
-          - {without: shadows-light-fog-buildings-names-edges-flat, try: 1}
-          - {without: shadows-light-fog-names-edges-flat, try: 2}
-          - {without: shadows-light-fog-buildings-edges-flat, try: 3}
-          - {without: shadows-light-fog-buildings-names-edges, try: 4}
-          - {without: shadows-light-buildings-names-edges-flat, try: 5}
+          - {without: none, try: 0}
+          - {without: none, try: 1}
+          - {without: none, try: 2}
+          - {without: none, try: 3}
+          - {without: none, try: 4}
+          - {without: none, try: 5}
           - {without: none, try: 6}
           - {without: none, try: 7}
     steps:
@@ -72,5 +72,5 @@ jobs:
               -ex 'echo BEFORE\n' -ex 'x/3000xb $rip-2900' "$exe" "$core" 2>&1 | grep -v -i warning
           fi
           cd "$RUNNER_TEMP/pictures"
-          montage $(find . -name '*.png' | sort | head -14) -tile 7x -geometry 180x400+2+2 -quality 45 /tmp/all.jpg
+          montage $(find . -name '*.png' | sort | head -21) -tile 7x -geometry 180x400+2+2 -quality 45 /tmp/all.jpg
           echo PICTURES-BEGIN; base64 -w 4000 /tmp/all.jpg; echo PICTURES-END
