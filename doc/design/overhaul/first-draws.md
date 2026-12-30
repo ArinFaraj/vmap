@@ -40,7 +40,6 @@ in [R].
   the map has rested for one and two seconds. They were given back and made again
   within one movement. A phone's paints of 12 to 16 ms in `begin=` fit the making
   of such a picture [J]; in the host the slowest `begin=` was that frame [M].
-
 - Raised ground wears patterns but never asked for their pixels itself: the old
   warm up did so by chance. The first frame asks now.
 
