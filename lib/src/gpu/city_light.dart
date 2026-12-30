@@ -32,6 +32,10 @@ typedef _Place = ({double x, double y, double span});
 
 /// One of the light map's two squares: where it is and what it holds.
 class _Square {
+  _Square({required this.far});
+
+  final bool far;
+
   /// Where the view would have it, and where it was made.
   _Place wanted = _nowhere, made = _nowhere;
   static const _Place _nowhere = (x: 0, y: 0, span: 1);
@@ -67,6 +71,20 @@ class _Square {
 
   /// Since it was made.
   final Stopwatch clock = Stopwatch();
+
+  /// Whether there is anything of it to read.
+  bool get there => made != _nowhere;
+
+  /// Becomes [next], which was made in its place.
+  void take(_Square next) {
+    made = next.made;
+    held = next.held;
+    rising = next.rising;
+    reached = next.reached;
+    clock
+      ..reset()
+      ..start();
+  }
 
   void letGo() {
     made = _nowhere;
@@ -104,9 +122,16 @@ class CityLight {
   gpu.Texture? _depth;
   Timer? _made;
   static const _lingers = Duration(seconds: 2);
-  final _Square _near = _Square(), _far = _Square();
+  final _Square _near = _Square(far: false), _far = _Square(far: true);
   late final List<_Square> _squares = [_near, _far];
   (double, double, double)? _sun;
+
+  /// What is being made: a square as it will be, seen from above by now, the
+  /// part of it that is new, and the square whose place it takes.
+  ({_Square next, _Square of, Rect part, StyleSheet sheet})? _making;
+
+  /// Since the light map began to wait for frames with less to draw.
+  final Stopwatch _putOff = Stopwatch();
 
   /// How much of the shade of buildings that rose as the light map was made
   /// waits for them.
@@ -129,6 +154,10 @@ class CityLight {
   /// How long the light map waits to be made again for tiles that came.
   @visibleForTesting
   static int remakesMs = 250;
+
+  /// About what the vertices of the light map drawn for the last frame handed
+  /// on, in bytes.
+  double bytes = 0;
 
   /// Times the light map was made, for the bench.
   static int made = 0;
@@ -249,15 +278,17 @@ class CityLight {
   }
 
   /// Readies the light for frame [f], drawing the light map into [buffers]
-  /// when it has to be made again. True when it is behind the tiles and
-  /// waits its turn.
+  /// when it has to be made again, which where frames are [heavy] waits a
+  /// little for lighter ones. True when it is behind the tiles and waits its
+  /// turn.
   @apart
   bool update(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
     RenderFrame f,
-    Float64List clip,
-  ) {
+    Float64List clip, {
+    bool heavy = false,
+  }) {
     final RenderFrame(:view, :sheet, :origin) = f;
     final look = sheet.look!;
     _world = view.worldSize;
@@ -324,49 +355,66 @@ class CityLight {
         }
       }
     }
-    _mapped = casts && width > 0 && tiles.isNotEmpty;
-    _idle = _mapped ? 0 : _idle + 1;
+    bytes = 0;
+    final maps = casts && width > 0 && tiles.isNotEmpty;
+    _idle = maps ? 0 : _idle + 1;
     if (!casts || _idle > 60) _letGo();
-    if (_mapped) {
+    if (maps) {
       final before = made;
-      _remake(device, buffers, layers, tiles, sheet, sun);
+      _remake(device, buffers, layers, tiles, sheet, sun, heavy: heavy);
       f.stats.shadowsDrawn += made - before;
     }
+    _mapped = maps && _squares.every((s) => s.there);
     // The light map holds the buildings at their full height, so the shade of
     // those that rise comes in as they near it.
     final sunk = _mapped ? _sunk(tiles.keys) : 0.0;
     if (sunk != null) _waits = 1 - (1 - sunk) * (1 - sunk);
     _write(look, sun, f, clip);
-    return _mapped && _squares.any((s) => _behind(device, s, tiles, sheet));
+    return maps &&
+        (_making != null ||
+            _squares.any((s) => _behind(device, s, tiles, sheet)));
   }
 
-  /// Makes what is behind of the light map again: one of its squares a frame,
-  /// but for the first, and both where the sun has moved.
+  /// Makes what is behind of the light map again: one of its squares at a
+  /// time, over two frames, and both at once where the sun has moved.
   void _remake(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
     List<ExtrusionLayer> layers,
     Map<TileDraw, int> tiles,
     StyleSheet sheet,
-    (double, double, double) sun,
-  ) {
-    final all = _cast == null || sun != _sun;
+    (double, double, double) sun, {
+    required bool heavy,
+  }) {
+    final all = _cast != null && sun != _sun;
     _sun = sun;
+    if (all) _making = null;
+    if (_making case final making?) {
+      _making = null;
+      if (identical(making.sheet, sheet)) {
+        _finish(device, buffers, layers, making, sun);
+        return;
+      }
+    }
     for (final square in _squares) {
+      final moved = all || square.made != square.wanted;
       if (!all) {
         if (!_behind(device, square, tiles, sheet)) continue;
-        if (square.made == square.wanted &&
-            square.clock.elapsedMilliseconds <= remakesMs) {
-          continue;
+        if (!moved && square.clock.elapsedMilliseconds <= remakesMs) continue;
+        if (heavy) {
+          _putOff.start();
+          if (_putOff.elapsedMilliseconds <= remakesMs) return;
         }
       }
-      final moved = all || square.made != square.wanted;
-      if (moved) {
-        square
-          ..made = square.wanted
-          ..reached = Expando();
-      }
-      final drawn = _withHeld(device, square, tiles, sheet);
+      _putOff
+        ..stop()
+        ..reset();
+      final next = _Square(far: square.far)
+        ..made = square.wanted
+        ..held = square.held
+        ..rising = square.rising;
+      if (!moved) next.reached = square.reached;
+      final drawn = _withHeld(device, next, tiles, sheet);
       final held = {
         for (final MapEntry(key: d, value: source) in drawn.entries)
           d.tile: _heldAs(d, source, sheet),
@@ -375,23 +423,28 @@ class CityLight {
         for (final d in drawn.keys)
           if (d.sunk > 0) d.tile,
       };
-      final part = moved ? _Square.whole : _changed(square, held, rising);
-      square
+      final part = moved ? _Square.whole : _changed(next, held, rising);
+      next
         ..held = held
-        ..rising = rising
-        ..clock.reset()
-        ..clock.start();
-      if (part.isEmpty) continue;
+        ..rising = rising;
+      if (part.isEmpty) {
+        square.take(next);
+        continue;
+      }
       if (const bool.fromEnvironment('VMAP_LIGHT_LOG')) {
         // ignore: avoid_print
         print(
-          'light map ${made + 1}, ${identical(square, _far) ? 'far' : 'near'} '
+          'light map ${made + 1}, ${square.far ? 'far' : 'near'} '
           'from ${drawn.length} tiles in $part',
         );
       }
-      made++;
-      _make(device, buffers, layers, drawn.keys, square, part, sun);
-      if (!all) return;
+      final making = (next: next, of: square, part: part, sheet: sheet);
+      _begin(device, buffers, layers, making);
+      if (!all) {
+        _making = making;
+        return;
+      }
+      _finish(device, buffers, layers, making, sun);
     }
   }
 
@@ -550,18 +603,20 @@ class CityLight {
       })) {
         continue;
       }
-      final d = TileDraw(
-        tile,
-        held.left * _world - _originX,
-        held.top * _world - _originY,
-        held.size * _world,
-      );
+      final d = _drawOf(tile, held);
       if (_isIn(device, square, d) && device.drawn(d) != null) {
         all[d] = held.source;
       }
     }
     return all;
   }
+
+  TileDraw _drawOf(LoadedTile tile, _Held held) => TileDraw(
+    tile,
+    held.left * _world - _originX,
+    held.top * _world - _originY,
+    held.size * _world,
+  );
 
   /// How far the buildings that rose as the light map was made are still
   /// sunk, in their own tiles or those of [tiles] that took their place, or
@@ -607,6 +662,7 @@ class CityLight {
   void _letGoMaking() {
     _made?.cancel();
     _made = null;
+    _making = null;
     final drop = [?_top?.texture, if (kIsWeb) ?_depth];
     _top = null;
     if (kIsWeb) _depth = null;
@@ -669,7 +725,7 @@ class CityLight {
   bool _reaches(TileDraw d, _Square square, _Place place) {
     final (:x, :y, :span) = place;
     // Shadows are as long everywhere, and the near square is smaller.
-    final edge = identical(square, _far) ? 1.1 : 1.6;
+    final edge = square.far ? 1.1 : 1.6;
     final left = ((d.left + _originX) / _world - x) / span;
     final top = ((d.top + _originY) / _world - y) / span;
     final size = d.size / _world / span;
@@ -694,15 +750,13 @@ class CityLight {
   static gpu.Texture _texture(int width, int height, gpu.PixelFormat format) =>
       makeTexture(gpu.StorageMode.devicePrivate, width, height, format: format);
 
+  /// Draws what is made as seen from straight above, which no frame reads.
   @apart
-  void _make(
+  void _begin(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
     List<ExtrusionLayer> layers,
-    Iterable<TileDraw> tiles,
-    _Square square,
-    Rect part,
-    (double, double, double) sun,
+    ({_Square next, _Square of, Rect part, StyleSheet sheet}) making,
   ) {
     _cast ??= _heightMap(device);
     _top ??= _heightMap(device);
@@ -712,9 +766,32 @@ class CityLight {
     );
     _made?.cancel();
     _made = Timer(_lingers, _letGoMaking);
-    _drawHeights(device, buffers, layers, tiles, square, part, _cast!, sun);
-    _drawHeights(device, buffers, layers, tiles, square, part, _top!, null);
-    _soften(device, buffers, square, _within(square, part), sun);
+    _drawHeights(
+      device,
+      buffers,
+      layers,
+      making.next,
+      making.part,
+      _top!,
+      null,
+    );
+  }
+
+  /// Draws what is made as the sun sees it and the soft map from both, and
+  /// has frames read it from now on.
+  @apart
+  void _finish(
+    GpuDevice device,
+    List<gpu.CommandBuffer> buffers,
+    List<ExtrusionLayer> layers,
+    ({_Square next, _Square of, Rect part, StyleSheet sheet}) making,
+    (double, double, double) sun,
+  ) {
+    final (:next, :of, :part, sheet: _) = making;
+    _drawHeights(device, buffers, layers, next, part, _cast!, sun);
+    _soften(device, buffers, next, _within(next, part), sun);
+    of.take(next);
+    made++;
   }
 
   /// What of [square] can be blurred from [part] of it alone.
@@ -731,13 +808,12 @@ class CityLight {
   /// About how many indices more cost as little as one more draw does.
   static const _aDraw = 2000;
 
-  /// Draws how high the buildings of [tiles] stand into [part] of [square] in
+  /// Draws how high the buildings of [square] stand into [part] of it in
   /// [into], as [sun] sees them or without it from straight above.
   void _drawHeights(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
     List<ExtrusionLayer> layers,
-    Iterable<TileDraw> tiles,
     _Square square,
     Rect part,
     PassTarget into,
@@ -747,14 +823,16 @@ class CityLight {
     final commands = gpu.gpuContext.createCommandBuffer();
     buffers.add(commands);
     const side = width ~/ 2;
-    final x = identical(square, _far) ? side : 0;
+    final x = square.far ? side : 0;
     final pass = into.begin(commands)
       ..setViewport(gpu.Viewport(x: x, y: 0, width: side, height: side))
       ..setScissor(_pixelsOf(part, x, 0, side));
     _clear(device, pass);
     _castPass(p, pass);
     final buckets = {for (final l in layers) l.bucket};
-    for (final d in tiles) {
+    for (final MapEntry(key: tile, value: held) in square.held.entries) {
+      final d = _drawOf(tile, held)
+        ..sunk = square.rising.contains(tile) ? 1 : 0;
       final data = device.drawn(d);
       if (data == null) continue;
       _lookOnto(square, d, sun, part);
@@ -770,6 +848,7 @@ class CityLight {
           pass.bindUniform(p.castInfo, host.emplace(_infoBytes));
         }
         b.draw(pass, data, _parts);
+        bytes += _parts.vertices * GpuDevice.castVertexBytes;
       }
     }
   }
@@ -849,7 +928,7 @@ class CityLight {
     final cast = _cast!.texture, top = _top!.texture;
     final pass = _softPass(p, _soft!.begin(commands), cast, top);
     const quarter = _softWidth ~/ 2;
-    final far = identical(square, _far), span = square.made.span;
+    final far = square.far, span = square.made.span;
     for (final low in const [false, true]) {
       final x = far ? quarter : 0, y = low ? quarter : 0;
       _info
