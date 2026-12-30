@@ -1,4 +1,6 @@
-## Unreleased
+## 0.32.1
+
+Even flights, and distant buildings whole while their ground loads.
 
 - Fixed: on a tilted map, distant buildings were cut off at the ground, a dark
   line left of a large one, while the ground tile under them was on its way.
