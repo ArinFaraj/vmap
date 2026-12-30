@@ -515,23 +515,29 @@ void main() {
     },
   );
 
-  test(
-    'where frames are slow, shade goes with its buildings',
-    skip: gpuSkip,
-    () async {
-      final alone = await _picture(west: 0);
-      final scene = await _Scene.open();
-      final west = scene.draw(_west, 3820, 2010, 76, 0);
-      final east = scene.draw(_east, 200, 2010, 76, 0);
-      Future<Uint8List> next(List<TileDraw> draws) => scene.picture(
-        draws,
-        frames: 1,
-        apart: const Duration(milliseconds: 150),
-      );
-      await scene.picture([west, east]);
-      expect(_apart(await next([west]), alone).$1, 0);
-      await next([west, east]);
-      expect(_apart(await next([west]), alone).$1, 0);
-    },
-  );
+  for (final remakes in [0, 1 << 30]) {
+    test(
+      'where frames are slow, shade goes with its buildings, '
+      '${remakes == 0 ? 'made again at once' : 'or waits for them'}',
+      skip: gpuSkip,
+      () async {
+        final held = CityLight.remakesMs;
+        addTearDown(() => CityLight.remakesMs = held);
+        CityLight.remakesMs = remakes;
+        final alone = await _picture(west: 0);
+        final scene = await _Scene.open();
+        final west = scene.draw(_west, 3820, 2010, 76, 0);
+        final east = scene.draw(_east, 200, 2010, 76, 0);
+        Future<Uint8List> next(List<TileDraw> draws) => scene.picture(
+          draws,
+          frames: 1,
+          apart: const Duration(milliseconds: 150),
+        );
+        await scene.picture([west, east]);
+        expect(_apart(await next([west]), alone).$1, 0);
+        await next([west, east]);
+        expect(_apart(await next([west]), alone).$1, 0);
+      },
+    );
+  }
 }

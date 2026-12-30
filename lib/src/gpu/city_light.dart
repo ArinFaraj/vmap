@@ -528,9 +528,9 @@ class CityLight {
     return false;
   }
 
-  /// The tiles the light map holds with buildings in view that are not drawn,
-  /// nor others with buildings in place of each of theirs: their shade would lie
-  /// on bare ground.
+  /// The tiles the light map holds, or will hold with what is being made of it,
+  /// whose buildings in view are not drawn and not all replaced by others:
+  /// their shade would lie on bare ground.
   final Set<LoadedTile> _gone = {};
 
   /// How much of the screen's middle they are looked for in: at its edges
@@ -552,7 +552,8 @@ class CityLight {
     StyleSheet sheet,
   ) {
     _gone.clear();
-    if (_squares.every((s) => s.held.isEmpty)) return;
+    final all = [for (final s in _squares) s.held, ?_making?.next.held];
+    if (all.every((held) => held.isEmpty)) return;
     final drawn = {for (final d in tiles.keys) d.tile};
     late final own = [
       for (final MapEntry(key: d, value: source) in tiles.entries)
@@ -565,8 +566,8 @@ class CityLight {
       inside[i] /= _middle;
       inside[i + 1] /= _middle;
     }
-    for (final square in _squares) {
-      for (final MapEntry(key: tile, value: held) in square.held.entries) {
+    for (final holds in all) {
+      for (final MapEntry(key: tile, value: held) in holds.entries) {
         if (drawn.contains(tile) || tile.extrusions.isEmpty) continue;
         if (_gone.contains(tile)) continue;
         final d = _drawOf(tile, held), unit = d.size / tileExtent;
