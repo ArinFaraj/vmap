@@ -43,11 +43,13 @@ class GlobeAir {
         : Float64List(GlobeHorizon.steps + 1);
     final span = bent ? globe.horizon.span : 0.0;
     final over = bent && !view.isRaised;
+    // The cosine of how far from straight down all is ground.
+    final deep = bent ? math.cos(edge.reduce(math.min) - 0.03) : 2.0;
     final d = view.cameraToCenterDistance;
     final ball = globe.radius / globe.transition;
     final pitch = view.pitch * math.pi / 180;
     final sky = Float32List.fromList([
-      ...[ax, ay, az, 0, bx, by, bz, 0],
+      ...[ax, ay, az, deep, bx, by, bz, 0],
       ...[ox, oy, oz, view.cameraToCenterDistance],
       ...[cx, cy, cz, globe.radius],
       ...of(top),

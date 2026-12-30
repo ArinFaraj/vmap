@@ -2,6 +2,7 @@ in vec2 v_uv;
 
 // MapLibre's sky.fragment.glsl, in logical pixels from the top.
 uniform SkyInfo {
+  // w: the cosine of how far from straight down all is ground, 2 for nowhere.
   vec4 ray_x;
   vec4 ray_y;
   // w: how far the camera is from the middle of the screen.
@@ -57,10 +58,16 @@ void main() {
     float opacity = 1.0;
     highp vec3 ray = normalize(view_direction);
     highp float d = sky_info.ray_origin.w;
-    if (u_sky_blend > 0.0) {
+    highp float globe_distance = length(u_globe_position);
+    float atmosphere_height = u_globe_radius * ATMOSPHERE_HEIGHT_TO_GLOBE_RADIUS;
+    float inside_atmosphere = (1.0 - smoothstep(atmosphere_height, 10.0 * atmosphere_height, globe_distance - u_globe_radius)) * (1.0 - sky_info.sky.w);
+    // Well inside the edge all is ground.
+    if (dot(ray, u_globe_position) > sky_info.ray_x.w * globe_distance) {
+        blend = -1.0;
+        opacity = inside_atmosphere;
+    } else if (u_sky_blend > 0.0) {
         highp float past;
         highp vec3 as_if = as_on_globe(ray, past);
-        highp float globe_distance = length(u_globe_position);
         highp float above = past * d;
         if (sky_info.edge.x > 0.0) {
             // On the flat map the sky is as high as the screen has it.
@@ -73,10 +80,8 @@ void main() {
         }
         highp float closest_approach = max(dot(as_if, u_globe_position), 0.0);
         highp float lowest_altitude = sqrt(max(globe_distance * globe_distance - closest_approach * closest_approach, 0.0)) - u_globe_radius;
-        float atmosphere_height = u_globe_radius * ATMOSPHERE_HEIGHT_TO_GLOBE_RADIUS;
-        float inside_atmosphere = 1.0 - smoothstep(atmosphere_height, 10.0 * atmosphere_height, globe_distance - u_globe_radius);
         float through_atmosphere = 1.0 - smoothstep(0.0, atmosphere_height, lowest_altitude);
-        opacity = inside_atmosphere * through_atmosphere * (1.0 - sky_info.sky.w);
+        opacity = inside_atmosphere * through_atmosphere;
     }
     vec4 color = vec4(0.0);
     if (blend > 0.0) {
