@@ -28,6 +28,12 @@ jobs:
           - {by: play, tour: '4,5', try: 10}
           - {by: play, tour: '4,5', try: 11}
           - {by: play, tour: '4,5', try: 12}
+          - {by: play, tour: '4,5', try: 13}
+          - {by: play, tour: '4,5', try: 14}
+          - {by: play, tour: '4,5', try: 15}
+          - {by: play, tour: '4,5', try: 16}
+          - {by: play, tour: '4,5', try: 17}
+          - {by: play, tour: '4,5', try: 18}
     steps:
       - uses: actions/checkout@v7
         with:
