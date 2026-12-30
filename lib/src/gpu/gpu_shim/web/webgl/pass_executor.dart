@@ -50,6 +50,7 @@ final class _PassExecutor {
   /// place holds it.
   void _bindFramebuffer() {
     _framebuffer.bind();
+    _cleared = true;
     _gpuContext._boundPass = this;
     _orient();
   }
@@ -114,7 +115,13 @@ final class _PassExecutor {
 
   final WebGlContext _gpuContext;
 
+  /// The pipeline whose program is in use, and the one bound, which may lay
+  /// its vertices out another way.
   WebGlRenderPipeline? _boundPipeline;
+  WebGlRenderPipeline? _laidOut;
+
+  /// Whether what was bound to the program was let go of since.
+  bool _cleared = true;
   web.WebGLVertexArrayObject? _vao;
 
   /// Vertex-stream bindings recorded since the last [clearBindings], applied
@@ -155,7 +162,12 @@ final class _PassExecutor {
   }
 
   void _bindPipeline(WebGlRenderPipeline pipeline) {
+    final before = _boundPipeline;
+    _laidOut = pipeline;
+    pipeline = pipeline.owner;
+    if (identical(pipeline, before) && !_cleared) return;
     _boundPipeline = pipeline;
+    _cleared = false;
     _gpuContext._state.useProgram(pipeline._program);
     pipeline._orient(_inCanvas, _height);
     // Give every active uniform block a valid (zeroed) buffer up front, so a
@@ -165,7 +177,7 @@ final class _PassExecutor {
   }
 
   void _bindVertexBuffer(BufferView bufferView, int slot) {
-    final pipeline = _boundPipeline;
+    final pipeline = _laidOut;
     if (pipeline == null) {
       throw StateError('bindVertexBuffer called before bindPipeline');
     }
@@ -226,7 +238,7 @@ final class _PassExecutor {
   /// once an instance for an instance-rate stream.
   void _enableAttributes(int slot) {
     final gl = _gpuContext._gl;
-    final pipeline = _boundPipeline!;
+    final pipeline = _laidOut!;
     final layout = pipeline.vertexLayout;
     if (layout == null) {
       for (final input in pipeline.vertexShader.vertexInputs) {
@@ -248,7 +260,7 @@ final class _PassExecutor {
   /// [bufferView].
   void _pointAttributes(BufferView bufferView, int slot) {
     final gl = _gpuContext._gl;
-    final pipeline = _boundPipeline!;
+    final pipeline = _laidOut!;
     bufferView.buffer.webGl._bindForTarget(
       web.WebGL2RenderingContext.ARRAY_BUFFER,
     );
@@ -322,7 +334,7 @@ final class _PassExecutor {
       return;
     }
     final indexView = needsIndex ? _indexBufferView : null;
-    final key = _gpuContext._vaoProbe..clear(_boundPipeline!);
+    final key = _gpuContext._vaoProbe..clear(_laidOut!);
     for (final (view, slot, instanceRate) in _pendingVertexBindings) {
       if (instanceRate) continue;
       key.stream(view.buffer.webGl._serial, view.offsetInBytes, slot);
@@ -629,6 +641,7 @@ final class _PassExecutor {
   }
 
   void _clearBindings() {
+    _cleared = true;
     // Drops every per-draw resource binding, leaving the bound pipeline in
     // place (matching flutter_gpu, where the pipeline persists until the next
     // bindPipeline; the encoder skips rebinding a pipeline it already bound,

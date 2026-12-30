@@ -100,7 +100,12 @@ final class _WebGlBackend extends WebBackend {
       WebGlSurface(width: width, height: height);
 
   @override
-  void checkPipeline(RenderPipeline pipeline) => pipeline.webGl._ensureLinked();
+  void checkPipeline(RenderPipeline pipeline) =>
+      pipeline.webGl.owner._ensureLinked();
+
+  @override
+  RenderPipeline laidOut(RenderPipeline pipeline, VertexLayout layout) =>
+      WebGlRenderPipeline._laidOut(pipeline.webGl, layout);
 
   @override
   bool isGpuLost(GpuContext context) =>

@@ -38,17 +38,19 @@ abstract class GpuGeometry {
 
   /// [indices] in 16 bits though they name more vertices than that tells
   /// apart, with their pages: where each starts among them and the vertex it
-  /// counts from. The first [triangles] go three together, the rest two. Null
-  /// where that takes too many pages to be worth their draws.
+  /// counts from. The first [triangles] go three together, the rest two, and
+  /// at each of [breaks], in order, a page starts whatever fits. Null where
+  /// that takes too many pages to be worth their draws.
   static (Uint16List, Int32List)? paged(
     TypedDataList<int> indices,
     int triangles, {
+    List<int> breaks = const [],
     Uint16List Function(int) lend = Uint16List.new,
   }) {
     final count = indices.length;
     final short = lend(count);
     final pages = <int>[];
-    var start = 0, low = 0, high = -1;
+    var start = 0, low = 0, high = -1, next = 0;
     void close(int end) {
       pages.addAll([start, low]);
       for (var i = start; i < end; i++) {
@@ -66,12 +68,17 @@ abstract class GpuGeometry {
       }
       if (most - least >= shortVertices) return null;
       final lower = math.min(low, least), upper = math.max(high, most);
-      if (at > start && upper - lower < shortVertices) {
+      while (next < breaks.length && breaks[next] < at) {
+        next++;
+      }
+      final apart = next < breaks.length && breaks[next] == at;
+      if (at > start && !apart && upper - lower < shortVertices) {
         low = lower;
         high = upper;
       } else {
         if (at > start) close(at);
-        if (pages.length > count ~/ pagedIndices * 2 + 2) return null;
+        final allowed = count ~/ pagedIndices + breaks.length + 1;
+        if (pages.length > allowed * 2) return null;
         start = at;
         low = least;
         high = most;
@@ -127,16 +134,127 @@ abstract class GpuGeometry {
   static double unpackPosition(int code) => code / 8 + _least;
 }
 
+/// The vertices of one size being written, straight into the list a tile
+/// keeps, which is made anew only when it turns out too small.
+class VertexWriter {
+  /// Expects about [vertices] of [stride] floats.
+  VertexWriter(this.stride, int vertices)
+    : _floats = GeometryWriter._floatsFor(vertices * stride);
+
+  /// Floats a vertex takes.
+  final int stride;
+
+  Float32List _floats;
+  int _floatCount = 0;
+
+  int get vertexCount => _floatCount ~/ stride;
+
+  void add2(double a, double b) {
+    if (_floatCount + 2 > _floats.length) _grow(2);
+    _floats
+      ..[_floatCount] = a
+      ..[_floatCount + 1] = b;
+    _floatCount += 2;
+  }
+
+  void add3(double a, double b, double c) {
+    if (_floatCount + 3 > _floats.length) _grow(3);
+    _floats
+      ..[_floatCount] = a
+      ..[_floatCount + 1] = b
+      ..[_floatCount + 2] = c;
+    _floatCount += 3;
+  }
+
+  void add4(double a, double b, double c, double d) {
+    if (_floatCount + 4 > _floats.length) _grow(4);
+    _floats
+      ..[_floatCount] = a
+      ..[_floatCount + 1] = b
+      ..[_floatCount + 2] = c
+      ..[_floatCount + 3] = d;
+    _floatCount += 4;
+  }
+
+  void add(double v) {
+    if (_floatCount == _floats.length) _grow(1);
+    _floats[_floatCount++] = v;
+  }
+
+  /// Writes the vertices of [source] from [from] to before [to] again, their
+  /// first float [first] more and their second [second] more. Of a smaller
+  /// size, the floats they lack are zero, and of a larger one the rest is
+  /// left out.
+  void repeat(
+    VertexWriter source,
+    int from,
+    int to,
+    double first,
+    double second,
+  ) {
+    final n = (to - from) * stride, its = source.stride;
+    if (_floatCount + n > _floats.length) _grow(n);
+    final out = _floats, old = source._floats, at = _floatCount;
+    if (its == stride) {
+      out.setRange(at, at + n, old, from * stride);
+    } else {
+      final both = math.min(its, stride);
+      for (var o = at, i = from * its; o < at + n; o += stride, i += its) {
+        for (var k = 0; k < stride; k++) {
+          out[o + k] = k < both ? old[i + k] : 0;
+        }
+      }
+    }
+    for (var o = at; o < at + n; o += stride) {
+      out[o] += first;
+      out[o + 1] += second;
+    }
+    _floatCount += n;
+  }
+
+  /// Float [part] of a vertex written.
+  double at(int vertex, int part) => _floats[vertex * stride + part];
+
+  /// Drops the vertices from [count] on.
+  void drop(int count) => _floatCount = count * stride;
+
+  void _grow(int more) {
+    final old = _floats;
+    _floats = GeometryWriter._floatsFor(
+      math.max(_floatCount + more, GeometryWriter._more(_floatCount)),
+    )..setRange(0, _floatCount, old);
+    Spares.floats.give(old);
+  }
+
+  void release() {
+    Spares.floats.give(_floats);
+    _floats = Float32List(0);
+    _floatCount = 0;
+  }
+}
+
 /// Vertices and indices written straight into the lists a tile keeps, which
 /// are made anew only when they turn out too small.
 class GeometryWriter {
   /// Expects about [vertices] of [stride] floats and [indices].
-  GeometryWriter(this.stride, int vertices, int indices)
-    : _floats = _floatsFor(vertices * stride),
-      _shorts = vertices > GpuGeometry.shortVertices
+  GeometryWriter(int stride, int vertices, int indices)
+    : this.sized([(stride, vertices)], indices);
+
+  /// Expects vertices of several sizes, about as many as [sizes] says of so
+  /// many floats each, and [indices] that count within one size.
+  GeometryWriter.sized(List<(int, int)> sizes, int indices)
+    : areas = [
+        for (final (stride, vertices) in sizes) VertexWriter(stride, vertices),
+      ],
+      _shorts = _mostOf(sizes) > GpuGeometry.shortVertices
           ? null
           : _shortsFor(indices),
-      _words = _wordsFor(vertices > GpuGeometry.shortVertices ? indices : 0);
+      _words = _wordsFor(
+        _mostOf(sizes) > GpuGeometry.shortVertices ? indices : 0,
+      );
+
+  static int _mostOf(List<(int, int)> sizes) =>
+      sizes.fold(0, (most, size) => math.max(most, size.$2));
 
   // Where what is written goes on as it is, no list is longer than it has to be.
   static Float32List _floatsFor(int n) =>
@@ -146,7 +264,14 @@ class GeometryWriter {
   static Uint32List _wordsFor(int n) =>
       packCopies ? Spares.words.take(n) : Uint32List(n);
 
+  /// The vertices of each size.
+  final List<VertexWriter> areas;
+
+  /// The size being written.
+  late VertexWriter vertices = areas.first;
+
   final List<Uint16List> _lent = [];
+  Float32List? _joined;
 
   /// A list for [n] indices kept beside these, given back with them.
   Uint16List lend(int n) {
@@ -157,45 +282,32 @@ class GeometryWriter {
 
   /// Gives the lists back: nothing may still look at what was written.
   void release() {
-    Spares.floats.give(_floats);
+    for (final area in areas) {
+      area.release();
+    }
+    if (_joined case final joined?) Spares.floats.give(joined);
+    _joined = null;
     if (_shorts case final shorts?) Spares.shorts.give(shorts);
     Spares.words.give(_words);
     _lent
       ..forEach(Spares.shorts.give)
       ..clear();
-    _floats = Float32List(0);
     _shorts = Uint16List(0);
     _words = Uint32List(0);
-    _floatCount = indexCount = 0;
+    indexCount = 0;
   }
-
-  /// Floats a vertex takes.
-  final int stride;
-
-  Float32List _floats;
 
   /// The indices while 16 bits hold them all, and [_words] once not.
   Uint16List? _shorts;
   Uint32List _words;
-  int _floatCount = 0;
   int indexCount = 0;
 
-  int get vertexCount => _floatCount ~/ stride;
+  int get vertexCount => vertices.vertexCount;
 
-  void add4(double a, double b, double c, double d) {
-    if (_floatCount + 4 > _floats.length) _growFloats(4);
-    _floats
-      ..[_floatCount] = a
-      ..[_floatCount + 1] = b
-      ..[_floatCount + 2] = c
-      ..[_floatCount + 3] = d;
-    _floatCount += 4;
-  }
+  void add4(double a, double b, double c, double d) =>
+      vertices.add4(a, b, c, d);
 
-  void add(double v) {
-    if (_floatCount == _floats.length) _growFloats(1);
-    _floats[_floatCount++] = v;
-  }
+  void add(double v) => vertices.add(v);
 
   void triangle(int a, int b, int c) {
     final shorts = _shorts, n = indexCount;
@@ -241,19 +353,6 @@ class GeometryWriter {
     _words[indexCount++] = i;
   }
 
-  /// Writes the vertices from [from] to before [to] again, their first
-  /// float [first] more and their second [second] more.
-  void repeatVertices(int from, int to, double first, double second) {
-    final at = _floatCount, n = (to - from) * stride;
-    if (at + n > _floats.length) _growFloats(n);
-    _floats.setRange(at, at + n, _floats, from * stride);
-    for (var o = at; o < at + n; o += stride) {
-      _floats[o] += first;
-      _floats[o + 1] += second;
-    }
-    _floatCount += n;
-  }
-
   /// Writes the indices from [from] to before [to] again, each [shift] more.
   void repeatIndices(int from, int to, int shift) {
     for (var i = from; i < to; i++) {
@@ -261,31 +360,34 @@ class GeometryWriter {
     }
   }
 
-  /// Float [part] of a vertex written.
-  double at(int vertex, int part) => _floats[vertex * stride + part];
-
-  /// Drops the vertices from [count] on.
-  void dropVertices(int count) => _floatCount = count * stride;
-
-  void _growFloats(int more) {
-    final old = _floats;
-    _floats = _floatsFor(math.max(_floatCount + more, _more(_floatCount)))
-      ..setRange(0, _floatCount, old);
-    Spares.floats.give(old);
-  }
-
   static int _more(int count) => math.max(64, count + count ~/ 2);
 
-  /// The vertices, in a part of the list they were written to.
-  Float32List takeVertices() =>
-      Float32List.sublistView(_floats, 0, _floatCount);
+  /// The vertices, size after size, in a part of the list they were written
+  /// to when they are of one.
+  Float32List takeVertices() {
+    final used = [
+      for (final area in areas)
+        if (area._floatCount > 0) area,
+    ];
+    if (used.length < 2) {
+      final one = used.firstOrNull ?? areas.first;
+      return Float32List.sublistView(one._floats, 0, one._floatCount);
+    }
+    final count = used.fold(0, (sum, area) => sum + area._floatCount);
+    final joined = _joined = _floatsFor(count);
+    var at = 0;
+    for (final area in used) {
+      joined.setRange(at, at += area._floatCount, area._floats);
+    }
+    return Float32List.sublistView(joined, 0, count);
+  }
 
   TypedDataList<int> takeIndices() {
     final shorts = _shorts;
     if (shorts != null) return Uint16List.sublistView(shorts, 0, indexCount);
     final words = Uint32List.sublistView(_words, 0, indexCount);
     // More vertices were expected than came.
-    return vertexCount <= GpuGeometry.shortVertices
+    return areas.every((a) => a.vertexCount <= GpuGeometry.shortVertices)
         ? Uint16List.fromList(words)
         : words;
   }

@@ -51,15 +51,11 @@ TileShapes _fill(StyleSheet sheet, int n, double at) {
 
 /// The places [stream]'s indices name, in the order they are drawn.
 List<(double, double)> _drawn(GpuStream stream, [int from = 0, int? to]) {
-  final floats = stream.stride ~/ 4;
   return [
     for (final (i, _) in _drawnBy(
       stream,
     ).skip(from).take((to ?? 1 << 30) - from))
-      (
-        _place(stream.vertices[i * floats]),
-        _place(stream.vertices[i * floats + 1]),
-      ),
+      (_place(stream.vertices[i]), _place(stream.vertices[i + 1])),
   ];
 }
 
@@ -73,14 +69,16 @@ int _vertex(GpuStream stream, int at) {
   return first + stream.indices[at];
 }
 
-/// The indices [stream]'s segments draw, each with the style layer its
-/// slot paints.
+/// Where the vertices [stream]'s segments draw start among its floats, each
+/// with the style layer its slot paints.
 Iterable<(int, int)> _drawnBy(GpuStream stream) sync* {
-  final segments = stream.segments, floats = stream.stride ~/ 4;
+  final segments = stream.segments;
   for (var s = 0; s < segments.length; s += GpuStream.segmentLength) {
+    final area = segments[s + 4];
+    final first = stream.starts[area] ~/ 4, floats = stream.strideOf(area) ~/ 4;
     for (var n = 0; n < segments[s + 1]; n++) {
-      final i = _vertex(stream, segments[s + 3] + n);
-      final slot = stream.vertices[i * floats] ~/ _codes;
+      final i = first + _vertex(stream, segments[s + 3] + n) * floats;
+      final slot = stream.vertices[i] ~/ _codes;
       yield (i, stream.slots[segments[s + 2] + slot].$1);
     }
   }
@@ -120,9 +118,9 @@ void main() {
       north: true,
       south: true,
     )!;
-    expect(stream.vertices, hasLength(6 * GpuStream.floatsPerVertex));
+    expect(stream.vertices, hasLength(6 * 2));
     expect(
-      {stream.vertices[4 * 4 + 1], stream.vertices[5 * 4 + 1]},
+      {stream.vertices[4 * 2 + 1], stream.vertices[5 * 2 + 1]},
       {GpuStream.northPole, GpuStream.southPole},
     );
   });
@@ -132,7 +130,7 @@ void main() {
       {'type': 'fill'},
     ]);
     final most = GpuStream.build(sheet, [_fill(sheet, 21845, 0)])!;
-    expect(most.vertexBytes, GpuGeometry.shortVertices * most.stride);
+    expect(most.vertexBytes, GpuGeometry.shortVertices * 8);
     expect(most.indices, isA<Uint16List>());
     expect(most.indexSize, 2);
     expect(most.pages, isEmpty);
@@ -171,7 +169,7 @@ void main() {
     final stream = GpuStream.build(sheet, [
       for (var i = 0; i < 6; i++) _fill(sheet, 5000, i * 10),
     ])!;
-    expect(stream.segments, [0, 6 * 15000, 0, 0]);
+    expect(stream.segments, [0, 6 * 15000, 0, 0, GpuStream.places]);
     final drawn = _drawn(stream, 0, 6 * 15000);
     for (var i = 0; i < 6; i++) {
       expect(drawn[i * 15000].$2, i * 10);
@@ -189,7 +187,7 @@ void main() {
       circles.addPoint((i % 4096).toDouble(), (i ~/ 4096).toDouble());
     }
     final stream = GpuStream.build(sheet, [circles])!;
-    expect(stream.segments, [0, n * 6, 0, 0]);
+    expect(stream.segments, [0, n * 6, 0, 0, GpuStream.whole]);
     expect(stream.slots, hasLength(1));
     final drawn = _drawn(stream);
     for (var i = 0; i < n; i++) {
@@ -228,10 +226,7 @@ void main() {
     ].indexed) {
       final (i, layer) = _drawnBy(stream).elementAt(first[p]);
       expect(layer, p);
-      expect(
-        stream.vertices[i * GpuStream.floatsPerVertex + 1] ~/ _codes,
-        kind,
-      );
+      expect(stream.vertices[i + 1] ~/ _codes, kind);
     }
   });
 
@@ -327,14 +322,14 @@ void main() {
     ]);
     final offset = GpuStream.build(sheet, [_line(sheet, 0)])!;
     expect(offset.wide, isFalse);
-    expect(offset.stride, 16);
-    expect(offset.vertices[1] ~/ _codes, greaterThanOrEqualTo(49));
+    expect(offset.strideOf(GpuStream.whole), 16);
+    expect(offset.vertices[1] ~/ _codes, greaterThanOrEqualTo(63));
     final both = GpuStream.build(sheet, [_line(sheet, 0), _line(sheet, 1)])!;
     expect(both.wide, isTrue);
-    expect(both.stride, 20);
+    expect(both.strideOf(GpuStream.whole), 20);
     expect(both.vertexBytes % 20, 0);
     for (var v = 0; v < both.vertices.length; v += 5) {
-      expect(both.vertices[v + 1] ~/ _codes, lessThan(49));
+      expect(both.vertices[v + 1] ~/ _codes, lessThan(63));
     }
     expect(both.vertices[4], offset.vertices[3]);
     expect(GpuStream.fromMessage(both.toMessage()).wide, isTrue);
