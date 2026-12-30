@@ -82,6 +82,10 @@ class FramePlanes {
   /// Whether the page takes a frame of this many GPU images. One it does
   /// not take is dropped whole, and the page keeps the one it shows.
   bool Function(int images)? takes;
+  bool _refused = false;
+
+  /// Asks [takes] for a frame of [images] images.
+  bool take(int images) => !(_refused = !(takes?.call(images) ?? true));
 
   /// The ground the frame is cut to above the horizon, in logical pixels,
   /// which a GPU plane handed now is cut to too.
@@ -100,6 +104,7 @@ class FramePlanes {
     _wasUnknown = _unknown;
     _unknown = false;
     _under = [];
+    _refused = false;
     clip = null;
     return _open();
   }
@@ -134,9 +139,20 @@ class FramePlanes {
     return _open();
   }
 
-  /// Ends the frame's last picture.
+  /// Ends the frame's last picture. In a frame without images the page's fills
+  /// go under it all the same, and one the page refused leaves the page alone.
   void end() {
-    if (_under.isNotEmpty && gpu.isEmpty) hand(const [], null);
+    if (_under.isNotEmpty && gpu.isEmpty && !_refused) {
+      final over = _canvas!, recorder = _recorder!;
+      final shows = [..._shows];
+      _shows.clear();
+      _open();
+      hand(const [], null);
+      _shows.addAll(shows);
+      _recorder!.endRecording().dispose();
+      _canvas = over;
+      _recorder = recorder;
+    }
     _close();
   }
 }

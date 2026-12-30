@@ -87,6 +87,40 @@ void main() {
     expect(planes.gpu.single.under, isEmpty);
   });
 
+  test('without an image the canvas stays over what the page fills', () {
+    final planes = FramePlanes()..fillsUnder = true;
+    planes.begin();
+    planes.known(
+      1,
+      () {},
+      plain: const PlainFill(0, 10, [ui.Color(0xFF000001)]),
+    );
+    planes.canvas.drawRect(_rect, _paint);
+    planes.end();
+    expect(planes.gpu.single.under, hasLength(1));
+    expect(planes.pictures, hasLength(2));
+    expect(
+      planes.pictures.last.approximateBytesUsed,
+      greaterThan(planes.pictures.first.approximateBytesUsed),
+    );
+  });
+
+  test('a frame the page refuses leaves its fills alone', () {
+    final planes = FramePlanes()
+      ..fillsUnder = true
+      ..takes = (_) => false;
+    planes.begin();
+    planes.known(
+      1,
+      () {},
+      plain: const PlainFill(0, 10, [ui.Color(0xFF000001)]),
+    );
+    expect(planes.take(2), isFalse);
+    planes.end();
+    expect(planes.gpu, isEmpty);
+    expect(planes.pictures, hasLength(1));
+  });
+
   test('what lies over an image stays with the canvas', () {
     final planes = FramePlanes()..fillsUnder = true;
     void over(int look) {
