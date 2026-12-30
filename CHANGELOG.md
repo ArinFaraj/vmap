@@ -7,6 +7,9 @@
 - Fixed: on a tilted map between globe and flat map, with the built in styles,
   ground and names ran past the globe's edge and its glow, and ended ragged
   against the stars. Ground, air, sky and touches now share one edge all the way.
+- Fixed: on the web, hills were dense spikes in browsers that guard against
+  fingerprinting by changing what a page reads back from a canvas. Heights are
+  read another way there, and so are letters drawn from the device's fonts.
 
 ## 0.32.1
 

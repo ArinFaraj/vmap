@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
+import '../../platform/web_pixels.dart';
 import 'letter_sheet.dart';
 
 /// Whether [drawLetters] runs in the worker that makes distance fields, as
@@ -75,9 +76,12 @@ Future<LetterSheet?> drawLetters(LetterFont font, List<String> letters) async {
       cells[o + 1] + cells[o + 5],
     );
   }
-  final pixels = sheet.getImageData(0, 0, _width, height).data.toDart;
   return LetterSheet(
-    pixels.buffer.asUint8List(pixels.offsetInBytes, pixels.lengthInBytes),
+    canvasIsExact
+        ? Uint8List.sublistView(
+            sheet.getImageData(0, 0, _width, height).data.toDart,
+          )
+        : await exactPixels(sheet.canvas, _width, height),
     _width,
     cells,
   );
