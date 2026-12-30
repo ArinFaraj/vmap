@@ -5,7 +5,7 @@ name: Other platforms
 # report on main and on a branch when asked to, and a release waits for them.
 on:
   push:
-    branches: [main]
+    branches: [main, claude/project-thread-5ul66t]
   workflow_call:
   workflow_dispatch:
 
