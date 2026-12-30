@@ -97,6 +97,14 @@ void readyToKeep(Texture texture) {
 /// not be: here [GpuContext.createRenderPipeline] already did.
 void checkPipeline(RenderPipeline pipeline) {}
 
+/// [pipeline] for vertices laid out as [layout] says.
+RenderPipeline laidOut(RenderPipeline pipeline, VertexLayout layout) =>
+    gpuContext.createRenderPipeline(
+      pipeline.vertexShader,
+      pipeline.fragmentShader,
+      vertexLayout: layout,
+    );
+
 /// Lets go of the framebuffers kept for textures that are about to go.
 /// Native keeps none, and lets the textures of [drop] go with their last
 /// reference.

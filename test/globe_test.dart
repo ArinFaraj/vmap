@@ -111,6 +111,94 @@ void main() {
     }
   });
 
+  test('cover holds every tile a turned view shows and few beside it', () {
+    final random = math.Random(1);
+    var taken = 0, shown = 0;
+    for (var n = 0; n < 300; n++) {
+      final latitude = random.nextDouble() * 160 - 80;
+      final globe = Globe(
+        MapView(
+          centerX: random.nextDouble(),
+          centerY: mercator.worldY(latitude),
+          zoom: 1 + random.nextDouble() * 13,
+          width: 400 + random.nextDouble() * 1200,
+          height: 400 + random.nextDouble() * 1200,
+          pitch: random.nextDouble() * 85,
+          bearing: random.nextDouble() * 360,
+          roll: n.isEven ? 0 : random.nextDouble() * 90,
+          latitude: latitude,
+          globeness: 1,
+        ),
+      );
+      final tiles = globe.cover(maxZoom: const [14, 14, 3, 1, 0][n % 5]);
+      final seen = <CoverTile>{};
+      const steps = 60;
+      for (var i = 0; i <= steps * steps; i++) {
+        final at = globe.unproject(
+          globe.view.width * (i % steps) / (steps - 1),
+          globe.view.height * (i ~/ steps) / steps,
+        );
+        if (at == null || at.y <= 0 || at.y >= 1) continue;
+        final under = tiles.where(
+          (t) =>
+              (at.x * (1 << t.z)).floor() == t.x % (1 << t.z) &&
+              (at.y * (1 << t.z)).floor() == t.y,
+        );
+        expect(under, hasLength(1), reason: 'view $n at $at');
+        seen.add(under.single);
+      }
+      if (globe.view.zoom < 7 || n % 5 > 1) continue;
+      taken += tiles.length;
+      shown += seen.length;
+    }
+    expect(taken, lessThan(shown * 1.25));
+  });
+
+  test('nor does it miss one on the way from the globe to the flat map', () {
+    final random = math.Random(2);
+    var checked = 0;
+    for (var n = 0; n < 300; n++) {
+      final view = MapView(
+        centerX: random.nextDouble(),
+        centerY: 0.15 + 0.7 * random.nextDouble(),
+        zoom: 5 + random.nextDouble() * 9,
+        width: 400 + random.nextDouble() * 1200,
+        height: 400 + random.nextDouble() * 1200,
+        pitch: random.nextDouble() * 80,
+        bearing: random.nextDouble() * 360,
+      ).withGlobe(random.nextDouble(), ownEdge: n.isOdd);
+      final plane = view.globe!.plane;
+      final tiles = view.cover(maxZoom: 14);
+      for (var i = 0; i < 1000; i++) {
+        final turn = random.nextDouble() * 2 * math.pi;
+        final far = math.exp(random.nextDouble() * 8) / view.worldSize;
+        final x = view.centerX + far * math.cos(turn);
+        final y = view.centerY + far * math.sin(turn);
+        if (y <= 0 || y >= 1 || far > 0.4) continue;
+        view.projectAt(x * view.worldSize, y * view.worldSize, 0);
+        final MapView(:outX, :outY, :outDepth, :width, :height) = view;
+        if (outDepth <= 0 || outX < 0 || outX > width) continue;
+        if (outY < 0 || outY > height) continue;
+        final (sx, sy, sz) = Globe.surface(x, y);
+        if (n.isOdd &&
+            plane[0] * sx + plane[1] * sy + plane[2] * sz + plane[3] < 0) {
+          continue;
+        }
+        checked++;
+        expect(
+          tiles.where(
+            (t) =>
+                ((x - x.floor()) * (1 << t.z)).floor() == t.x % (1 << t.z) &&
+                (y * (1 << t.z)).floor() == t.y,
+          ),
+          hasLength(1),
+          reason: 'view $n, ${view.globeness} of a globe, at $x, $y',
+        );
+      }
+    }
+    expect(checked, greaterThan(50000));
+  });
+
   test('cover takes the visible hemisphere at the view zoom', () {
     final tiles = Globe(_view()).cover(maxZoom: 14);
     expect(tiles.every((t) => t.z == 1), isTrue);

@@ -49,7 +49,7 @@ uniform sampler2D heights;
 #endif
 
 // As GpuStream packs them: x and the slot; y, the kind and, times 7, where
-// a line vertex sits across its line or which way a circle faces, and 49
+// a line vertex sits across its line or which way a circle faces, and 63
 // more when the last is an offset; a line's extrusion or a circle's corner;
 // and the distance along a line, its offset or a circle's blur.
 in vec4 words;
@@ -249,10 +249,10 @@ void main() {
   float beside = extra;
 #else
   float beside = 0.0;
-  if (code > 48.5) {
+  if (code > 62.5) {
     beside = words.w;
     along = 0.0;
-    code -= 49.0;
+    code -= 63.0;
   }
 #endif
   float across = floor((code + 0.5) / 7.0);
@@ -340,9 +340,12 @@ void main() {
     // pixel is, whatever its corner's shape; one of a round cap or join by
     // its distance from the centre line point, which cuts the true arc.
     // across: 0 left, 1 right, 2 round, then past a butt end, 3 and 5
-    // ahead of it, 4 and 6 behind, the first two of them left.
+    // ahead of it, 4 and 6 behind, the first two of them left, and 7 left
+    // and 8 right half a width past a round end, whose half circle is what
+    // lies within that of the end's middle.
     bool round_vertex = abs(across - 2.0) < 0.5;
-    bool left = across < 0.5 || abs(across - 3.5) < 1.0;
+    bool round_end = across > 6.5;
+    bool left = across < 0.5 || abs(across - 3.5) < 1.0 || abs(across - 7.0) < 0.5;
     float past = abs(across - 3.0) < 0.5 || abs(across - 5.0) < 0.5 ? 1.0
         : abs(across - 4.0) < 0.5 || abs(across - 6.0) < 0.5 ? -1.0
         : 0.0;
@@ -352,7 +355,7 @@ void main() {
     // inside its edge, which v_line.y scales the pixel's fade to.
     v_line = vec2(abs(past), pixel / (pixel + q.z));
     side_v = round_vertex ? 0.5 : left ? 0.0 : 1.0;
-    vec2 normal = round_vertex ? ext : vec2(0.0, left ? 1.0 : -1.0);
+    vec2 normal = round_vertex ? ext : vec2(round_end ? 1.0 : 0.0, left ? 1.0 : -1.0);
     v_edge = vec3(normal, outer / pixel);
     if (hairline) {
       // How far off the edge in tile units, which stays exact between the

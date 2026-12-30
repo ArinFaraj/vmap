@@ -10,6 +10,11 @@
 - Fixed: on the web, hills were dense spikes in browsers that guard against
   fingerprinting by changing what a page reads back from a canvas. Heights are
   read another way there, and so are letters drawn from the device's fonts.
+- A globe holds far less: 18 MB of tiles for a tilted view of the Alps where it
+  held 82, and the first picture there comes about a third sooner. It no longer
+  loads tiles beside the screen, and fills and plain lines take less room, on the
+  flat map too.
+- Fixed: some views of a globe lacked a tile, a gap in the ground.
 
 ## 0.32.1
 

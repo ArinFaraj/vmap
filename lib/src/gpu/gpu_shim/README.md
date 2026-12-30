@@ -50,6 +50,8 @@ Changed from flutter_scene:
 - `checkPipeline`: reads a pipeline's link result, so a renderer that
   starts every pipeline at once can take each one's result where it
   handles a failure.
+- `laidOut`: a pipeline for vertices laid out another way, which shares the
+  first one's program on the web, so changing over binds no uniform again.
 - `forgetFramebuffers`: lets go of the framebuffers cached for render
   targets, whose keys hold their textures, when a renderer drops its
   targets, as vmap does on a resize, and deletes those it is given.

@@ -58,8 +58,11 @@ class _State {
 enum _Shader {
   mark,
   flat,
+  flatStrokes,
+  flatPlaces,
   wide,
-  plain,
+  plainStrokes,
+  plainPlaces,
   text,
   textApart,
   buildings,
@@ -257,14 +260,20 @@ class DrawsAhead {
       }
       final standing = sampled || !multisamples;
       add(_Shader.mark, [_mark]);
-      add(_Shader.plain, [_equal, _over]);
+      add(_Shader.plainStrokes, [_equal, _over]);
+      add(_Shader.plainPlaces, [_equal, _over]);
       add(_Shader.flat, [_equal, _over]);
+      if (raised) {
+        add(_Shader.flatStrokes, [_equal, _over]);
+        add(_Shader.flatPlaces, [_equal, _over]);
+      }
       if (_device.drawsWide) add(_Shader.wide, [_equal, _over]);
       if (needs.$2) {
         add(_Shader.text, [_over]);
         if (!sampled) add(_Shader.textApart, [_over]);
       }
-      add(_Shader.plain, [_equalLines]);
+      add(_Shader.plainStrokes, [_equalLines]);
+      add(_Shader.plainPlaces, [_equalLines]);
       if (city) {
         add(_Shader.city, [_whole, _hidden, _coloured]);
         if (sampled == kinds.first) {
@@ -294,6 +303,10 @@ class DrawsAhead {
         add(_Shader.composite, [_overStanding]);
       }
       add(_Shader.flat, [_equalLines]);
+      if (raised) {
+        add(_Shader.flatStrokes, [_equalLines]);
+        add(_Shader.flatPlaces, [_equalLines]);
+      }
       if (heat) add(_Shader.heat, [_over]);
       if (sheet.sky != null && look == null) {
         add(_Shader.fog, [_overBehind, if (globe) _over]);
@@ -483,7 +496,10 @@ class DrawsAhead {
       _Shader.mark => p.stencil,
       _Shader.flat => p.flat,
       _Shader.wide => p.flatWide,
-      _Shader.plain => p.flatPlain,
+      _Shader.flatStrokes => p.flatStrokes,
+      _Shader.flatPlaces => p.flatPlaces,
+      _Shader.plainStrokes => p.plainStrokes,
+      _Shader.plainPlaces => p.plainPlaces,
       _Shader.buildings => p.buildings,
       _Shader.city => p.city,
       _Shader.stand => p.stand,
@@ -505,13 +521,16 @@ class DrawsAhead {
     switch (shader) {
       case _Shader.mark:
         pass.bindUniform(p.stencilFrame, zeros);
-      case _Shader.flat || _Shader.wide:
+      case _Shader.flat ||
+          _Shader.wide ||
+          _Shader.flatStrokes ||
+          _Shader.flatPlaces:
         sprites.bind(pass, p, host);
         heights.bind(pass, p, host, null, null, flat: true);
         pass
           ..bindUniform(p.flatFrame, zeros)
           ..bindUniform(p.flatSlots, zeros);
-      case _Shader.plain:
+      case _Shader.plainStrokes || _Shader.plainPlaces:
         pass
           ..bindUniform(p.plainFrame, zeros)
           ..bindUniform(p.plainSlots, zeros);
