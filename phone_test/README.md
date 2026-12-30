@@ -45,6 +45,9 @@ or emulator that is connected, and builds the app when none is given.
   in about every second try: its own render thread reads outside its memory.
   Leave out steps 5 and 6 there. The cause is not known.
 
+- A tour that ends well says that the app ran and told of no fault, not that the
+  map was right. Look at the pictures.
+
 ## What it tells
 
 - Every frame and every paint of the map over 50 ms is told with its time.
