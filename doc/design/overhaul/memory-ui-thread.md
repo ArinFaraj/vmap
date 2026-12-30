@@ -6,8 +6,8 @@ Step 2D of round 2. [M] was measured, [R] read in the source, [J] judged.
 
 Four cores, a software GPU on OpenGL ES, 1275 by 1098 pixels, 400 frames a
 run, builds run in turns, 4 to 6 runs of each. Mean, with the lowest and
-highest run [M]. "Before" is the joined round 2 at 40d2181. Four of the six
-runs after are of 7ac5f08, two of the last state.
+highest run [M]. "Before" is the joined round 2 at 7bf52b3. Four of the six
+runs after are of 4260608, two of the last state.
 
 | Move | | Before | After |
 | --- | --- | --- | --- |

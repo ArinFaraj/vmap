@@ -88,7 +88,7 @@ profile mode, the Liberty style, a window of 2550 by 2196 pixels. These
 numbers do not compare with those above. They are means of 3 runs taken in
 turns, and single runs of one build differ by up to a third.
 
-### With the steps of round 2 joined, at e0249a1
+### With the steps of round 2 joined, at 9d65442
 
 Processor time of the whole app while moving, ms a second:
 
@@ -155,7 +155,7 @@ The rest:
 ### With an early join of labels, web start and look
 
 Another session, so its numbers do not compare with the ones above. The build
-is a trial join (labels at 9ae71c9, web start at efba060, look at aca504d), not
+is a trial join (labels at 0d6402b, web start at ac62e27, look at 14a86e6), not
 the joined branch.
 
 Processor time of the whole app while moving, ms a second:

@@ -324,6 +324,8 @@ after this one.
   waited for it, by an estimate 0.15 seconds on a phone. On OpenGL it helps only
   in part. `stats.compiling` tells of it, and `slowPaints` keeps the 300 slowest
   paints, no longer the newest.
+- Fixed: a tile asked for again just as its download was called off failed, and
+  `onError` heard that it was cancelled.
 - Fixed: a flat map could go on drawing frames after the globe or raised ground.
 - Fixed: patterns could stay missing on the globe and on raised ground.
 - Fixed: in a browser raised ground could show a wrong tile for one frame.

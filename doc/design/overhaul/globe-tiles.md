@@ -1,7 +1,7 @@
 # Tiles on the globe
 
 What the tiles of a globe hold on the GPU, why it was so much, and what was
-let go. The state before is 44f1a90.
+let go. The state before is 069dd56.
 
 Measured means here: Linux, a software GPU, 1280x800 at 2 pixels a point, and
 Chrome by `tool/versus.sh`. These are the sizes asked for. Nothing here was run

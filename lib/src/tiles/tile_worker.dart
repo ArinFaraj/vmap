@@ -249,7 +249,8 @@ class _Session {
   }
 
   // A download shared by every job building from the same data tile,
-  // aborted once all of them are called off.
+  // aborted once all of them are called off. One that is being aborted fails,
+  // so who asks after that starts another.
   final Map<int, ({Future<Uint8List> bytes, Cancel cancel, Set<int> jobs})>
   _loading = {};
   final Set<int> _building = {}, _cancelled = {};
@@ -262,7 +263,7 @@ class _Session {
       return kept;
     }
     var load = _loading[key];
-    if (load == null) {
+    if (load == null || load.cancel.cancelled) {
       final cancel = Cancel();
       final bytes = () async {
         if (_store == null) await _storeReady.future;

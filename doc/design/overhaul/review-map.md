@@ -2,7 +2,7 @@
 
 Tiles and the network, styles and expressions, labels and text, sources and
 typed data, offline regions, the camera and gestures, widgets, access, the web
-worker, the examples and the guides, read as they stood at f0e15d9 and not only
+worker, the examples and the guides, read as they stood at 96e27be and not only
 what had changed. MapLibre GL JS 6.23.1 is the reference. [M] is measured or
 shown by a test that failed before, [R] read, [J] judged. Nothing here ran on a
 phone: Linux, a software GPU, Flutter 3.50.4.
@@ -61,7 +61,7 @@ phone: Linux, a software GPU, Flutter 3.50.4.
 
 ## Checks
 
-- MapLibre's render tests: 1,537 of 1,778. Beside a run of f0e15d9 on the same
+- MapLibre's render tests: 1,537 of 1,778. Beside a run of 96e27be on the same
   day one test differs, regressions/mapbox-gl-js#2762, which is timed and wavers.
 - 903 unit tests pass; one fails only when run as root. All 132 GPU tests pass,
   and those of `vmap_scene`, `vmap_flutter_map` and the example.
