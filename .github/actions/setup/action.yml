@@ -2,33 +2,83 @@ name: Set up vmap
 description: >
   Flutter, vmap's packages and web worker, and the shaders and the worker of an
   earlier run when what they are made of is the same: hook/build.dart and
-  tool/build_web_worker.dart look at that, whatever the cache holds.
+  tool/build_web_worker.dart look at that, whatever the cache holds. On Linux
+  the whole machine comes from the cache, with every package a build or a test
+  here needs, see tool/ci_machine.sh.
 inputs:
   flutter-version:
     description: A version rather than the latest stable one
     default: ''
+  worker:
+    description: Whether to compile the web worker, which only the web and a release need
+    default: 'true'
+  machine:
+    description: Whether a Linux machine may come from the cache, which holds nothing of Android
+    default: 'true'
 runs:
   using: composite
   steps:
-    - uses: subosito/flutter-action@v2
+    # A release is made of nothing kept.
+    - id: machine
+      if: runner.os == 'Linux' && inputs.machine == 'true' && !inputs.flutter-version && !startsWith(github.ref, 'refs/tags/')
+      shell: bash
+      run: |
+        version=$(curl -fsS https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json |
+          jq -r '.current_release.stable as $h | first(.releases[] | select(.hash == $h and .channel == "stable")).version')
+        echo "version=$version" >>"$GITHUB_OUTPUT"
+        echo "dir=$HOME/machine" >>"$GITHUB_OUTPUT"
+        echo "key=$(tool/ci_machine.sh key "$version")" >>"$GITHUB_OUTPUT"
+    - id: kept
+      if: steps.machine.outputs.key
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.machine.outputs.dir }}
+        key: ${{ steps.machine.outputs.key }}
+    - if: steps.kept.outputs.cache-hit != 'true'
+      uses: subosito/flutter-action@v2
       with:
         channel: stable
-        flutter-version: ${{ inputs.flutter-version }}
+        flutter-version: ${{ inputs.flutter-version || steps.machine.outputs.version }}
+    - if: steps.machine.outputs.key && steps.kept.outputs.cache-hit != 'true'
+      shell: bash
+      run: tool/ci_machine.sh make "${{ steps.machine.outputs.dir }}"
+    - if: steps.machine.outputs.key && steps.kept.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ steps.machine.outputs.dir }}
+        key: ${{ steps.machine.outputs.key }}
+    - if: steps.machine.outputs.key
+      shell: bash
+      run: tool/ci_machine.sh use "${{ steps.machine.outputs.dir }}"
+
+    - if: runner.os == 'Linux' && inputs.machine == 'true' && !inputs.flutter-version && !steps.machine.outputs.key
+      shell: bash
+      run: tool/setup_linux.sh
+
     - id: engine
       shell: bash
       run: |
         flutter --version >/dev/null
         bin=$(dirname "$(command -v flutter)")
         echo "hash=$(cat "$bin/cache/engine.stamp")" >>"$GITHUB_OUTPUT"
-    # A release is made of nothing kept.
     - if: ${{ !startsWith(github.ref, 'refs/tags/') }}
       uses: actions/cache@v6
       with:
+        path: build/shaderbundles
+        key: shaders-${{ runner.os }}-${{ steps.engine.outputs.hash }}-${{ hashFiles('shaders/**', 'hook/**', 'lib/src/gpu/shader_bundle_*.dart', 'lib/src/gpu/gpu_shim/web/shader_bundle_generated.dart') }}
+    - if: ${{ inputs.worker == 'true' && !startsWith(github.ref, 'refs/tags/') }}
+      uses: actions/cache@v6
+      with:
         path: |
-          build/shaderbundles
           assets/vmap_worker.js
           .dart_tool/vmap/worker.stamp
-        key: made-${{ runner.os }}-${{ steps.engine.outputs.hash }}-${{ hashFiles('lib/**', 'shaders/**', 'hook/**', 'pubspec.yaml', 'tool/build_web_worker.dart') }}
-        restore-keys: made-${{ runner.os }}-${{ steps.engine.outputs.hash }}-
+        key: worker-${{ steps.engine.outputs.hash }}-${{ hashFiles('lib/**', 'pubspec.yaml', 'tool/build_web_worker.dart') }}
+        restore-keys: worker-${{ steps.engine.outputs.hash }}-
     - shell: bash
-      run: flutter pub get && dart run tool/build_web_worker.dart
+      run: |
+        flutter pub get
+        if [ "${{ inputs.worker }}" = true ]; then
+          dart run tool/build_web_worker.dart
+        else
+          touch assets/vmap_worker.js
+        fi

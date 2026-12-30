@@ -41,10 +41,10 @@ final _multisample = _set['MULTISAMPLE'] != 'false';
 final _parallel = int.parse(_set['PARALLEL'] ?? '6');
 
 /// How many processes share the tests, and which of them this is. Each writes
-/// what it found; one more, told to SCORE, puts that together.
+/// what it found; one more, told in SCORE which ones, puts that together.
 final _shards = int.parse(_set['SHARDS'] ?? '1');
 final _shard = int.parse(_set['SHARD'] ?? '0');
-final _scoring = _set['SCORE'] == 'true';
+final _scored = _set['SCORE'] ?? '';
 
 /// Seconds a map gets to come to rest before its picture is taken anyway.
 final _patience = int.parse(_set['PATIENCE'] ?? '20');
@@ -57,7 +57,7 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   DrawsAhead.debugLeaveOut = true;
   runApp(const SizedBox.expand());
-  (_scoring ? _scoreAll() : _runShard()).whenComplete(() => exit(0));
+  (_scored.isNotEmpty ? _scoreAll() : _runShard()).whenComplete(() => exit(0));
 }
 
 class _Camera {
@@ -189,7 +189,7 @@ Future<void> _runShard() async {
 /// Puts what the shards found together, and scores it.
 Future<void> _scoreAll() async {
   final all = [
-    for (var i = 0; i < _shards; i++)
+    for (final i in _scored.split(','))
       for (final r in jsonDecode(
         File('$_out/results.$i.json').readAsStringSync(),
       ) as List)

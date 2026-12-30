@@ -20,16 +20,7 @@ system() {
     --no-install-recommends "${packages[@]}"
 }
 
-version=$(sed -nE 's/^ *ref: [0-9a-f]{40} # (v[0-9.]+)$/\1/p' .github/workflows/render-suite.yml)
-maplibre="${XDG_CACHE_HOME:-$HOME/.cache}/ml/maplibre-gl-js-${version#v}"
-render_tests() {
-  [ -d "$maplibre/node_modules/@mapbox/mvt-fixtures" ] && return
-  mkdir -p "$maplibre"
-  curl -fsSL "https://codeload.github.com/maplibre/maplibre-gl-js/tar.gz/refs/tags/$version" |
-    tar xz -C "$maplibre" --strip-components=1 --wildcards '*/test/integration'
-  npm install --prefix "$maplibre" --no-save --ignore-scripts --no-audit \
-    --no-fund --silent @mapbox/mvt-fixtures@4.0.0
-}
+render_tests() { tool/maplibre_tests.sh; }
 
 made() {
   local dir
@@ -55,5 +46,5 @@ for i in "${!parts[@]}"; do
     failed=1
   fi
 done
-echo "MapLibre's tests: tool/render_suite.sh $maplibre OUT \"\" --gpu"
+echo "MapLibre's tests: tool/render_suite.sh \"\$(tool/maplibre_tests.sh)\" OUT \"\" --gpu"
 exit $failed

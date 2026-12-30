@@ -10,7 +10,8 @@
 # keeps asking for frames. A map still busy after PATIENCE seconds, 20 when not
 # set, is drawn as it is, with a note in results.json. SHARDS is how many
 # processes share the tests, half as many as there are cores when not set, and
-# PARALLEL how many tests each has going, 6 when not set.
+# PARALLEL how many tests each has going, 6 when not set. PART=2/4 draws and
+# scores the second quarter of the tests, for as many machines.
 #
 # Linux needs what `flutter build linux` needs, and with no display, Xvfb.
 set -euo pipefail
@@ -88,15 +89,19 @@ export SUITE="$suite" OUT="$out" FILTER="$filter" OUT_OF_SCOPE="$scope" \
 # One process draws with a single thread of Dart, which is what the tests wait
 # for, so several share them where there are cores for it.
 cores=$(getconf _NPROCESSORS_ONLN)
-export SHARDS=${SHARDS:-$((cores > 3 ? cores / 2 : 1))}
+here=${SHARDS:-$((cores > 3 ? cores / 2 : 1))}
+part=${PART:-1/1}
+export SHARDS=$((here * ${part#*/}))
 rm -f "$out"/results.*json
 shards=()
-for ((i = 0; i < SHARDS; i++)); do
+SCORE=
+for ((i = ${part%/*} - 1; i < SHARDS; i += ${part#*/})); do
+  SCORE+="${SCORE:+,}$i"
   SHARD=$i "${run[@]}" >"$out/run.$i.log" 2>&1 &
   shards+=($!)
 done
 for shard in "${shards[@]}"; do wait "$shard" || true; done
-SCORE=true "${run[@]}" >"$out/run.log" 2>&1 || true
+SCORE=$SCORE "${run[@]}" >"$out/run.log" 2>&1 || true
 grep -E '^(flutter: )?(render suite|in scope|must pass|must pass but failed):' "$out/run.log" || {
   tail -n 20 "$out"/run.*log
   exit 1
