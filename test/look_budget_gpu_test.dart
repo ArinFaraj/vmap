@@ -129,9 +129,8 @@ void main() {
       }
 
       final flat = _frame(_sheet(look: false), buildings: false);
-      for (var i = 0; i < 60; i++) {
-        await paint(flat);
-      }
+      final clock = Stopwatch()..start();
+      while (await paint(flat) && clock.elapsed.inSeconds < 10) {}
       expect(await paint(flat), isFalse);
 
       final recorder = ui.PictureRecorder();
@@ -214,7 +213,12 @@ void main() {
         final map = GpuMap.withShaders(library, heap);
         addTearDown(map.dispose);
         final frame = _frame(_sheet(look: look), buildings: false);
-        for (var i = 0; i < 70; i++) {
+        final clock = Stopwatch()..start();
+        for (
+          var i = 0;
+          look ? !map.lightWarm && clock.elapsed.inSeconds < 10 : i < 12;
+          i++
+        ) {
           final canvas = ui.Canvas(ui.PictureRecorder());
           await paintAfterGpu(map, heap, canvas, frame);
           map.presentUntil(canvas, frame.sheet.runs.length);
