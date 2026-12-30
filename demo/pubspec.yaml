@@ -1,5 +1,5 @@
 name: vmap_demo
-description: "vmap's showcase: a guided tour and a map to play with, on the web."
+description: "vmap's showcase: places to fly to and a map to play with, on the web."
 publish_to: none
 version: 1.0.0
 
@@ -21,4 +21,9 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/
+    - assets/earthquakes.geojson
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf
