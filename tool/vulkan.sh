@@ -54,14 +54,16 @@ known=$(cut -f1 "$root/tool/vulkan/known.tsv" | grep -v '^#')
 try() {
   local kind=$1 port=$2 behind=$3 log="$out/$1.log" status=0 faults new waits late
   local rounds=${ROUNDS:-2}
-  [ "$kind" = first ] && rounds=1
+  local screen="1080 2400 3"
+  # Which pipelines are made does not hang on the size of the screen.
+  [ "$kind" = first ] && rounds=1 screen="540 1200 1.5"
   python3 "$root/tool/robust/fault_server.py" "$port" "$behind" \
     2>"$out/$kind.server.log" &
   faults=$!
   until curl -s -o /dev/null "http://127.0.0.1:$port/mode/well"; do sleep 0.2; done
   KIND=$kind SERVER="http://127.0.0.1:$port" ROUNDS=$rounds SHADERS=$shaders \
     SYNC="${SYNC:-off}" LIMIT="${LIMIT:-600}" \
-    "$out/host" "$root/bench/build/linux/x64/debug/bundle" 1080 2400 3 \
+    "$out/host" "$root/bench/build/linux/x64/debug/bundle" $screen \
     >"$log" 2>&1 || status=$?
   kill $faults
   new=$(grep '^VULKAN ' "$log" | grep -vE -e "$known" || true)
