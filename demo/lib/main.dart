@@ -155,7 +155,9 @@ class _DemoPageState extends State<DemoPage> {
 
   bool _ready = false;
 
-  void _loaded() {
+  /// Lets the page's start screen go: once the first view is whole, or soon
+  /// after the style is there on a slow network.
+  void _show() {
     if (_ready) return;
     _ready = true;
     globalContext.callMethod('vmapShown'.toJS);
@@ -184,7 +186,9 @@ class _DemoPageState extends State<DemoPage> {
             quakeData(_quakes, quakes),
         ],
         onError: (error) => debugPrint('vmap: $error'),
-        onStyleLoaded: _loaded,
+        onStyleLoaded: () =>
+            Future.delayed(const Duration(milliseconds: 1500), _show),
+        onIdle: _show,
       ),
     );
   }

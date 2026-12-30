@@ -58,7 +58,7 @@ const places = [
     name: 'Erbil',
     icon: Icons.fort_rounded,
     title: 'Every script, written right',
-    line: 'Kurdish and Arabic names around the citadel.',
+    line: 'Kurdish and Arabic names, joined and shaped.',
     camera: VmapCamera(
       center: LatLng(36.1912, 44.0092),
       zoom: 15.5,
