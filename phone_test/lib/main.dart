@@ -100,7 +100,7 @@ class _PhoneTestState extends State<PhoneTest> {
     await Future<void>.delayed(const Duration(seconds: 3));
     if (!mounted) return;
     if (!auto.resumes || !_record.started) {
-      return _start(short: auto.tour != 'full');
+      return _start(short: auto.tour == 'short', from: auto.next(0));
     }
     final steps = _record.short ? shortTour : fullTour;
     if (_record.step < steps.length) {
@@ -111,7 +111,7 @@ class _PhoneTestState extends State<PhoneTest> {
           steps[_record.step].title,
           verdict: 'ENDED',
         )
-        ..step += 1
+        ..step = auto.next(_record.step + 1)
         ..save();
     }
     if (_record.step < steps.length) {
@@ -126,9 +126,10 @@ class _PhoneTestState extends State<PhoneTest> {
     if (mounted) setState(() => _heat = heat);
   }
 
-  Future<void> _start({required bool short}) async {
+  Future<void> _start({required bool short, int from = 0}) async {
     _record
       ..clear()
+      ..step = from
       ..short = short;
     final about = widget.phone.about;
     final view = View.of(context);
