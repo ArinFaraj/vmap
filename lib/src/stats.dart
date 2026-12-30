@@ -18,6 +18,10 @@ class VmapStats {
   /// The last frame drew tiles that were not ready yet in their place:
   /// built tiles being prepared, or the tiles of a changed style.
   bool preparing = false;
+
+  /// The GPU still compiles what views to come draw with, a little at a time
+  /// while the map stands still. The map is not [busy] with that.
+  bool compiling = false;
   int drawCalls = 0;
   int labelStates = 0;
   int labelSprites = 0;

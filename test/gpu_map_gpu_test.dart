@@ -11,8 +11,8 @@ import 'support/gpu.dart';
 
 void main() {
   test(
-    "the first frame makes only the map's pipelines, and the third the "
-    "text's, its labels on the canvas until then",
+    "the first frame makes only the map's pipelines, the second warms up, "
+    "and the third makes the text's, its labels on the canvas until then",
     skip: gpuSkip,
     () async {
       final (library, _) = await gpuDevice();
@@ -22,17 +22,15 @@ void main() {
       final canvas = ui.Canvas(ui.PictureRecorder());
       Future<bool> paint() => paintAfterGpu(map, heap, canvas, frame);
 
-      for (final reason in ['the draws ahead to come', 'the text to come']) {
+      for (final reason in ['the warm up to come', 'the text to come']) {
         expect(await paint(), isTrue, reason: reason);
         expect(map.sdfText, isNull);
         expect(map.textIntoMap(), isFalse);
       }
 
-      await paint();
+      expect(await paint(), isFalse);
       expect(map.sdfText, isNotNull);
       expect(map.textIntoMap(), isTrue);
-      await _toRest(paint);
-      expect(await paint(), isFalse);
       map.dispose();
     },
   );
@@ -48,8 +46,8 @@ void main() {
       final canvas = ui.Canvas(ui.PictureRecorder());
       Future<bool> paint() => paintAfterGpu(map, heap, canvas, frame);
 
-      expect(await paint(), isTrue, reason: 'the draws ahead to come');
-      await _toRest(paint);
+      expect(await paint(), isTrue, reason: 'the warm up to come');
+      expect(await paint(), isFalse);
       for (var i = 0; i < 3; i++) {
         expect(await paint(), isFalse);
         expect(map.sdfText, isNull);
@@ -57,12 +55,39 @@ void main() {
       map.dispose();
     },
   );
-}
 
-/// Paints until the map asks for no more frames.
-Future<void> _toRest(Future<bool> Function() paint) async {
-  final clock = Stopwatch()..start();
-  while (await paint()) {
-    if (clock.elapsed > const Duration(seconds: 10)) fail('never at rest');
-  }
+  test(
+    'a map at rest asks for the frames that draw ahead by itself, and is not '
+    'busy with it',
+    skip: gpuSkip,
+    () async {
+      final (library, _) = await gpuDevice();
+      final heap = GpuHeap();
+      final map = GpuMap.withShaders(library, heap);
+      final frame = blankFrame(squareView(64));
+      final canvas = ui.Canvas(ui.PictureRecorder());
+      var asked = 0;
+      map.onNeedsFrame = () => asked++;
+      Future<bool> paint() => paintAfterGpu(map, heap, canvas, frame);
+
+      while (await paint()) {}
+      expect(map.drawsAhead, isTrue);
+      expect(frame.stats.compiling, isTrue);
+
+      final clock = Stopwatch()..start();
+      while (map.drawsAhead) {
+        final before = asked;
+        while (asked == before) {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+          if (clock.elapsed.inSeconds > 10) fail('asks for no frame');
+        }
+        expect(await paint(), isFalse);
+      }
+      expect(frame.stats.compiling, isFalse);
+      final last = asked;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(asked, last);
+      map.dispose();
+    },
+  );
 }

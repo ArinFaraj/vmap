@@ -128,6 +128,10 @@ class GpuMap extends MapRenderer {
   @visibleForTesting
   bool get lightWarm => _made?.ahead.lit ?? false;
 
+  /// Whether something is left to draw ahead.
+  @visibleForTesting
+  bool get drawsAhead => _made?.ahead.pending ?? false;
+
   /// Whether the shadows' textures are held.
   @visibleForTesting
   bool get holdsLight => _made?.city.hasMaps ?? false;
@@ -704,15 +708,29 @@ class GpuMap extends MapRenderer {
     if (fadesFrom == null && !kIsWeb) {
       _fades = !_slow.found && layers.bytes <= device.passBytes * 0.6;
     }
+    _drawAheadLater(ahead);
+    f.stats.compiling = ahead.pending;
     return lightWaits ||
         sprites.loading ||
         drape.sending ||
         _custom.loading ||
         (custom?.moving ?? false) ||
         (f.labelsVisible && sdf.unbuilt) ||
-        _frame < 2 ||
-        ahead.pending;
+        _frame < 2;
   }
+
+  /// Asks for the frame that draws ahead next. The map is not busy with it: an
+  /// app may take it to be at rest.
+  void _drawAheadLater(DrawsAhead ahead) {
+    if (ahead.pending) _aheadLater ??= Timer(ahead.pause, _drawAhead);
+  }
+
+  void _drawAhead() {
+    _aheadLater = null;
+    _askFrame();
+  }
+
+  Timer? _aheadLater;
 
   static void _addBuildings(
     FrameLayers layers,
@@ -968,6 +986,8 @@ class GpuMap extends MapRenderer {
   /// Lets go of everything it holds on the GPU; called again, it does
   /// nothing more.
   void _letGo() {
+    _aheadLater?.cancel();
+    _aheadLater = null;
     for (final data in [..._heap.tiles]) {
       data.tile.releaseRenderer();
     }

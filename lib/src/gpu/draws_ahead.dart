@@ -103,6 +103,12 @@ class DrawsAhead {
   bool get pending => _at < _left.length && !_waits;
   bool _waits = false;
 
+  /// How long until the next may be drawn.
+  Duration get pause {
+    final now = _clock.elapsed;
+    return _next > now ? _next - now : Duration.zero;
+  }
+
   /// Whether what a style's own light draws with has been drawn with.
   bool get lit => _done.any((d) => d.$1 == _Shader.city) && _at == _left.length;
 

@@ -312,6 +312,9 @@ class _Test extends ChangeNotifier {
       _say('SCENE $name');
       start();
       await settle();
+      while (controller.engine?.stats.compiling ?? false) {
+        await wait(100);
+      }
       for (var before = -1; before != _frames;) {
         before = _frames;
         await wait(400);
