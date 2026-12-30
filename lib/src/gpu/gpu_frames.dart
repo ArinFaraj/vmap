@@ -332,6 +332,7 @@ class GpuFrames {
     passOn,
     double? mix,
     double most = double.infinity,
+    bool groundOnly = false,
   }) {
     // A frame never laid down, as when painting it threw, still sends the
     // pass it began.
@@ -343,6 +344,7 @@ class GpuFrames {
       frame,
       mix: mix,
       most: most,
+      groundOnly: groundOnly,
       passOn: (target, {required before}) {
         final commands = gpu.gpuContext.createCommandBuffer();
         return (

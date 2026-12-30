@@ -353,12 +353,72 @@ that much is not known. That it falls between 10 and 30 seconds after the last
 drawing, and that no reading was taken later than 10 seconds with a map open, leaves
 it open whether a map at rest gives it back.
 
+## A seventh run: tilted cities while moving
+
+The same phone, Android 17 on Vulkan, with the change above. The long run came in
+four parts, each followed by 40 seconds of a map standing still. Graphics memory beside
+what vmap holds, in MB:
+
+| | moving | after 40 s at rest |
+| --- | --- | --- |
+| New York | 179 | 98 |
+| Four tilted cities | 415 | 113 |
+| The same four, flat | 227 | 120 |
+| The four tilted, one frame waiting | 400 | 151 |
+
+So a map at rest gives it back, tilted cities take much more than flat ones, and one
+frame waiting for the GPU instead of two hardly helps. At most 667 MB in all, 77 with
+the map gone. The parts end over the same view of New York: what the second has more
+than the first was left by the flights and cities before it.
+
+**What a single frame needs.** All bytes that the vertices of one frame hand on
+were counted here, in the same long run at 60 frames a second with a stand-in for the GPU:
+its images, the pictures they fade from and the shadow map (24 bytes a vertex,
+worked out and not read from the driver). The largest frame was 124 MB over New York, 133
+and 153 in two runs of the flat cities, 239, 258 and 369 in three of the tilted ones. The order
+is that of the phone's readings, and is what one would see if the driver kept
+room for the largest frame it met. Three points do not prove it.
+
+The largest frames were made of:
+
+- the shadow map of a new place, both squares from above and from the sun in one
+  frame: up to 139 MB;
+- buildings drawn in the picture that fades as well as in the one that comes: up
+  to 181 MB for that second picture;
+- all buildings drawn twice as long as any of them rises.
+
+**What changed.**
+
+- A square of the shadow map is made over two frames, one square at a time. Frames read the one
+  before it until then. Making starts up to 250 ms later where the last frame handed
+  on more than 96 MB. When the sun moves all is still made at once.
+- Where a fade would take a frame past 96 MB, only the ground fades. Buildings
+  of the new tiles stand as high as those they replace, so they change place at once;
+  distant ones where none stood come in by themselves. Past 96 MB for the
+  image alone these show at once.
+- Only the buildings that rise are drawn twice. Those behind them show through while
+  they do; before, the ground did.
+
+| Largest frame, MB | before | after |
+| --- | --- | --- |
+| New York | 124, 124 | 119, 104 |
+| Four tilted cities | 369, 239, 258 | 167, 186, 192 |
+| Four flat cities | 153, 133 | 161, 104 |
+
+Each number is a run. Which tiles arrive together differs between runs, so single
+largest frames do too. The median of a frame is the same, 60 MB in the tilted cities.
+The largest shadow map in one frame went from 80 to 139 down to 36 to 40.
+Flat maps have no buildings or shadows to save on: their two runs say nothing.
+
+What is left in the largest tilted frames is the ground and buildings of a view
+at zoom 14 as it comes in, 110 to 140 MB, and up to 90 of the ground it fades from.
+Drawing the old ground only where tiles changed was tried: a fifth less of it on average, and
+nothing off the largest frames, so it was left out.
+
 ## Needs a device
 
-- What makes the driver keep memory: the long run in parts, each followed by a rest
-  with the map open and a reading every 10 seconds until 40. One city only; four
-  cities; the same four flat, which leaves out samples, shadows and walls; the four
-  with one frame waiting for the GPU instead of two (`GpuFrames.mostInFlight`).
+- Whether smaller largest frames make the driver keep less over tilted cities. The
+  counts above are of what vmap asks for, not of what the driver sets aside.
 - Which kind of memory it is: `/proc/self/smaps` lists the driver's memory a
   processor can reach, by size. Command buffers are in it. What the GPU alone
   uses, such as the room for shapes, should not be.

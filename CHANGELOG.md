@@ -306,6 +306,9 @@ after this one.
 - A dense map is drawn in several passes, so that none outgrows the memory a
   phone's GPU has for one: raised ground took up to 4.2 million vertices in a
   pass and takes 0.55.
+- Flying over tilted cities, the largest frame hands the GPU about a third less:
+  shadows are made over several frames, only rising buildings are drawn twice, and
+  buildings do not fade where a frame has much to draw.
 - The shaders of an app take 45 KB compressed on iOS and macOS, 115 on Android,
   Linux and Windows and 40 in a page, from 58 on each.
 - Fixed: a flat map could go on drawing frames after the globe or raised ground.
