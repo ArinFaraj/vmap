@@ -647,33 +647,20 @@ class MapView {
     final w = width, h = height, d = cameraToCenterDistance;
     final a = far / (far - near), b = near * far / (near - far);
     final wx = _k * _sinB, wy = -_k * _cosB, wz = -_cosP / d, wc = 1 - _k * v0;
-    // The camera looks at the middle of what the padding leaves, so the map
-    // is drawn as though that were the screen's middle: clip x and y are
-    // shifted by the offset from the screen's middle, a fraction of the
-    // screen each way (MapLibre's off-centre perspective, `m[8]` `m[9]`).
-    final ox = (_sx - width / 2) * 2 / w;
-    // Clip y runs up the screen, so the offset from the screen's middle
-    // points the other way from the screen's.
-    final oy = (height / 2 - _sy) * 2 / h;
     final m4 = Float64List.fromList([
-      2 * _cosB / w + ox * wx, 2 * _cosP * _sinB / h + oy * wx, a * wx, wx, //
-      2 * _sinB / w + ox * wy, -2 * _cosP * _cosB / h + oy * wy, a * wy, wy,
-      ox * wz, 2 * _sinP / h + oy * wz, a * wz, wz,
-      2 * u0 / w + ox * wc, -2 * _cosP * v0 / h + oy * wc, a * wc + b, wc,
+      2 * _cosB / w, 2 * _cosP * _sinB / h, a * wx, wx, //
+      2 * _sinB / w, -2 * _cosP * _cosB / h, a * wy, wy,
+      0, 2 * _sinP / h, a * wz, wz,
+      2 * u0 / w, -2 * _cosP * v0 / h, a * wc + b, wc,
     ]);
-    if (roll != 0) {
-      // Clip x and y back to pixels from the screen's centre, y down,
-      // turned there, and back to clip space.
-      final kx = w / 2 - _sx, ky = h / 2 - _sy;
-      for (var col = 0; col < 16; col += 4) {
-        final cw = m4[col + 3];
-        final px = m4[col] * w / 2 + cw * kx;
-        final py = -m4[col + 1] * h / 2 + cw * ky;
-        final rx = px * _cosR + py * _sinR;
-        final ry = -px * _sinR + py * _cosR;
-        m4[col] = (rx - cw * kx) * 2 / w;
-        m4[col + 1] = -(ry - cw * ky) * 2 / h;
-      }
+    // Turned about the camera's centre and moved to where the padding puts
+    // it, by a share of each column's own w: MapLibre's off-centre
+    // perspective.
+    final right = 2 * _sx / w - 1, up = 1 - 2 * _sy / h;
+    for (var col = 0; col < 16; col += 4) {
+      final x = m4[col], y = m4[col + 1], cw = m4[col + 3];
+      m4[col] = x * _cosR - y * _sinR * h / w + right * cw;
+      m4[col + 1] = x * _sinR * w / h + y * _cosR + up * cw;
     }
     return m4;
   }
