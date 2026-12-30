@@ -34,7 +34,7 @@ Map<String, Object?> builtInStyle(
                 ['linear'],
                 ['zoom'],
                 3,
-                _blend(palette.background, _moonlit, 0.3),
+                _blend(palette.background, _moonlit, 0.45),
                 6,
                 tone(Tone.background),
               ]
@@ -159,7 +159,7 @@ Map<String, Object?> builtInStyle(
     'filter': ['==', 'class', 'ice'],
     'paint': {
       'fill-color': night
-          ? _blend(palette.background, _moonlit, 0.3)
+          ? _blend(palette.background, _moonlit, 0.42)
           : _blend(palette.background, _snow, 0.75),
     },
   });
@@ -172,9 +172,9 @@ Map<String, Object?> builtInStyle(
         'hillshade-illumination-anchor': 'map',
         'hillshade-illumination-direction': 300,
         'hillshade-exaggeration': 0.55,
-        'hillshade-shadow-color': night ? '#03060e' : '#4d5b73',
-        'hillshade-highlight-color': night ? '#5f7394' : '#fffdf4',
-        'hillshade-accent-color': night ? '#070b16' : '#6d7a80',
+        'hillshade-shadow-color': night ? '#0b0d11' : '#56606f',
+        'hillshade-highlight-color': night ? '#8b98a9' : '#ffffff',
+        'hillshade-accent-color': night ? '#12151a' : '#747d86',
       },
     });
   }
@@ -345,17 +345,16 @@ Map<String, Object?> builtInStyle(
 
   for (final (suffix, level) in [('', ground), ('-bridge', bridge)]) {
     for (final (id, filter, width, minZoom, casing, _) in roads) {
-      // By night the edge of a highway is the light it throws. Every line of
-      // it has a blur, by day too, so they all share one shape in the tiles.
+      // Every line of a highway has a blur, so they all share one shape in the
+      // tiles.
       final highway = casing != Tone.casing;
-      final glow = night && highway;
       line(
         '$id$suffix-casing',
         'transportation',
         casing,
-        ['+', width, glow ? _glow : (night ? _nightEdge : _casingExtra)],
+        ['+', width, _casingExtra],
         minZoom: math.max(minZoom ?? 0, 8),
-        blur: glow ? _glow : (highway ? 0 : null),
+        blur: highway ? 0 : null,
         filter: ['all', filter, level],
       );
     }
@@ -374,15 +373,20 @@ Map<String, Object?> builtInStyle(
       line(
         '$id$suffix',
         'transportation',
-        // From afar, without its edges, a highway has more of their colour.
-        casing == Tone.casing || night
+        // From afar a highway has no edges: by day it takes more of their
+        // colour, by night it steps back behind the names.
+        casing == Tone.casing
             ? inner
             : [
                 'interpolate',
                 ['linear'],
                 ['zoom'],
                 7,
-                _blend(Color(tones[inner]), Color(tones[casing]), 0.45),
+                _blend(
+                  Color(tones[inner]),
+                  night ? palette.background : Color(tones[casing]),
+                  night ? 0.35 : 0.45,
+                ),
                 9,
                 tone(inner),
               ],
@@ -986,13 +990,13 @@ Map<String, Object?> builtInStyle(
       'anchor': 'map',
       'position': [1, night ? 140 : 222, night ? 42 : 52],
       'intensity': 0.45,
-      'color': night ? '#9fb4e8' : '#fff4e2',
+      'color': night ? '#d5deee' : '#fff8ec',
     },
     'sky': night
         ? {
-            'sky-color': '#060a1a',
-            'horizon-color': _fromSpace('#4b4a68'),
-            'fog-color': '#262f49',
+            'sky-color': '#0b0e13',
+            'horizon-color': _fromSpace('#46505d'),
+            'fog-color': '#273242',
             'sky-horizon-blend': 0.45,
             'horizon-fog-blend': 0.6,
             'fog-ground-blend': 0.4,
@@ -1001,7 +1005,7 @@ Map<String, Object?> builtInStyle(
         : {
             'sky-color': _fromSpace('#4f9fe8'),
             'horizon-color': _fromSpace('#fbf3e6', halfway: '#9fc1e2'),
-            'fog-color': '#dfe9f2',
+            'fog-color': '#e6ecf1',
             'sky-horizon-blend': 0.42,
             'horizon-fog-blend': 0.6,
             'fog-ground-blend': 0.4,
@@ -1024,13 +1028,20 @@ Map<String, Object?> builtInStyle(
 /// The colour of buildings standing up by how tall they are, for the
 /// palette's colour of [building]s lying flat. The walls stand in the light
 /// of day or night, so they are brighter than the flat colour, by night far
-/// more. The package's own palettes have walls of paper.
+/// more. The package's own palettes have walls of paper, blue in moonlight.
 List<(int, String)> _walls(Color building, bool night) {
-  const paper = [
-    (0, [244, 240, 233]),
-    (60, [241, 238, 233]),
-    (200, [234, 239, 245]),
+  const day = [
+    (0, [243, 242, 239]),
+    (60, [240, 240, 239]),
+    (200, [233, 239, 245]),
   ];
+  // By night the low ones stay near the ground and the tall ones stand out.
+  const moonlight = [
+    (0, [176, 190, 212]),
+    (60, [204, 217, 236]),
+    (200, [232, 242, 255]),
+  ];
+  final paper = night ? moonlight : day;
   final own = night ? VmapPalette.dark.building : VmapPalette.light.building;
   double lit(double part) => night
       ? 244 * math.sqrt(part / VmapPalette.dark.building.b)
@@ -1092,7 +1103,7 @@ Object _sign(List<List<String>> signs, int part) => [
 const _isArea = ['==', r'$type', 'Polygon'];
 
 const _snow = Color(0xFFF4FAFF);
-const _moonlit = Color(0xFF5F7DB0);
+const _moonlit = Color(0xFF6F8CAB);
 
 /// [from] with [share] of [to] in it.
 String _blend(Color from, Color to, double share) {
@@ -1128,9 +1139,9 @@ List<Object> _fromSpace(String color, {String? halfway}) => [
 ];
 
 const _day = <String, Object?>{
-  'sun': [1.02, 0.92, 0.74],
-  'sky': [0.40, 0.45, 0.54],
-  'bounce': [0.42, 0.41, 0.41],
+  'sun': [0.92, 0.88, 0.81],
+  'sky': [0.36, 0.385, 0.43],
+  'bounce': [0.38, 0.38, 0.39],
   'tint': [1, 1, 1],
   'shade': '#1c2a4a',
   'window': [0, 0, 0],
@@ -1148,15 +1159,15 @@ const _day = <String, Object?>{
 };
 
 const _night = <String, Object?>{
-  'sun': [0.021, 0.035, 0.068],
-  'sky': [0.013, 0.021, 0.041],
-  'bounce': [0.010, 0.014, 0.026],
-  'tint': [0.44, 0.53, 0.66],
-  'shade': '#02040c',
-  'window': [1.0, 0.74, 0.44],
-  'shadow': 0.3,
-  'occlusion': 0.25,
-  'windows': 0.11,
+  'sun': [0.076, 0.094, 0.122],
+  'sky': [0.026, 0.034, 0.047],
+  'bounce': [0.014, 0.019, 0.028],
+  'tint': [0.30, 0.36, 0.44],
+  'shade': '#090b0f',
+  'window': [0.80, 0.62, 0.40],
+  'shadow': 0.42,
+  'occlusion': 0.35,
+  'windows': 0.075,
   'haze': 1,
   'haze-from': 1.3,
   'haze-to': 4.6,
@@ -1337,6 +1348,4 @@ final List<Object> _tunnel = [
 ];
 final _path = _stops([13, 15, 17, 20], [0.5, 1.0, 2.2, 6]);
 final _rail = _stops([8, 13, 16, 20], [0.4, 0.9, 1.8, 4]);
-final _nightEdge = _stops([6, 12, 15, 18], [1.0, 2.6, 4.5, 7]);
-final _glow = _stops([8, 12, 15, 18], [3, 9, 18, 34]);
 final _casingExtra = _stops([6, 12, 15, 18], [1.0, 1.6, 2.2, 3.2]);
