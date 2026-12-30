@@ -670,8 +670,11 @@ Future<bool> _settle(VmapEngine engine, void Function() paint) async {
   while (clock.elapsedMilliseconds < _patience * 1000) {
     if (dirty) {
       dirty = false;
+      final stats = engine.stats;
+      // What only compiles for views to come changes nothing in the picture.
+      final compiles = stats.compiling && !stats.busy;
       paint();
-      lastPaint = clock.elapsedMilliseconds;
+      if (!compiles || stats.busy) lastPaint = clock.elapsedMilliseconds;
     }
     await Future<void>.delayed(const Duration(milliseconds: 16));
     // The engine asks for its next frame through the scheduler, which a

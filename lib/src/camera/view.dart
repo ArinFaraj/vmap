@@ -118,7 +118,12 @@ class MapView {
       centerY == other.centerY &&
       zoom == other.zoom &&
       pitch == other.pitch &&
-      bearing == other.bearing;
+      bearing == other.bearing &&
+      roll == other.roll &&
+      fov == other.fov &&
+      width == other.width &&
+      height == other.height &&
+      screenCenter == other.screenCenter;
 
   /// MapLibre GL JS's default, from `transform_helper.ts`.
   static const double defaultFov = 0.6435011087932844;
