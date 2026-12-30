@@ -486,6 +486,8 @@ after this one.
   drawn kept the old style's font.
 - Fixed: a map whose style changed over and over kept the text layers and letters
   of the styles before.
+- Fixed: tilting a map to its horizon could bring down an Android emulator that
+  draws without a GPU.
 
 **The API**
 

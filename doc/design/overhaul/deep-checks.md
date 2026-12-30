@@ -73,10 +73,22 @@ are as in [versus-maplibre.md](../../versus-maplibre.md) in six of seven views.
   and PATIENCE sets how long it waits. On a slow machine two Positron maps were
   taken without their streets; given time they are right.
 
+## What brought the emulator down
+
+In the first run on Android emulators the emulator itself died twice, and later
+in about four of ten tilts to the horizon, always at the same instruction of the code its
+software GPU makes of a shader. The constants that shader read were the nine stops
+of the sky's gradient: it was Flutter's `linear_gradient_uniform_fill.frag`, a loop over
+arrays of 256 colours and 128 pairs of stops. Flutter draws a gradient with it on
+OpenGL ES unless the gradient ends exactly at its rectangle's edges; then the
+vertices carry the colours. The sky's now does. The tilts were played 80 times on eight
+emulators without a crash; before, each of eight fell within the first two
+rounds. That the emulator's compiler is at fault and not the shader is judged.
+
+An app's own gradients can meet the same fault there.
+
 ## Not checked
 
 - A phone, a Mac's or Windows's own GPU, Safari, and frame times.
-- In the first run on Android emulators the emulator itself died twice. It did
-  not in the second; the cause is unknown.
 - `sleep`, the app sent away and back, may seem to hold more memory over few
   rounds. Runs of it need many rounds before a rise means anything.
