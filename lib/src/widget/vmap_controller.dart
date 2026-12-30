@@ -14,6 +14,7 @@ import '../camera/globe.dart';
 import '../camera/grip.dart';
 import '../camera/ground.dart';
 import '../camera/limits.dart';
+import '../gestures/exact_curve.dart';
 import '../gestures/gesture_target.dart';
 import '../camera/map_camera.dart';
 import '../camera/mercator.dart';
@@ -353,10 +354,7 @@ class VmapController extends ChangeNotifier {
       height: math.max(_size.height, 1),
     );
     return _run(
-      _Motion(
-        duration ?? path.duration,
-        (t) => path.at(Curves.ease.transform(t)),
-      ),
+      _Motion(duration ?? path.duration, (t) => path.at(Curves.ease.exact(t))),
     );
   }
 
@@ -373,7 +371,7 @@ class VmapController extends ChangeNotifier {
     final east = eastward(from.worldX, to.worldX);
     return _run(
       _Motion(duration, (t) {
-        final k = curve.transform(t);
+        final k = curve.exact(t);
         double mix(double a, double b) => a + (b - a) * k;
         return cameraAt(
           x: from.worldX + east * k,
@@ -800,7 +798,7 @@ class _GestureTarget implements MapGestureTarget {
       _c._run(
         _Motion(
           duration,
-          (t) => _c._stepped(start, step.scaled(curve.transform(t))),
+          (t) => _c._stepped(start, step.scaled(curve.exact(t))),
         ),
         reason: VmapMoveReason.gesture,
       ),

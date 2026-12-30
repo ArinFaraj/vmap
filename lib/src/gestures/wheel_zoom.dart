@@ -5,6 +5,7 @@ import 'package:flutter/animation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../render/page_frames.dart';
+import 'exact_curve.dart';
 import 'gesture_target.dart';
 
 /// One wheel event as MapLibre GL JS reads it: [deltaY] in pixels, or in
@@ -174,7 +175,7 @@ class WheelZoom {
         (sinceWheel + _wheelEventTimeDiffAdjustment) / 200,
         1.0,
       );
-      zoom = startZoom + (targetZoom - startZoom) * easing.transform(t);
+      zoom = startZoom + (targetZoom - startZoom) * easing.exact(t);
       if (t < 1) {
         _needsRerender = true;
       } else {
@@ -207,8 +208,7 @@ class WheelZoom {
     if (_prevEase case final current?) {
       final t = ((_now - current.start) / current.duration).clamp(0.0, 1.0);
       final speed =
-          current.easing.transform(math.min(t + 0.01, 1)) -
-          current.easing.transform(t);
+          current.easing.exact(math.min(t + 0.01, 1)) - current.easing.exact(t);
       final x = 0.27 / math.sqrt(speed * speed + 0.0001) * 0.01;
       final y = math.sqrt(math.max(0, 0.27 * 0.27 - x * x));
       easing = Cubic(x, y, 0.25, 1);

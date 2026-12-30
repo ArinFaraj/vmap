@@ -2,6 +2,11 @@
 
 - Fixed: on a tilted map, distant buildings were cut off at the ground, a dark
   line left of a large one, while the ground tile under them was on its way.
+- Fixed: long flights stuttered on every platform. Flutter's easing curves are
+  good to a thousandth of the way, more than a frame of a flight of 12 seconds,
+  so at 120 Hz about half of the frames showed the place of the one before.
+- On the web a flight, a zoom or a tilt no longer has Flutter draw the whole app
+  again in each frame: the page fills the sky and the background itself.
 
 ## 0.32.0
 

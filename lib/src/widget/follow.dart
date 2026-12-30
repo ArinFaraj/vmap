@@ -28,7 +28,7 @@ class _Following {
     final from = _map._camera;
     final arrived = await _map._run(
       _Motion(const Duration(milliseconds: 500), (t) {
-        final to = _on(from), k = Curves.ease.transform(t);
+        final to = _on(from), k = Curves.ease.exact(t);
         return cameraAt(
           x: from.worldX + eastward(from.worldX, to.worldX) * k,
           y: from.worldY + (to.worldY - from.worldY) * k,
