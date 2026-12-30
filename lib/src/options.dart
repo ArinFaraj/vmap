@@ -286,7 +286,9 @@ class VmapRenderOptions {
 
   /// Whether a few coarse vector tiles over the view are loaded once its own
   /// are here, and kept. A fast zoom out or a long fling then shows a coarse
-  /// map until the tiles there come, where it would show the background.
+  /// map until the tiles there come, where it would show the background. It
+  /// costs about five more tiles for each vector source to download and hold
+  /// in memory, more where the view crosses their edges.
   final bool keepOverview;
 
   @override
