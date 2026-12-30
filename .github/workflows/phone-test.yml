@@ -39,6 +39,10 @@ jobs:
       - name: Build for the emulator and for phones
         run: |
           key="$RUNNER_TEMP/key.jks"
+          git rm -rq lib shaders vmap_scene
+          git checkout 874b7a1 -- . ':!phone_test' ':!.github'
+          sed -i 's/^  GpuFrames.mostInFlight = .*//; /mostInFlight/d' phone_test/lib/gpu_memory.dart
+          git log --oneline -1 874b7a1; git diff --stat 874b7a1 -- lib shaders | tail -1
           ABI=android-x64 LONG=12 phone_test/build.sh "$RUNNER_TEMP/x64" "$key"
           git worktree add ../old 9c9f18f
           ABI=android-x64 LONG=1 ../old/phone_test/build.sh "$RUNNER_TEMP/old" "$key"
