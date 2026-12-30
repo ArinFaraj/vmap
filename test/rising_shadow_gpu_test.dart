@@ -461,4 +461,38 @@ void main() {
       expect(_apart(await scene.picture(near, far: far), all).$1, 0);
     },
   );
+
+  test(
+    'shade waits where only a part of the ground had buildings before',
+    skip: gpuSkip,
+    () async {
+      final scene = await _Scene.open();
+      final held = CityLight.remakesMs;
+      addTearDown(() => CityLight.remakesMs = held);
+      CityLight.remakesMs = 0;
+      final whole = scene.draw(_east, 200, 2010, 76, 0);
+      final part = scene.draw(
+        TileId(15, _east.x * 2 + 1, _east.y * 2 + 1),
+        3000,
+        3000,
+        76,
+        0,
+      );
+      final none = await scene.picture([part]);
+      for (final far in [true, false]) {
+        final before = TilesBefore(
+          [
+            [part],
+          ],
+          const [[]],
+          const [[]],
+          0,
+        );
+        final first = far
+            ? await scene.picture(const [], far: [whole], before: before)
+            : await scene.picture([whole], before: before);
+        expect(_apart(first, none).$1, 0, reason: 'far: $far');
+      }
+    },
+  );
 }

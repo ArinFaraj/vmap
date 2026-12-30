@@ -81,3 +81,11 @@ The shade of such tiles now waits for them as that of rising buildings does, and
 grows with the square of the fade. The same moment of the same route is clear.
 At 60 frames a second the dark ground lay under buildings still coming in, for
 the 200 ms of a fade at most.
+
+A smaller dark band was left in 1 of 18 emulator runs after this. One case was
+not covered: where buildings stood on a part of a tile's ground before, as
+those of one of its four finer tiles, the tile counted as there already and
+its shade came at once on the bare part too. Now shade waits unless buildings
+stood on all of that ground. The case is repeated in
+`test/rising_shadow_gpu_test.dart`. That it is what the emulator showed is
+judged: the band itself did not come up on Linux, with or without this.
