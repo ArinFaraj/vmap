@@ -118,23 +118,27 @@ class GpuFrames {
     gpu.Texture depth,
     gpu.Texture into,
   ) async {
-    final commands = gpu.gpuContext.createCommandBuffer();
-    commands.createRenderPass(
-      gpu.RenderTarget.singleColor(
-        gpu.ColorAttachment(
-          texture: samples,
-          resolveTexture: into,
-          storeAction: gpu.StoreAction.multisampleResolve,
-          clearValue: debugSpoiled > 0 ? Vector4.zero() : Vector4(1, 0, 1, 1),
+    try {
+      final commands = gpu.gpuContext.createCommandBuffer();
+      commands.createRenderPass(
+        gpu.RenderTarget.singleColor(
+          gpu.ColorAttachment(
+            texture: samples,
+            resolveTexture: into,
+            storeAction: gpu.StoreAction.multisampleResolve,
+            clearValue: debugSpoiled > 0 ? Vector4.zero() : Vector4(1, 0, 1, 1),
+          ),
+          depthStencilAttachment: gpu.DepthStencilAttachment(
+            texture: depth,
+            depthClearValue: 1,
+          ),
         ),
-        depthStencilAttachment: gpu.DepthStencilAttachment(
-          texture: depth,
-          depthClearValue: 1,
-        ),
-      ),
-    );
-    if (debugSpoiled > 0) debugSpoiled--;
-    commands.submit();
+      );
+      if (debugSpoiled > 0) debugSpoiled--;
+      commands.submit();
+    } catch (_) {
+      return;
+    }
     final drawn = await _isDrawn(into);
     if (!identical(samples, _multisampled?.samples)) return;
     if (drawn) {
