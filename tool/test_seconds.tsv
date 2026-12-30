@@ -1,6 +1,7 @@
 test file	seconds
 test/failures_widget_test.dart	38
 test/gesture_ground_gpu_test.dart	27
+test/globe_edge_gpu_test.dart	28
 test/city_in_parts_gpu_test.dart	25
 test/tilt_gpu_test.dart	25
 test/tilt_things_gpu_test.dart	25

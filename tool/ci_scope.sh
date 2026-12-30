@@ -18,21 +18,31 @@ if [ "$workflow" = render-suite.yml ]; then
   docs="$docs|$tests|^(example|demo|vmap_flutter_map|vmap_scene|android)/"
 fi
 
-# Runs of pull requests tested a merge, not the commit they name, and quick
-# runs left jobs out.
+# Quick runs left jobs out. Runs of pull requests tested a merge, not the commit
+# they name: the two are the same where that commit held all of main.
 week=$(python3 -c 'import datetime as d
 print((d.datetime.now(d.timezone.utc) - d.timedelta(days=7)).strftime("%Y-%m-%d"))')
 passed=$(gh api -X GET \
   "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
   -f status=success -f per_page=50 -f created=">=$week" --jq '
-  .workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")
+  .workflow_runs[]
+  | select(.event as $e | ["push", "workflow_dispatch", "pull_request"] | index($e))
   | select(.head_repository.full_name == .repository.full_name)
   | select(.display_title | startswith("Quick checks of ") | not)
-  | "\(.head_sha) \(.head_commit.tree_id)"') || { echo all && exit; }
+  | "\(.head_sha) \(.head_commit.tree_id) \(.event)"') || { echo all && exit; }
 
-if grep -q " $(git rev-parse 'HEAD^{tree}')$" <<<"$passed"; then
+tree=$(git rev-parse 'HEAD^{tree}')
+if grep -qE " $tree (push|workflow_dispatch)$" <<<"$passed"; then
   echo none && exit
 fi
+before=$(git cat-file -p HEAD | sed -n 's/^parent //p;/^$/q' | head -1)
+while read -r commit _; do
+  [ -n "$commit" ] && [ -n "$before" ] || continue
+  behind=$(gh api "repos/$GITHUB_REPOSITORY/compare/$before...$commit?per_page=1" \
+    --jq .behind_by) || continue
+  if [ "$behind" = 0 ]; then echo none && exit; fi
+done < <(grep " $tree pull_request$" <<<"$passed")
+passed=$(grep -v ' pull_request$' <<<"$passed")
 best=all
 while read -r commit _; do
   [ -n "$commit" ] || continue
