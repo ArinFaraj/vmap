@@ -1,3 +1,10 @@
+## Unreleased
+
+- Fixed: zooming over ground seen before swapped its tiles in one frame. They now
+  fade like new ones, and ground just reached at the edges is no longer bare.
+- Fixed: names piled up on a map zooming out fast. They now keep clear of each
+  other where the map will be a moment later.
+
 ## 0.32.1
 
 Even flights, and distant buildings whole while their ground loads.
@@ -9,10 +16,6 @@ Even flights, and distant buildings whole while their ground loads.
   so at 120 Hz about half of the frames showed the place of the one before.
 - On the web a flight, a zoom or a tilt no longer has Flutter draw the whole app
   again in each frame: the page fills the sky and the background itself.
-- Fixed: zooming over ground seen before swapped its tiles in one frame. They now
-  fade like new ones, and ground just reached at the edges is no longer bare.
-- Fixed: names piled up on a map zooming out fast. They now keep clear of each
-  other where the map will be a moment later.
 
 ## 0.32.0
 
