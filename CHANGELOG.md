@@ -264,6 +264,8 @@ after this one.
   such as one in Kurdish. A flat Zurich shows after 3.9 seconds instead of 4.1 at
   20 Mbit/s. An app for iOS or macOS carries the Metal shaders alone, one for
   Android, Linux or Windows those for Vulkan and OpenGL ES.
+- Fixed: in Chrome, a moving map trailed its markers by a frame, in an app
+  compiled to JavaScript or on a page that is not cross-origin isolated.
 - Fixed: where Flutter takes a second over a frame, a map whose hills went flat
   could be empty for a frame.
 - Fixed: hills seen from above were washed out white in Firefox.
