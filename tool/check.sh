@@ -11,14 +11,21 @@
 #     tool/check.sh --changed [ref]    only what the changes since ref can break,
 #                                      origin/main when not given, with the GPU
 #                                      tests when the engine changed
+#     tool/check.sh --unit 1/2         only the first of two parts of the unit
+#                                      tests, see tool/part_of_tests.sh
+#     tool/check.sh --no-unit          all but the unit tests
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 gpu=false
 changed=
+unit=1/1
+rest=true
 while (($#)); do
   case $1 in
     --gpu) gpu=true ;;
+    --unit) unit=$2 rest=false && shift ;;
+    --no-unit) unit= ;;
     --changed)
       changed=origin/main
       if [ -n "${2:-}" ] && [ "${2#--}" = "$2" ]; then changed=$2 && shift; fi
@@ -58,7 +65,14 @@ step() {
   fi
 }
 within() { (cd "$1" && shift && "$@"); }
-unit() { flutter test --exclude-tags gpu -j "$(($(getconf _NPROCESSORS_ONLN) * 3 / 4 + 1))"; }
+unit_tests() {
+  local files
+  files=$(grep -LE "^@Tags\(\['gpu'\]\)" test/*_test.dart |
+    tool/part_of_tests.sh "$unit")
+  # shellcheck disable=SC2086
+  flutter test --exclude-tags gpu \
+    -j "$(($(getconf _NPROCESSORS_ONLN) * 3 / 4 + 1))" $files
+}
 format() {
   dart format --output=none --set-exit-if-changed \
     lib test tool hook bench/lib example/lib example/test \
@@ -73,10 +87,11 @@ done
 for pid in "${pids[@]}"; do wait "$pid"; done
 step "web worker" dart run tool/build_web_worker.dart
 
-if touches "$engine|^test/|^android/|^tool/[^/]*\.(dart|tsv|txt)$"; then
-  step "unit tests" unit &
+if [ -n "$unit" ] &&
+  touches "$engine|^test/|^android/|^tool/[^/]*\.(dart|tsv|txt)$"; then
+  step "unit tests" unit_tests &
 fi
-{
+$rest && {
   step format format
   step analyze flutter analyze
   for package in vmap_flutter_map vmap_scene example; do
@@ -85,7 +100,7 @@ fi
     fi
   done
 } &
-{
+$rest && {
   if touches "^lib/|\.md$|^doc/|^tool/(guides/|.*guides)|^vmap_|^pubspec"; then
     step guides dart run tool/check_guides.dart
   fi
