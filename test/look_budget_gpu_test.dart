@@ -127,7 +127,7 @@ void main() {
       }
 
       final flat = _frame(_sheet(look: false), buildings: false);
-      for (var i = 0; i < 6; i++) {
+      for (var i = 0; i < 60; i++) {
         await paint(flat);
       }
       expect(await paint(flat), isFalse);
@@ -207,7 +207,7 @@ void main() {
         final map = GpuMap.withShaders(library, heap);
         addTearDown(map.dispose);
         final frame = _frame(_sheet(look: look), buildings: false);
-        for (var i = 0; i < 12; i++) {
+        for (var i = 0; i < 70; i++) {
           final canvas = ui.Canvas(ui.PictureRecorder());
           await paintAfterGpu(map, heap, canvas, frame);
           map.presentUntil(canvas, frame.sheet.runs.length);

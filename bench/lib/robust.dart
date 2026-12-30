@@ -103,6 +103,13 @@ final int Function(int) _trim = switch (ffi.DynamicLibrary.process()) {
   _ => (_) => 0,
 };
 
+const _newYork = VmapCamera(
+  center: LatLng(40.7069, -74.0113),
+  zoom: 16.1,
+  pitch: 68,
+  bearing: 20,
+);
+
 class _Test extends ChangeNotifier {
   _Test(int seed, this.fault) : random = math.Random(seed);
 
@@ -110,7 +117,9 @@ class _Test extends ChangeNotifier {
   final void Function(Object error, StackTrace? stack) fault;
   final more = _More();
   final rounds = _env('ROUNDS', 12);
-  VmapController controller = VmapController();
+  VmapController controller = VmapController(
+    _asked('KIND') == 'first' ? _newYork : null,
+  );
   Size size = const Size(700, 450);
   bool open = true, night = false, hills = false, data = false, own = false;
   int openings = 0;
@@ -265,6 +274,7 @@ class _Test extends ChangeNotifier {
   }
 
   Future<void> run(String kind) async {
+    if (kind == 'first') return first();
     await settle();
     await measure(0);
     for (var round = 1; round <= rounds; round++) {
@@ -283,7 +293,6 @@ class _Test extends ChangeNotifier {
         'shared' => shared(),
         'offline' => offline(),
         'mixed' => mixed(),
-        'first' => first(),
         _ => throw ArgumentError(kind),
       };
       await measure(round);
@@ -293,12 +302,6 @@ class _Test extends ChangeNotifier {
   /// Every view a style has, one after the other, for tool/vulkan.sh to tell
   /// which movements wait for a pipeline to be made.
   Future<void> first() async {
-    const newYork = VmapCamera(
-      center: LatLng(40.7069, -74.0113),
-      zoom: 16.1,
-      pitch: 68,
-      bearing: 20,
-    );
     const paris = VmapCamera(
       center: LatLng(48.8606, 2.3376),
       zoom: 15.6,
@@ -326,12 +329,12 @@ class _Test extends ChangeNotifier {
       final over = raised ? 'hills ' : '';
       await scene('${over}open', () {
         show(() => hills = raised);
-        controller.camera = newYork;
+        controller.camera = _newYork;
       });
-      await move('${over}flat', newYork.copyWith(pitch: 0));
-      await move('${over}up', newYork);
-      await move('${over}turn', newYork.copyWith(bearing: 110));
-      await move('${over}out', newYork.copyWith(zoom: 12, pitch: 0));
+      await move('${over}flat', _newYork.copyWith(pitch: 0));
+      await move('${over}up', _newYork);
+      await move('${over}turn', _newYork.copyWith(bearing: 110));
+      await move('${over}out', _newYork.copyWith(zoom: 12, pitch: 0));
       await scene('${over}globe', () => controller.camera = alps);
       await scene('${over}city', () => controller.camera = paris);
       await move('${over}around', paris.copyWith(bearing: 90));
