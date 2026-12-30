@@ -5,6 +5,8 @@
 //
 // MEMORY=on prints what is held on the GPU by kind every two seconds.
 // DRAW=off leaves out what is drawn, for the pace of a real GPU.
+// SHADERS=file.shaderbundle says which pipelines are made of its shaders, and
+// PIPELINE_MS has each pipeline take that many more milliseconds.
 // SYNC=off leaves synchronization out, VALIDATION=off the layers. SHOT=file
 // writes the last frame there as a PPM. LIMIT is the most seconds to run.
 
@@ -268,6 +270,95 @@ static VKAPI_ATTR VkResult VKAPI_CALL DeviceIdle(VkDevice of) {
   return vkDeviceWaitIdle(of);
 }
 
+// The shaders made that are in the bundle SHADERS names, called as there: the
+// name comes after the code.
+static struct {
+  VkShaderModule module;
+  char name[40];
+} shaders[256];
+static int shader_count;
+static char* bundle;
+static size_t bundle_size;
+
+static void ReadBundle(void) {
+  const char* path = getenv("SHADERS");
+  FILE* file = path ? fopen(path, "rb") : NULL;
+  if (!file) return;
+  fseek(file, 0, SEEK_END);
+  bundle_size = ftell(file);
+  rewind(file);
+  bundle = malloc(bundle_size);
+  if (fread(bundle, 1, bundle_size, file) != bundle_size) bundle_size = 0;
+  fclose(file);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL
+MakeShader(VkDevice of, const VkShaderModuleCreateInfo* info,
+           const VkAllocationCallbacks* calls, VkShaderModule* module) {
+  VkResult result = vkCreateShaderModule(of, info, calls, module);
+  if (result != VK_SUCCESS || !bundle_size) return result;
+  const char* end = bundle + bundle_size;
+  const char* code = memmem(bundle, bundle_size, info->pCode, info->codeSize);
+  if (!code) return result;
+  code += info->codeSize;
+  const char* vertex = memmem(code, end - code, "Vertex", 7);
+  const char* fragment = memmem(code, end - code, "Fragment", 9);
+  const char* name = !vertex || (fragment && fragment < vertex) ? fragment : vertex;
+  while (name && name > code && name[-1] >= 'A' && name[-1] <= 'z') name--;
+  pthread_mutex_lock(&kinds_lock);
+  if (shader_count < 256) {
+    shaders[shader_count].module = *module;
+    snprintf(shaders[shader_count++].name, sizeof shaders[0].name, "%s",
+             name ? name : "?");
+  }
+  pthread_mutex_unlock(&kinds_lock);
+  return result;
+}
+
+static const char* NameOf(VkShaderModule module) {
+  const char* name = NULL;
+  pthread_mutex_lock(&kinds_lock);
+  for (int i = 0; i < shader_count; i++) {
+    if (shaders[i].module == module) name = shaders[i].name;
+  }
+  pthread_mutex_unlock(&kinds_lock);
+  return name;
+}
+
+// Says which pipelines are made of the shaders in SHADERS. PIPELINE_MS has each
+// pipeline take that much longer, as compiling one does on a phone.
+static VKAPI_ATTR VkResult VKAPI_CALL
+MakePipelines(VkDevice of, VkPipelineCache cache, uint32_t count,
+              const VkGraphicsPipelineCreateInfo* infos,
+              const VkAllocationCallbacks* calls, VkPipeline* pipelines) {
+  const char* slow = getenv("PIPELINE_MS");
+  if (slow) usleep(atoi(slow) * 1000);
+  for (uint32_t i = 0; i < count; i++) {
+    const VkGraphicsPipelineCreateInfo* info = &infos[i];
+    const char* vertex = NameOf(info->pStages[0].module);
+    const char* fragment = NameOf(info->pStages[info->stageCount - 1].module);
+    const VkPipelineColorBlendAttachmentState* blend =
+        info->pColorBlendState && info->pColorBlendState->attachmentCount
+            ? info->pColorBlendState->pAttachments
+            : NULL;
+    const VkPipelineDepthStencilStateCreateInfo* depth =
+        info->pDepthStencilState;
+    if (!vertex || !fragment || !blend || !depth) continue;
+    printf("PIPELINE %s %s samples=%d cull=%d blend=%d:%d:%d depth=%d:%d "
+           "stencil=%d:%d:%d:%x:%x corners=%d turn=%d\n",
+           vertex, fragment, info->pMultisampleState->rasterizationSamples,
+           info->pRasterizationState->cullMode, blend->blendEnable,
+           blend->srcColorBlendFactor, blend->dstColorBlendFactor,
+           depth->depthWriteEnable, depth->depthCompareOp,
+           depth->stencilTestEnable, depth->front.compareOp,
+           depth->front.passOp, depth->front.compareMask,
+           depth->front.writeMask, info->pInputAssemblyState->topology,
+           info->pRasterizationState->frontFace);
+    fflush(stdout);
+  }
+  return vkCreateGraphicsPipelines(of, cache, count, infos, calls, pipelines);
+}
+
 static VKAPI_ATTR void VKAPI_CALL SkipDraw(VkCommandBuffer to, uint32_t a,
                                            uint32_t b, uint32_t c, uint32_t d) {
 }
@@ -290,6 +381,8 @@ static PFN_vkVoidFunction Own(const char* name) {
       {"vkQueueSubmit", (PFN_vkVoidFunction)Submit},
       {"vkQueueWaitIdle", (PFN_vkVoidFunction)WaitIdle},
       {"vkDeviceWaitIdle", (PFN_vkVoidFunction)DeviceIdle},
+      {"vkCreateShaderModule", (PFN_vkVoidFunction)MakeShader},
+      {"vkCreateGraphicsPipelines", (PFN_vkVoidFunction)MakePipelines},
       {"vkCreateImage", (PFN_vkVoidFunction)MakeImage},
       {"vkDestroyImage", (PFN_vkVoidFunction)DropImage},
       {"vkCreateBuffer", (PFN_vkVoidFunction)MakeBuffer},
@@ -565,6 +658,7 @@ int main(int argc, char** argv) {
     height = (uint32_t)atoi(argv[3]);
     ratio = atof(argv[4]);
   }
+  ReadBundle();
   const char* memory_wanted = getenv("MEMORY");
   count_memory = memory_wanted && !strcmp(memory_wanted, "on");
   Open();

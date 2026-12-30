@@ -163,6 +163,20 @@ class TilesBefore {
 
   final List<List<TileDraw>> ideal, fallback, far;
   final double mix;
+
+  /// Those of [tiles], a frame's own distant ones, whose buildings come in with
+  /// the fade: none stood in their place before.
+  Iterable<TileDraw> coming(List<List<TileDraw>> tiles) sync* {
+    for (final (source, own) in tiles.indexed) {
+      if (own.isEmpty) continue;
+      final stood = [
+        for (final all in [ideal, fallback, far])
+          for (final d in all[source])
+            if (d.tile.extrusions.isNotEmpty) d,
+      ];
+      yield* own.where((d) => !stood.any(d.overlaps));
+    }
+  }
 }
 
 /// Draws the map's fill, line and circle layers and its buildings: the GPU

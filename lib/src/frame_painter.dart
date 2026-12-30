@@ -489,7 +489,9 @@ class FramePainter {
     final sheet = f.sheet, renderer = f.renderer;
     _cutAtHorizon(f);
     final started = _clock.elapsedMicroseconds;
-    _stats.drawCalls = 0;
+    _stats
+      ..drawCalls = 0
+      ..compiling = false;
     if (f.drape) _collectRasters(f);
     if (renderer.paint(
       f.canvas,

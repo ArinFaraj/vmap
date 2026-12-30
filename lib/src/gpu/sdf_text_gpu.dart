@@ -1102,6 +1102,23 @@ class SdfTextGpu implements SdfText {
     _segments.last.to = _stream.count;
   }
 
+  /// Draws nothing in [pass] with the text's pipeline.
+  void drawNothing(gpu.RenderPass pass) {
+    final GpuDevice(:host, :sprites, :pipelines) = _device;
+    final zeros = host.emplace(ByteData(SdfBlock.bytes));
+    pass
+      ..bindPipeline(_pipeline!)
+      ..bindTexture(_glyphSlot!, sprites.blank)
+      ..bindTexture(_spriteSlot!, sprites.blank)
+      ..bindUniform(_groundSlot!, zeros)
+      ..bindUniform(_frameSlot!, zeros)
+      ..bindUniform(_fragmentFrameSlot!, zeros)
+      ..bindUniform(_labelSlot!, zeros)
+      ..bindVertexBuffer(pipelines.nothing)
+      ..bindVertexBuffer(pipelines.nothing, slot: 1)
+      ..draw(3);
+  }
+
   /// Draws the labels queued in [pass].
   void _draw(gpu.RenderPass pass) {
     final atlas = _atlasTexture!;

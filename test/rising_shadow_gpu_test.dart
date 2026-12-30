@@ -368,6 +368,9 @@ void main() {
     final east = scene.draw(_east, 200, 2010, 76, 0);
     await scene.picture([west, east]);
     final whole = scene.bytes.last;
+    final held = CityLight.remakesMs;
+    addTearDown(() => CityLight.remakesMs = held);
+    CityLight.remakesMs = 1 << 30;
     east.sunk = 0.8;
     await scene.picture([west, east]);
     expect(scene.bytes.last, closeTo(whole * 1.5, whole * 0.01));
@@ -424,6 +427,38 @@ void main() {
       expect(early, greaterThan(100));
       expect(late, inInclusiveRange(3, early ~/ 3));
       expect(_apart(await at(0.1, there: true), whole).$1, 0);
+    },
+  );
+
+  test(
+    'distant buildings that fade in bring their shadow with them',
+    skip: gpuSkip,
+    () async {
+      final scene = await _Scene.open();
+      final held = CityLight.remakesMs;
+      addTearDown(() => CityLight.remakesMs = held);
+      CityLight.remakesMs = 0;
+      final near = [scene.draw(_west, 3820, 2010, 76, 0)];
+      final far = [scene.draw(_east, 200, 2010, 76, 0)];
+      final none = await scene.picture(near);
+      final all = await scene.picture(near, far: far);
+      Future<Uint8List> at(double mix) => scene.picture(
+        near,
+        far: far,
+        before: TilesBefore([near], const [[]], const [[]], mix),
+      );
+      expect(_apart(await at(0), none).$1, 0);
+      var least = 0;
+      for (final mix in [0.1, 0.3, 0.5, 0.8]) {
+        final (_, most) = _apart(await at(mix), none);
+        // As much of the building as came in, over ground that is not darker
+        // than that much of its shade.
+        final laid = 255 * (1 - (1 - mix) * (1 - mix * mix));
+        expect(most, lessThanOrEqualTo(laid + 3), reason: '$mix');
+        expect(most, greaterThanOrEqualTo(least), reason: '$mix');
+        least = most;
+      }
+      expect(_apart(await scene.picture(near, far: far), all).$1, 0);
     },
   );
 }

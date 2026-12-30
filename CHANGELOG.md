@@ -143,6 +143,10 @@ after this one.
 - Fixed: with `VmapCamera.padding` on a tilted map the GPU drew the ground,
   lines and buildings away from the markers, labels and taps, the more so the
   further from the camera's centre.
+- Fixed: on the globe a camera with a `roll` turned the markers, labels and
+  taps but not the map.
+- Fixed: with padding and a `roll` on a tilted map the ground could end short of
+  a corner of the screen.
 
 **The built in styles**
 
@@ -295,7 +299,8 @@ after this one.
 - Geometry further than two tiles from its own is cut off there, as MapLibre
   does.
 - Frames are drawn into two textures in turn instead of three, and what a fade
-  or a translucent layer needs is let go a second after its last use. In Chrome
+  or a translucent layer needs is let go a second after its last use, or once the
+  map has stood still that long. In Chrome
   at 2560 by 1600 pixels a tilted Erbil holds 72 MB of textures, down from 203,
   and a flat Zurich 72, down from 173 (MapLibre GL JS 35).
 - A tilted city takes fewer draw calls: 124 a frame instead of 317 over New
@@ -314,6 +319,11 @@ after this one.
   buildings do not fade where a frame has much to draw.
 - The shaders of an app take 45 KB compressed on iOS and macOS, 115 on Android,
   Linux and Windows and 40 in a page, from 58 on each.
+- What the GPU has to compile for a style is compiled a little at a time while
+  the map stands still. The first tilt, turn to the globe or tile that faded in
+  waited for it, by an estimate 0.15 seconds on a phone. On OpenGL it helps only
+  in part. `stats.compiling` tells of it, and `slowPaints` keeps the 300 slowest
+  paints, no longer the newest.
 - Fixed: a flat map could go on drawing frames after the globe or raised ground.
 - Fixed: patterns could stay missing on the globe and on raised ground.
 - Fixed: in a browser raised ground could show a wrong tile for one frame.
@@ -427,6 +437,7 @@ after this one.
   are tried when they are made, made again, and after three tries gone without.
 - Fixed: zooming out over a city, distant buildings left before the coarser
   tiles came, and their shadows stayed on the ground.
+- Fixed: the shade of distant buildings lay on the ground before they came in.
 - Fixed: a dense city beside routes, moving things, models or a second layer of
   buildings could ask more of a phone's GPU in one pass than it can hold. It is
   drawn in several now, and its buildings no longer pop up.

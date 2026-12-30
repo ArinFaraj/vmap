@@ -55,9 +55,29 @@ light map one at a time over two frames, and needs very slow frames:
 - The near square was made first. Where a frame takes a second and tiles keep
   coming, it is out of date again each time, so the far one was never made, and
   without both no shade shows. A square that is not there now goes first.
+  Once both are there the one made longer ago does: with new tiles in each of
+  14 frames the far one was made once before, and now every second time.
 - What a half-made square is made with was let go after two seconds. Where the
   next frame took longer, making it began anew each time and never ended. It
   is then made in one frame.
 
 Both were repeated in `test/rising_shadow_gpu_test.dart`, which failed before. That
 the first is what the tours showed is judged from their logs.
+
+## Dark ground where distant buildings come
+
+The mend above did not end the dark ground: long tours still showed it near the
+horizon, 1 in 2 of them. Repeated on Linux over New York at 2.6 seconds a frame,
+dark in one frame and gone in the next.
+
+When a distant tile comes, its buildings fade in with the ground over 200 ms.
+Unlike the buildings of near tiles they do not rise, so the light map did not
+know that they were not there yet and gave them their full shade at once. In
+the first frame of the fade the ground was as dark as under a building, with no
+building on it. The light map is made over two frames where frames are fast, so
+there the shade came a frame or two later, still before the buildings.
+
+The shade of such tiles now waits for them as that of rising buildings does, and
+grows with the square of the fade. The same moment of the same route is clear.
+At 60 frames a second the dark ground lay under buildings still coming in, for
+the 200 ms of a fade at most.

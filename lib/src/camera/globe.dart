@@ -37,6 +37,7 @@ class Globe {
     m[8] = -(x - w / 2) * 2 / w;
     m[9] = (y - h / 2) * 2 / h;
     _unproject = _invert(m);
+    _rotateZ(m, view.roll * math.pi / 180);
     _translate(m, 0, 0, -d);
     _rotateX(m, -pitch);
     _rotateZ(m, bearing);
@@ -66,15 +67,12 @@ class Globe {
   late final Float64List _unproject;
 
   /// MapLibre's `getGlobeCenterInViewSpace`: the sphere's centre in pixels,
-  /// the camera at the origin looking down negative z.
-  (double, double, double) get viewCentre {
-    final u = _unproject, m = matrix;
-    final r = [
-      for (var i = 0; i < 4; i++)
-        u[i] * m[12] + u[4 + i] * m[13] + u[8 + i] * m[14] + u[12 + i] * m[15],
-    ];
-    return (r[0] / r[3], r[1] / r[3], r[2] / r[3]);
-  }
+  /// the camera at the origin looking down negative z, before its roll.
+  (double, double, double) get viewCentre => (
+    0,
+    -radius * math.sin(_pitch),
+    -radius * math.cos(_pitch) - view.cameraToCenterDistance,
+  );
 
   /// The view ray through clip point (x, y) is `x * a + y * b + c`, as
   /// MapLibre's atmosphere unprojects it; [a], [b], [c] in that order.

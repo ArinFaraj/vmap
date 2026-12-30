@@ -112,6 +112,19 @@ class MapView {
     _sy = ((pad.top + height - pad.bottom) / 2).clamp(0.0, height);
   }
 
+  /// Whether [other] looks at the same place from the same camera.
+  bool sameCamera(MapView other) =>
+      centerX == other.centerX &&
+      centerY == other.centerY &&
+      zoom == other.zoom &&
+      pitch == other.pitch &&
+      bearing == other.bearing &&
+      roll == other.roll &&
+      fov == other.fov &&
+      width == other.width &&
+      height == other.height &&
+      screenCenter == other.screenCenter;
+
   /// MapLibre GL JS's default, from `transform_helper.ts`.
   static const double defaultFov = 0.6435011087932844;
 
@@ -349,18 +362,13 @@ class MapView {
     // Mixed before the division by depth, as the shaders mix the two: mixed
     // after it, a place behind the flat map's camera landed on the screen.
     if (amount < 1) {
-      _projectFlat(x, y, h, rolls: false);
+      _projectFlat(x, y, h);
       final flat = outDepth * (1 - amount), round = depth * amount;
       depth = flat + round;
       sx = (outX * flat + sx * round) / depth;
       sy = (outY * flat + sy * round) / depth;
     }
     if (!globe.outFaces) sx = sy = -1e6;
-    if (roll != 0 && sx > -1e5) {
-      final dx = sx - _sx, dy = sy - _sy;
-      sx = dx * _cosR + dy * _sinR + _sx;
-      sy = -dx * _sinR + dy * _cosR + _sy;
-    }
     outX = sx;
     outY = sy;
     outDepth = depth;
@@ -387,18 +395,13 @@ class MapView {
       ..[11] = _sy;
   }
 
-  void _projectFlat(double x, double y, double h, {bool rolls = true}) {
+  void _projectFlat(double x, double y, double h) {
     final dx = x - _cx, dy = y - _cy;
     final u = _cosB * dx + _sinB * dy;
     final v = -_sinB * dx + _cosB * dy;
     final w = 1 - _k * v - h * _cosP / cameraToCenterDistance;
     final ox = u / w, oy = (_cosP * v - _sinP * h) / w;
     outDepth = w;
-    if (!rolls) {
-      outX = ox + _sx;
-      outY = oy + _sy;
-      return;
-    }
     outX = ox * _cosR + oy * _sinR + _sx;
     outY = -ox * _sinR + oy * _cosR + _sy;
   }
@@ -715,8 +718,14 @@ class MapView {
     final toHorizon = horizonAngle > least
         ? 2 * horizonAngle * (0.5 + offsetY / (horizon * 2))
         : least;
-    return (math.sin(p) * math.min(reach(above), reach(toHorizon)) + lowest) *
-        1.01;
+    // With padding MapLibre's far plane can cut ground that a corner of the
+    // screen shows.
+    final corner = math.atan((_sy - unrolledBounds.top) / d);
+    final seen = math.max(
+      math.min(reach(above), reach(toHorizon)),
+      reach(math.min(corner, horizonAngle)),
+    );
+    return (math.sin(p) * seen + lowest) * 1.01;
   }();
 
   /// MapLibre's `earthRadius` times two pi, in metres.
