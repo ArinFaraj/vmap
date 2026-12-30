@@ -134,6 +134,8 @@ after this one.
 - While the map moves over ground with no tiles, a coarser tile is asked for
   first. Four flings on a slow network show an empty screen for 2.2 seconds,
   from 4.7 (canvas renderer, a server with 400 ms of delay and 150 kB/s).
+- `VmapRenderOptions(keepOverview: true)` keeps a few coarse tiles over the view,
+  so a fast zoom out shows a coarse map at once and not the background.
 - Fixed: a fast fling up a tilted map could jump back or speed up.
 - Fixed: a drag that the system takes away went on to coast.
 - Fixed: two fingers going up fast turned the map instead of tilting it.

@@ -608,7 +608,8 @@ class TileSource {
   /// ones a level or more coarser. With [farBuildings], the tiles whose
   /// buildings stand within it over that coarser ground are drawn too.
   /// Only tiles that joined a picture up to [newest] are drawn, or every
-  /// tile when it is null; the others wait.
+  /// tile when it is null; the others wait. With [keepOverview], coarse
+  /// tiles over the view are kept too.
   bool cover(
     MapFrame camera,
     double dataZoom, {
@@ -619,6 +620,7 @@ class TileSource {
     bool standing = false,
     BuildingReach? farBuildings,
     int? newest,
+    bool keepOverview = false,
   }) {
     retrying = false;
     pool.standing = raises;
@@ -672,6 +674,7 @@ class TileSource {
       [for (final (id, _) in missing) id],
       far: farMissing,
       variableZoom: variableZoom,
+      keepOverview: keepOverview,
     );
     for (final t in picked) {
       if (t.z == 0) continue;
