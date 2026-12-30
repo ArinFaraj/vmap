@@ -1,3 +1,8 @@
+## Unreleased
+
+- Fixed: on a tilted map, distant buildings were cut off at the ground, a dark
+  line left of a large one, while the ground tile under them was on its way.
+
 ## 0.32.0
 
 A new API beside the old one, regions kept offline, a compass, a scale bar and

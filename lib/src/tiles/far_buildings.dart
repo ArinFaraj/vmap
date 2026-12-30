@@ -30,7 +30,17 @@ const _mostFar = 40;
   // it the buildings it carries past them, so only the view's own tiles
   // already draw all of theirs.
   final drawn = {for (final d in ideal) d.tile};
-  final stood = _stoodAbove(ideal.followedBy(fallback), z, origin);
+  // Those under a missing tile that others overlap are cut to their squares
+  // on the screen, which walls and roofs far away rise out of.
+  bool cut(TileDraw d) =>
+      d.clips == null &&
+      (ideal.any(d.overlaps) ||
+          fallback.any((o) => !identical(o, d) && o.overlaps(d)));
+  final stood = _stoodAbove(
+    ideal.followedBy(fallback.where((d) => !cut(d))),
+    z,
+    origin,
+  );
   // Where the ground's own tiles are deeper, all in view of it is theirs.
   final deeper = {
     for (final t in source.picked)
