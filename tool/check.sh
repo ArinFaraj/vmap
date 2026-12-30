@@ -51,7 +51,9 @@ step() {
     echo "ok    $name, $((SECONDS - start)) s"
   else
     echo "FAIL  $name, $((SECONDS - start)) s"
-    grep -vE '^[0-9:]+ \+[0-9]+( ~[0-9]+)?: ' "$log" | tail -80
+    awk '/^::group::✅/ {passed = 1}
+      !passed && !/^✅/ && !/^[0-9:]+ \+[0-9]+( ~[0-9]+)?: /
+      /^::endgroup::/ {passed = 0}' "$log" | tail -80
     touch "$logs/failed"
   fi
 }

@@ -137,6 +137,12 @@ class CityLight {
   /// frames take that long it is made in one, or it would never be done.
   bool _cutShort = false;
 
+  /// Since the last frame, and whether that was so long ago that shade left
+  /// for one more is seen.
+  final Stopwatch _sinceLast = Stopwatch();
+  bool _slow = false;
+  static const _slowMs = 100;
+
   /// Since the light map began to wait for frames with less to draw.
   final Stopwatch _putOff = Stopwatch();
 
@@ -265,6 +271,10 @@ class CityLight {
         ..start();
     }
     _seen = view;
+    _slow = _sinceLast.elapsedMilliseconds > _slowMs;
+    _sinceLast
+      ..reset()
+      ..start();
     _world = view.worldSize;
     _originX = origin.dx;
     _originY = origin.dy;
@@ -371,18 +381,22 @@ class CityLight {
     final all = _cast != null && sun != _sun;
     _sun = sun;
     if (all) _making = null;
+    var done = false;
     if (_making case final making?) {
       _making = null;
-      if (identical(making.sheet, sheet)) {
+      if (identical(making.sheet, sheet) &&
+          !(_slow && making.next.held.keys.any(_gone.contains))) {
         _finish(device, buffers, layers, making, sun);
-        return;
+        if (!_slow) return;
+        done = true;
       }
     }
     for (final square in _inTurn()) {
       final moved = all || square.made != square.wanted;
+      final gone = square.held.keys.any(_gone.contains);
       if (!all) {
+        if (done && !gone) return;
         if (!_behind(device, square, tiles, sheet)) continue;
-        final gone = square.held.keys.any(_gone.contains);
         if (!moved && !gone && square.clock.elapsedMilliseconds <= remakesMs) {
           continue;
         }
@@ -425,14 +439,15 @@ class CityLight {
       }
       final making = (next: next, of: square, part: part, sheet: sheet);
       _begin(device, buffers, layers, making);
-      if (!all && !_cutShort) {
+      if (!all && !_cutShort && !(_slow && gone)) {
         _making = making;
         return;
       }
       _finish(device, buffers, layers, making, sun);
       if (!all) {
         _cutShort = false;
-        return;
+        if (!_slow) return;
+        done = true;
       }
     }
   }

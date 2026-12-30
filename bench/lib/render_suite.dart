@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:vmap/src/camera/map_camera.dart';
 import 'package:vmap/src/camera/view.dart';
+import 'package:vmap/src/gpu/draws_ahead.dart';
 import 'package:vmap/vmap.dart';
 
 import 'render_suite/pixelmatch.dart';
@@ -54,6 +55,7 @@ final _idleCheck = _set['IDLE_CHECK'] == 'true';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  DrawsAhead.debugLeaveOut = true;
   runApp(const SizedBox.expand());
   (_scoring ? _scoreAll() : _runShard()).whenComplete(() => exit(0));
 }
