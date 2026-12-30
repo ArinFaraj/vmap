@@ -11,21 +11,19 @@
 #     tool/check.sh --changed [ref]    only what the changes since ref can break,
 #                                      origin/main when not given, with the GPU
 #                                      tests when the engine changed
-#     tool/check.sh --unit 1/2         only the first of two parts of the unit
-#                                      tests, see tool/part_of_tests.sh
-#     tool/check.sh --no-unit          all but the unit tests
+#     tool/check.sh --only unit        one of the three lines: unit, code or
+#                                      guides. PART=1/2 is the first of two parts
+#                                      of the unit tests, see tool/part_of_tests.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 gpu=false
 changed=
-unit=1/1
-rest=true
+only=
 while (($#)); do
   case $1 in
     --gpu) gpu=true ;;
-    --unit) unit=$2 rest=false && shift ;;
-    --no-unit) unit= ;;
+    --only) only=$2 && shift ;;
     --changed)
       changed=origin/main
       if [ -n "${2:-}" ] && [ "${2#--}" = "$2" ]; then changed=$2 && shift; fi
@@ -64,11 +62,12 @@ step() {
     touch "$logs/failed"
   fi
 }
+asked() { [ -z "$only" ] || [ "$only" = "$1" ]; }
 within() { (cd "$1" && shift && "$@"); }
 unit_tests() {
   local files
   files=$(grep -LE "^@Tags\(\['gpu'\]\)" test/*_test.dart |
-    tool/part_of_tests.sh "$unit")
+    tool/part_of_tests.sh "${PART:-1/1}")
   # shellcheck disable=SC2086
   flutter test --exclude-tags gpu \
     -j "$(($(getconf _NPROCESSORS_ONLN) * 3 / 4 + 1))" $files
@@ -87,11 +86,11 @@ done
 for pid in "${pids[@]}"; do wait "$pid"; done
 step "web worker" dart run tool/build_web_worker.dart
 
-if [ -n "$unit" ] &&
+if asked unit &&
   touches "$engine|^test/|^android/|^tool/[^/]*\.(dart|tsv|txt)$"; then
   step "unit tests" unit_tests &
 fi
-$rest && {
+asked code && {
   step format format
   step analyze flutter analyze
   for package in vmap_flutter_map vmap_scene example; do
@@ -100,7 +99,7 @@ $rest && {
     fi
   done
 } &
-$rest && {
+asked guides && {
   if touches "^lib/|\.md$|^doc/|^tool/(guides/|.*guides)|^vmap_|^pubspec"; then
     step guides dart run tool/check_guides.dart
   fi

@@ -18,9 +18,9 @@ inputs:
 runs:
   using: composite
   steps:
-    # A release is made of nothing kept.
+    # A release is made of nothing kept, and FRESH in the environment tries that.
     - id: machine
-      if: runner.os == 'Linux' && inputs.machine == 'true' && !inputs.flutter-version && !startsWith(github.ref, 'refs/tags/')
+      if: runner.os == 'Linux' && inputs.machine == 'true' && !inputs.flutter-version && env.FRESH != 'true' && !startsWith(github.ref, 'refs/tags/')
       shell: bash
       run: |
         version=$(curl -fsS https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json |
@@ -31,6 +31,9 @@ runs:
     - id: kept
       if: steps.machine.outputs.key
       uses: actions/cache/restore@v6
+      # A download that stands still is given up, and the machine made anew.
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       with:
         path: ${{ steps.machine.outputs.dir }}
         key: ${{ steps.machine.outputs.key }}
@@ -61,12 +64,12 @@ runs:
         flutter --version >/dev/null
         bin=$(dirname "$(command -v flutter)")
         echo "hash=$(cat "$bin/cache/engine.stamp")" >>"$GITHUB_OUTPUT"
-    - if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    - if: ${{ env.FRESH != 'true' && !startsWith(github.ref, 'refs/tags/') }}
       uses: actions/cache@v6
       with:
         path: build/shaderbundles
         key: shaders-${{ runner.os }}-${{ steps.engine.outputs.hash }}-${{ hashFiles('shaders/**', 'hook/**', 'lib/src/gpu/shader_bundle_*.dart', 'lib/src/gpu/gpu_shim/web/shader_bundle_generated.dart') }}
-    - if: ${{ inputs.worker == 'true' && !startsWith(github.ref, 'refs/tags/') }}
+    - if: ${{ inputs.worker == 'true' && env.FRESH != 'true' && !startsWith(github.ref, 'refs/tags/') }}
       uses: actions/cache@v6
       with:
         path: |

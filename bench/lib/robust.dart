@@ -63,6 +63,7 @@ Future<void> main() async {
 /// What an app on a phone is told as it is built, having no environment.
 const _built = {
   'KIND': String.fromEnvironment('KIND'),
+  'HILLS': String.fromEnvironment('HILLS'),
   'ROUNDS': String.fromEnvironment('ROUNDS'),
   'SEED': String.fromEnvironment('SEED'),
   'SERVER': String.fromEnvironment('SERVER'),
@@ -300,7 +301,8 @@ class _Test extends ChangeNotifier {
   }
 
   /// Every view a style has, one after the other, for tool/vulkan.sh to tell
-  /// which movements wait for a pipeline to be made.
+  /// which movements wait for a pipeline to be made. HILLS=off shows those on
+  /// flat ground alone, HILLS=on those over hills.
   Future<void> first() async {
     const paris = VmapCamera(
       center: LatLng(48.8606, 2.3376),
@@ -329,7 +331,8 @@ class _Test extends ChangeNotifier {
       ),
     );
 
-    for (final raised in [false, true]) {
+    final only = _asked('HILLS');
+    for (final raised in [if (only != 'on') false, if (only != 'off') true]) {
       final over = raised ? 'hills ' : '';
       await scene('${over}open', () {
         show(() => hills = raised);
