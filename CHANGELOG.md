@@ -1,5 +1,9 @@
 ## Unreleased
 
+- New colours for the built in styles. `VmapStyle.dark` is slate instead of navy,
+  with water that is clearly blue, streets lighter by rank, gold for highways
+  alone and buildings in moonlight, without the orange glow at their feet.
+  `VmapStyle.light` is a cleaner white to match, with white main roads.
 - Fixed: zooming over ground seen before swapped its tiles in one frame. They now
   fade like new ones, and ground just reached at the edges is no longer bare.
 - Fixed: names piled up on a map zooming out fast. They now keep clear of each
