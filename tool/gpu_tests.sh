@@ -12,8 +12,13 @@ cd "$(dirname "$0")/.."
 jobs=$(getconf _NPROCESSORS_ONLN)
 
 part=${PART:-1/1}
-files=$(grep -lE "'gpu'" test/*_test.dart vmap_scene/test/*_test.dart |
-  grep -- "${1:-}" | tool/part_of_tests.sh "$part" || true)
+named() { grep -lE "'gpu'" "$@" | grep -- "$name" || true; }
+name=${1:-}
+scene=$(named vmap_scene/test/*_test.dart)
+files=$({
+  named test/*_test.dart
+  [ -z "$scene" ] || echo vmap_scene
+} | tool/part_of_tests.sh "$part")
 if [ -z "$files" ]; then
   echo "No GPU test is named like ${1:-}, or is left for part $part."
   exit 1
@@ -24,7 +29,7 @@ for package in . vmap_scene; do
   if [ $package = . ]; then
     own=$(grep '^test/' <<<"$files" || true)
   else
-    own=$(sed -n "s|^$package/||p" <<<"$files")
+    own=$(grep -qx "$package" <<<"$files" && sed "s|^$package/||" <<<"$scene" || true)
   fi
   [ -n "$own" ] || continue
   # shellcheck disable=SC2086
