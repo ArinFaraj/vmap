@@ -421,8 +421,8 @@ after this one.
   keep fewer tiles that are out of view.
 - Shadows and ground shading come and go with their buildings. On a fast zoom
   into a city they showed first, as a dark patch.
-- Known: while a distant tile is on its way over a tilted city, a large building
-  can be missing for as long and only its shade show.
+- Known, mended in 0.32.1: while a distant tile is on its way over a tilted
+  city, a large building can be missing for as long and only its shade show.
 - Icons, dashes, names, models, routes and fleets come back after a phone's GPU
   refused them memory once.
 - Fixed: a globe far out could throw at every frame. Where the canvas draws the
