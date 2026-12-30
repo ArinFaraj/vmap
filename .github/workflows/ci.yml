@@ -177,10 +177,16 @@ jobs:
         with:
           name: browsers-page
           path: /tmp/vmap_browsers
-      - run: tool/browsers.sh "$RUNNER_TEMP/out" chrome,firefox
+      - run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/out"
+          tool/browsers.sh "$RUNNER_TEMP/out" chrome,firefox | tee "$RUNNER_TEMP/out/said.txt"
         env:
           BUILD: 'off'
           PART: ${{ matrix.part }}
+      - name: What was seen, beside the run
+        if: always()
+        run: echo "::notice::$(sed 's/%/%25/g' "$RUNNER_TEMP/out/said.txt" | awk '{printf "%s%%0A", $0}')"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
