@@ -567,86 +567,138 @@ class _Sight {
   bool _inView(int z, int x, int y, int last, bool standing) {
     if (_holdsSeen(z, x, y)) return true;
     final n = 1 << z;
-    // How far the sphere rises over the samples between them, at most.
-    final rise = 1 - math.cos(math.pi / 2 / n * math.sqrt1_2);
     final m = _globe.matrix, m12 = m[12], m13 = m[13], m15 = m[15];
-    final halfWidth = _width / 2, halfHeight = _height / 2;
-    final straight = z >= _flat && !standing;
     final Globe(:view, transition: round) = _globe;
+    final size = view.worldSize / n;
     // The copy of the world nearest the middle.
     final around = ((x + 0.5) / n - view.centerX).roundToDouble() * n;
-    final points = <WorldPoint>[];
     // How far inside each side of the view, and over the globe's edge, the
     // farthest in is.
     var left = double.negativeInfinity, right = left, bottom = left, top = left;
     var facing = left;
     var behind = false;
-    var minX = double.infinity, maxX = double.negativeInfinity;
-    var minY = double.infinity, maxY = double.negativeInfinity;
-    for (var k = 0; k < (_raised ? 3 : 1); k++) {
-      final lift = k == 0 ? 1.0 : _lifts[k - 1].$1;
-      final over = k == 0 ? _globe.plane[3] : _lifts[k - 1].$2;
+    // What lies between the highest and the lowest ground is between them on
+    // the screen too.
+    final lifts = _raised ? 2 : 1;
+    var to = 0;
+    for (var k = 0; k < lifts; k++) {
+      final lift = _raised ? _lifts[k].$1 : 1.0;
+      final over = _raised ? _lifts[k].$2 : _globe.plane[3];
+      final flat = round < 1 ? _flatClip : null;
       for (var at = 0; at < last; at++) {
-        var cx = _seenAt[at * 4 + 1] * lift + m12;
-        var cy = _seenAt[at * 4 + 2] * lift + m13;
-        var w = _seenAt[at * 4 + 3] * lift + m15;
-        facing = math.max(facing, _seenAt[at * 4] * lift + over);
-        final i = at % (_samples + 1), j = at ~/ (_samples + 1);
-        if (round < 1 && at < _pole) {
+        final from = at * 4;
+        final faces = _seenAt[from] * lift + over;
+        var cx = _seenAt[from + 1] * lift + m12;
+        var cy = _seenAt[from + 2] * lift + m13;
+        var w = _seenAt[from + 3] * lift + m15;
+        if (flat != null && at < _pole) {
           // As the shaders lay it, between where the two maps do.
-          view.projectFlat(
-            (x + i / _samples - around) * view.worldSize / n,
-            (y + j / _samples) * view.worldSize / n,
-            (lift - 1) * _globe.radius,
-          );
-          final flat = view.outDepth * view.cameraToCenterDistance;
-          cx = cx * round + (view.outX / halfWidth - 1) * flat * (1 - round);
-          cy = cy * round + (1 - view.outY / halfHeight) * flat * (1 - round);
-          w = w * round + flat * (1 - round);
+          final fx = (x + (at % (_samples + 1)) / _samples - around) * size;
+          final fy = (y + (at ~/ (_samples + 1)) / _samples) * size;
+          final fh = (lift - 1) * _globe.radius;
+          final share = 1 - round;
+          cx =
+              cx * round +
+              (flat[0] * fx + flat[3] * fy + flat[6] * fh + flat[9]) * share;
+          cy =
+              cy * round +
+              (flat[1] * fx + flat[4] * fy + flat[7] * fh + flat[10]) * share;
+          w =
+              w * round +
+              (flat[2] * fx + flat[5] * fy + flat[8] * fh + flat[11]) * share;
         }
-        left = math.max(left, w + cx);
-        right = math.max(right, w - cx);
-        bottom = math.max(bottom, w + cy);
-        top = math.max(top, w - cy);
+        if (faces >= 0 && cx <= w && -cx <= w && cy <= w && -cy <= w) {
+          return true;
+        }
+        if (faces > facing) facing = faces;
+        if (w + cx > left) left = w + cx;
+        if (w - cx > right) right = w - cx;
+        if (w + cy > bottom) bottom = w + cy;
+        if (w - cy > top) top = w - cy;
         behind |= w <= 0;
-        if (behind || !straight) continue;
-        if (at < _pole && i > 0 && i < _samples && j > 0 && j < _samples) {
-          continue;
-        }
-        final sx = (cx / w + 1) * halfWidth, sy = (1 - cy / w) * halfHeight;
-        if (sx < minX) minX = sx;
-        if (sx > maxX) maxX = sx;
-        if (sy < minY) minY = sy;
-        if (sy > maxY) maxY = sy;
-        points.add((x: sx, y: sy));
+        _clip[to++] = cx;
+        _clip[to++] = cy;
+        _clip[to++] = w;
       }
     }
-    final high = _raised ? _lifts.first.$1 : 1.0;
-    if (facing < -rise * high) return false;
+    // How far the sphere rises over the samples between them, at most.
+    final rise =
+        (1 - math.cos(math.pi / 2 / n * math.sqrt1_2)) *
+        (_raised ? _lifts.first.$1 : 1);
+    if (facing < -rise) return false;
     final sides = _sides;
-    if (left < -rise * high * sides[0] ||
-        right < -rise * high * sides[1] ||
-        bottom < -rise * high * sides[2] ||
-        top < -rise * high * sides[3]) {
+    if (left < -rise * sides[0] ||
+        right < -rise * sides[1] ||
+        bottom < -rise * sides[2] ||
+        top < -rise * sides[3]) {
       return false;
     }
     // Where a tile that reaches behind the camera is on the screen says
     // nothing.
-    if (!behind && straight && _isBeside(points, minX, maxX, minY, maxY)) {
+    if (!behind && z >= _flat && !standing && _isBeside(lifts, last)) {
       return false;
     }
     return facing >= 0 || meets(z, x, y);
   }
 
-  /// Whether [points], a tile's edges on the screen within the bounds given,
-  /// are all beside it, as at the corners of a turned map.
-  bool _isBeside(
-    List<WorldPoint> points,
-    double minX,
-    double maxX,
-    double minY,
-    double maxY,
-  ) {
+  /// The samples of the tile being looked at in clip space, each its x, y and
+  /// w, one lift after another.
+  final _clip = Float64List((_pole + 2) * 2 * 3);
+
+  /// The flat map's way from world pixels and a height to clip space, its x, y
+  /// and w for each and for where they start.
+  late final Float64List _flatClip = () {
+    final view = _globe.view;
+    final x = view.centerX * view.worldSize, y = view.centerY * view.worldSize;
+    final far = view.cameraToCenterDistance, step = far / 16;
+    (double, double, double) at(double x, double y, double h) {
+      view.projectFlat(x, y, h);
+      final w = view.outDepth * far;
+      return (
+        (view.outX / view.width * 2 - 1) * w,
+        (1 - view.outY / view.height * 2) * w,
+        w,
+      );
+    }
+
+    final (ox, oy, ow) = at(x, y, 0);
+    final out = Float64List(12);
+    for (final (i, (px, py, pw)) in [
+      at(x + step, y, 0),
+      at(x, y + step, 0),
+      at(x, y, step),
+    ].indexed) {
+      out
+        ..[i * 3] = (px - ox) / step
+        ..[i * 3 + 1] = (py - oy) / step
+        ..[i * 3 + 2] = (pw - ow) / step;
+    }
+    return out
+      ..[9] = ox - out[0] * x - out[3] * y
+      ..[10] = oy - out[1] * x - out[4] * y
+      ..[11] = ow - out[2] * x - out[5] * y;
+  }();
+
+  /// Whether the edges of the tile in [_clip] are all beside the screen, as at
+  /// the corners of a turned map.
+  bool _isBeside(int lifts, int last) {
+    final halfWidth = _width / 2, halfHeight = _height / 2;
+    final points = <WorldPoint>[];
+    var minX = double.infinity, maxX = double.negativeInfinity;
+    var minY = double.infinity, maxY = double.negativeInfinity;
+    for (var at = 0; at < last * lifts; at++) {
+      final sample = at % last;
+      final i = sample % (_samples + 1), j = sample ~/ (_samples + 1);
+      if (i > 0 && i < _samples && j > 0 && j < _samples) continue;
+      final w = _clip[at * 3 + 2];
+      final sx = (_clip[at * 3] / w + 1) * halfWidth;
+      final sy = (1 - _clip[at * 3 + 1] / w) * halfHeight;
+      minX = math.min(minX, sx);
+      maxX = math.max(maxX, sx);
+      minY = math.min(minY, sy);
+      maxY = math.max(maxY, sy);
+      points.add((x: sx, y: sy));
+    }
     final room = 1 + (maxX - minX + maxY - minY) * _bulge;
     final hull = MapView.hullOf(points);
     for (var i = 0; i < hull.length; i++) {
