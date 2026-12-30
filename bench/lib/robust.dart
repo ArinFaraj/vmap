@@ -315,6 +315,7 @@ class _Test extends ChangeNotifier {
       while (controller.engine?.stats.compiling ?? false) {
         await wait(100);
       }
+      await settle();
       for (var before = -1; before != _frames;) {
         before = _frames;
         await wait(400);
