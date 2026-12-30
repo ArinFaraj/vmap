@@ -13,6 +13,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 16
       matrix:
         include:
           - {by: play, tour: short, try: 1}
@@ -20,11 +21,27 @@ jobs:
           - {by: play, tour: short, try: 3}
           - {by: play, tour: short, try: 4}
           - {by: play, tour: short, try: 5}
-          - {by: play, tour: full, try: 1}
-          - {by: play, tour: full, try: 2}
-          - {by: taps, tour: short, try: 1}
-          - {by: taps, tour: short, try: 2}
-          - {by: taps, tour: full, try: 1}
+          - {by: play, tour: short, try: 6}
+          - {by: play, tour: short, try: 7}
+          - {by: play, tour: short, try: 8}
+          - {by: play, tour: short, try: 9}
+          - {by: play, tour: short, try: 10}
+          - {by: play, tour: short, try: 11}
+          - {by: play, tour: short, try: 12}
+          - {by: play, tour: short, try: 13}
+          - {by: play, tour: short, try: 14}
+          - {by: play, tour: short, try: 15}
+          - {by: play, tour: short, try: 16}
+          - {by: play, tour: short, try: 17}
+          - {by: play, tour: short, try: 18}
+          - {by: play, tour: short, try: 19}
+          - {by: play, tour: short, try: 20}
+          - {by: play, tour: short, try: 21}
+          - {by: play, tour: short, try: 22}
+          - {by: play, tour: short, try: 23}
+          - {by: play, tour: short, try: 24}
+          - {by: play, tour: '7,8,9,10,13,14,22', try: 1}
+          - {by: play, tour: '7,8,9,10,13,14,22', try: 2}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,6 +56,8 @@ jobs:
       - name: Build for the emulator and for phones
         run: |
           key="$RUNNER_TEMP/key.jks"
+          sed -i "s/^    final drawn = await _isDrawn(into);/&\n    print('SAMPLES drawn=\$drawn failed=\$_failed');/" lib/src/gpu/gpu_frames.dart
+          git diff --stat; grep -n SAMPLES lib/src/gpu/gpu_frames.dart
           ABI=android-x64 LONG=12 phone_test/build.sh "$RUNNER_TEMP/x64" "$key"
           git worktree add ../old 9c9f18f
           ABI=android-x64 LONG=1 ../old/phone_test/build.sh "$RUNNER_TEMP/old" "$key"
@@ -63,5 +82,6 @@ jobs:
         run: |
           sudo apt-get install -y imagemagick >/dev/null
           cd "$RUNNER_TEMP/pictures" && ls -la
+          grep -h SAMPLES log.txt || echo NO SAMPLES LINE
           montage *.png -tile 7x -geometry 270x600+3+3 -quality 60 /tmp/all.jpg
           echo PICTURES-BEGIN; base64 -w 4000 /tmp/all.jpg; echo PICTURES-END
