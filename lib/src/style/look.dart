@@ -98,6 +98,9 @@ class MapLook {
   /// camera distances.
   final double haze, hazeFrom, hazeTo;
 
+  /// How much haze a map tilted [pitch] degrees has.
+  double hazeAt(double pitch) => haze * ((pitch - 20) / 25).clamp(0.0, 1.0);
+
   /// The globe's thin rim of air.
   final bool thinRim;
 

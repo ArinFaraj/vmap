@@ -1111,14 +1111,14 @@ class CityLight {
     final (x: nearX, y: nearY, span: near) = _near.made;
     final (x: farX, y: farY, span: far) = _far.made;
     final metre = _perMetre / _world / near;
-    final hazy = _hazy = ((view.pitch - 20) / 25).clamp(0.0, 1.0);
+    final hazy = _hazy = look.hazeAt(view.pitch);
     final risen = f.standing * f.standing * f.shown;
     _look.setAll(0, [
       sun.$1, sun.$2, sun.$3, look.shadow * risen, //
       ...look.sun, metre,
       ...look.sky, look.occlusion * risen,
       ...look.bounce, _waits,
-      haze.r, haze.g, haze.b, look.haze * hazy,
+      haze.r, haze.g, haze.b, hazy,
       look.hazeFrom, look.hazeTo, 1 / 900,
       (f.farBuildings?.reach.distance ?? 0) / view.cameraToCenterDistance,
       near / far,

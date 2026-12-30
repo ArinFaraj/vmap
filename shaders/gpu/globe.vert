@@ -8,6 +8,8 @@ uniform FrameInfo {
   // mercator world; w how far from the flat map to the globe.
   vec4 tile;
   vec4 plane;
+  // x how opaque the map is, y and z half a texel, w 1 where a map that is
+  // partly flat has its own edge.
   vec4 extra;
 }
 frame_info;
@@ -34,13 +36,16 @@ void main() {
   vec4 globe = frame_info.mvp * vec4(pos, 1.0);
   // The side of the sphere behind MapLibre's clipping plane lands past the
   // far plane.
-  globe.z = (1.0 - (dot(pos, frame_info.plane.xyz) + frame_info.plane.w)) * globe.w;
+  float beyond = 1.0 - (dot(pos, frame_info.plane.xyz) + frame_info.plane.w);
+  globe.z = beyond * globe.w;
   float amount = frame_info.tile.w;
   vec4 result = globe;
   if (amount < 0.999) {
     vec4 flat_pos = frame_info.flat_mvp * vec4(at * 4096.0, 0.0, 1.0);
     result.xyw = mix(flat_pos.xyw, globe.xyw, amount);
-    result.z = mix(0.0, globe.z, clamp((amount - 0.2) / 0.8, 0.0, 1.0));
+    result.z = frame_info.extra.w > 0.5
+      ? beyond * result.w
+      : mix(0.0, globe.z, clamp((amount - 0.2) / 0.8, 0.0, 1.0));
     if (north || south) {
       result = globe;
       result.z = mix(globe.z, 100.0, pow(max((1.0 - amount) / 0.02, 0.0), 8.0));

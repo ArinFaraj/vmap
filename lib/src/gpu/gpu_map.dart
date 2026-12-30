@@ -679,6 +679,10 @@ class GpuMap extends MapRenderer {
         terrain == null &&
         fog == null &&
         (air == null || sheet.look != null);
+    final skyIsOver = f.air?.isOver ?? false;
+    final skyOver = skyIsOver
+        ? (MapPass into) => into.fill(p.globeSky, p.globeSkyInfo, sky!)
+        : null;
     void layGround(MapPass into, {required bool unseen}) {
       into
         ..groundBytes = drape.drawGround(
@@ -702,7 +706,9 @@ class GpuMap extends MapRenderer {
       // the sphere.
       layers.each((into) {
         final pass = into.renderPass;
-        if (sky != null) into.fill(p.globeSky, p.globeSkyInfo, sky);
+        if (sky != null && !skyIsOver) {
+          into.fill(p.globeSky, p.globeSkyInfo, sky);
+        }
         if (globe != null && terrain == null) {
           drape.drawGlobe(pass, globe, view, origin, clip);
         } else {
@@ -714,8 +720,9 @@ class GpuMap extends MapRenderer {
       }
       if (!drape.holdsVectors) {
         layers.setUpPasses((pass) => pass.globe = globe);
-        _layOut(layers, f, heats, _Layout.globe, null, fog);
+        _layOut(layers, f, heats, _Layout.globe, null, fog, skyOver);
       } else {
+        if (skyOver != null) layers.each(skyOver);
         if (fog != null) {
           layers.each(
             (pass) => pass
@@ -814,7 +821,8 @@ class GpuMap extends MapRenderer {
 
   /// Draws the style's runs into [layers] in order, as [layout] lays them,
   /// each heatmap run coloured from its density in [heats] and [fog] laid
-  /// over the last layer that lies on the ground.
+  /// over the last layer that lies on the ground, or [skyOver] over all that
+  /// is under the labels.
   @apart
   void _layOut(
     FrameLayers layers,
@@ -822,12 +830,18 @@ class GpuMap extends MapRenderer {
     Map<StyleRun, Heat> heats,
     _Layout layout,
     CustomDraws? custom,
-    GroundFog? fog,
-  ) {
+    GroundFog? fog, [
+    void Function(MapPass)? skyOver,
+  ]) {
     final RenderFrame(:sheet, :context) = f;
     final flat = layout == _Layout.flat;
     final splits = flat ? _FlatSplits(layers, sheet.labelsRun) : null;
-    var laid = !flat || sheet.look == null || !(_made?.city.lays ?? false);
+    final lay =
+        skyOver ??
+        (flat && sheet.look != null && (_made?.city.lays ?? false)
+            ? (MapPass into) => into.layLight()
+            : null);
+    var laid = lay == null;
     final (fogRun, fogLayer) = fog == null
         ? (-1, -1)
         : sheet.lastOnGround(f.styleZoom);
@@ -862,7 +876,7 @@ class GpuMap extends MapRenderer {
           laid = true;
           layers
             ..flush()
-            ..each((into) => into.layLight());
+            ..each(lay!);
         }
         top();
       }
@@ -897,7 +911,7 @@ class GpuMap extends MapRenderer {
         laid = true;
         layers
           ..flush()
-          ..each((into) => into.layLight());
+          ..each(lay!);
       }
       if (!vector) continue;
       if (building != null) {
@@ -935,7 +949,7 @@ class GpuMap extends MapRenderer {
       }
     }
     layers.flush();
-    if (!laid) layers.each((into) => into.layLight());
+    if (!laid) layers.each(lay!);
     top();
   }
 
