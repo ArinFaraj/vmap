@@ -84,6 +84,7 @@ class MapView {
     this.fov = defaultFov,
     this.pad = EdgeInsets2.zero,
     this.globeness = 0,
+    this.hasOwnEdge = false,
     this.groundElevation = 0,
     this.groundLowest = 0,
     this.groundHighest = 0,
@@ -186,6 +187,9 @@ class MapView {
   /// 0 is the flat map.
   final double globeness;
 
+  /// [Globe.hasOwnEdge].
+  final bool hasOwnEdge;
+
   /// Over raised ground, the height in metres of the ground under the
   /// centre, as MapLibre's center elevation, and the lowest height in the
   /// tile of heights there, as its `minElevationForCurrentTile`, and the
@@ -202,11 +206,11 @@ class MapView {
 
   /// The globe this view is drawn on, or null for the flat map.
   late final Globe? globe = globeness > 0
-      ? Globe(this, transition: globeness)
+      ? Globe(this, transition: globeness, ownEdge: hasOwnEdge)
       : null;
 
   /// The same view drawn [amount] of the way to the globe.
-  MapView withGlobe(double amount) => MapView(
+  MapView withGlobe(double amount, {bool ownEdge = false}) => MapView(
     centerX: centerX,
     centerY: centerY,
     zoom: zoom,
@@ -218,6 +222,7 @@ class MapView {
     fov: fov,
     pad: pad,
     globeness: amount,
+    hasOwnEdge: ownEdge,
     groundElevation: groundElevation,
     groundLowest: groundLowest,
     groundHighest: groundHighest,
@@ -241,6 +246,7 @@ class MapView {
         fov: fov,
         pad: pad,
         globeness: globeness,
+        hasOwnEdge: hasOwnEdge,
         groundElevation: elevation,
         groundLowest: lowest,
         groundHighest: highest,
@@ -303,6 +309,7 @@ class MapView {
     fov: fov,
     pad: pad,
     globeness: globeness,
+    hasOwnEdge: hasOwnEdge,
     groundElevation: groundElevation,
     groundLowest: groundLowest,
     groundHighest: groundHighest,

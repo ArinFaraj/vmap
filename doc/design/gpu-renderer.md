@@ -133,7 +133,8 @@ in the frame's own pass. More in [terrain.md](terrain.md).
 
 On the globe the same grids and slots are laid on the sphere, each corner
 raised from it, with depth and the fog in the same draw
-([globe-hills.md](overhaul/globe-hills.md)).
+([globe-hills.md](overhaul/globe-hills.md)). Where a globe that is partly flat
+ends is in [globe-edge.md](overhaul/globe-edge.md).
 
 The globe without raised ground draws its flat vector layers in the frame's
 pass, over the atlas. If the style shows a raster or a background above one

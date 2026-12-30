@@ -1000,7 +1000,7 @@ Map<String, Object?> builtInStyle(
           }
         : {
             'sky-color': _fromSpace('#4f9fe8'),
-            'horizon-color': _fromSpace('#fbf3e6'),
+            'horizon-color': _fromSpace('#fbf3e6', halfway: '#9fc1e2'),
             'fog-color': '#dfe9f2',
             'sky-horizon-blend': 0.42,
             'horizon-fog-blend': 0.6,
@@ -1116,12 +1116,13 @@ const _air = [
   0,
 ];
 
-List<Object> _fromSpace(String color) => [
+List<Object> _fromSpace(String color, {String? halfway}) => [
   'interpolate',
   ['linear'],
   ['zoom'],
   5,
   '#070d20',
+  if (halfway != null) ...[6, halfway],
   7,
   color,
 ];
