@@ -7,4 +7,6 @@
 - Normal maps, glass, shading in the corners, `EXT_mesh_gpu_instancing`,
   `KHR_node_visibility`, morph targets as the file has them mixed, and textures
   repeated in mirror image.
+- `VmapModel.tinted` names the materials a tint colours, such as a car's paint
+  and not its windows.
 - `VmapModelLayer.leftOut` tells what of a file is not drawn.

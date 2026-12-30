@@ -430,6 +430,7 @@ class _Part {
       material.bothSides ? 1 : 0,
       material.blended ? 0 : 1, material.occlusion, material.through, //
       material.bumps,
+      material.tinted ? 1 : 0, 0, 0, 0, //
       if (normal != null) ...[
         ...material.bumpPlace.take(3), 0, //
         ...material.bumpPlace.skip(3), 0,

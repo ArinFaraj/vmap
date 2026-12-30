@@ -25,6 +25,7 @@ out vec3 v_sun;
 out vec3 v_up;
 out vec2 v_uv;
 out vec4 v_color;
+out vec4 v_tint;
 out float v_height;
 
 void main() {
@@ -42,6 +43,7 @@ void main() {
   v_sun = sun;
   v_up = up;
   v_uv = uv;
-  v_color = color * tint;
+  v_color = color;
+  v_tint = tint;
   v_height = (dot(p, up) + lift.x) * lift.z;
 }
