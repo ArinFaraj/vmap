@@ -9,7 +9,8 @@ uniform FrameInfo {
   // corner and width as fractions of the mercator world and how far from
   // the flat map to the globe; MapLibre's clipping plane; the matrix from
   // the unit sphere to clip space; and the cosine of the centre's latitude,
-  // with y 1 where hills are in the depth buffer.
+  // with y 1 where hills are in the depth buffer and z 1 where a map that is
+  // partly flat has its own edge.
   vec4 globe_tile;
   vec4 globe_plane;
   mat4 globe_mvp;
@@ -48,7 +49,7 @@ uniform sampler2D heights;
 #endif
 
 // As GpuStream packs them: x and the slot; y, the kind and, times 7, where
-// a line vertex sits across its line or which way a circle faces, and 49
+// a line vertex sits across its line or which way a circle faces, and 63
 // more when the last is an offset; a line's extrusion or a circle's corner;
 // and the distance along a line, its offset or a circle's blur.
 in vec4 words;
@@ -140,14 +141,17 @@ vec4 project_to(vec2 p, vec3 s) {
     return frame_info.globe_tile.w < 0.999 ? mix(flat_pos, raised, frame_info.globe_tile.w) : raised;
   }
   vec4 globe = frame_info.globe_mvp * vec4(s * (1.0 + lift / 6371008.8), 1.0);
-  globe.z = (1.0 - (dot(s, frame_info.globe_plane.xyz) + frame_info.globe_plane.w)) * globe.w;
+  float beyond = 1.0 - (dot(s, frame_info.globe_plane.xyz) + frame_info.globe_plane.w);
+  globe.z = beyond * globe.w;
   float amount = frame_info.globe_tile.w;
   if (amount >= 0.999) {
     return globe;
   }
   vec4 result = globe;
   result.xyw = mix(flat_pos.xyw, globe.xyw, amount);
-  result.z = mix(0.0, globe.z, clamp((amount - 0.2) / 0.8, 0.0, 1.0));
+  result.z = frame_info.globe_centre.z > 0.5
+    ? beyond * result.w
+    : mix(0.0, globe.z, clamp((amount - 0.2) / 0.8, 0.0, 1.0));
   return result;
 }
 
@@ -245,10 +249,10 @@ void main() {
   float beside = extra;
 #else
   float beside = 0.0;
-  if (code > 48.5) {
+  if (code > 62.5) {
     beside = words.w;
     along = 0.0;
-    code -= 49.0;
+    code -= 63.0;
   }
 #endif
   float across = floor((code + 0.5) / 7.0);
@@ -336,9 +340,12 @@ void main() {
     // pixel is, whatever its corner's shape; one of a round cap or join by
     // its distance from the centre line point, which cuts the true arc.
     // across: 0 left, 1 right, 2 round, then past a butt end, 3 and 5
-    // ahead of it, 4 and 6 behind, the first two of them left.
+    // ahead of it, 4 and 6 behind, the first two of them left, and 7 left
+    // and 8 right half a width past a round end, whose half circle is what
+    // lies within that of the end's middle.
     bool round_vertex = abs(across - 2.0) < 0.5;
-    bool left = across < 0.5 || abs(across - 3.5) < 1.0;
+    bool round_end = across > 6.5;
+    bool left = across < 0.5 || abs(across - 3.5) < 1.0 || abs(across - 7.0) < 0.5;
     float past = abs(across - 3.0) < 0.5 || abs(across - 5.0) < 0.5 ? 1.0
         : abs(across - 4.0) < 0.5 || abs(across - 6.0) < 0.5 ? -1.0
         : 0.0;
@@ -348,7 +355,7 @@ void main() {
     // inside its edge, which v_line.y scales the pixel's fade to.
     v_line = vec2(abs(past), pixel / (pixel + q.z));
     side_v = round_vertex ? 0.5 : left ? 0.0 : 1.0;
-    vec2 normal = round_vertex ? ext : vec2(0.0, left ? 1.0 : -1.0);
+    vec2 normal = round_vertex ? ext : vec2(round_end ? 1.0 : 0.0, left ? 1.0 : -1.0);
     v_edge = vec3(normal, outer / pixel);
     if (hairline) {
       // How far off the edge in tile units, which stays exact between the

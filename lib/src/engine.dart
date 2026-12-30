@@ -1302,7 +1302,9 @@ extension VmapEngineGround on VmapEngine {
     final sheet = _sheet;
     if (sheet == null || !_painter.current.drawsIn3d) return GroundView(view);
     final globeness = globenessAt(camera.zoom);
-    if (globeness > 0) view = view.withGlobe(globeness);
+    if (globeness > 0) {
+      view = view.withGlobe(globeness, ownEdge: sheet.look != null);
+    }
     final terrain = _ground.terrain;
     if (terrain == null) return GroundView(view);
     final perMetre = perMetreAt(view), zoom = view.zoom.floor();

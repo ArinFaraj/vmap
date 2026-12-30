@@ -142,16 +142,9 @@ class MapPass {
     };
     if (stream == null) return 0;
     final layerFirst = stream.layerFirst;
-    final runs = plain ? stream.plainIn(sheet) : const <int>[];
     var bytes = 0;
     void add(int first, int end, int sign) {
-      var slim = 0;
-      for (var i = 0; i < runs.length; i += 2) {
-        slim += math.max(
-          0,
-          math.min(end, runs[i + 1]) - math.max(first, runs[i]),
-        );
-      }
+      final slim = plain ? stream.slimIn(first, end) : 0;
       bytes +=
           sign *
           ((end - first - slim) * GpuDevice.flatVertexBytes +
@@ -659,6 +652,7 @@ class MapPass {
           ..setColorBlendEquation(adding ? addBlend : overBlend);
         _bindShared();
         _wide = _plain = false;
+        _area = GpuStream.whole;
         bound = true;
       }
       // As MapLibre, a circle is kept by the one tile its centre is in and
@@ -845,25 +839,61 @@ class MapPass {
   bool get _apartPlain =>
       !kIsWeb && !raise && !adding && globe == null && _view.globe == null;
 
-  /// Draws what follows of tile [d] with the pipeline for [plain] fills and
-  /// lines, or with the one for all.
-  void _usePlain(TileDraw d, TileGpu data, GpuStream stream, bool plain) {
-    if (plain == _plain) return;
-    _plain = plain;
+  /// The size of vertices the flat pipeline bound draws.
+  int _area = GpuStream.whole;
+
+  /// Binds what draws tile [d]'s vertices of size [area], when it is not bound
+  /// already.
+  void _useArea(TileDraw d, GpuStream stream, int area) {
+    final plain = _apartPlain && area != GpuStream.whole;
+    final wide = area == GpuStream.whole && stream.wide;
+    final same = plain == _plain && wide == _wide;
+    if (same && area == _area) {
+      if (!_tileBound) _bindTile(d);
+      return;
+    }
+    _area = area;
+    _firstVertex = -1;
     final pipelines = _device.pipelines;
+    final pipeline = switch (area) {
+      GpuStream.places => plain ? pipelines.plainPlaces : pipelines.flatPlaces,
+      GpuStream.strokes =>
+        plain ? pipelines.plainStrokes : pipelines.flatStrokes,
+      _ => wide ? pipelines.flatWide : pipelines.flat,
+    };
+    if (same) {
+      renderPass.bindPipeline(pipeline);
+      if (!_tileBound) _bindTile(d);
+      return;
+    }
+    _plain = plain;
+    _wide = wide;
+    if (wide) _device.drawsWide = true;
+    // On the web a program starts with none of the last one's uniforms.
     renderPass
       ..clearBindings()
-      ..bindPipeline(
-        plain
-            ? pipelines.flatPlain
-            : _wide
-            ? pipelines.flatWide
-            : pipelines.flat,
-      );
+      ..bindPipeline(pipeline);
     if (!plain) _bindShared();
+    _bindTile(d);
+  }
+
+  /// Whether what every draw of the tile being drawn shares is bound.
+  bool _tileBound = false;
+
+  void _bindTile(TileDraw d) {
+    _tileBound = true;
+    if (raise) {
+      _device.heights.bind(
+        renderPass,
+        _device.pipelines,
+        _device.host,
+        _frame.terrain,
+        d.tile.id,
+        flat: true,
+      );
+    }
     _bindFrame(d, outline: _outlining);
     _firstVertex = -1;
-    _bindVertices(stream, data, 0);
     _boundSegment = -1;
   }
 
@@ -885,31 +915,7 @@ class MapPass {
     final to = stream.layerFirst[run.end];
     if (from == to) return;
     final scale = d.size / tileExtent;
-    final pipelines = _device.pipelines;
-    if (stream.wide != _wide) {
-      _wide = stream.wide;
-      if (_wide) _device.drawsWide = true;
-      if (_plain) renderPass.clearBindings();
-      _plain = false;
-      // On the web a pipeline starts with none of the last one's uniforms.
-      renderPass.bindPipeline(_wide ? pipelines.flatWide : pipelines.flat);
-      _bindShared();
-    }
-    if (raise) {
-      _device.heights.bind(
-        renderPass,
-        pipelines,
-        _device.host,
-        _frame.terrain,
-        d.tile.id,
-        flat: true,
-      );
-    }
-    _outlining = false;
-    _bindFrame(d);
-    _firstVertex = -1;
-    _bindVertices(stream, data, 0);
-    _boundSegment = -1;
+    _outlining = _tileBound = false;
     // As MapLibre, a fill's outline is drawn after the fill and before the
     // next layer: lines through the fill's own vertices.
     final outlines = stream.outlines;
@@ -929,13 +935,12 @@ class MapPass {
       done = math.max(done, end);
       if (!_outlining) {
         _outlining = true;
-        _bindFrame(d, outline: true);
+        if (_tileBound) _bindFrame(d, outline: true);
         renderPass.setPrimitiveType(gpu.PrimitiveType.line);
       }
-      if (_plain && _sheet.layers[layer] is! FillLayer) {
-        _usePlain(d, data, stream, false);
-      }
-      _bindSegment(d, data, outlines[o + 1] * GpuStream.segmentLength, scale);
+      final s = outlines[o + 1] * GpuStream.segmentLength;
+      _useArea(d, stream, stream.segments[s + 4]);
+      _bindSegment(d, data, s, scale);
       _drawIndices(stream, data, outlines[o + 2], outlines[o + 3]);
     }
     _drawShown(d, data, stream, scale, done, to);
@@ -986,40 +991,10 @@ class MapPass {
           end = stream.layerFirst[layer + 1];
       if (first >= to) break;
       if (end <= at || _shows(d, layer)) continue;
-      _drawRange(d, data, stream, scale, at, math.min(first, to));
+      _drawSegments(d, data, stream, scale, at, math.min(first, to));
       at = end;
     }
-    _drawRange(d, data, stream, scale, at, to);
-  }
-
-  /// Draws the indices [from] to [to] of [stream], its runs of plain layers
-  /// with the pipeline for them.
-  void _drawRange(
-    TileDraw d,
-    TileGpu data,
-    GpuStream stream,
-    double scale,
-    int from,
-    int to,
-  ) {
-    if (from >= to) return;
-    final plain = _apartPlain ? stream.plainIn(_sheet) : const <int>[];
-    var at = from;
-    void rest(int end) {
-      if (end <= at) return;
-      _usePlain(d, data, stream, false);
-      _drawSegments(d, data, stream, scale, at, end);
-    }
-
-    for (var i = 0; i < plain.length; i += 2) {
-      final start = math.max(at, plain[i]), end = math.min(to, plain[i + 1]);
-      if (end <= start) continue;
-      rest(start);
-      _usePlain(d, data, stream, true);
-      _drawSegments(d, data, stream, scale, start, end);
-      at = end;
-    }
-    rest(to);
+    _drawSegments(d, data, stream, scale, at, to);
   }
 
   /// Draws the indices [from] to [to] of [stream], each segment's with its
@@ -1033,6 +1008,7 @@ class MapPass {
     int from,
     int to,
   ) {
+    if (from >= to) return;
     if (_outlining) {
       _outlining = false;
       renderPass.setPrimitiveType(gpu.PrimitiveType.triangle);
@@ -1043,6 +1019,7 @@ class MapPass {
       final first = math.max(segments[s], from);
       final count = math.min(segments[s] + segments[s + 1], to) - first;
       if (count <= 0) continue;
+      _useArea(d, stream, segments[s + 4]);
       _bindSegment(d, data, s, scale);
       final index = segments[s + 3] + first - segments[s];
       _drawIndices(stream, data, index, count);
@@ -1067,7 +1044,9 @@ class MapPass {
       _drawBound(stream, data, from, to - from);
       from = to;
     }
-    if (from < last) _drawBound(stream, data, from, last - from);
+    if (from >= last) return;
+    if (pages.isEmpty) _bindVertices(stream, data, 0);
+    _drawBound(stream, data, from, last - from);
   }
 
   void _drawBound(GpuStream stream, TileGpu data, int first, int count) {
@@ -1084,13 +1063,14 @@ class MapPass {
       ..drawIndexed(count);
   }
 
-  /// The vertex of the tile being drawn that indices count from.
+  /// The vertex of the tile being drawn, of those of its size, that indices
+  /// count from.
   int _firstVertex = 0;
 
   void _bindVertices(GpuStream stream, TileGpu data, int first) {
     if (first == _firstVertex) return;
     _firstVertex = first;
-    final skipped = first * stream.stride;
+    final skipped = stream.starts[_area] + first * stream.strideOf(_area);
     renderPass.bindVertexBuffer(
       gpu.BufferView(
         data.buffer!,

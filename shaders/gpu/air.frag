@@ -14,8 +14,17 @@ uniform AirInfo {
   vec4 air;
   // The cosine and sine of the camera's roll, and the point it turns about.
   vec4 roll;
+  // As in globe_sky.frag: x how far to the sides the edge is known.
+  vec4 edge;
+  vec4 angles[8];
 }
 air_info;
+
+#define EDGE_GLOBE air_info.globe
+#define EDGE_SPAN air_info.edge.x
+#define EDGE_ANGLES air_info.angles
+#include "globe_edge.glsl"
+#include "dither.glsl"
 
 out vec4 frag_color;
 
@@ -109,6 +118,10 @@ void main() {
     vec2 coord = mat2(air_info.roll.xy, -air_info.roll.y, air_info.roll.x) * off_middle + air_info.roll.zw;
     vec2 at = coord / size;
     vec3 view_direction = u_ray_x * (at.x * 2.0 - 1.0) + u_ray_y * (1.0 - at.y * 2.0) + air_info.ray_origin.xyz;
+    if (air_info.edge.x > 0.0) {
+        highp float past;
+        view_direction = as_on_globe(normalize(view_direction), past);
+    }
     vec3 scale_camera_pos = -u_globe_position * EARTH_RADIUS / u_globe_radius;
     if (air_info.air.y > 0.5) {
         vec3 ray = normalize(view_direction);
@@ -128,6 +141,7 @@ void main() {
             lee *= smoothstep(1.3, 2.6, length(u_globe_position) / u_globe_radius);
             frag_color += vec4(0.01, 0.03, 0.10, 1.0) * lee * 0.42 * (1.0 - frag_color.a) * u_atmosphere_blend;
         }
+        frag_color.rgb += dither() * min(frag_color.a * 20.0, 1.0);
         return;
     }
     vec4 color = atmosphere(

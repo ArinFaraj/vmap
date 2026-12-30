@@ -294,7 +294,9 @@ class FramePainter {
     var waiting = false;
     final globeness = threeD ? sheet.projection.globeAt(styleZoom) : 0.0;
     if (globeness > 0) {
-      camera = camera.mapViews((v) => v.withGlobe(globeness));
+      camera = camera.mapViews(
+        (v) => v.withGlobe(globeness, ownEdge: sheet.look != null),
+      );
     }
     _lastZoom = camera.zoom;
     if (threeD) {
@@ -366,7 +368,8 @@ class FramePainter {
           kIsWeb &&
           drape &&
           view.globeness < 1 &&
-          view.groundTopY <= view.unrolledBounds.top,
+          view.groundTopY <= view.unrolledBounds.top &&
+          (view.globe?.fillsView ?? true),
       horizon: drape || farCut ? 0.0 : view.groundTopY,
       canvasHorizon: farCut ? view.groundTopY : 0.0,
       viewMatrix: view.matrix(
@@ -470,7 +473,7 @@ class FramePainter {
       return;
     }
     if (f.sheet.look == null) return;
-    final space = ui.Color.fromRGBO(6, 10, 26, view.globeness.clamp(0, 1));
+    const space = ui.Color.fromRGBO(6, 10, 26, 1);
     f.known(
       (space, size),
       () => canvas.drawRect(ui.Offset.zero & size, ui.Paint()..color = space),
@@ -494,7 +497,8 @@ class FramePainter {
           2,
       blend: asNumber(sky.atmosphereBlend(_context))?.toDouble() ?? 0.8,
       light: f.sheet.light,
-      thin: f.sheet.look?.thinRim ?? false,
+      look: f.sheet.look,
+      haze: Rgba.of(sky.fogColor(_context)),
     );
   }
 

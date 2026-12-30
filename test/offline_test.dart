@@ -25,8 +25,21 @@ const _beside = VmapBounds(LatLng(36.1, 44.0), LatLng(36.3, 60));
 
 Future<Directory> _folder() async {
   final folder = await Directory.systemTemp.createTemp('vmap-offline');
-  addTearDown(() => folder.delete(recursive: true));
+  addTearDown(() => _cleared(folder));
   return folder;
+}
+
+/// Deletes [folder], into which a closed worker may still put its last file.
+Future<void> _cleared(Directory folder) async {
+  for (var left = 50; ; left--) {
+    try {
+      await folder.delete(recursive: true);
+      return;
+    } on FileSystemException {
+      if (left == 0) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
 }
 
 Future<void> _until(bool Function() done, [String what = '']) async {

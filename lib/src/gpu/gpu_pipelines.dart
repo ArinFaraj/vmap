@@ -198,6 +198,30 @@ class GpuPipelines {
     strideInBytes: GpuStream.floatsPerVertex * 4,
   );
 
+  /// As [flat] for the smaller vertices of fills and of lines, whose shader is
+  /// told zeros for what they lack, or one for the last.
+  late final gpu.RenderPipeline flatPlaces = gpu.laidOut(flat, _places);
+  late final gpu.RenderPipeline flatStrokes = gpu.laidOut(flat, _strokes);
+
+  static final _places = _words(gpu.VertexFormat.float32x2);
+  static final _strokes = _words(gpu.VertexFormat.float32x3);
+
+  static gpu.VertexLayout _words(
+    gpu.VertexFormat format, {
+    int? strideInBytes,
+    gpu.VertexAttribute? more,
+  }) => gpu.VertexLayout(
+    buffers: [
+      gpu.VertexBuffer(
+        strideInBytes: strideInBytes ?? format.bytesPerElement,
+        attributes: [
+          gpu.VertexAttribute(name: 'words', format: format),
+          ?more,
+        ],
+      ),
+    ],
+  );
+
   /// As [flat] for a stream that is wide, whose shader reads one float more
   /// and declares the same uniforms, so it draws with [flat]'s slots.
   late final gpu.RenderPipeline flatWide = _packed(
@@ -215,12 +239,17 @@ class GpuPipelines {
   late final plainFrame = _plainVertex.getUniformSlot('FrameInfo');
   late final plainSlots = _plainVertex.getUniformSlot('SlotInfo');
 
-  /// As [flat] for fills and lines of one colour on the flat map: a vertex
-  /// hands half as much on to the pixels.
-  late final gpu.RenderPipeline flatPlain = _packed(
-    _plainVertex,
-    shader('MapPlainFragment'),
-    strideInBytes: GpuStream.floatsPerVertex * 4,
+  /// As [flatStrokes] and [flatPlaces] on the flat map: a vertex hands half as
+  /// much on to the pixels.
+  late final gpu.RenderPipeline plainStrokes = gpu.gpuContext
+      .createRenderPipeline(
+        _plainVertex,
+        shader('MapPlainFragment'),
+        vertexLayout: _strokes,
+      );
+  late final gpu.RenderPipeline plainPlaces = gpu.laidOut(
+    plainStrokes,
+    _places,
   );
 
   late final gpu.RenderPipeline buildings = _packed(
@@ -251,19 +280,10 @@ class GpuPipelines {
   }) => gpu.gpuContext.createRenderPipeline(
     vertex,
     fragment,
-    vertexLayout: gpu.VertexLayout(
-      buffers: [
-        gpu.VertexBuffer(
-          strideInBytes: strideInBytes,
-          attributes: [
-            const gpu.VertexAttribute(
-              name: 'words',
-              format: gpu.VertexFormat.float32x4,
-            ),
-            ?more,
-          ],
-        ),
-      ],
+    vertexLayout: _words(
+      gpu.VertexFormat.float32x4,
+      strideInBytes: strideInBytes,
+      more: more,
     ),
   );
 
@@ -318,7 +338,11 @@ class GpuPipelines {
   /// that needs them, and so do those of [makeLight].
   void makeAll() {
     [flat, buildings, ground, globe, stencil, heat, composite];
-    if (!kIsWeb) flatPlain;
+    if (kIsWeb) {
+      [flatStrokes, flatPlaces];
+    } else {
+      [plainStrokes, plainPlaces];
+    }
   }
 
   /// Makes the pipelines of the globe's sky and air.

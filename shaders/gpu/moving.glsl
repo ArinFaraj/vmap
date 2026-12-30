@@ -15,7 +15,7 @@ uniform MoveFrame {
   // pixel drawn covers.
   vec4 world;
   // x, y: a screen pixel in clip space; z: the time in seconds; w: 1 over
-  // raised ground.
+  // raised ground, -1 where a map that is partly flat has its own edge.
   vec4 screen;
   // The layer's own, as its shader names them.
   vec4 own[6];
@@ -76,7 +76,8 @@ vec4 project(vec2 p, float lift) {
   vec3 s = to_sphere(p);
   vec4 globe = move_frame.globe * vec4(s * (1.0 + lift / 6371008.8), 1.0);
   float deep = globe.z;
-  globe.z = (1.0 - (dot(s, move_frame.globe_plane.xyz) + move_frame.globe_plane.w)) * globe.w;
+  float beyond = 1.0 - (dot(s, move_frame.globe_plane.xyz) + move_frame.globe_plane.w);
+  globe.z = beyond * globe.w;
   if (move_frame.screen.w > 0.5) {
     // Over hills the depth buffer holds the globe itself.
     globe.z = deep;
@@ -87,6 +88,8 @@ vec4 project(vec2 p, float lift) {
   }
   vec4 result = globe;
   result.xyw = mix(flat_pos.xyw, globe.xyw, amount);
-  result.z = mix(0.0, globe.z, clamp((amount - 0.2) / 0.8, 0.0, 1.0));
+  result.z = move_frame.screen.w < -0.5
+    ? beyond * result.w
+    : mix(0.0, globe.z, clamp((amount - 0.2) / 0.8, 0.0, 1.0));
   return result;
 }

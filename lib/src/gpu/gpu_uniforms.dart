@@ -424,7 +424,8 @@ class FrameBlocks {
       ..[30] = 1 / n
       ..[31] = globe.transition
       ..[52] = math.cos(latitudeAt(globe.view.centerY) * math.pi / 180)
-      ..[53] = deep ? 1 : 0;
+      ..[53] = deep ? 1 : 0
+      ..[54] = globe.hasOwnEdge ? 1 : 0;
     for (var i = 0; i < 4; i++) {
       out[32 + i] = globe.plane[i];
     }
