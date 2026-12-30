@@ -112,6 +112,14 @@ class MapView {
     _sy = ((pad.top + height - pad.bottom) / 2).clamp(0.0, height);
   }
 
+  /// Whether [other] looks at the same place from the same camera.
+  bool sameCamera(MapView other) =>
+      centerX == other.centerX &&
+      centerY == other.centerY &&
+      zoom == other.zoom &&
+      pitch == other.pitch &&
+      bearing == other.bearing;
+
   /// MapLibre GL JS's default, from `transform_helper.ts`.
   static const double defaultFov = 0.6435011087932844;
 

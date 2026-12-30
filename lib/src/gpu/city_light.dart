@@ -6,6 +6,7 @@ import 'dart:ui' show Offset, Rect;
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import '../apart.dart';
+import '../camera/view.dart';
 import '../render/map_renderer.dart';
 import '../style/expr.dart';
 import '../style/look.dart';
@@ -82,8 +83,8 @@ class _Square {
 /// straight above. A soft map is made from both: how open the sky is, and the
 /// ground's soft shadows. They are held to the ground and made again only when
 /// the view leaves them or a tile comes or goes, so a moving frame just reads
-/// the first and the soft one. The other is let go once none was made for
-/// [_lingers].
+/// the first and the soft one. The other is let go once none was made, and the
+/// map has not moved, for [_lingers].
 class CityLight {
   static const width = int.fromEnvironment(
     'VMAP_LIGHT_MAP',
@@ -104,6 +105,8 @@ class CityLight {
   gpu.Texture? _depth;
   Timer? _made;
   static const _lingers = Duration(seconds: 2);
+  final Stopwatch _moved = Stopwatch();
+  MapView? _seen;
   final _Square _near = _Square(), _far = _Square();
   late final List<_Square> _squares = [_near, _far];
   (double, double, double)? _sun;
@@ -221,6 +224,12 @@ class CityLight {
   ) {
     final RenderFrame(:view, :sheet, :origin) = f;
     final look = sheet.look!;
+    if (_seen case final seen? when !seen.sameCamera(view)) {
+      _moved
+        ..reset()
+        ..start();
+    }
+    _seen = view;
     _world = view.worldSize;
     _originX = origin.dx;
     _originY = origin.dy;
@@ -563,6 +572,15 @@ class CityLight {
     }
   }
 
+  void _letGoAtRest() {
+    final left = _moved.isRunning ? _lingers - _moved.elapsed : Duration.zero;
+    if (left > Duration.zero) {
+      _made = Timer(left, _letGoAtRest);
+    } else {
+      _letGoMaking();
+    }
+  }
+
   /// Lets go of what only making the maps takes. On native the depth stays
   /// as long as [_cast], whose framebuffer Impeller keeps with it on Vulkan.
   void _letGoMaking() {
@@ -672,7 +690,7 @@ class CityLight {
       keeps: true,
     );
     _made?.cancel();
-    _made = Timer(_lingers, _letGoMaking);
+    _made = Timer(_lingers, _letGoAtRest);
     _drawHeights(device, buffers, layers, tiles, square, part, _cast!, sun);
     _drawHeights(device, buffers, layers, tiles, square, part, _top!, null);
     _soften(device, buffers, square, _within(square, part), sun);
