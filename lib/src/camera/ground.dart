@@ -165,7 +165,10 @@ class GroundView {
   /// Starts from the place on the whole globe and corrects it by where that
   /// is drawn, as the map may be part of the way from flat to round.
   ({double x, double y})? _onGlobe(Offset at) {
-    final start = view.globe!.unproject(at.dx, at.dy);
+    final globe = view.globe!;
+    final start =
+        globe.unproject(at.dx, at.dy) ??
+        (globe.hasOwnEdge ? globe.horizon.under(at.dx, at.dy) : null);
     if (start == null) return null;
     final aside = start.x - view.centerX;
     var x = view.centerX + aside - aside.roundToDouble(), y = start.y;

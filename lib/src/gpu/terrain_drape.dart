@@ -1607,7 +1607,8 @@ class Drape {
       ..setAll(40, globe.plane)
       ..[44] = 1
       ..[45] = 0.5 / _width
-      ..[46] = 0.5 / height;
+      ..[46] = 0.5 / height
+      ..[47] = globe.hasOwnEdge ? 1 : 0;
     for (final (i, t) in _tiles.indexed) {
       final (x, down, size) = _reads[i];
       final y = down % height;

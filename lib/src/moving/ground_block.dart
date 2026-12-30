@@ -64,7 +64,11 @@ class GroundBlock {
       ..[44] = 2 / view.width
       ..[45] = 2 / view.height
       ..[46] = seconds
-      ..[47] = raised ? 1 : 0;
+      ..[47] = raised
+          ? 1
+          : globe?.hasOwnEdge ?? false
+          ? -1
+          : 0;
   }
 }
 

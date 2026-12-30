@@ -4,6 +4,9 @@
   fade like new ones, and ground just reached at the edges is no longer bare.
 - Fixed: names piled up on a map zooming out fast. They now keep clear of each
   other where the map will be a moment later.
+- Fixed: on a tilted map between globe and flat map, with the built in styles,
+  ground and names ran past the globe's edge and its glow, and ended ragged
+  against the stars. Ground, air, sky and touches now share one edge all the way.
 
 ## 0.32.1
 

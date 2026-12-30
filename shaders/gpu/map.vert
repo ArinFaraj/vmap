@@ -9,7 +9,8 @@ uniform FrameInfo {
   // corner and width as fractions of the mercator world and how far from
   // the flat map to the globe; MapLibre's clipping plane; the matrix from
   // the unit sphere to clip space; and the cosine of the centre's latitude,
-  // with y 1 where hills are in the depth buffer.
+  // with y 1 where hills are in the depth buffer and z 1 where a map that is
+  // partly flat has its own edge.
   vec4 globe_tile;
   vec4 globe_plane;
   mat4 globe_mvp;
@@ -140,14 +141,17 @@ vec4 project_to(vec2 p, vec3 s) {
     return frame_info.globe_tile.w < 0.999 ? mix(flat_pos, raised, frame_info.globe_tile.w) : raised;
   }
   vec4 globe = frame_info.globe_mvp * vec4(s * (1.0 + lift / 6371008.8), 1.0);
-  globe.z = (1.0 - (dot(s, frame_info.globe_plane.xyz) + frame_info.globe_plane.w)) * globe.w;
+  float beyond = 1.0 - (dot(s, frame_info.globe_plane.xyz) + frame_info.globe_plane.w);
+  globe.z = beyond * globe.w;
   float amount = frame_info.globe_tile.w;
   if (amount >= 0.999) {
     return globe;
   }
   vec4 result = globe;
   result.xyw = mix(flat_pos.xyw, globe.xyw, amount);
-  result.z = mix(0.0, globe.z, clamp((amount - 0.2) / 0.8, 0.0, 1.0));
+  result.z = frame_info.globe_centre.z > 0.5
+    ? beyond * result.w
+    : mix(0.0, globe.z, clamp((amount - 0.2) / 0.8, 0.0, 1.0));
   return result;
 }
 
