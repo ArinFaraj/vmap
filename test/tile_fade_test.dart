@@ -790,6 +790,53 @@ void main() {
     }
   });
 
+  group('an overview', () {
+    void look(double zoom, {bool kept = true}) => source.cover(
+      _frame(zoom),
+      zoom,
+      frame: ++frame,
+      nowMs: 0,
+      prepare: prepare,
+      keepOverview: kept,
+    );
+
+    void open({bool kept = true}) {
+      look(13.4, kept: kept);
+      source.wantedNow.toList().forEach(ready);
+      look(13.4, kept: kept);
+      source.wantedLater.toList().forEach(ready);
+    }
+
+    test('is asked for once the view has its own tiles', () {
+      look(13.4);
+      expect(source.wantedNow, isNotEmpty);
+      expect(source.wantedLater, isEmpty);
+      source.wantedNow.toList().forEach(ready);
+      look(13.4);
+      expect(source.wantedNow, isEmpty);
+      expect({for (final id in source.wantedLater) id.z}, {0, 3, 6, 9, 12});
+    });
+
+    for (final kept in [true, false]) {
+      test('${kept ? 'covers' : 'left out, bares'} a fast zoom out', () {
+        open(kept: kept);
+        final bare = <int>[];
+        for (final zoom in [12.1, 10.3, 8.2, 5.2]) {
+          look(zoom, kept: kept);
+          bare.add(source.shown.uncovered);
+        }
+        expect(bare, kept ? everyElement(0) : contains(isPositive));
+      });
+    }
+
+    test('outlives a full cache', () {
+      open();
+      look(13.4);
+      source.evict(1, frame);
+      expect({for (final id in source.tiles.keys) id.z}, {0, 3, 6, 9, 12, 13});
+    });
+  });
+
   group('the fade', () {
     test('eases from the picture before to the one after', () {
       final fade = TileFade(200);

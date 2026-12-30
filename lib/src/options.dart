@@ -252,6 +252,7 @@ class VmapRenderOptions {
     this.maxCachedTiles = 56,
     this.farBuildings = true,
     this.tileFade = const Duration(milliseconds: 200),
+    this.keepOverview = false,
   });
 
   /// What draws the map: the GPU, or Flutter's canvas.
@@ -283,6 +284,13 @@ class VmapRenderOptions {
   /// and raised ground do not fade.
   final Duration tileFade;
 
+  /// Whether a few coarse vector tiles over the view are loaded once its own
+  /// are here, and kept. A fast zoom out or a long fling then shows a coarse
+  /// map until the tiles there come, where it would show the background. It
+  /// costs about five more tiles for each vector source to download and hold
+  /// in memory, more where the view crosses their edges.
+  final bool keepOverview;
+
   @override
   bool operator ==(Object other) =>
       other is VmapRenderOptions &&
@@ -292,7 +300,8 @@ class VmapRenderOptions {
       other.glyphs == glyphs &&
       other.maxCachedTiles == maxCachedTiles &&
       other.farBuildings == farBuildings &&
-      other.tileFade == tileFade;
+      other.tileFade == tileFade &&
+      other.keepOverview == keepOverview;
 
   @override
   int get hashCode => Object.hash(
@@ -303,6 +312,7 @@ class VmapRenderOptions {
     maxCachedTiles,
     farBuildings,
     tileFade,
+    keepOverview,
   );
 }
 

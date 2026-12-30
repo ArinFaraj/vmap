@@ -2,6 +2,7 @@ import 'dart:js_interop';
 import 'dart:typed_data';
 import 'dart:ui_web' as ui_web;
 
+import 'package:flutter/foundation.dart' show kIsWasm;
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
@@ -11,12 +12,17 @@ import 'map_showing.dart';
 
 /// Whether Flutter draws a frame on the page at once, as the map's page
 /// elements are shown: in Safari and Firefox, where copying an image into
-/// Flutter's own WebGL context also goes through the CPU. Elsewhere
-/// Flutter shows its frame a frame or more later, from another thread.
-bool get _canvasAtOnce => switch (ui_web.browser.browserEngine) {
-  ui_web.BrowserEngine.webkit || ui_web.BrowserEngine.firefox => true,
-  _ => false,
-};
+/// Flutter's own WebGL context also goes through the CPU, and wherever
+/// Flutter draws on the page's own thread. It has another thread only in an
+/// app compiled to WebAssembly on a cross-origin isolated page, and shows its
+/// frame a frame or more later from there.
+bool get _canvasAtOnce =>
+    !kIsWasm ||
+    !web.window.crossOriginIsolated ||
+    switch (ui_web.browser.browserEngine) {
+      ui_web.BrowserEngine.webkit || ui_web.BrowserEngine.firefox => true,
+      _ => false,
+    };
 
 /// Where the map's frames are shown. Page elements cost no trip through
 /// Flutter's renderer, so GPU images go there wherever the canvas keeps

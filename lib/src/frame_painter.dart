@@ -101,12 +101,14 @@ class FramePainter {
     required this._maxCachedTiles,
     required this._host,
     this._farBuildings = true,
+    this._keepOverview = false,
     int tileFadeMs = 0,
   }) : _fade = TileFade(tileFadeMs);
 
   final TileFade _fade;
 
   final bool _farBuildings;
+  final bool _keepOverview;
 
   final List<TileSource> _sources;
   final List<RasterDrawing<RasterLayer>> _rasters;
@@ -409,6 +411,7 @@ class FramePainter {
         standing: buildings,
         farBuildings: buildings ? f.buildingReach : null,
         newest: _fade.newest,
+        keepOverview: _keepOverview,
       );
       if (preparing) f.waiting = true;
       if (s.retrying || s.lowering) _host.requestFrameLater();

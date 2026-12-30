@@ -79,7 +79,21 @@ void onPositions(List<(LatLng, double)> cars) {
 ```
 
 A place also takes `height` over the ground, `pitch`, `roll`, `scale` and a
-`tint` that multiplies the model's colours.
+`tint` that multiplies the model's colours. `tinted` names the materials it
+colours, so that one file does for cars of every colour:
+
+```dart
+final cars = VmapModelLayer(
+  VmapModel.asset('assets/car.glb', tinted: {'paint'}),
+  places: const [
+    VmapModelPlace(place, tint: Colors.teal),
+    VmapModelPlace(LatLng(48.8627, 2.3355), tint: Colors.amber),
+  ],
+);
+```
+
+A tint can only darken what it multiplies, so give the file white paint. A name
+the file lacks is reported to `onError` with those it has.
 
 One layer draws all the places of its model at once: a draw for each material
 and one for the shadows, for one car or a thousand. Use a layer for each model.
