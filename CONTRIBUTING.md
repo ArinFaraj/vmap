@@ -25,6 +25,7 @@ code. `tool/check.sh` builds it too.
 
 | To | Run |
 | --- | --- |
+| ready a Linux machine for all of the below | `tool/setup_linux.sh` |
 | run what CI checks: formatting, the analyzer, every package's tests and the publish dry run | `tool/check.sh`, with `--gpu` on a Mac or Linux for the Flutter GPU tests too |
 | run only what your changes can break, before a push | `tool/check.sh --changed` |
 | compile and run the code in the guides and READMEs, and follow their links | `dart run tool/check_guides.dart` |

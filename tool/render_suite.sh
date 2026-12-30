@@ -15,6 +15,11 @@
 # Linux needs what `flutter build linux` needs, and with no display, Xvfb.
 set -euo pipefail
 
+# One display for every process: two xvfb-run at once can take the same one.
+if [ "$(uname -s)" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+  exec xvfb-run -a "$0" "$@"
+fi
+
 checkout=${1:?usage: tool/render_suite.sh <maplibre-gl-js checkout> [out dir] [filter] [--gpu]}
 out=${2:-/tmp/vmap_render_suite}
 filter=${3:-}
@@ -74,9 +79,6 @@ flutter build "$platform" --profile -t lib/render_suite.dart \
 }
 if [ "$platform" = linux ]; then
   run=(build/linux/*/profile/bundle/vmap_bench)
-  if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
-    run=(xvfb-run -a "${run[@]}")
-  fi
 else
   app=$(ls -d build/macos/Build/Products/Profile/*.app | head -1)
   run=("$app/Contents/MacOS/$(basename "$app" .app)")
