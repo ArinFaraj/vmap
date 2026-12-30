@@ -138,7 +138,8 @@ class DrawsAhead {
   ///
   /// It has a small target of its own, but for samples on OpenGL ES, where
   /// Android's emulator can give a renderbuffer the size of another: [into],
-  /// which the frame clears and draws into after.
+  /// which the frame clears and draws into after. While the map is [changing],
+  /// as when tiles fade in, few frames do.
   @apart
   void draw(
     List<gpu.CommandBuffer> buffers,
@@ -146,6 +147,7 @@ class DrawsAhead {
     required bool sampled,
     required bool multisamples,
     required PassTarget into,
+    required bool changing,
   }) {
     _list(f, sampled: sampled, multisamples: multisamples);
     if (_at == _left.length) {
@@ -153,7 +155,7 @@ class DrawsAhead {
       return;
     }
     final still = _still(f.view);
-    final calm = still && !f.stats.busy;
+    final calm = still && !changing;
     if (!still && _took > _most) return;
     if (!calm && ++_moving < _between) return;
     final start = _clock.elapsed;

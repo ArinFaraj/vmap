@@ -90,4 +90,35 @@ void main() {
       map.dispose();
     },
   );
+
+  test(
+    'a frame shown again does not count as a change, which would keep the '
+    'draws ahead waiting',
+    skip: gpuSkip,
+    () async {
+      final (library, _) = await gpuDevice();
+      final heap = GpuHeap();
+      final map = GpuMap.withShaders(library, heap);
+      addTearDown(map.dispose);
+      final frame = blankFrame(squareView(64));
+      final canvas = ui.Canvas(ui.PictureRecorder());
+      Future<bool> paint() async =>
+          frame.stats.busy = await paintAfterGpu(map, heap, canvas, frame);
+
+      while (await paint()) {}
+      map.debugReuseFrames = true;
+      var again = 0;
+      for (var i = 0; i < 8; i++) {
+        if (await paint()) again++;
+        expect(map.changing, isFalse);
+      }
+      expect(again, greaterThan(2));
+
+      map.debugReuseFrames = false;
+      await paint();
+      frame.stats.busy = true;
+      await paint();
+      expect(map.changing, isTrue);
+    },
+  );
 }
