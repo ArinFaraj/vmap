@@ -1,6 +1,6 @@
 # Deep checks
 
-The whole engine run hard, to find what reading misses, at f0e15d9 and then on
+The whole engine run hard, to find what reading misses, at 96e27be and then on
 the three reviews that followed it, joined. [M] is measured or shown by a test,
 [R] read, [J] judged. Linux, software GPUs, Flutter 3.50.4: frame times here say
 nothing about a phone.
@@ -27,7 +27,7 @@ nothing about a phone.
    | | without | with |
    |---|---|---|
    | before raised ground grew into place | 1,059 ms | 1,090 ms |
-   | f0e15d9 | 1,382 to 1,404 ms | 1,743 to 1,780 ms |
+   | 96e27be | 1,382 to 1,404 ms | 1,743 to 1,780 ms |
    | with heights that blend in faster | 1,229 ms | 1,527 ms |
    | MapLibre | 813 to 846 ms | |
 
@@ -42,7 +42,7 @@ nothing about a phone.
 | `tool/robust.sh`, 14 kinds, 8 rounds | all pass |
 | `tool/vulkan.sh` with validation layers, 8 kinds | pass, nothing new reported |
 | `tool/browsers.sh`, all scenes | pass in Chrome, Firefox 162, WebKitGTK 2.52 |
-| 32 pictures of four cities, pitch 0 to 84, beside f0e15d9 | no building missing |
+| 32 pictures of four cities, pitch 0 to 84, beside 96e27be | no building missing |
 | 21 places in Liberty, Bright and Positron beside MapLibre | alike but for which names show |
 
 One view of the 32 differs on purpose: shadows close to the camera at a pitch of
@@ -51,7 +51,7 @@ One view of the 32 differs on purpose: shadows close to the camera at a pitch of
 On Vulkan `moves` failed once, a map not at rest within 60 seconds, while other
 heavy work ran on the machine. Alone it passed.
 
-Run at f0e15d9 only: the Android emulators (OpenGL ES), the 14 samples of the
+Run at 96e27be only: the Android emulators (OpenGL ES), the 14 samples of the
 example app with every button pressed, and the numbers beside MapLibre, which
 are as in [versus-maplibre.md](../../versus-maplibre.md) in six of seven views.
 

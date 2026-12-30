@@ -1,7 +1,7 @@
 # Memory on the GPU
 
 What a map holds on the GPU, by kind, what was let go, and what is left. The
-state before is 92962fb.
+state before is 9c525a0.
 
 Measured with a view of 2560x1600 pixels: in Chrome by counting what WebGL is
 asked for (`tool/versus/count_gl.js`), natively on Linux by counting what

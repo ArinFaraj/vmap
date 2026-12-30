@@ -2,7 +2,7 @@
 
 The GPU renderer, its shaders and passes, the shadows' map, raised ground, the
 globe, buildings, moving things, custom layers and `vmap_scene`, read as they
-stood at f0e15d9 and not only what had changed. [M] is measured or shown by a
+stood at 96e27be and not only what had changed. [M] is measured or shown by a
 test, [R] read, [J] judged. Linux, a software GPU, Flutter 3.50.4: counts of
 work compare, frame times say nothing about a phone.
 
@@ -113,7 +113,7 @@ scale 3 [M]:
 With the review of the code outside drawing and the mend of the memory a closed
 app kept, both joined:
 
-- MapLibre's render tests: 1,537 of 1,778, and no test changed beside f0e15d9.
+- MapLibre's render tests: 1,537 of 1,778, and no test changed beside 96e27be.
 - All 135 GPU tests, and 899 unit tests; one fails only when run as root.
 - The nine saved pictures of vmap's own style are the same to the last pixel.
 - `vmap_scene`'s tests, and `tool/vulkan.sh` with validation layers.

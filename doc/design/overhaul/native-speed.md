@@ -1,7 +1,7 @@
 # Speed and memory in native apps
 
 What the work since the end of round 2 cost a native app, what was won back,
-and what is left. The end of round 2 is 44350fe.
+and what is left. The end of round 2 is ff09e62.
 
 Everything here was measured on Linux, on the software OpenGL ES driver, in a
 profile build of a bench app at 2560x1600 and 60 frames a second, over tiles
