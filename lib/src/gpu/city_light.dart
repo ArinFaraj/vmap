@@ -130,6 +130,10 @@ class CityLight {
   /// part of it that is new, and the square whose place it takes.
   ({_Square next, _Square of, Rect part, StyleSheet sheet})? _making;
 
+  /// Whether what was being made was let go before the next frame came. Where
+  /// frames take that long the next is made in one.
+  bool _lapsed = false;
+
   /// Since the light map began to wait for frames with less to draw.
   final Stopwatch _putOff = Stopwatch();
 
@@ -377,7 +381,8 @@ class CityLight {
   }
 
   /// Makes what is behind of the light map again: one of its squares at a
-  /// time, over two frames, and both at once where the sun has moved.
+  /// time, over two frames or one where they are slow, and both at once where
+  /// the sun has moved.
   void _remake(
     GpuDevice device,
     List<gpu.CommandBuffer> buffers,
@@ -397,7 +402,7 @@ class CityLight {
         return;
       }
     }
-    for (final square in _gone.isEmpty ? _squares : _goneFirst()) {
+    for (final square in _inTurn()) {
       final moved = all || square.made != square.wanted;
       if (!all) {
         if (!_behind(device, square, tiles, sheet)) continue;
@@ -444,11 +449,15 @@ class CityLight {
       }
       final making = (next: next, of: square, part: part, sheet: sheet);
       _begin(device, buffers, layers, making);
-      if (!all) {
+      if (!all && !_lapsed) {
         _making = making;
         return;
       }
       _finish(device, buffers, layers, making, sun);
+      if (!all) {
+        _lapsed = false;
+        return;
+      }
     }
   }
 
@@ -596,10 +605,22 @@ class CityLight {
     }
   }
 
-  List<_Square> _goneFirst() => [
-    ..._squares.where((s) => s.held.keys.any(_gone.contains)),
-    ..._squares.where((s) => !s.held.keys.any(_gone.contains)),
-  ];
+  /// The squares in the order they are made again: the one with [_gone] before
+  /// the other, one that is not there yet before one that is, and then the one
+  /// made longer ago. Where frames are slow and the view turns the near one is
+  /// behind in each, and nothing has shade before both are there.
+  List<_Square> _inTurn() {
+    int first(_Square s) => s.held.keys.any(_gone.contains)
+        ? 0
+        : s.there
+        ? 2
+        : 1;
+    final near = first(_near), far = first(_far);
+    final farFirst =
+        far < near ||
+        far == near && far == 2 && _far.clock.elapsed > _near.clock.elapsed;
+    return farFirst ? [_far, _near] : _squares;
+  }
 
   /// Whether [a] and [b] are of one source and share ground.
   static bool _covers(_Held a, _Held b) {
@@ -736,6 +757,11 @@ class CityLight {
     }
   }
 
+  void _lapse() {
+    _lapsed = _making != null;
+    _letGoMaking();
+  }
+
   /// Lets go of what only making the maps takes. On native the depth stays
   /// as long as [_cast], whose framebuffer Impeller keeps with it on Vulkan.
   void _letGoMaking() {
@@ -844,7 +870,7 @@ class CityLight {
       keeps: true,
     );
     _made?.cancel();
-    _made = Timer(_lingers, _letGoMaking);
+    _made = Timer(_lingers, _lapse);
     _drawHeights(
       device,
       buffers,

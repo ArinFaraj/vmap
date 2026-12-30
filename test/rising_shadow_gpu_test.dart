@@ -333,6 +333,30 @@ void main() {
     },
   );
 
+  test('shadows come where each frame takes seconds', skip: gpuSkip, () async {
+    final alone = await _picture(west: 0);
+    final scene = await _Scene.open();
+    final west = scene.draw(_west, 3820, 2010, 76, 0);
+    late Uint8List last;
+    for (var i = 0; i < 5; i++) {
+      last = await scene.picture([west], frames: 1);
+      await Future<void>.delayed(const Duration(milliseconds: 2100));
+    }
+    expect(_apart(last, alone).$1, 0);
+  });
+
+  test('shadows come while each frame brings tiles', skip: gpuSkip, () async {
+    final scene = await _Scene.open();
+    final held = CityLight.remakesMs;
+    addTearDown(() => CityLight.remakesMs = held);
+    CityLight.remakesMs = 0;
+    for (var i = 0; i < 6; i++) {
+      final west = scene.draw(_west, 3820, 2010, 76, 0);
+      await scene.picture([west], frames: 1);
+    }
+    expect(scene.map.debugShaded, isTrue);
+  });
+
   test('only buildings that rise are drawn twice', skip: gpuSkip, () async {
     final scene = await _Scene.open();
     final west = scene.draw(_west, 3820, 2010, 76, 0);

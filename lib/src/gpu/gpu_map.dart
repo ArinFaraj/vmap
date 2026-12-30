@@ -130,6 +130,10 @@ class GpuMap extends MapRenderer {
   @visibleForTesting
   bool get lightWarm => _made?.city.warm ?? false;
 
+  /// Whether the last frame had shade.
+  @visibleForTesting
+  bool get debugShaded => _made?.city.mapped ?? false;
+
   /// Whether the shadows' textures are held.
   @visibleForTesting
   bool get holdsLight => _made?.city.hasMaps ?? false;
