@@ -31,6 +31,9 @@ runs:
     - id: kept
       if: steps.machine.outputs.key
       uses: actions/cache/restore@v6
+      # A download that stands still is given up, and the machine made anew.
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       with:
         path: ${{ steps.machine.outputs.dir }}
         key: ${{ steps.machine.outputs.key }}
