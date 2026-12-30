@@ -101,6 +101,10 @@ class DrawsAhead {
 
   /// Whether something is left to draw.
   bool get pending => _at < _left.length && !_waits;
+
+  /// Leaves it out where each map lives for one picture, as in MapLibre's render
+  /// tests, whose thousands of maps would each compile all that others did.
+  static bool debugLeaveOut = false;
   bool _waits = false;
 
   /// How long until the next may be drawn.
@@ -149,6 +153,7 @@ class DrawsAhead {
     required PassTarget into,
     required bool changing,
   }) {
+    if (debugLeaveOut) return;
     _list(f, sampled: sampled, multisamples: multisamples);
     if (_at == _left.length) {
       _target = null;

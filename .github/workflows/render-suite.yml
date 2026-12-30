@@ -57,9 +57,6 @@ jobs:
       - uses: ./.github/actions/setup
       - run: flutter pub get --directory bench
       - name: Run the suite on the GPU
-        # Two processes take twice as long as one on GitHub's Linux machines.
-        env:
-          SHARDS: 1
         run: tool/render_suite.sh "$GITHUB_WORKSPACE/maplibre-gl-js" "$RUNNER_TEMP/suite" "" --gpu | tee "$RUNNER_TEMP/summary.txt"
       - name: No fewer tests pass than the floor
         run: |
