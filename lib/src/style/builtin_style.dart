@@ -1028,20 +1028,13 @@ Map<String, Object?> builtInStyle(
 /// The colour of buildings standing up by how tall they are, for the
 /// palette's colour of [building]s lying flat. The walls stand in the light
 /// of day or night, so they are brighter than the flat colour, by night far
-/// more. The package's own palettes have walls of paper, blue in moonlight.
+/// more. The package's own palettes have walls of paper.
 List<(int, String)> _walls(Color building, bool night) {
-  const day = [
+  const paper = [
     (0, [243, 242, 239]),
     (60, [240, 240, 239]),
     (200, [233, 239, 245]),
   ];
-  // By night the low ones stay near the ground and the tall ones stand out.
-  const moonlight = [
-    (0, [176, 190, 212]),
-    (60, [204, 217, 236]),
-    (200, [232, 242, 255]),
-  ];
-  final paper = night ? moonlight : day;
   final own = night ? VmapPalette.dark.building : VmapPalette.light.building;
   double lit(double part) => night
       ? 244 * math.sqrt(part / VmapPalette.dark.building.b)
@@ -1159,10 +1152,10 @@ const _day = <String, Object?>{
 };
 
 const _night = <String, Object?>{
-  'sun': [0.076, 0.094, 0.122],
-  'sky': [0.026, 0.034, 0.047],
-  'bounce': [0.014, 0.019, 0.028],
-  'tint': [0.30, 0.36, 0.44],
+  'sun': [0.045, 0.064, 0.104],
+  'sky': [0.0155, 0.0235, 0.040],
+  'bounce': [0.0085, 0.013, 0.024],
+  'tint': [0.25, 0.31, 0.41],
   'shade': '#090b0f',
   'window': [0.80, 0.62, 0.40],
   'shadow': 0.42,
