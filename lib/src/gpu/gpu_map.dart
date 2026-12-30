@@ -132,6 +132,10 @@ class GpuMap extends MapRenderer {
   @visibleForTesting
   bool get lightWarm => _made?.ahead.lit ?? false;
 
+  /// Whether the last frame that was drawn left something fading or loading.
+  @visibleForTesting
+  bool get changing => _changing;
+
   /// Whether something is left to draw ahead.
   @visibleForTesting
   bool get drawsAhead => _made?.ahead.pending ?? false;
@@ -367,9 +371,16 @@ class GpuMap extends MapRenderer {
   /// The last frame that was drawn and not shown again, whose tiles show.
   int _drawnFrame = 0;
 
+  /// Whether the last frame that was drawn left something fading or loading,
+  /// and whether one has been shown again since: that asks for another frame
+  /// too, though nothing changes.
+  bool _changing = false, _shownAgain = false;
+
   @override
   bool paint(ui.Canvas canvas, RenderFrame f) {
     f.stats.compiling = _made?.ahead.pending ?? false;
+    if (!_shownAgain) _changing = f.stats.busy;
+    _shownAgain = true;
     return _guard(true, () => _paint(canvas, f));
   }
 
@@ -530,6 +541,7 @@ class GpuMap extends MapRenderer {
       }
       return true;
     }
+    _shownAgain = false;
     // A render pass encodes into a command buffer of its own: Metal allows
     // one open encoder per buffer. They run in the order submitted.
     final buffers = <gpu.CommandBuffer>[];
@@ -587,6 +599,7 @@ class GpuMap extends MapRenderer {
           sampled: _frames.sampled,
           multisamples: _frames.multisamples,
           into: _frames.next,
+          changing: _changing,
         ),
       );
     }
