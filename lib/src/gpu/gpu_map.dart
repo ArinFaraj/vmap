@@ -92,6 +92,17 @@ class GpuMap extends MapRenderer {
 
   final VmapEffects _effects;
   final SlowGpu _slow = SlowGpu();
+  final Stopwatch _sinceFrame = Stopwatch();
+
+  /// Whether this frame came late after the one before it. A longer gap is a
+  /// map that stood still.
+  bool _paceIsSlow() {
+    final gap = _sinceFrame.elapsedMilliseconds;
+    _sinceFrame
+      ..reset()
+      ..start();
+    return gap > 24 && gap < 250;
+  }
 
   final bool _multisample;
   GpuHeap _heap;
@@ -532,7 +543,7 @@ class GpuMap extends MapRenderer {
       left: left,
     );
     if (_effects == VmapEffects.auto && city.mapped) {
-      _slow.count(late: again && !left);
+      _slow.count(late: kIsWeb ? _paceIsSlow() : again && !left);
     }
     if (again) {
       f.stats.gpuFramesReused++;

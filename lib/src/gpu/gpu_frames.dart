@@ -269,9 +269,12 @@ class GpuFrames {
   /// Frames the GPU has been given and not finished.
   int _inFlight = 0;
 
-  /// How many before the last image is shown again instead.
+  /// How many before the last image is shown again instead. In a browser a
+  /// fence is told of late: a phone's says so some 20 ms after the frame, over
+  /// two of its frames, however fast it draws. The browser holds the page's
+  /// own frames back when the GPU cannot keep up.
   @visibleForTesting
-  static int mostInFlight = 2;
+  static int mostInFlight = kIsWeb ? 8 : 2;
 
   /// Shows the last frame again every other frame, as a GPU that cannot
   /// keep up does, to see the map stay with its labels.
