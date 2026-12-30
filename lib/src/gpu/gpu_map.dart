@@ -70,7 +70,7 @@ class GpuMap extends MapRenderer {
   }) {
     try {
       gpu.gpuContext;
-      return GpuMap._(multisample && without != 'edges', GpuHeap(), effects)
+      return GpuMap._(multisample && !leftOut('edges'), GpuHeap(), effects)
         .._load();
     } catch (_) {
       return null;
@@ -552,7 +552,7 @@ class GpuMap extends MapRenderer {
     }
     final lit = sheet.look != null && globe == null;
     city.casts =
-        without != 'shadows' &&
+        !leftOut('shadows') &&
         switch (_effects) {
           VmapEffects.full => true,
           VmapEffects.reduced => false,
@@ -1037,7 +1037,7 @@ class GpuMap extends MapRenderer {
     final sdf = _made?.sdf;
     final pass = _frames.shown.textPass;
     if (sdf == null || !sdf.ready || pass == null) return false;
-    if (without != 'names') sdf.drawInto(pass);
+    if (!leftOut('names')) sdf.drawInto(pass);
     return true;
   }
 
