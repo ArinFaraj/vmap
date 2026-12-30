@@ -61,10 +61,10 @@ Moving map, 900 by 700 at one pixel a point, night, before and now:
 | zoom 5.6, tilt 60, hills | 29 / 21 | 0.61 / 0.45 million | 37 / 29 |
 
 Work of a frame at rest on all processor threads, software GPU, with hills at
-zoom 5.6, before and now: tilt 35, 126 to 131 and 109 to 118 ms; tilt 60, 201 to
-211 and 245 to 247 ms, where far ground and names that were cut off now show.
-The walk takes 0.1 to 0.2 ms a frame of Dart
-time, uncompiled, and only between globe and flat map. What the sky costs the
+zoom 5.6, before and now, two rounds each in turn: tilt 35, 139 and 141 ms
+against 124 and 138; tilt 60, 254 and 228 against 257 and 254, where far ground
+and names that were cut off now show. The walk takes 0.1 to 0.2 ms a frame of
+Dart time, uncompiled, and only between globe and flat map. What the sky costs the
 GPU of a phone was not measured: it is one more layer over the whole screen
 there, cheap where all is ground.
 
