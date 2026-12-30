@@ -65,6 +65,7 @@ Future<void> _play(
   int frames,
 ) async {
   HttpOverrides.global = null;
+  smallScreen(tester);
   final (server, library) = (await tester.runAsync(() async {
     final tile = await _hills();
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -108,7 +109,7 @@ Future<void> _play(
     }
   }
 
-  await rest(40);
+  await atRest(tester, engine);
   final mouse = TestPointer(1, PointerDeviceKind.mouse);
   await tester.sendEventToBinding(mouse.hover(const Offset(600, 150)));
   await tester.sendEventToBinding(mouse.scroll(const Offset(0, -300)));

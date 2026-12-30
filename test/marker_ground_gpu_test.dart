@@ -67,6 +67,7 @@ void main() {
     skip: !hasGpu,
     (tester) async {
       HttpOverrides.global = null;
+      smallScreen(tester);
       final (server, dot, library) = (await tester.runAsync(() async {
         final cone = await _cone();
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -168,12 +169,7 @@ void main() {
           ),
         );
         Offset? label;
-        for (var i = 0; i < 60; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 50)),
-          );
-          await tester.pump(const Duration(milliseconds: 50));
-        }
+        await atRest(tester, engine);
         final box =
             shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
         await tester.runAsync(() async {

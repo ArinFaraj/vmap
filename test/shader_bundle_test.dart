@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/gpu/gpu_shim/web/shader_bundle_generated.dart';
 import 'package:vmap/src/gpu/shader_bundle_cut.dart';
+import 'package:vmap/src/gpu/shader_bundle_stamp.dart';
 
 ShaderBundle _read(String name) =>
     ShaderBundle(File('build/shaderbundles/$name').readAsBytesSync());
@@ -36,6 +37,33 @@ void main() {
       }
     });
   }
+
+  test('bundles are built again once a source or a bundle changes', () {
+    final folder = Directory.systemTemp.createTempSync('vmap-stamp');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    File file(String name, String text) =>
+        File('${folder.path}/$name')..writeAsStringSync(text);
+    final source = file('map.frag', 'one'), bundle = file('bundle', 'made');
+    final stamp = ShaderBundleStamp(folder);
+    bool holds() => stamp.holds([source], [bundle]);
+
+    expect(holds(), isFalse);
+    stamp.write([source], [bundle]);
+    expect(holds(), isTrue);
+    final time = stamp.file.lastModifiedSync();
+    expect(time.isBefore(DateTime(2010)), isTrue);
+
+    source.writeAsStringSync('two');
+    expect(holds(), isFalse);
+    stamp.write([source], [bundle]);
+    expect(holds(), isTrue);
+    expect(stamp.file.lastModifiedSync(), isNot(time));
+
+    bundle.writeAsStringSync('of others');
+    expect(holds(), isFalse);
+    bundle.deleteSync();
+    expect(holds(), isFalse);
+  });
 
   test('a bundle of a format not known is left whole', () {
     final bundle = ShaderBundleObjectBuilder(

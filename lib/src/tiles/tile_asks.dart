@@ -30,6 +30,7 @@ class TileAsks {
     List<TileId> missing, {
     required List<TileId> far,
     required bool variableZoom,
+    bool keepOverview = false,
   }) {
     final source = _source;
     source.wantedFirst.clear();
@@ -64,6 +65,21 @@ class TileAsks {
     }
     if (camera.ahead case final ahead?) {
       _wantAhead(ahead, camera.view, variableZoom);
+    }
+    if (keepOverview) _keepOverview(asks: missing.isEmpty);
+  }
+
+  /// Keeps the coarse tiles over the view in use, at every
+  /// [_standInLevels]th zoom, and [asks] for those not here: once the view
+  /// has its own, so they never wait for these.
+  void _keepOverview({required bool asks}) {
+    for (final t in _source.picked) {
+      final id = _source.idOf(t);
+      if (id == null) continue;
+      for (var z = 0; z < id.z; z += _standInLevels) {
+        final over = _over(id, z);
+        if (asks || _source.tiles.containsKey(over)) _want(over, later: true);
+      }
     }
   }
 

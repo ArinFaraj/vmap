@@ -68,7 +68,8 @@ class VmapModelPlace {
   /// How many times its own size it is.
   final double scale;
 
-  /// Multiplies its colours. White leaves them as they are.
+  /// Multiplies its colours, or those of [VmapModel.tinted] alone. White
+  /// leaves them as they are.
   final ui.Color tint;
 
   /// What it plays. Null leaves it in the pose of its file.
