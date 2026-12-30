@@ -115,7 +115,7 @@ class FrameShow {
     final images = all.getRange(frame.presented, until);
     final warp = warps ? frame.warp : null;
     if (planes != null) {
-      if (planes.takes?.call(all.length) ?? true) {
+      if (planes.take(all.length)) {
         _hand(planes, images, warp, whole: all.length == 1 && !planes.waits);
       }
     } else {

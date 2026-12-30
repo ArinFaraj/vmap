@@ -126,16 +126,35 @@ class Backdrop {
     ui.Rect area, {
     double? horizonY,
   }) {
-    horizonY ??= area.bottom;
-    final (:top, :low, :band) = skyOf(sky, size);
-    if (band <= 0) {
-      canvas.drawRect(area, _paint..color = ui.Color(top.toArgb()));
+    if (area.isEmpty) return;
+    final (:colors, :stops) = skyFill(sky, size, area, horizonY: horizonY);
+    if (stops == null) {
+      canvas.drawRect(area, _paint..color = colors.single);
       return;
     }
     // Where a gradient ends at the edges of its rectangle Flutter draws it with
     // the vertices' colours. Else each pixel looks for its colour in a loop,
     // which on OpenGL ES brings down Android emulators without a GPU.
-    if (area.isEmpty) return;
+    _paint.shader = ui.Gradient.linear(
+      area.topLeft,
+      area.bottomLeft,
+      colors,
+      stops,
+    );
+    canvas.drawRect(area, _paint);
+    _paint.shader = null;
+  }
+
+  /// The colours [drawSky] fills [area] with, down its height.
+  ({List<ui.Color> colors, List<double>? stops}) skyFill(
+    SkyPaint sky,
+    ui.Size size,
+    ui.Rect area, {
+    double? horizonY,
+  }) {
+    horizonY ??= area.bottom;
+    final (:top, :low, :band) = skyOf(sky, size);
+    if (band <= 0) return (colors: [ui.Color(top.toArgb())], stops: null);
     final start = horizonY - band;
     final from = start.clamp(area.top, area.bottom);
     final to = horizonY.clamp(area.top, area.bottom);
@@ -145,10 +164,8 @@ class Backdrop {
       for (var i = 0; i <= steps; i++) from + (to - from) * i / steps,
       area.bottom,
     ];
-    _paint.shader = ui.Gradient.linear(
-      area.topLeft,
-      area.bottomLeft,
-      [
+    return (
+      colors: [
         for (final y in heights)
           ui.Color(
             _mix(
@@ -158,10 +175,8 @@ class Backdrop {
             ).toArgb(),
           ),
       ],
-      [for (final y in heights) (y - area.top) / area.height],
+      stops: [for (final y in heights) (y - area.top) / area.height],
     );
-    canvas.drawRect(area, _paint);
-    _paint.shader = null;
   }
 
   static Rgba _mix(Rgba a, Rgba b, double t) => Rgba(

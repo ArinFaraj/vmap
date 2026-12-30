@@ -74,8 +74,8 @@ code. `tool/check.sh` builds it too.
 ## What CI runs
 
 A commit runs what its files need (`tool/ci_scope.sh`): only the check job when
-nothing but documents changed since a run that passed in the last week, no job
-when the files are the same. On a branch that is still worked on,
+nothing but documents or the demo changed since a run that passed in the last
+week, no job when the files are the same. On a branch that is still worked on,
 `gh workflow run ci.yml --ref <branch> -f quick=true` runs the check job, the
 GPU tests on Linux and Vulkan, and leaves the machines of the other jobs free.
 The whole runs before a branch is joined.

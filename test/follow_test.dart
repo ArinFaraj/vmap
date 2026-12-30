@@ -216,4 +216,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect((ended, c.isFollowing), (2, false));
   });
+
+  testWidgets('a long flight moves on in every frame, evenly', (tester) async {
+    final (c, _) = await _pump(tester);
+    c.camera = const VmapCamera(center: LatLng(40.7, -74), zoom: 15, pitch: 60);
+    c
+        .flyTo(
+          const VmapCamera(center: LatLng(36.19, 44.01), zoom: 15, pitch: 50),
+          duration: const Duration(seconds: 12),
+        )
+        .ignore();
+    await tester.pump();
+    var last = c.camera.pitch, before = 0.0;
+    for (var i = 1; i < 1400; i++) {
+      await tester.pump(const Duration(microseconds: 8333));
+      final step = last - c.camera.pitch;
+      expect(step, greaterThan(0), reason: 'frame $i');
+      if (i > 60 && i < 1300) {
+        expect(step / before, inInclusiveRange(0.9, 1.1), reason: 'frame $i');
+      }
+      (last, before) = (c.camera.pitch, step);
+    }
+    await tester.pumpAndSettle();
+  });
 }

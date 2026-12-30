@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'browser_wheel.dart';
 import '../render/page_frames.dart';
 import '../access/focus_ring.dart';
+import 'exact_curve.dart';
 import 'gesture_options.dart';
 import 'gesture_target.dart';
 import 'wheel_zoom.dart';
@@ -778,7 +779,7 @@ class MapGestureRecognizer {
         ? 1.0
         : ((e.timeStamp - last.$2).inMicroseconds / _keyTime.inMicroseconds)
               .clamp(0.0, 1.0);
-    final left = last?.$1.scaled(1 - Curves.ease.transform(gone));
+    final left = last?.$1.scaled(1 - Curves.ease.exact(gone));
     // As MapLibre's: from the nearest whole zoom, two levels with shift.
     final zoomStep = shift ? 2 : 1;
     final zoom = target.zoom;
