@@ -60,6 +60,7 @@ RenderFrame _frame(
   double globeness = 0,
   ui.Size size = const ui.Size(64, 64),
   double pitch = 50,
+  double bearing = 0,
   Terrain? terrain,
   bool buildings = true,
   List<List<RasterPiece>> rasters = const [],
@@ -72,6 +73,7 @@ RenderFrame _frame(
     width: size.width,
     height: size.height,
     pitch: pitch,
+    bearing: bearing,
     globeness: globeness,
   );
   final world = view.worldSize, span = world / (1 << id.z);
@@ -189,6 +191,11 @@ void main() {
       await paint(city);
       expect(map.holdsLight, isTrue);
       expect(map.makesLight, isTrue);
+      for (var turned = 1; turned <= 12; turned++) {
+        await Future<void>.delayed(const Duration(milliseconds: 220));
+        await paint(_frame(_sheet(look: true), bearing: turned * 0.01));
+      }
+      expect(map.makesLight, isTrue, reason: 'the map still moves');
       await Future<void>.delayed(const Duration(milliseconds: 2200));
       expect(map.makesLight, isFalse, reason: 'none was made for a while');
       expect(map.holdsLight, isTrue);
