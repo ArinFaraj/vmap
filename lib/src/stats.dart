@@ -66,8 +66,25 @@ class VmapTimings {
   /// What drawing label text cost.
   final VmapLabelWork labels = VmapLabelWork();
 
-  /// One line per paint that took over 5 ms, newest last.
+  /// One line per paint that took over 5 ms, newest last: of more than
+  /// [mostSlowPaints], the slowest.
   final List<String> slowPaints = [];
+  static const mostSlowPaints = 300;
+  final List<int> _slowMicros = [];
+
+  void _addSlow(int paint, String Function() describe) {
+    if (slowPaints.length >= mostSlowPaints) {
+      var least = 0;
+      for (var i = 1; i < _slowMicros.length; i++) {
+        if (_slowMicros[i] < _slowMicros[least]) least = i;
+      }
+      if (_slowMicros[least] >= paint) return;
+      slowPaints.removeAt(least);
+      _slowMicros.removeAt(least);
+    }
+    slowPaints.add(describe());
+    _slowMicros.add(paint);
+  }
 
   /// Adds one frame that took [paint] in all, of which [labels] on labels:
   /// [place] placing them and [raster] drawing their text, [prep] preparing
@@ -88,8 +105,7 @@ class VmapTimings {
     if (paint > 4000) paintsOver4ms++;
     if (paint > 8000) paintsOver8ms++;
     if (paint > 5000) {
-      if (slowPaints.length >= 300) slowPaints.removeAt(0);
-      slowPaints.add(describe());
+      _addSlow(paint, describe);
     }
     labelMicros += labels;
     maxLabelMicros = math.max(maxLabelMicros, labels);

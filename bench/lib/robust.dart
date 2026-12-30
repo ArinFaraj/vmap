@@ -283,11 +283,63 @@ class _Test extends ChangeNotifier {
         'shared' => shared(),
         'offline' => offline(),
         'mixed' => mixed(),
+        'first' => first(),
         _ => throw ArgumentError(kind),
       };
       await measure(round);
     }
   }
+
+  /// Every view a style has, one after the other, for tool/vulkan.sh to tell
+  /// which movements wait for a pipeline to be made.
+  Future<void> first() async {
+    const newYork = VmapCamera(
+      center: LatLng(40.7069, -74.0113),
+      zoom: 16.1,
+      pitch: 68,
+      bearing: 20,
+    );
+    const paris = VmapCamera(
+      center: LatLng(48.8606, 2.3376),
+      zoom: 15.6,
+      pitch: 60,
+    );
+    const alps = VmapCamera(center: LatLng(46.2, 8.2), zoom: 3.6);
+    Future<void> scene(String name, void Function() start) async {
+      _say('SCENE $name');
+      start();
+      await settle();
+      for (var before = -1; before != _frames;) {
+        before = _frames;
+        await wait(400);
+      }
+    }
+
+    Future<void> move(String name, VmapCamera to) => scene(
+      name,
+      () => unawaited(
+        controller.easeTo(to, duration: const Duration(seconds: 2)),
+      ),
+    );
+
+    for (final raised in [false, true]) {
+      final over = raised ? 'hills ' : '';
+      await scene('${over}open', () {
+        show(() => hills = raised);
+        controller.camera = newYork;
+      });
+      await move('${over}flat', newYork.copyWith(pitch: 0));
+      await move('${over}up', newYork);
+      await move('${over}turn', newYork.copyWith(bearing: 110));
+      await move('${over}out', newYork.copyWith(zoom: 12, pitch: 0));
+      await scene('${over}globe', () => controller.camera = alps);
+      await scene('${over}city', () => controller.camera = paris);
+      await move('${over}around', paris.copyWith(bearing: 90));
+      await scene('${over}night', () => show(() => night = !night));
+    }
+  }
+
+  int get _frames => controller.engine?.stats.timings.frames ?? 0;
 
   /// Flights and turns, each cut short by the next.
   Future<void> moves() async {

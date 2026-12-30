@@ -341,11 +341,7 @@ class MapPass {
       ..setDepthCompareOperation(gpu.CompareFunction.always)
       ..setColorBlendEnable(true)
       ..setColorBlendEquation(overBlend)
-      ..setStencilConfig(
-        gpu.StencilConfig(
-          depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
-        ),
-      )
+      ..setStencilConfig(marks)
       ..bindUniform(
         _device.pipelines.stencilFrame,
         _device.host.emplace(
@@ -400,9 +396,42 @@ class MapPass {
 
   void _stencilEquals(int reference) => renderPass
     ..setStencilReference(reference)
-    ..setStencilConfig(
-      gpu.StencilConfig(compareFunction: gpu.CompareFunction.equal),
-    );
+    ..setStencilConfig(equals);
+
+  /// How the stencil is written and read: [marks] writes the reference,
+  /// [equals] draws where it is, [once] colours a pixel once, [onceInMark]
+  /// where a tile's number is too, [standsAnywhere] and [standsInMark] set
+  /// [_drawnBit], and [whereStanding] draws where that is.
+  static final marks = gpu.StencilConfig(
+    depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
+  );
+  static final equals = gpu.StencilConfig(
+    compareFunction: gpu.CompareFunction.equal,
+  );
+  static final once = gpu.StencilConfig(
+    compareFunction: gpu.CompareFunction.notEqual,
+    depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
+  );
+  static final onceInMark = gpu.StencilConfig(
+    compareFunction: gpu.CompareFunction.equal,
+    depthStencilPassOperation: gpu.StencilOperation.invert,
+    writeMask: _drawnBit,
+  );
+  static final standsAnywhere = gpu.StencilConfig(
+    depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
+    readMask: _drawnBit - 1,
+    writeMask: _drawnBit,
+  );
+  static final standsInMark = gpu.StencilConfig(
+    compareFunction: gpu.CompareFunction.equal,
+    depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
+    readMask: _drawnBit - 1,
+    writeMask: _drawnBit,
+  );
+  static final whereStanding = gpu.StencilConfig(
+    compareFunction: gpu.CompareFunction.equal,
+    readMask: _drawnBit,
+  );
 
   /// Leaves [mix] of what is drawn so far and adds the rest of [before],
   /// the same picture drawn from the tiles it fades from.
@@ -458,14 +487,7 @@ class MapPass {
       ..setDepthWriteEnable(false)
       ..setDepthCompareOperation(gpu.CompareFunction.always)
       ..setStencilReference(standing ? _drawnBit : 0)
-      ..setStencilConfig(
-        standing
-            ? gpu.StencilConfig(
-                compareFunction: gpu.CompareFunction.equal,
-                readMask: _drawnBit,
-              )
-            : gpu.StencilConfig(),
-      )
+      ..setStencilConfig(standing ? whereStanding : gpu.StencilConfig())
       ..setColorBlendEnable(true)
       ..setColorBlendEquation(blend)
       ..bindVertexBuffer(
@@ -852,6 +874,7 @@ class MapPass {
     final pipelines = _device.pipelines;
     if (stream.wide != _wide) {
       _wide = stream.wide;
+      if (_wide) _device.drawsWide = true;
       if (_plain) renderPass.clearBindings();
       _plain = false;
       // On the web a pipeline starts with none of the last one's uniforms.
@@ -1249,13 +1272,7 @@ class MapPass {
           renderPass
             ..setColorBlendEquation(overBlend)
             ..setStencilReference(_drawn)
-            ..setStencilConfig(
-              gpu.StencilConfig(
-                compareFunction: gpu.CompareFunction.notEqual,
-                depthStencilPassOperation:
-                    gpu.StencilOperation.setToReferenceValue,
-              ),
-            );
+            ..setStencilConfig(once);
       }
       if (city != null && !stand) {
         city.bindBuildings(_device, renderPass);
@@ -1278,13 +1295,7 @@ class MapPass {
             // coloured yet; coloured, its number gains [_drawnBit].
             renderPass
               ..setStencilReference(mark)
-              ..setStencilConfig(
-                gpu.StencilConfig(
-                  compareFunction: gpu.CompareFunction.equal,
-                  depthStencilPassOperation: gpu.StencilOperation.invert,
-                  writeMask: _drawnBit,
-                ),
-              );
+              ..setStencilConfig(onceInMark);
           } else if (stand) {
             _markStanding(mark);
           } else {
@@ -1300,16 +1311,7 @@ class MapPass {
   /// squares of tile [mark] alone if it is given.
   void _markStanding([int? mark]) => renderPass
     ..setStencilReference(_drawnBit | (mark ?? 0))
-    ..setStencilConfig(
-      gpu.StencilConfig(
-        compareFunction: mark == null
-            ? gpu.CompareFunction.always
-            : gpu.CompareFunction.equal,
-        depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
-        readMask: _drawnBit - 1,
-        writeMask: _drawnBit,
-      ),
-    );
+    ..setStencilConfig(mark == null ? standsAnywhere : standsInMark);
 
   /// The stencil value of a pixel translucent buildings have coloured.
   static const _drawn = 0xFF;
@@ -1329,11 +1331,7 @@ class MapPass {
       ..setColorBlendEnable(true)
       ..setColorBlendEquation(keepColour)
       ..setStencilReference(0)
-      ..setStencilConfig(
-        gpu.StencilConfig(
-          depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
-        ),
-      )
+      ..setStencilConfig(marks)
       ..bindVertexBuffer(
         gpu.BufferView(
           _device.pipelines.quad,
