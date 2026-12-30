@@ -50,6 +50,11 @@ many pixels of each picture changed.
 
 `tool/readme_shots.sh` draws the README's pictures, on macOS.
 
+`flutter run --profile -t lib/tilt.dart` turns over a tilted Erbil and New York
+and zooms over a flat Erbil, a minute in all. It prints a `TILT` line with the
+skipped frames, the longest gap and the build and raster times of each; on
+Android it writes them to `bench.json` in the app's external files directory.
+
 In a browser: `flutter run -d chrome -t lib/main_web.dart`.
 
 `flutter run -t lib/custom_layer.dart` shows a layer of an app's own: a lit
