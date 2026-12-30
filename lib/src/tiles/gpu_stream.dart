@@ -363,7 +363,7 @@ class GpuStream extends GpuGeometry {
   /// or larger, so that the bytes of the vertices, about as many as [counts]
   /// says, and those a draw is worth are the fewest together.
   static Uint8List _areasFor(Uint8List needs, Int32List counts, bool wide) {
-    const none = 1 << 52;
+    const none = 0x10000000000000;
     final n = needs.length;
     final from = Uint8List(n * 3);
     var cost = [0, 0, 0];
