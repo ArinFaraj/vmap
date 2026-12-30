@@ -329,6 +329,13 @@ class CityLight {
         }
       }
     }
+    _coming.clear();
+    if ((f.before, f.farBuildings) case (final before?, final far?)) {
+      _toCome = 1 - before.mix;
+      if (_toCome > 0) {
+        _coming.addAll([for (final d in before.coming(far.tiles)) d.tile]);
+      }
+    }
     bytes = 0;
     final maps = casts && width > 0 && tiles.isNotEmpty;
     _idle = maps ? 0 : _idle + 1;
@@ -399,7 +406,7 @@ class CityLight {
       };
       final rising = {
         for (final d in drawn.keys)
-          if (d.sunk > 0) d.tile,
+          if (_sunkOf(d) > 0) d.tile,
       };
       final part = moved ? _Square.whole : _changed(next, held, rising);
       next
@@ -493,7 +500,7 @@ class CityLight {
     if (square.made != square.wanted) return true;
     for (final MapEntry(key: d, value: source) in tiles.entries) {
       if (!_isIn(device, square, d)) continue;
-      if (d.sunk > 0 && !square.rising.contains(d.tile)) return true;
+      if (_sunkOf(d) > 0 && !square.rising.contains(d.tile)) return true;
       if (!_holds(square, d, source, sheet)) return true;
     }
     if (_gone.isNotEmpty && square.held.keys.any(_gone.contains)) return true;
@@ -687,6 +694,15 @@ class CityLight {
     held.size * _world,
   );
 
+  /// The distant tiles whose buildings come in with a fade, and how much of
+  /// them is not there yet. They stand whole, but their shade has to wait as
+  /// that of rising ones does.
+  final Set<LoadedTile> _coming = {};
+  double _toCome = 0;
+
+  double _sunkOf(TileDraw d) =>
+      _coming.contains(d.tile) ? math.max(d.sunk, _toCome) : d.sunk;
+
   /// How far the buildings that rose as the light map was made are still
   /// sunk, in their own tiles or those of [tiles] that took their place, or
   /// null when all have left before the map was made again.
@@ -700,7 +716,7 @@ class CityLight {
             !s.held.containsKey(d.tile) &&
                 s.rising.any((t) => t.id.overlaps(d.tile.id)),
       )) {
-        most = math.max(most ?? 0, d.sunk);
+        most = math.max(most ?? 0, _sunkOf(d));
       }
     }
     return most;
