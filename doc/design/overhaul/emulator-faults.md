@@ -110,5 +110,8 @@ where a large building had stood. Where the last frame took over 100 ms, all
 squares that hold such buildings are now made at once in the frame they leave.
 
 Still open: with this, the dark line came for a moment in 2 of 18 emulator runs,
-in the early picture only, and was gone in every later one. The mends made it
-rarer, not extinct. It was seen only where frames take seconds.
+in the early picture only, and was gone in every later one. Its cause was found
+after that. While a distant ground tile is on its way, the nearer tiles that
+stand in for it are cut to their square on the screen. In a tilted view that cuts
+off nearly all of their buildings and leaves their shade. It lasts until the tile
+comes, so on a slow network it does not need slow frames.
