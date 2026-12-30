@@ -94,14 +94,15 @@ class GpuMap extends MapRenderer {
   final SlowGpu _slow = SlowGpu();
   final Stopwatch _sinceFrame = Stopwatch();
 
-  /// Whether this frame came late after the one before it. A longer gap is a
-  /// map that stood still.
+  /// Whether this frame came late after the one before it. A browser that saves
+  /// power holds a page to 30 frames a second, 33 ms each, which is not late. A
+  /// longer gap is a map that stood still.
   bool _paceIsSlow() {
     final gap = _sinceFrame.elapsedMilliseconds;
     _sinceFrame
       ..reset()
       ..start();
-    return gap > 24 && gap < 250;
+    return gap > 40 && gap < 250;
   }
 
   final bool _multisample;
