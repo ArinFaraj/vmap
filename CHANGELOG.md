@@ -1,4 +1,7 @@
-## Unreleased
+## 0.32.2
+
+New colours for the built in styles, a clean edge for the globe, and far less
+memory for it.
 
 - New colours for the built in styles. `VmapStyle.dark` is slate instead of navy,
   with water that is clearly blue, streets lighter by rank, gold for highways
