@@ -462,6 +462,24 @@ void main() {
     );
   });
 
+  test('a tint colours the materials it is told to', () async {
+    final car = File('example/assets/car.glb').readAsBytesSync();
+    Future<List<bool>> tinted(Set<String>? names) async => [
+      for (final mesh in GltfFile.build(
+        await openGltf(car, (uri) => throw uri),
+        tinted: names,
+      ).meshes)
+        mesh.material.tinted,
+    ];
+    expect(await tinted(null), everyElement(isTrue));
+    expect((await tinted({'paint', 'rim'})).where((yes) => yes), hasLength(2));
+    expect(await tinted(const {}), everyElement(isFalse));
+    await expectLater(
+      tinted({'pant'}),
+      refuses('no material pant, only paint, glass'),
+    );
+  });
+
   test('the sample car is a car', () async {
     final car = File('example/assets/car.glb').readAsBytesSync();
     final model = GltfFile.build(await openGltf(car, (uri) => throw uri));

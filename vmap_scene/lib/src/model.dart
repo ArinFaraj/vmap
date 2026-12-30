@@ -20,6 +20,7 @@ class VmapModel {
     AssetBundle? bundle,
     this.maxTextureSize = 1024,
     this.animations,
+    this.tinted,
   }) : name = asset,
        _read = (() => _load(bundle, _key(asset, package))),
        _resolve = ((uri) =>
@@ -34,6 +35,7 @@ class VmapModel {
     this.name = 'model',
     this.maxTextureSize = 1024,
     this.animations,
+    this.tinted,
   }) : _resolve =
            resolve ??
            ((uri) => throw FormatException('no way was given to fetch $uri'));
@@ -47,6 +49,10 @@ class VmapModel {
   /// The names of the animations to read. All of them where this is null; with
   /// an empty set the model is drawn as one that has none, a little cheaper.
   final Set<String>? animations;
+
+  /// The names of the materials that a place's tint colours, as a car's paint
+  /// and not its windows. All of them where this is null.
+  final Set<String>? tinted;
 
   final Future<Uint8List> Function() _read;
   final Future<Uint8List> Function(String uri) _resolve;
@@ -81,7 +87,7 @@ typedef Pixels = ({int width, int height, List<Uint8List> levels});
 Future<(Model, List<Pixels>)> readModel(VmapModel model) async {
   try {
     final file = await openGltf(await model._read(), model._resolve);
-    final built = await compute(_build, (file, model.animations));
+    final built = await compute(_build, (file, model.animations, model.tinted));
     return (
       built,
       await Future.wait([
@@ -94,8 +100,8 @@ Future<(Model, List<Pixels>)> readModel(VmapModel model) async {
   }
 }
 
-Model _build((GltfFile, Set<String>?) from) =>
-    GltfFile.build(from.$1, clips: from.$2);
+Model _build((GltfFile, Set<String>?, Set<String>?) from) =>
+    GltfFile.build(from.$1, clips: from.$2, tinted: from.$3);
 
 Future<Pixels> _shaded(ModelPicture picture, int most) async {
   final (:file, :shade) = picture;
