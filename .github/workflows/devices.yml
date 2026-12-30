@@ -212,6 +212,8 @@ jobs:
           tool/browsers.sh "$RUNNER_TEMP/out" chrome,firefox 2>&1 | tee "$RUNNER_TEMP/out/said.txt"
         env:
           BUILD: 'off'
+          # Chrome's own software renderer hangs on these machines, Mesa's does not.
+          CHROME_ARGS: --use-gl=angle --use-angle=gl-egl
           PART: ${{ matrix.part }}
       - name: What was seen, beside the run
         if: always()

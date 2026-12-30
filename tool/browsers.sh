@@ -12,8 +12,8 @@
 # safari (macOS, after `sudo safaridriver --enable`); chrome,firefox,webkit when
 # not given. How each is found is in tool/style_compare/browsers.mjs. Tiles come
 # from the disk cache of tool/fixed_views.sh. BUILD=off opens what was built
-# before, BUILD=only builds and opens nothing, SEED makes other trouble. Takes
-# about eight minutes with a software GPU; PART=2/4 opens the second of four
+# before, BUILD=only builds and opens nothing, SEED makes other trouble, and
+# CHROME_ARGS goes to Chrome. Takes about eight minutes with a software GPU; PART=2/4 opens the second of four
 # parts of the scenes, for as many machines.
 set -euo pipefail
 

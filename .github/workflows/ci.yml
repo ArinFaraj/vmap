@@ -19,6 +19,13 @@ on:
         description: Only the package's tests, the GPU tests and Vulkan
         type: boolean
         default: false
+      fresh:
+        description: Take nothing from the cache, as a release does
+        type: boolean
+        default: false
+
+env:
+  FRESH: ${{ inputs.fresh }}
 
 concurrency:
   group: ci-${{ github.ref }}
