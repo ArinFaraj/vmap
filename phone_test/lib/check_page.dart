@@ -438,14 +438,17 @@ class _CheckPageState extends State<CheckPage>
         '${_step.title.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '-')}';
     Future<void> take(String name) async {
       final waited = Stopwatch()..start();
+      var quiet = 0;
       do {
         await Future<void>.delayed(const Duration(milliseconds: 700));
         if (!mounted) return;
         final stats = _controller.engine?.stats;
-        if (stats == null || stats.tilesLoading + stats.resourcesLoading == 0) {
-          break;
-        }
-      } while (waited.elapsed.inSeconds < 20);
+        final whole =
+            stats != null &&
+            stats.tilesDrawn > 0 &&
+            stats.tilesLoading + stats.resourcesLoading == 0;
+        quiet = whole ? quiet + 1 : 0;
+      } while (quiet < 2 && waited.elapsed.inSeconds < 40);
       try {
         await auto.picture(name);
       } on Object catch (e) {
