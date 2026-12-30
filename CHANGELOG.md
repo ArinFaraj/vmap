@@ -1,4 +1,4 @@
-## Unreleased
+## 0.32.0
 
 A new API beside the old one, regions kept offline, a compass, a scale bar and
 the user's place, a new look for the built in styles, labels that cost a moving
@@ -313,7 +313,6 @@ after this one.
 - Tiles cut from a deeper zoom's ancestor are cut 2.6 times as fast, and that
   ancestor is read once for all of them: New York's tiles are built in a fifth
   less time in Chrome.
-
 - When memory is short, pictures and heights off the screen are let go too.
 - A dense map is drawn in several passes, so that none outgrows the memory a
   phone's GPU has for one: raised ground took up to 4.2 million vertices in a
@@ -524,6 +523,13 @@ after this one.
 - The render tests followed are those of MapLibre GL JS 6.23.1.
 - The license page names MapLibre GL JS, whose text shaping, globe and some of
   whose shaders vmap follows.
+
+Thanks to [Gaurav Yadav](https://github.com/gauravmehta13) for the padding of a
+tilted map, markers in step with the map in Chrome, `keepOverview`, and tinted
+models in vmap_scene ([#27](https://github.com/ArinFaraj/vmap/pull/27),
+[#28](https://github.com/ArinFaraj/vmap/pull/28),
+[#29](https://github.com/ArinFaraj/vmap/pull/29),
+[#30](https://github.com/ArinFaraj/vmap/pull/30)).
 
 ## 0.31.2
 
