@@ -368,7 +368,8 @@ class FramePainter {
           kIsWeb &&
           drape &&
           view.globeness < 1 &&
-          view.groundTopY <= view.unrolledBounds.top,
+          view.groundTopY <= view.unrolledBounds.top &&
+          (view.globe?.fillsView ?? true),
       horizon: drape || farCut ? 0.0 : view.groundTopY,
       canvasHorizon: farCut ? view.groundTopY : 0.0,
       viewMatrix: view.matrix(

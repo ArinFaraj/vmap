@@ -324,6 +324,16 @@ class Globe {
     outFaces = faces(x, y, z);
   }
 
+  /// Whether the ground fills the screen, with no sky around it.
+  bool get fillsView {
+    final MapView(:width, :height) = view;
+    return [(0.0, 0.0), (width, 0.0), (0.0, height), (width, height)].every(
+      (at) =>
+          unproject(at.$1, at.$2) != null ||
+          hasOwnEdge && horizon.holds(at.$1, at.$2),
+    );
+  }
+
   /// The mercator world fractions under screen point [sx], [sy], or null
   /// off the sphere.
   ({double x, double y})? unproject(double sx, double sy) {
@@ -595,9 +605,9 @@ class GlobeHorizon {
     return angles[i] + (angles[i + 1] - angles[i]) * (at - i);
   }
 
-  /// A place near the one seen at screen point [sx], [sy] past the sphere's
-  /// edge, in fractions of the world, or null past this ground's.
-  ({double x, double y})? under(double sx, double sy) {
+  /// Which way screen point [sx], [sy] is seen, as [angleAt] has it, and how
+  /// far from straight down.
+  (double, double) _aim(double sx, double sy) {
     final view = _globe.view;
     final (x: mx, y: my) = view.screenCenter;
     final r = view.roll * math.pi / 180, cosR = math.cos(r), sinR = math.sin(r);
@@ -611,8 +621,20 @@ class GlobeHorizon {
       math.sqrt(x * x + ahead * ahead),
       (y * cy - d * cz) / far,
     );
-    final way = math.atan2(x, ahead), edge = angleAt(way);
-    if (angle >= edge) return null;
+    return (math.atan2(x, ahead), angle);
+  }
+
+  /// Whether screen point [sx], [sy] shows ground rather than sky.
+  bool holds(double sx, double sy) {
+    final (way, angle) = _aim(sx, sy);
+    return angle < angleAt(way);
+  }
+
+  /// A place near the one seen at screen point [sx], [sy] past the sphere's
+  /// edge, in fractions of the world, or null past this ground's.
+  ({double x, double y})? under(double sx, double sy) {
+    final (way, angle) = _aim(sx, sy);
+    if (angle >= angleAt(way)) return null;
     _look(math.sin(way), math.cos(way), 0);
     var near = 0.0, off = math.pi;
     for (var i = 0; i < 24; i++) {

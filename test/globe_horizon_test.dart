@@ -102,6 +102,21 @@ void main() {
     }
   });
 
+  test('the ground is known to fill the screen only where it does', () {
+    var full = 0, open = 0;
+    for (final pitch in [20.0, 45.0, 60.0, 75.0]) {
+      for (var zoom = 5.05; zoom < 6.5; zoom += 0.1) {
+        final view = _view(zoom, pitch, bearing: 40);
+        final top = math.max(edgeRow(view, 0), edgeRow(view, view.width));
+        if (top.abs() < 1) continue;
+        expect(view.globe!.fillsView, top < 0, reason: 'zoom $zoom, $pitch');
+        top < 0 ? full++ : open++;
+      }
+    }
+    expect(full, greaterThan(10));
+    expect(open, greaterThan(10));
+  });
+
   test('a finger finds each place in view, up to the edge', () {
     for (final zoom in [5.1, 5.4, 5.7, 6.0, 6.3]) {
       final view = _view(zoom, 70, bearing: 30);
