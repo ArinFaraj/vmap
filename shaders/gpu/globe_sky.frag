@@ -1,4 +1,5 @@
 in vec2 v_uv;
+in float v_above;
 
 // MapLibre's sky.fragment.glsl, in logical pixels from the top.
 uniform SkyInfo {
@@ -16,7 +17,8 @@ uniform SkyInfo {
   vec4 sky;
   // The screen's size, and 1 where the lower colour goes on below the
   // horizon, for ground lower than the map's middle ends short of it. w is 1
-  // where the sky is laid over the ground, with the haze before it.
+  // where the sky is laid over the ground, with the haze before it, and a half
+  // where it covers only the ground past the edge.
   vec4 screen;
   // The cosine and sine of the camera's roll, and the point it turns about.
   vec4 roll;
@@ -95,11 +97,15 @@ void main() {
         color = sky_info.low * (sky_info.edge.w > 0.5 ? 1.0 : pow(1.0 - u_sky_blend, 8.0));
     }
     color *= mix(1.0, opacity, u_sky_blend);
-    if (sky_info.screen.w < 0.5) {
+    if (sky_info.screen.w < 0.25) {
         frag_color = color;
         return;
     }
     vec4 sky = vec4(color.rgb + SPACE * (1.0 - color.a), 1.0);
+    if (sky_info.screen.w < 0.75) {
+        frag_color = sky * (v_above > 0.5 ? clamp(blend - 0.5, 0.0, 1.0) : 1.0);
+        return;
+    }
     highp float toward = dot(ray, sky_info.ball.xyz);
     highp float touches = max(toward * toward - sky_info.ball.w, 0.0);
     highp float far = sky_info.ball.w / max(toward + sqrt(touches), 1e-3) * -ray.z / d;

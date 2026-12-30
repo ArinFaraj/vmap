@@ -10,7 +10,14 @@ import '../style/style_model.dart';
 /// The globe's sky and the air around it, as MapLibre's `drawSky` and
 /// `drawAtmosphere` draw them: what the GPU's shaders read of each.
 class GlobeAir {
-  GlobeAir._(this.sky, this.air, {required this.isOver});
+  GlobeAir._(
+    this.sky,
+    this.air, {
+    required this.isOver,
+    required this.skyUntil,
+    this.isPast = false,
+    this.airUntil = 1,
+  });
 
   /// The air of [view]'s globe, [blend] of it, lit by [light], and its sky:
   /// [top] above, turning to [low] over [band] logical pixels above the flat
@@ -38,9 +45,7 @@ class GlobeAir {
     final [ax, ay, az, bx, by, bz, ox, oy, oz] = rays;
     final turn = [math.cos(roll), math.sin(roll), middleX, middleY];
     final bent = globe.hasOwnEdge;
-    final edge = bent
-        ? globe.horizon.angles
-        : Float64List(GlobeHorizon.steps + 1);
+    final edge = bent ? globe.horizon.fours : Float64List(32);
     final span = bent ? globe.horizon.span : 0.0;
     final over = bent && !view.isRaised;
     // The cosine of how far from straight down all is ground.
@@ -55,7 +60,16 @@ class GlobeAir {
       ...of(top),
       ...of(low),
       ...[view.horizonY, band, globe.transition, share],
-      ...[view.width, view.height, view.isRaised ? 1 : 0, over ? 1 : 0],
+      ...[
+        view.width,
+        view.height,
+        view.isRaised ? 1 : 0,
+        over
+            ? 1
+            : bent
+            ? 0.5
+            : 0,
+      ],
       ...turn,
       ...[haze?.r ?? 0, haze?.g ?? 0, haze?.b ?? 0],
       (look?.hazeAt(view.pitch) ?? 0) * (1 - globe.transition),
@@ -64,9 +78,34 @@ class GlobeAir {
       d * (d + 2 * ball * math.cos(pitch)),
       ...edge,
     ]);
+    final skyUntil = bent
+        ? math.max(
+            _rowsPast(globe, edge.reduce(math.min) - 0.03),
+            over && look!.hazeAt(view.pitch) > 0
+                ? _rowsBeyond(view, ball, look.hazeFrom)
+                : 0.0,
+          )
+        : 1.0;
+    final far = math.sqrt(cx * cx + cy * cy + cz * cz);
     final amount = share * globe.transition;
-    if (amount <= 0) return GlobeAir._(sky, null, isOver: over);
+    if (amount <= 0) {
+      return GlobeAir._(
+        sky,
+        null,
+        isOver: over,
+        skyUntil: skyUntil,
+        isPast: bent && !over,
+      );
+    }
     final (sx, sy, sz) = globe.sunAt(light.position, viewport: light.viewport);
+    // Close by, the blue over all of the ground goes, so that only the rows
+    // with some of the rim's glow are left to draw.
+    final near = ((far - 1.2 * globe.radius) / (0.5 * globe.radius))
+        .clamp(0.0, 1.0)
+        .toDouble();
+    final blue = 0.04 * near * near * (3 - 2 * near);
+    final least = bent ? edge.reduce(math.min) / globe.horizon.rim : 1.0;
+    final inner = math.asin(math.min(0.78 * globe.radius / far, 1));
     return GlobeAir._(
       sky,
       Float32List.fromList([
@@ -76,10 +115,15 @@ class GlobeAir {
         ...[amount.clamp(0, 1).toDouble(), look?.thinRim ?? false ? 1 : 0],
         ...[view.width, view.height],
         ...turn,
-        ...[span, 0, 0, 0],
+        ...[span, blue, 0, 0],
         ...edge,
       ]),
       isOver: over,
+      skyUntil: skyUntil,
+      isPast: bent && !over,
+      airUntil: (look?.thinRim ?? false) && blue < 0.001
+          ? _rowsPast(globe, inner * least)
+          : 1,
     );
   }
 
@@ -88,9 +132,69 @@ class GlobeAir {
   final Float32List sky;
   final bool isOver;
 
+  /// The share of the screen's height, from its top, that the sky and the air
+  /// show in at all.
+  final double skyUntil, airUntil;
+
+  /// Whether the sky is laid over raised ground: past its edge, and where there
+  /// is none.
+  final bool isPast;
+
   /// The uniforms of the shader that lays the air over the map, or null
   /// where none of it shows.
   final Float32List? air;
+
+  /// The share of the screen from its top with any line of sight more than
+  /// [angle] from straight down. What is less far is a convex part of the
+  /// screen, so a row is in it when its ends are, and so are those below when
+  /// the bottom one is.
+  static double _rowsPast(Globe globe, double angle) {
+    if (globe.view.roll != 0) return 1;
+    final [ax, ay, az, bx, by, bz, ox, oy, oz] = globe.viewRays;
+    final (cx, cy, cz) = globe.viewCentre;
+    final least = math.cos(angle) * math.sqrt(cx * cx + cy * cy + cz * cz);
+    bool within(double row) {
+      final up = 1 - row * 2;
+      for (final side in const [-1, 1]) {
+        final x = ax * side + bx * up + ox;
+        final y = ay * side + by * up + oy;
+        final z = az * side + bz * up + oz;
+        final far = math.sqrt(x * x + y * y + z * z);
+        if (x * cx + y * cy + z * cz <= least * far) return false;
+      }
+      return true;
+    }
+
+    return _firstRow(within);
+  }
+
+  /// The share of the screen from its top with ground that bends as a [ball]
+  /// does more than [depth] camera distances off: farthest down in the middle.
+  static double _rowsBeyond(MapView view, double ball, double depth) {
+    if (view.roll != 0) return 1;
+    final [_, _, _, _, by, bz, _, oy, oz] = view.globe!.viewRays;
+    final pitch = view.pitch * math.pi / 180, d = view.cameraToCenterDistance;
+    final down = -ball * math.sin(pitch), ahead = -ball * math.cos(pitch) - d;
+    final touch = d * (d + 2 * ball * math.cos(pitch));
+    return _firstRow((row) {
+      final y = by * (1 - row * 2) + oy, z = bz * (1 - row * 2) + oz;
+      final size = math.sqrt(y * y + z * z);
+      final toward = (y * down + z * ahead) / size;
+      final hit = toward * toward - touch;
+      if (toward <= 0 || hit < 0) return false;
+      return touch / (toward + math.sqrt(hit)) * -z / size < depth * d;
+    });
+  }
+
+  static double _firstRow(bool Function(double row) within) {
+    if (!within(1)) return 1;
+    var out = 0.0, inside = 1.0;
+    for (var i = 0; i < 12; i++) {
+      final middle = (out + inside) / 2;
+      within(middle) ? inside = middle : out = middle;
+    }
+    return inside;
+  }
 
   /// MapLibre's `getAtmosphereAltitudeBlend`: none inside the air, all of
   /// it from ten times its height.

@@ -473,7 +473,13 @@ class FramePainter {
       return;
     }
     if (f.sheet.look == null) return;
-    const space = ui.Color.fromRGBO(6, 10, 26, 1);
+    // The renderer's sky covers all but the ground here, so what shows through
+    // a gap of a pixel between tiles is the ground's colour, not space.
+    final under = view.globeness < 1 ? f.sheet.backgrounds.firstOrNull : null;
+    final color = under == null ? null : _backdrop.plainLook(under);
+    final space = color is int && color >>> 24 == 0xFF
+        ? ui.Color(color)
+        : const ui.Color.fromRGBO(6, 10, 26, 1);
     f.known(
       (space, size),
       () => canvas.drawRect(ui.Offset.zero & size, ui.Paint()..color = space),

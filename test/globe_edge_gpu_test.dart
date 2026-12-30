@@ -20,8 +20,19 @@ const _size = ui.Size(480, 400);
 VmapCamera _at(double zoom) =>
     VmapCamera(center: const LatLng(35, 45), zoom: zoom, pitch: 70);
 
+/// A tile of heights a hundred metres high all over.
+Future<Uint8List> _plateau() async {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder)
+      .drawColor(const ui.Color.fromARGB(255, 128, 100, 0), ui.BlendMode.src);
+  final image = await recorder.endRecording().toImage(256, 256);
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  return data!.buffer.asUint8List();
+}
+
 /// The built in style with no tiles, so all ground is one colour.
 Future<HttpServer> _noTiles() async {
+  final plateau = await _plateau();
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen((request) async {
     if (request.uri.path == '/planet') {
@@ -32,6 +43,8 @@ Future<HttpServer> _noTiles() async {
           'maxzoom': 14,
         }),
       );
+    } else if (request.uri.path.endsWith('.png')) {
+      request.response.add(plateau);
     } else {
       request.response.statusCode = HttpStatus.notFound;
     }
@@ -120,4 +133,77 @@ void main() {
       }),
     );
   }
+
+  testWidgets(
+    'ground that rises again past the edge stays hidden with hills too',
+    skip: !hasGpu,
+    (tester) => tester.runAsync(() async {
+      HttpOverrides.global = null;
+      final server = await _noTiles();
+      final from = 'http://127.0.0.1:${server.port}';
+      final (library, _) = await gpuDevice();
+      const size = ui.Size(1550, 1074);
+      const camera = VmapCamera(
+        center: LatLng(45.5, 8.5),
+        zoom: 5.6,
+        pitch: 60,
+      );
+      Future<(ByteData, List<double>)> draw(VmapHills? hills) async {
+        final engine = VmapEngine(
+          style: VmapStyle.builtIn(tileJsonUrl: '$from/planet', hills: hills),
+          debugRenderer: GpuMap.withShaders(library, GpuHeap()),
+        );
+        ui.Picture paint() {
+          final recorder = ui.PictureRecorder();
+          engine.paint(ui.Canvas(recorder), size, camera, devicePixelRatio: 1);
+          return recorder.endRecording();
+        }
+
+        final stats = engine.stats, clock = Stopwatch()..start();
+        for (var still = 0; still < 10;) {
+          expect(clock.elapsed, lessThan(const Duration(seconds: 60)));
+          paint().dispose();
+          await gpuFinished();
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          final done =
+              engine.styleLoaded &&
+              !stats.busy &&
+              !stats.preparing &&
+              stats.tilesLoading == 0 &&
+              stats.resourcesLoading == 0;
+          still = done ? still + 1 : 0;
+        }
+        final picture = paint();
+        final image = await picture.toImage(1550, 1074);
+        picture.dispose();
+        final data = (await image.toByteData())!;
+        image.dispose();
+        final view = engine.groundOf(camera, size).view;
+        expect(view.isRaised, hills != null);
+        final edges = [for (final x in _columns) edgeRow(view, x.toDouble())];
+        engine.dispose();
+        return (data, edges);
+      }
+
+      final (flat, _) = await draw(null);
+      final (raised, edges) = await draw(
+        VmapHills(tiles: '$from/{z}/{x}/{y}.png'),
+      );
+      for (final (i, x) in _columns.indexed) {
+        for (var y = 0; y < edges[i] - 4; y++) {
+          for (var c = 0; c < 3; c++) {
+            final at = (y * 1550 + x) * 4 + c;
+            expect(
+              raised.getUint8(at),
+              closeTo(flat.getUint8(at), 12),
+              reason: '$x, $y with the edge at ${edges[i]}',
+            );
+          }
+        }
+      }
+      await server.close(force: true);
+    }),
+  );
 }
+
+const _columns = [30, 200, 400, 600, 775, 950, 1150, 1350, 1520];

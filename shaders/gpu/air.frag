@@ -14,7 +14,8 @@ uniform AirInfo {
   vec4 air;
   // The cosine and sine of the camera's roll, and the point it turns about.
   vec4 roll;
-  // As in globe_sky.frag: x how far to the sides the edge is known.
+  // As in globe_sky.frag: x how far to the sides the edge is known. y: how
+  // much of the thin rim's blue lies over all of the ground.
   vec4 edge;
   vec4 angles[8];
 }
@@ -127,7 +128,7 @@ void main() {
         vec3 ray = normalize(view_direction);
         float along = max(dot(ray, u_globe_position), 0.0);
         float off = sqrt(max(dot(u_globe_position, u_globe_position) - along * along, 0.0)) / u_globe_radius;
-        float air = off > 1.0 ? exp((1.0 - off) * 38.0) : 0.04 + 0.96 * pow(off, 26.0);
+        float air = off > 1.0 ? exp((1.0 - off) * 38.0) : mix(pow(off, 26.0), 1.0, air_info.edge.y);
         vec3 blue = mix(vec3(0.20, 0.45, 0.95), vec3(0.72, 0.88, 1.0), air * air);
         frag_color = vec4(blue, 1.0) * air * 0.85 * u_atmosphere_blend;
         if (off > 1.0) {
