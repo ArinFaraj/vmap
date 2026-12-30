@@ -618,6 +618,36 @@ void main() {
     expect(source.farMissing, isEmpty);
   });
 
+  test('buildings of a stand-in cut to its square are drawn whole', () {
+    final camera = tilted();
+    void look() => step(
+      camera,
+      nowMs: 5000,
+      dataZoom: 16.3,
+      standing: true,
+      farBuildings: camera.view.buildingReach(),
+    );
+    look();
+    final id = source.farMissing
+        .firstWhere(
+          (far) => source.picked.any(
+            (t) => t.z == 13 && t.x == far.x >> 2 && t.y == far.y >> 2,
+          ),
+        )
+        .parent;
+    ready(id.parent.parent.parent).joined = 0;
+    final child = built(id)..joined = 0;
+    look();
+    expect(
+      [
+        for (final d in source.shown.fallback)
+          if (d.tile == child) d.clips,
+      ],
+      [null],
+    );
+    expect(source.shown.far.map((d) => d.tile), contains(child));
+  });
+
   test('finer tiles keep the buildings of a coarser one until it comes', () {
     final camera = tilted();
     ready(const TileId(14, 8000, 8000)).joined = 0;

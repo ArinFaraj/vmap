@@ -108,10 +108,24 @@ still went up to three frames after the buildings. At 60 frames a second nobody
 sees that. An emulator shows one frame for seconds, and there it was a dark line
 where a large building had stood. Where the last frame took over 100 ms, all
 squares that hold such buildings are now made at once in the frame they leave.
+That was not all of the line the emulators showed.
 
-Still open: with this, the dark line came for a moment in 2 of 18 emulator runs,
-in the early picture only, and was gone in every later one. Its cause was found
-after that. While a distant ground tile is on its way, the nearer tiles that
-stand in for it are cut to their square on the screen. In a tilted view that cuts
-off nearly all of their buildings and leaves their shade. It lasts until the tile
-comes, so on a slow network it does not need slow frames.
+## Distant buildings cut off at the ground
+
+The line came once more, in 2 of 18 runs, in the first picture alone. It was then
+repeated on Linux by keeping the ground tiles of zoom 11 to 13 from arriving: a
+long dark line where the citadel of Erbil stands, for as long as they are away.
+
+While a tile is on its way, smaller ones under it that are here stand in for it.
+Where a coarser one stands in as well, each is cut to its own square on the screen,
+so that no building is drawn twice. Far away in a tilted view that square is a
+strip a few pixels high, and walls and roofs rise out of it: of a building
+little more is left than where it meets the ground, which has its full shade.
+The tiles drawn for their distant buildings alone would have shown them, but
+took such a cut tile as one that shows them already.
+
+They no longer do, so the buildings are drawn whole. With the same tiles kept
+away the citadel and the town around it stand. The case is in
+`test/tile_fade_test.dart`, which failed before. Unlike the other faults here
+it does not need slow frames: over a slow network a phone would show it until the
+tile comes.
