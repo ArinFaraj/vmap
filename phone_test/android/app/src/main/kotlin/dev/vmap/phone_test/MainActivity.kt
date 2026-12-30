@@ -74,6 +74,8 @@ class MainActivity : FlutterActivity() {
 
     private fun about() = mapOf(
         "folder" to filesDir.path,
+        "shared" to getExternalFilesDir(null)?.path,
+        "tour" to intent?.getStringExtra("tour"),
         "model" to "${Build.MANUFACTURER} ${Build.MODEL}",
         "chip" to if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE,
         "android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",

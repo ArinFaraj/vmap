@@ -15,16 +15,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {tour: short, try: 1}
-          - {tour: short, try: 2}
-          - {tour: short, try: 3}
-          - {tour: short, try: 4}
-          - {tour: short, try: 5}
-          - {tour: short, try: 6}
-          - {tour: short, try: 7}
-          - {tour: short, try: 8}
-          - {tour: full, try: 1}
-          - {tour: full, try: 2}
+          - {by: play, tour: short, try: 1}
+          - {by: play, tour: short, try: 2}
+          - {by: play, tour: short, try: 3}
+          - {by: play, tour: short, try: 4}
+          - {by: play, tour: short, try: 5}
+          - {by: play, tour: full, try: 1}
+          - {by: play, tour: full, try: 2}
+          - {by: taps, tour: short, try: 1}
+          - {by: taps, tour: short, try: 2}
+          - {by: taps, tour: full, try: 1}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,8 +57,7 @@ jobs:
           cores: 4
           disable-animations: false
           script: |
-            mkdir -p $RUNNER_TEMP/pictures
-            TOUR=${{ matrix.tour }} OLD=$(ls $RUNNER_TEMP/old/*.apk) phone_test/try_on_emulator.sh $RUNNER_TEMP/x64/*.apk $RUNNER_TEMP/pictures
+            phone_test/try_in_ci.sh ${{ matrix.by }} ${{ matrix.tour }}
       - name: The pictures, small, in the log
         if: always()
         run: |

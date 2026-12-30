@@ -183,7 +183,9 @@ class Record {
     final refused = all.where((a) => a.$2.refused > 0);
     return [
       'vmap phone test${short ? ', short tour' : ''}: ${count('fine')} fine, ${count('WRONG')} wrong, '
-          '${count('skipped')} skipped',
+          '${count('skipped')} skipped'
+          '${count('played') > 0 ? ', ${count('played')} played by itself and judged by nobody' : ''}'
+          '${count('ENDED') > 0 ? ', THE APP ENDED IN ${count('ENDED')}' : ''}',
       ...facts,
       if (all.any((a) => a.$2.canvas.isNotEmpty))
         'THE GPU RENDERER GAVE UP in ${all.where((a) => a.$2.canvas.isNotEmpty).length} '

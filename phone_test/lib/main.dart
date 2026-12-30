@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 // ignore: implementation_imports
 import 'package:vmap/src/platform/io.dart' show imageReading;
 
+import 'auto.dart';
 import 'check_page.dart';
 import 'gpu_memory.dart';
 import 'phone.dart';
@@ -41,7 +42,9 @@ Future<void> main() async {
     );
     return false;
   };
-  runApp(PhoneTest(phone: phone, record: record, ended: ended));
+  final auto = Auto.of(phone.tour, phone.shared);
+  final app = PhoneTest(phone: phone, record: record, ended: ended, auto: auto);
+  runApp(auto == null ? app : RepaintBoundary(key: auto.shown, child: app));
 }
 
 class PhoneTest extends StatefulWidget {
@@ -49,12 +52,14 @@ class PhoneTest extends StatefulWidget {
     required this.phone,
     required this.record,
     this.ended = const [],
+    this.auto,
     super.key,
   });
 
   final Phone phone;
   final Record record;
   final List<List<String>> ended;
+  final Auto? auto;
 
   @override
   State<PhoneTest> createState() => _PhoneTestState();
@@ -75,6 +80,7 @@ class _PhoneTestState extends State<PhoneTest> {
       _appStart = about.about['startedMsAgo'] as int?;
     });
     unawaited(_feel());
+    if (widget.auto case final auto?) unawaited(_playAlone(auto));
   }
 
   /// The ends of the app before this run that Android kept more of than a
@@ -86,6 +92,33 @@ class _PhoneTestState extends State<PhoneTest> {
         .where(native)
         .followedBy(told.where((end) => !native(end)))
         .take(3);
+  }
+
+  /// Starts the tour as soon as the app is up. A step in which the app ended
+  /// is not tried again, or it might never get past it.
+  Future<void> _playAlone(Auto auto) async {
+    await Future<void>.delayed(const Duration(seconds: 3));
+    if (!mounted) return;
+    if (!auto.resumes || !_record.started) {
+      return _start(short: auto.tour != 'full');
+    }
+    final steps = _record.short ? shortTour : fullTour;
+    if (_record.step < steps.length) {
+      final last = widget.ended.firstOrNull ?? const ['unknown'];
+      _record
+        ..fault('App ended: ${last.first}', where: last.skip(1).toList())
+        ..answers[_record.step] = Answer(
+          steps[_record.step].title,
+          verdict: 'ENDED',
+        )
+        ..step += 1
+        ..save();
+    }
+    if (_record.step < steps.length) {
+      setState(() => _running = true);
+    } else {
+      await _finished();
+    }
   }
 
   Future<void> _feel() async {
@@ -104,7 +137,7 @@ class _PhoneTestState extends State<PhoneTest> {
       ..started = true
       ..facts.addAll([
         'vmap $commit, ${about['model']}, ${about['chip']}, '
-            'Android ${about['android']}',
+            '${about['android'] == null ? 'no phone' : 'Android ${about['android']}'}',
         'Flutter draws with ${about['renderer'] ?? 'an unknown renderer'}, '
             'screen ${size.width.round()} x ${size.height.round()} at '
             '${view.display.refreshRate.round()} Hz',
@@ -162,6 +195,9 @@ class _PhoneTestState extends State<PhoneTest> {
       await _settle();
       if (!_settling) return;
     }
+    widget.auto
+      ?..result(_record.text())
+      ..tell('done');
     if (mounted) setState(() => _running = _settling = false);
   }
 
@@ -196,6 +232,7 @@ class _PhoneTestState extends State<PhoneTest> {
         ? CheckPage(
             phone: widget.phone,
             record: _record,
+            auto: widget.auto,
             onDone: () => unawaited(_finished()),
           )
         : _settling
