@@ -345,10 +345,8 @@ void main() {
     // lies within that of the end's middle.
     bool round_vertex = abs(across - 2.0) < 0.5;
     bool round_end = across > 6.5;
-    bool left = across < 0.5 || abs(across - 3.5) < 1.0 || abs(across - 7.0) < 0.5;
-    float past = abs(across - 3.0) < 0.5 || abs(across - 5.0) < 0.5 ? 1.0
-        : abs(across - 4.0) < 0.5 || abs(across - 6.0) < 0.5 ? -1.0
-        : 0.0;
+    bool left = min(across, min(abs(across - 3.5) - 0.5, abs(across - 7.0))) < 0.5;
+    float past = step(abs(abs(across - 4.0) - 1.0), 0.5) - step(abs(abs(across - 5.0) - 1.0), 0.5);
     vec2 n = left ? ext : -ext;
     pos = centre + ext * outer + vec2(n.y, -n.x) * past * pixel;
     // As MapLibre, line-blur fades the line over its blur and a pixel
