@@ -45,3 +45,19 @@ pixel of it back. If the colour is not there it makes them again, and after
 three tries it draws without multisampling. A flat map makes no samples and
 pays nothing. Tested with samples spoiled on purpose, in
 `test/frame_passes_gpu_test.dart` and in an app on Linux's OpenGL ES.
+
+## A city without any shade
+
+In 5 of 25 tours New York had no shade at all, on walls or ground, though the
+light map was made again and again. It came with making the two squares of the
+light map one at a time over two frames, and needs very slow frames:
+
+- The near square was made first. Where a frame takes a second and tiles keep
+  coming, it is out of date again each time, so the far one was never made, and
+  without both no shade shows. A square that is not there now goes first.
+- What a half-made square is made with was let go after two seconds. Where the
+  next frame took longer, making it began anew each time and never ended. It
+  is then made in one frame.
+
+Both were repeated in `test/rising_shadow_gpu_test.dart`, which failed before. That
+the first is what the tours showed is judged from their logs.
