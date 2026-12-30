@@ -447,6 +447,7 @@ class _CheckPageState extends State<CheckPage>
       // The counts are those of the last frame painted, which may take seconds
       // to be shown.
       var rests = false;
+      var quiet = 0;
       do {
         await Future<void>.delayed(const Duration(milliseconds: 700));
         if (!mounted) return;
@@ -457,7 +458,14 @@ class _CheckPageState extends State<CheckPage>
             stats.tilesLoading + stats.resourcesLoading == 0 &&
             !stats.busy &&
             _sinceShown.elapsed.inSeconds >= 10;
-      } while (!rests && waited.elapsed.inSeconds < 60);
+        final whole =
+            stats != null &&
+            stats.tilesDrawn > 0 &&
+            stats.tilesLoading + stats.resourcesLoading == 0;
+        quiet = whole ? quiet + 1 : 0;
+        if (quiet == 2) await auto.picture('$name-early');
+        if (quiet == 10) await auto.picture('$name-later');
+      } while (!rests && waited.elapsed.inSeconds < 120);
       final camera = _controller.camera;
       _record.facts.add(
         'Picture $name after ${waited.elapsed.inSeconds} s, '
