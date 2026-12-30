@@ -55,6 +55,8 @@ light map one at a time over two frames, and needs very slow frames:
 - The near square was made first. Where a frame takes a second and tiles keep
   coming, it is out of date again each time, so the far one was never made, and
   without both no shade shows. A square that is not there now goes first.
+  Once both are there the one made longer ago does: with new tiles in each of
+  14 frames the far one was made once before, and now every second time.
 - What a half-made square is made with was let go after two seconds. Where the
   next frame took longer, making it began anew each time and never ended. It
   is then made in one frame.

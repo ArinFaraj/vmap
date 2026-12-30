@@ -605,14 +605,20 @@ class CityLight {
   }
 
   /// The squares in the order they are made in: first one that is not there,
-  /// as no shade shows without it, then one that holds what is [_gone].
+  /// as no shade shows without it, then one that holds what is [_gone], and
+  /// then the one made longer ago: where frames are slow and each brings
+  /// tiles, the near one is behind in every frame.
   List<_Square> _inTurn() {
     int turn(_Square s) => !s.there
         ? 0
         : s.held.keys.any(_gone.contains)
         ? 1
         : 2;
-    return turn(_far) < turn(_near) ? [_far, _near] : _squares;
+    final near = turn(_near), far = turn(_far);
+    final farFirst =
+        far < near ||
+        far == near && far > 0 && _far.clock.elapsed > _near.clock.elapsed;
+    return farFirst ? [_far, _near] : _squares;
   }
 
   /// Whether [a] and [b] are of one source and share ground.
