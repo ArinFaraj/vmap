@@ -41,10 +41,6 @@ or emulator that is connected, and builds the app when none is given.
 - The step without a network needs `--flight`, which switches flight mode on and
   off again. On Linux that step and the one that leaves the app are skipped.
 
-- An Android emulator that draws in software can end in "Tilt" or "Quick tilt",
-  in about every second try: its own render thread reads outside its memory.
-  Leave out steps 5 and 6 there. The cause is not known.
-
 - A tour that ends well says that the app ran and told of no fault, not that the
   map was right. Look at the pictures.
 
