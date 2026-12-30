@@ -81,12 +81,19 @@ class _Scene {
   final clock = Stopwatch()..start();
 
   /// The tile [id] with one building [side] units wide at [x] and [y].
-  TileDraw draw(TileId id, int x, int y, int side, double sunk) {
+  TileDraw draw(
+    TileId id,
+    int x,
+    int y,
+    int side,
+    double sunk, {
+    StyleSheet? of,
+  }) {
     final span = view.worldSize / (1 << id.z);
     final d = TileDraw(
       LoadedTile(
         id,
-        TileBuilder(sheet, gpu: true).build(
+        TileBuilder(of ?? sheet, gpu: true).build(
           tile('building', [
             (
               polygon,
@@ -98,7 +105,7 @@ class _Scene {
           ]),
           14,
         ),
-        sheet,
+        of ?? sheet,
       ),
       id.x * span - view.centerX * view.worldSize,
       id.y * span - view.centerY * view.worldSize,
@@ -108,11 +115,16 @@ class _Scene {
     return d;
   }
 
-  /// The last of [frames] pictures of [draws].
+  /// What the vertices of each frame of the last [picture] handed on.
+  final List<double> bytes = [];
+
+  /// The last of [frames] pictures of [draws], fading from [before].
   Future<Uint8List> picture(
     List<TileDraw> draws, {
     double shown = 1,
     int frames = 6,
+    TilesBefore? before,
+    List<TileDraw> far = const [],
   }) async {
     final world = view.worldSize;
     final frame = RenderFrame(
@@ -121,6 +133,9 @@ class _Scene {
       sheet: sheet,
       fallback: const [[]],
       ideal: [draws],
+      farBuildings: far.isEmpty
+          ? null
+          : FarBuildings(view.buildingReach(variableZoom: true)!, [far]),
       context: EvalContext()..zoom = 16,
       styleZoom: 16,
       devicePixelRatio: 1,
@@ -128,13 +143,16 @@ class _Scene {
       states: const [null],
       labelsVisible: false,
       shown: shown,
+      before: before,
     );
+    bytes.clear();
     late ui.PictureRecorder recorder;
     for (var i = 0; i < frames; i++) {
       recorder = ui.PictureRecorder();
       final canvas = ui.Canvas(recorder);
       await paintAfterGpu(map, heap, canvas, frame);
       map.presentUntil(canvas, sheet.runs.length);
+      bytes.add(map.debugFrameBytes);
     }
     await gpuFinished();
     final image = await recorder.endRecording().toImage(_side, _side);
@@ -271,6 +289,112 @@ void main() {
       }
       expect(last.first, lessThan(24));
       expect(last.last, greaterThan(60));
+    },
+  );
+
+  test('shadows of a new place are made over frames', skip: gpuSkip, () async {
+    final scene = await _Scene.open();
+    await scene.picture(const []);
+    await scene.picture([
+      scene.draw(_west, 3820, 2010, 76, 0),
+      scene.draw(_east, 200, 2010, 76, 0),
+    ]);
+    final least = scene.bytes.reduce(math.min);
+    final more = [for (final b in scene.bytes) b - least];
+    final all = more.reduce((a, b) => a + b);
+    expect(all, greaterThan(0));
+    expect(more.reduce(math.max), lessThan(all * 0.4));
+  });
+
+  test(
+    'tiles of the style before cast shadows until others come',
+    skip: gpuSkip,
+    () async {
+      final own = await _picture(west: 0);
+      final scene = await _Scene.open();
+      final old = scene.draw(_west, 3820, 2010, 76, 0, of: _sheet());
+      expect(_apart(await scene.picture([old]), own).$1, 0);
+    },
+  );
+
+  test(
+    'shadows leave with buildings that are not drawn any more',
+    skip: gpuSkip,
+    () async {
+      final alone = await _picture(west: 0);
+      final scene = await _Scene.open();
+      final held = CityLight.remakesMs;
+      addTearDown(() => CityLight.remakesMs = held);
+      CityLight.remakesMs = 1 << 30;
+      final west = scene.draw(_west, 3820, 2010, 76, 0);
+      final east = scene.draw(_east, 200, 2010, 76, 0);
+      await scene.picture([west, east]);
+      expect(_apart(await scene.picture([west]), alone).$1, 0);
+    },
+  );
+
+  test('only buildings that rise are drawn twice', skip: gpuSkip, () async {
+    final scene = await _Scene.open();
+    final west = scene.draw(_west, 3820, 2010, 76, 0);
+    final east = scene.draw(_east, 200, 2010, 76, 0);
+    await scene.picture([west, east]);
+    final whole = scene.bytes.last;
+    east.sunk = 0.8;
+    await scene.picture([west, east]);
+    expect(scene.bytes.last, closeTo(whole * 1.5, whole * 0.01));
+  });
+
+  test(
+    'where a frame is a lot for the GPU, buildings do not fade',
+    skip: gpuSkip,
+    () async {
+      final scene = await _Scene.open();
+      final now = [scene.draw(_west, 3820, 2010, 76, 0)];
+      final still = await scene.picture(now);
+      final once = scene.bytes.last;
+      final before = TilesBefore(
+        [
+          [scene.draw(_west, 3820, 2010, 76, 0)],
+        ],
+        const [[]],
+        const [[]],
+        0.5,
+      );
+      await scene.picture(now, before: before);
+      expect(scene.bytes.last, closeTo(once * 2, once * 0.01));
+      scene.map.debugPassBytes = (once * 1.5).round();
+      final fading = await scene.picture(now, before: before);
+      expect(scene.bytes.last, closeTo(once, once * 0.01));
+      expect(_apart(fading, still).$1, 0);
+      scene.map.debugPassBytes = 96 << 20;
+      await scene.picture(now, before: before);
+      expect(scene.bytes.last, closeTo(once, once * 0.01));
+    },
+  );
+
+  test(
+    'distant buildings come in where only the ground fades',
+    skip: gpuSkip,
+    () async {
+      final scene = await _Scene.open();
+      final near = [scene.draw(_west, 3820, 2010, 76, 0)];
+      final far = [scene.draw(_east, 200, 2010, 76, 0)];
+      Future<Uint8List> at(double? mix, {bool there = false}) => scene.picture(
+        near,
+        far: far,
+        before: mix == null
+            ? null
+            : TilesBefore([near], const [[]], [
+                if (there) far else const [],
+              ], mix),
+      );
+      final whole = await at(null);
+      scene.map.debugPassBytes = (scene.bytes.last * 1.75).round();
+      final (_, early) = _apart(await at(0.1), whole);
+      final (_, late) = _apart(await at(0.9), whole);
+      expect(early, greaterThan(100));
+      expect(late, inInclusiveRange(3, early ~/ 3));
+      expect(_apart(await at(0.1, there: true), whole).$1, 0);
     },
   );
 }

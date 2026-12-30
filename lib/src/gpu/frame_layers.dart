@@ -91,13 +91,15 @@ class FrameImage {
 ///
 /// While tiles fade in, with a [mix], every image is drawn twice: from
 /// the frame's tiles, and beside it from the tiles it fades from, which
-/// the image then takes its share of as it ends.
+/// the image then takes its share of as it ends. Where that is a lot for the
+/// GPU only the ground fades, and what stands on it changes at once.
 class FrameLayers {
   FrameLayers(
     this._textures, {
     required this._passOn,
     this._mix,
     this.most = double.infinity,
+    this.groundOnly = false,
   }) {
     _show(_textures.map);
   }
@@ -112,6 +114,14 @@ class FrameLayers {
   /// The most bytes an image's vertices should hand on, past which what comes
   /// next goes into another image where [cuts] allows.
   final double most;
+
+  /// Whether only what lies under the buildings fades, as the frame was asked
+  /// to or as it turned out.
+  bool groundOnly;
+  bool _faded = false;
+
+  /// What the vertices of the pictures the images fade from hand on so far.
+  double bytesBefore = 0;
 
   /// How far past [most] a pass may go at worst: to 160 MB of Arm's 180.
   static const _atWorst = 5 / 3;
@@ -178,12 +188,13 @@ class FrameLayers {
   OpenPass _open(PassTarget target, {bool before = false}) {
     final open = _passOn(target, before: before);
     _setUp?.call(open.pass);
+    if (_faded) open.pass.bringIn();
     return open;
   }
 
   void _show(FrameTexture texture) {
     images.add(FrameImage(texture, _open(texture.target)));
-    if (_mix == null) return;
+    if (_mix == null || _faded) return;
     final target = _textures.nextBefore();
     _before = (open: _open(target, before: true), texture: target.texture);
   }
@@ -196,6 +207,7 @@ class FrameLayers {
     final before = _before;
     if (before == null) return;
     _before = null;
+    bytesBefore += before.open.pass.bytes;
     images.last.before.add(before.open.commands);
     _pass.crossFade(before.texture, _mix!);
   }
@@ -256,13 +268,23 @@ class FrameLayers {
   }) {
     if (opacity <= 0) return;
     final once = _pass.bytesOfBuildings(layer);
-    final twice = _pass.drawsTwice(layer, opacity, whole: false);
+    var again = _pass.bytesAgain(layer, opacity, whole: false);
+    if (_before?.open.pass case final before?) {
+      flush();
+      final both = before.bytes + before.bytesOfBuildings(layer);
+      groundOnly |= bytes + bytesBefore + once + again + both > most;
+      if (groundOnly) {
+        close();
+        _faded = true;
+        _pass.bringIn();
+        again = _pass.bytesAgain(layer, opacity, whole: false);
+      }
+    }
     final canOnce = !_pass.drawsTwice(layer, 1, whole: true);
     final beside = cuts ? 0 : _pass.bytes + _queued;
     final here = alone && ground == null ? 0 : beside;
     final heavy =
-        canOnce &&
-        here + (twice ? once * 2 : once) > (parts ? most : most * _atWorst);
+        canOnce && here + once + again > (parts ? most : most * _atWorst);
     if (heavy &&
         parts &&
         (opacity * shown < 1 ||
@@ -271,10 +293,10 @@ class FrameLayers {
       _inParts(layer, opacity * shown, alone: alone);
       return;
     }
-    final times = twice && !(heavy && opacity == 1) ? 2 : 1;
+    final more = heavy && opacity == 1 ? 0 : again;
     if (cuts &&
         _pass.bytes + _queued > 0 &&
-        _pass.bytes + _queued + once * times > most) {
+        _pass.bytes + _queued + once + more > most) {
       split();
     }
     within(

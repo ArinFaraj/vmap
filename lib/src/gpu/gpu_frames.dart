@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:vector_math/vector_math.dart' show Vector4;
 
 import '../apart.dart';
 import '../camera/view.dart';
+import '../platform.dart' show imagePixels;
 import 'frame_layers.dart';
 import 'frame_show.dart';
 import 'gpu_buffers.dart';
@@ -25,7 +28,7 @@ class GpuFrames {
   GpuFrames({required this._multisample});
 
   final bool _multisample;
-  late final bool _msaa =
+  late bool _msaa =
       _multisample && !kIsWeb && gpu.gpuContext.doesSupportOffscreenMSAA;
 
   int width = 0, height = 0;
@@ -92,6 +95,91 @@ class GpuFrames {
   /// that is [sampled], and a flat map has none.
   ({gpu.Texture samples, gpu.Texture depth})? _multisampled;
 
+  /// Whether the samples are drawn into once and looked at when they are made.
+  /// On Android's emulator they may come out as something no pass can draw
+  /// into: every multisampled frame is lost then without an error, and the map
+  /// stands still for good.
+  @visibleForTesting
+  static bool provesSamples = GpuDevice.gles;
+
+  /// How often the samples are made before the map goes without.
+  static const _tries = 3;
+  int _failed = 0;
+  bool _unfit = false;
+
+  /// How many samples to find unfit from now on.
+  @visibleForTesting
+  static int debugSpoiled = 0;
+
+  void Function()? _onUnfit;
+
+  Future<void> _prove(
+    gpu.Texture samples,
+    gpu.Texture depth,
+    gpu.Texture into,
+  ) async {
+    final commands = gpu.gpuContext.createCommandBuffer();
+    commands.createRenderPass(
+      gpu.RenderTarget.singleColor(
+        gpu.ColorAttachment(
+          texture: samples,
+          resolveTexture: into,
+          storeAction: gpu.StoreAction.multisampleResolve,
+          clearValue: debugSpoiled > 0 ? Vector4.zero() : Vector4(1, 0, 1, 1),
+        ),
+        depthStencilAttachment: gpu.DepthStencilAttachment(
+          texture: depth,
+          depthClearValue: 1,
+        ),
+      ),
+    );
+    if (debugSpoiled > 0) debugSpoiled--;
+    commands.submit();
+    final drawn = await _isDrawn(into);
+    if (!identical(samples, _multisampled?.samples)) return;
+    if (drawn) {
+      _failed = 0;
+      return;
+    }
+    _failed++;
+    _unfit = true;
+    _onUnfit?.call();
+  }
+
+  /// Whether the middle of [texture] has the colour [_prove] lays, and true
+  /// where it cannot be told.
+  static Future<bool> _isDrawn(gpu.Texture texture) async {
+    final whole = texture.asImage();
+    ui.Image? pixel;
+    try {
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawImageRect(
+        whole,
+        ui.Rect.fromLTWH(
+          (texture.width ~/ 2).toDouble(),
+          (texture.height ~/ 2).toDouble(),
+          1,
+          1,
+        ),
+        const ui.Rect.fromLTWH(0, 0, 1, 1),
+        ui.Paint(),
+      );
+      final picture = recorder.endRecording();
+      pixel = await picture.toImage(1, 1);
+      picture.dispose();
+      final bytes = await imagePixels(pixel);
+      return bytes == null ||
+          bytes.getUint8(0) > 127 &&
+              bytes.getUint8(1) < 128 &&
+              bytes.getUint8(2) > 127;
+    } catch (_) {
+      return true;
+    } finally {
+      pixel?.dispose();
+      whole.dispose();
+    }
+  }
+
   /// Each heatmap layer's density, a quarter of the screen across as
   /// MapLibre's, and the depth and stencil their passes are drawn with.
   final List<PassTarget> _densities = [];
@@ -124,6 +212,13 @@ class GpuFrames {
     bool sampled, {
     required void Function() onSettled,
   }) {
+    _onUnfit = onSettled;
+    if (_unfit) {
+      _unfit = false;
+      if (_failed >= _tries) _msaa = false;
+      _make(device);
+    }
+    sampled = sampled && _msaa;
     if (sampled != _sampled) {
       _sampled = sampled;
       _settling?.cancel();
@@ -226,13 +321,17 @@ class GpuFrames {
     samples,
   );
 
-  ({gpu.Texture samples, gpu.Texture depth})? _samples(GpuDevice device) =>
-      _msaa
-      ? _multisampled ??= (
-          samples: device.scratch(width, height, device.color, 4),
-          depth: _depthOf(device, samples: 4),
-        )
-      : null;
+  ({gpu.Texture samples, gpu.Texture depth})? _samples(GpuDevice device) {
+    if (!_msaa || _multisampled != null) return _multisampled;
+    final made = _multisampled = (
+      samples: device.scratch(width, height, device.color, 4),
+      depth: _depthOf(device, samples: 4),
+    );
+    if (provesSamples) {
+      unawaited(_prove(made.samples, made.depth, _texture(device)));
+    }
+    return made;
+  }
 
   /// A texture for an image the canvas shows, the size of the screen. On
   /// the web an image is a copy, taken as the frame is laid down.
@@ -332,6 +431,7 @@ class GpuFrames {
     passOn,
     double? mix,
     double most = double.infinity,
+    bool groundOnly = false,
   }) {
     // A frame never laid down, as when painting it threw, still sends the
     // pass it began.
@@ -343,6 +443,7 @@ class GpuFrames {
       frame,
       mix: mix,
       most: most,
+      groundOnly: groundOnly,
       passOn: (target, {required before}) {
         final commands = gpu.gpuContext.createCommandBuffer();
         return (
