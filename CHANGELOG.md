@@ -143,6 +143,10 @@ after this one.
 - Fixed: with `VmapCamera.padding` on a tilted map the GPU drew the ground,
   lines and buildings away from the markers, labels and taps, the more so the
   further from the camera's centre.
+- Fixed: on the globe a camera with a `roll` turned the markers, labels and
+  taps but not the map.
+- Fixed: with padding and a `roll` on a tilted map the ground could end short of
+  a corner of the screen.
 
 **The built in styles**
 
