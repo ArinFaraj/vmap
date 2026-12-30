@@ -10,9 +10,9 @@
 #
 # The kinds are those of tool/robust.sh, and first, which shows every
 # view a style has, moves, styles and first when none is given. ROUNDS is how
-# many of each but first, SYNC=on has the layers follow synchronization too,
-# which no app of Flutter GPU can change, and BUILD=off runs what was built
-# before. Needs Linux on x64, gcc and the packages libvulkan-dev,
+# many of each but first, HILLS=off and HILLS=on are the two halves of first,
+# SYNC=on has the layers follow synchronization too, which no app of Flutter GPU
+# can change, and BUILD=off runs what was built before. Needs Linux on x64, gcc and the packages libvulkan-dev,
 # vulkan-validationlayers and mesa-vulkan-drivers, whose software driver is taken
 # where there is no GPU. The driver says nothing of how fast a phone is or how
 # much memory it has.

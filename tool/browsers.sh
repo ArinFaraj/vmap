@@ -12,7 +12,9 @@
 # safari (macOS, after `sudo safaridriver --enable`); chrome,firefox,webkit when
 # not given. How each is found is in tool/style_compare/browsers.mjs. Tiles come
 # from the disk cache of tool/fixed_views.sh. BUILD=off opens what was built
-# before, SEED makes other trouble. Takes about eight minutes with a software GPU.
+# before, BUILD=only builds and opens nothing, SEED makes other trouble, and
+# CHROME_ARGS goes to Chrome. Takes about eight minutes with a software GPU; PART=2/4 opens the second of four
+# parts of the scenes, for as many machines.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,9 +22,8 @@ out=${1:-/tmp/vmap_browsers_out}
 page=/tmp/vmap_browsers
 port=${PORT:-2950}
 mkdir -p "$out"
-if [ "${BUILD:-on}" = on ]; then
+if [ "${BUILD:-on}" != off ]; then
   {
-    (cd "$root/tool/style_compare" && [ -d node_modules ] || npm install --silent)
     (cd "$root" && dart run tool/build_web_worker.dart)
     (cd "$root/bench" && flutter build web --wasm --no-web-resources-cdn \
       --no-tree-shake-icons -t lib/browsers.dart -o "$page")
@@ -32,6 +33,9 @@ if [ "${BUILD:-on}" = on ]; then
   }
   cp "$root/vmap_scene/example/assets/car.glb" "$page/"
 fi
+[ "${BUILD:-on}" != only ] || exit 0
+[ -d "$root/tool/style_compare/node_modules" ] ||
+  npm install --silent --prefix "$root/tool/style_compare"
 python3 "$root/tool/fixed_views/tile_server.py" "$port" \
   "${VMAP_TILE_CACHE:-$HOME/.cache/vmap_fixed_views}" "$page" \
   2>"$out/server.log" &

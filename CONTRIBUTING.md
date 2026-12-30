@@ -73,12 +73,20 @@ code. `tool/check.sh` builds it too.
 
 ## What CI runs
 
-A commit runs what its files need (`tool/ci_scope.sh`): only the check job when
-nothing but documents or the demo changed since a run that passed in the last
-week, no job when the files are the same. On a branch that is still worked on,
-`gh workflow run ci.yml --ref <branch> -f quick=true` runs the check job, the
-GPU tests on Linux and Vulkan, and leaves the machines of the other jobs free.
-The whole runs before a branch is joined.
+A pull request waits for CI and MapLibre's render tests, all on Linux and dealt
+out to many machines (`tool/part_of_tests.sh`): two to three minutes. What needs
+a Mac, Windows, an Android emulator or the oldest Flutter, Vulkan's long
+movements and the scenes in Chrome and Firefox are the Other platforms workflow,
+which runs on main after a merge and before every release. A new test file needs
+no entry anywhere; one that takes more than a few seconds gets a line in
+`tool/test_seconds.tsv`, so that the machines stay even.
+
+A commit runs what its files need (`tool/ci_scope.sh`): only the checks, the unit
+tests and the demo's build when nothing but documents or the demo changed since a
+run that passed in the last week, no job when the files are the same. On a branch
+that is still worked on, `gh workflow run ci.yml --ref <branch> -f quick=true`
+leaves out the package, the example and the demo. `-f fresh=true` takes nothing
+from the cache, as a release does.
 
 ## Generated files
 

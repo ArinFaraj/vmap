@@ -13,8 +13,9 @@ cd "$(dirname "$0")/.."
 
 case $1 in
   key)
-    made=$(cat tool/ci_machine.sh tool/setup_linux.sh .github/actions/setup/action.yml \
-      $(git ls-files '*pubspec.yaml' '*pubspec.lock') | sha256sum | cut -c1-16)
+    # Not the packages, of which `flutter pub get` fetches the few that changed.
+    made=$(cat tool/ci_machine.sh tool/setup_linux.sh tool/maplibre_tests.sh |
+      sha256sum | cut -c1-16)
     echo "machine-${ImageOS:-linux}-${ImageVersion:-0}-$2-$made"
     ;;
 
