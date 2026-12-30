@@ -1,9 +1,11 @@
 in vec2 v_uv;
+in float v_above;
 
 // MapLibre's sky.fragment.glsl, in logical pixels from the top.
 uniform SkyInfo {
   // w: the cosine of how far from straight down all is ground, 2 for nowhere.
   vec4 ray_x;
+  // w: one over how far the flat map's horizon is above the middle.
   vec4 ray_y;
   // w: how far the camera is from the middle of the screen.
   vec4 ray_origin;
@@ -16,7 +18,8 @@ uniform SkyInfo {
   vec4 sky;
   // The screen's size, and 1 where the lower colour goes on below the
   // horizon, for ground lower than the map's middle ends short of it. w is 1
-  // where the sky is laid over the ground, with the haze before it.
+  // where the sky is laid over the ground, with the haze before it, and a half
+  // where it covers only the ground past the edge.
   vec4 screen;
   // The cosine and sine of the camera's roll, and the point it turns about.
   vec4 roll;
@@ -95,19 +98,24 @@ void main() {
         color = sky_info.low * (sky_info.edge.w > 0.5 ? 1.0 : pow(1.0 - u_sky_blend, 8.0));
     }
     color *= mix(1.0, opacity, u_sky_blend);
-    if (sky_info.screen.w < 0.5) {
+    if (sky_info.screen.w < 0.25) {
         frag_color = color;
         return;
     }
     vec4 sky = vec4(color.rgb + SPACE * (1.0 - color.a), 1.0);
+    if (sky_info.screen.w < 0.75) {
+        frag_color = sky * (v_above > 0.5 ? clamp(blend - 0.5, 0.0, 1.0) : 1.0);
+        return;
+    }
     highp float toward = dot(ray, sky_info.ball.xyz);
     highp float touches = max(toward * toward - sky_info.ball.w, 0.0);
     highp float far = sky_info.ball.w / max(toward + sqrt(touches), 1e-3) * -ray.z / d;
     float t = toward <= 0.0 ? 1.0 : clamp((far - sky_info.edge.y) / (sky_info.edge.z - sky_info.edge.y), 0.0, 1.0);
     float thick = t * t * (3.0 - 2.0 * t) * sky_info.haze.a;
     vec4 haze = vec4(sky_info.haze.rgb, 1.0) * thick;
-    // The haze hides the flat map's sky, which this one turns into.
-    sky.rgb = mix(sky.rgb, sky_info.haze.rgb, pow(sky_info.haze.a, 4.0));
+    // Over the flat map's horizon it thins out as in light.frag.
+    float left = exp(3.0 * min(1.0 - (sky_info.roll.w - coord.y) * sky_info.ray_y.w, 0.0));
+    sky.rgb = mix(sky.rgb, sky_info.haze.rgb, left * pow(sky_info.haze.a, 4.0));
     float outside = clamp(blend - 0.5, 0.0, 1.0);
     frag_color = mix(haze, sky, outside);
     frag_color.rgb += dither() * frag_color.a;

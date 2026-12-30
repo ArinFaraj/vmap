@@ -680,8 +680,14 @@ class GpuMap extends MapRenderer {
         fog == null &&
         (air == null || sheet.look != null);
     final skyIsOver = f.air?.isOver ?? false;
+    final skyIsPast = f.air?.isPast ?? false;
     final skyOver = skyIsOver
-        ? (MapPass into) => into.fill(p.globeSky, p.globeSkyInfo, sky!)
+        ? (MapPass into) => into.fill(
+            p.globeSky,
+            p.globeSkyInfo,
+            sky!,
+            until: f.air!.skyUntil,
+          )
         : null;
     void layGround(MapPass into, {required bool unseen}) {
       into
@@ -706,13 +712,24 @@ class GpuMap extends MapRenderer {
       // the sphere.
       layers.each((into) {
         final pass = into.renderPass;
-        if (sky != null && !skyIsOver) {
-          into.fill(p.globeSky, p.globeSkyInfo, sky);
+        if (sky != null && !skyIsOver && !skyIsPast) {
+          into.fill(p.globeSky, p.globeSkyInfo, sky, until: f.air!.skyUntil);
         }
         if (globe != null && terrain == null) {
           drape.drawGlobe(pass, globe, view, origin, clip);
         } else {
           layGround(into, unseen: false);
+        }
+        if (sky != null && skyIsPast) {
+          for (final where in SkyFill.values) {
+            into.fill(
+              p.globeSky,
+              p.globeSkyInfo,
+              sky,
+              until: f.air!.skyUntil,
+              sky: where,
+            );
+          }
         }
       });
       if (terrain != null) {
@@ -761,6 +778,7 @@ class GpuMap extends MapRenderer {
                 p.airInfo,
                 air,
                 blend: sheet.look == null ? screenBlend : null,
+                until: f.air!.airUntil,
               ),
         snapshot: f.planes == null,
       ),

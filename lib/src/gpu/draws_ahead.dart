@@ -577,7 +577,9 @@ class DrawsAhead {
           ..bindTexture(p.globeGroundHeights, blank)
           ..bindTexture(p.globeGroundDrape, blank);
       case _Shader.sky:
-        pass.bindUniform(p.globeSkyInfo, zeros);
+        pass
+          ..bindUniform(p.skyPlace, zeros)
+          ..bindUniform(p.globeSkyInfo, zeros);
       case _Shader.air:
         pass.bindUniform(p.airInfo, zeros);
       case _Shader.fog:

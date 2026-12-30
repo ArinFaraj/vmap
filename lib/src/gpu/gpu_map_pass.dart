@@ -25,6 +25,20 @@ import 'ground_fog.dart';
 import 'gpu_uniforms.dart' show FillEdges, FrameBlocks;
 import 'parts_in_view.dart';
 
+/// Where the sky goes over raised ground.
+enum SkyFill {
+  /// Where nothing is drawn yet.
+  empty,
+
+  /// Over ground past the edge of the globe.
+  past;
+
+  /// `sky.vert`'s place.
+  Float32List get _place => Float32List.fromList(
+    this == empty ? const [1, 0, 0, 0] : const [0, 1, 0, 0],
+  );
+}
+
 /// One frame's render pass: the style's runs in order, then the buildings.
 class MapPass {
   /// Draws [frame] through [clip] into [renderPass]: [frame]'s tiles, or
@@ -548,21 +562,34 @@ class MapPass {
     _marked = -1;
   }
 
-  /// Fills the screen by [pipeline] from its one block of uniforms, [values]
-  /// in [slot].
+  /// Fills the screen, or the share [until] of it from its top, by [pipeline]
+  /// from its one block of uniforms, [values] in [slot]. With [sky] it is laid
+  /// over raised ground.
   @apart
   void fill(
     gpu.RenderPipeline pipeline,
     gpu.UniformSlot slot,
     gpu.BufferView values, {
     gpu.ColorBlendEquation? blend,
+    double until = 1,
+    SkyFill? sky,
   }) {
+    final width = (_view.width * _frame.devicePixelRatio).round();
+    final height = (_view.height * _frame.devicePixelRatio).round();
+    final rows = math.min((height * until).ceil() + 1, height);
+    if (rows < height) {
+      renderPass.setScissor(gpu.Scissor(width: width, height: rows));
+    }
     renderPass
       ..clearBindings()
       ..bindPipeline(pipeline)
       ..setCullMode(gpu.CullMode.none)
       ..setDepthWriteEnable(false)
-      ..setDepthCompareOperation(gpu.CompareFunction.always)
+      ..setDepthCompareOperation(
+        sky == SkyFill.empty
+            ? gpu.CompareFunction.lessEqual
+            : gpu.CompareFunction.always,
+      )
       ..setStencilConfig(gpu.StencilConfig())
       ..setColorBlendEnable(true)
       ..setColorBlendEquation(blend ?? overBlend)
@@ -573,9 +600,21 @@ class MapPass {
           lengthInBytes: 48,
         ),
       )
-      ..bindUniform(slot, values)
+      ..bindUniform(slot, values);
+    if (identical(pipeline, _device.pipelines.globeSky)) {
+      renderPass.bindUniform(
+        _device.pipelines.skyPlace,
+        _device.host.emplace(
+          ByteData.sublistView((sky ?? SkyFill.empty)._place),
+        ),
+      );
+    }
+    renderPass
       ..draw(6)
       ..clearBindings();
+    if (rows < height) {
+      renderPass.setScissor(gpu.Scissor(width: width, height: height));
+    }
     _marked = -1;
   }
 
