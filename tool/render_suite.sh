@@ -8,10 +8,17 @@
 # "line-width,fill-color". The checkout only needs test/integration.
 # IDLE_CHECK=true also notes each test whose map, once drawn and still,
 # keeps asking for frames. A map still busy after PATIENCE seconds, 20 when not
-# set, is drawn as it is, with a note in results.json.
+# set, is drawn as it is, with a note in results.json. SHARDS is how many
+# processes share the tests, half as many as there are cores when not set, and
+# PARALLEL how many tests each has going, 6 when not set.
 #
 # Linux needs what `flutter build linux` needs, and with no display, Xvfb.
 set -euo pipefail
+
+# One display for every process: two xvfb-run at once can take the same one.
+if [ "$(uname -s)" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+  exec xvfb-run -a "$0" "$@"
+fi
 
 checkout=${1:?usage: tool/render_suite.sh <maplibre-gl-js checkout> [out dir] [filter] [--gpu]}
 out=${2:-/tmp/vmap_render_suite}
@@ -66,29 +73,32 @@ esac
 # drops the environment: VMAP_BACKGROUND keeps the app hidden, out of the
 # Dock and from taking focus.
 flutter build "$platform" --profile -t lib/render_suite.dart \
-  --dart-define=SUITE="$suite" \
-  --dart-define=OUT="$out" \
-  --dart-define=FILTER="$filter" \
-  --dart-define=OUT_OF_SCOPE="$scope" \
-  --dart-define=EXCEPTIONS="$exceptions" \
-  --dart-define=PORT="$port" \
-  --dart-define=GPU="$gpu" \
-  --dart-define=MULTISAMPLE="${MULTISAMPLE:-true}" \
-  --dart-define=PARALLEL="${PARALLEL:-6}" \
-  --dart-define=PATIENCE="${PATIENCE:-20}" \
-  --dart-define=IDLE_CHECK="${IDLE_CHECK:-false}" >"$out/build.log" 2>&1 || {
+  >"$out/build.log" 2>&1 || {
   tail -20 "$out/build.log"
   exit 1
 }
 if [ "$platform" = linux ]; then
   run=(build/linux/*/profile/bundle/vmap_bench)
-  if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
-    run=(xvfb-run -a "${run[@]}")
-  fi
 else
   app=$(ls -d build/macos/Build/Products/Profile/*.app | head -1)
   run=("$app/Contents/MacOS/$(basename "$app" .app)")
 fi
-VMAP_BACKGROUND=1 "${run[@]}" >"$out/run.log" 2>&1 || true
-grep -E '^(flutter: )?(render suite|in scope|must pass|must pass but failed):' "$out/run.log" || tail -20 "$out/run.log"
+export SUITE="$suite" OUT="$out" FILTER="$filter" OUT_OF_SCOPE="$scope" \
+  EXCEPTIONS="$exceptions" PORT="$port" GPU="$gpu" VMAP_BACKGROUND=1
+# One process draws with a single thread of Dart, which is what the tests wait
+# for, so several share them where there are cores for it.
+cores=$(getconf _NPROCESSORS_ONLN)
+export SHARDS=${SHARDS:-$((cores > 3 ? cores / 2 : 1))}
+rm -f "$out"/results.*json
+shards=()
+for ((i = 0; i < SHARDS; i++)); do
+  SHARD=$i "${run[@]}" >"$out/run.$i.log" 2>&1 &
+  shards+=($!)
+done
+for shard in "${shards[@]}"; do wait "$shard" || true; done
+SCORE=true "${run[@]}" >"$out/run.log" 2>&1 || true
+grep -E '^(flutter: )?(render suite|in scope|must pass|must pass but failed):' "$out/run.log" || {
+  tail -n 20 "$out"/run.*log
+  exit 1
+}
 echo "report: $out/index.html"

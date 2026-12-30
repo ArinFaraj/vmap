@@ -18,38 +18,44 @@ import 'render_suite/png.dart';
 /// Runs MapLibre GL JS's render tests through the engine and scores each
 /// the way MapLibre's own runner does. Driven by tool/render_suite.sh,
 /// which serves the test assets on [_port].
-const _suite = String.fromEnvironment('SUITE');
-const _out = String.fromEnvironment(
-  'OUT',
-  defaultValue: '/tmp/vmap_render_suite',
-);
-const _filter = String.fromEnvironment('FILTER');
+///
+/// It is set up by the environment, so that a build does for every run.
+final _set = Platform.environment;
+final _suite = _set['SUITE'] ?? '';
+final _out = _set['OUT'] ?? '/tmp/vmap_render_suite';
+final _filter = _set['FILTER'] ?? '';
 
 /// tool/render_suite_out_of_scope.tsv: tests of what a Flutter map has no
 /// part in, each id and why, left out of the score in scope.
-const _outOfScope = String.fromEnvironment('OUT_OF_SCOPE');
+final _outOfScope = _set['OUT_OF_SCOPE'] ?? '';
 
 /// tool/render_suite_exceptions.tsv: in-scope tests vmap need not pass yet,
 /// each with its kind and why. Every other in-scope test must pass.
-const _exceptions = String.fromEnvironment('EXCEPTIONS');
-const _port = int.fromEnvironment('PORT', defaultValue: 2900);
-const _gpu = bool.fromEnvironment('GPU');
-const _multisample = bool.fromEnvironment('MULTISAMPLE', defaultValue: true);
+final _exceptions = _set['EXCEPTIONS'] ?? '';
+final _port = int.parse(_set['PORT'] ?? '2900');
+final _gpu = _set['GPU'] == 'true';
+final _multisample = _set['MULTISAMPLE'] != 'false';
 
 /// Tests run at once: each has its own engine and draws off screen.
-const _parallel = int.fromEnvironment('PARALLEL', defaultValue: 6);
+final _parallel = int.parse(_set['PARALLEL'] ?? '6');
+
+/// How many processes share the tests, and which of them this is. Each writes
+/// what it found; one more, told to SCORE, puts that together.
+final _shards = int.parse(_set['SHARDS'] ?? '1');
+final _shard = int.parse(_set['SHARD'] ?? '0');
+final _scoring = _set['SCORE'] == 'true';
 
 /// Seconds a map gets to come to rest before its picture is taken anyway.
-const _patience = int.fromEnvironment('PATIENCE', defaultValue: 20);
+final _patience = int.parse(_set['PATIENCE'] ?? '20');
 
 /// Whether each test, once drawn, is also watched for a second for frames
 /// that still ask for another: a map that is not moving should draw none.
-const _idleCheck = bool.fromEnvironment('IDLE_CHECK');
+final _idleCheck = _set['IDLE_CHECK'] == 'true';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const SizedBox.expand());
-  _runAll().whenComplete(() => exit(0));
+  (_scoring ? _scoreAll() : _runShard()).whenComplete(() => exit(0));
 }
 
 class _Camera {
@@ -105,6 +111,14 @@ EdgeInsets _padOf(Object? value) => switch (value) {
 class _Result {
   _Result(this.id);
 
+  _Result.fromJson(Map<String, Object?> json)
+    : id = json['id']! as String,
+      ok = json['ok']! as bool,
+      difference = (json['difference']! as num).toDouble(),
+      allowed = (json['allowed']! as num).toDouble(),
+      error = json['error'] as String?,
+      note = json['note'] as String?;
+
   final String id;
   bool ok = false;
   double difference = 1;
@@ -125,13 +139,13 @@ class _Result {
   };
 }
 
-Future<void> _runAll() async {
+Future<void> _runShard() async {
   final testsDir = Directory('$_suite/render/tests');
   final filters = [
     for (final f in _filter.split(','))
       if (f.trim().isNotEmpty) f.trim(),
   ];
-  final ids =
+  var ids =
       [
           for (final f in testsDir.listSync(recursive: true))
             if (f is File && f.path.endsWith('/style.json'))
@@ -141,6 +155,10 @@ Future<void> _runAll() async {
           (id) => filters.isEmpty || filters.any((f) => id.startsWith(f)),
         )
         ..sort();
+  final all = ids.length;
+  if (_shards > 1) {
+    ids = [for (var i = _shard; i < all; i += _shards) ids[i]];
+  }
   Directory(_out).createSync(recursive: true);
   final results = List<_Result?>.filled(ids.length, null);
   var next = 0, done = 0;
@@ -162,12 +180,25 @@ Future<void> _runAll() async {
   }
 
   await Future.wait([for (var w = 0; w < _parallel; w++) worker()]);
-  final all = results.cast<_Result>();
+  File('$_out/results.$_shard.json')
+      .writeAsStringSync(jsonEncode([for (final r in results) r!.toJson()]));
+}
+
+/// Puts what the shards found together, and scores it.
+Future<void> _scoreAll() async {
+  final all = [
+    for (var i = 0; i < _shards; i++)
+      for (final r in jsonDecode(
+        File('$_out/results.$i.json').readAsStringSync(),
+      ) as List)
+        _Result.fromJson((r as Map).cast()),
+  ]..sort((a, b) => a.id.compareTo(b.id));
   File('$_out/results.json').writeAsStringSync(
     const JsonEncoder.withIndent(' ')
         .convert([for (final r in all) r.toJson()]),
   );
-  File('$_out/index.html').writeAsStringSync(_report(all, testsDir.path));
+  File('$_out/index.html')
+      .writeAsStringSync(_report(all, '$_suite/render/tests'));
   final passed = all.where((r) => r.ok).length;
   final errored = all.where((r) => r.error != null).length;
   debugPrint(
