@@ -330,10 +330,10 @@ class CityLight {
       }
     }
     _coming.clear();
-    if ((f.before, f.farBuildings) case (final before?, final far?)) {
+    if (f.before case final before? when before.mix < 1) {
       _toCome = 1 - before.mix;
-      if (_toCome > 0) {
-        _coming.addAll([for (final d in before.coming(far.tiles)) d.tile]);
+      for (final all in [f.ideal, f.fallback, ?f.farBuildings?.tiles]) {
+        _coming.addAll([for (final d in before.bareUnder(all)) d.tile]);
       }
     }
     bytes = 0;
@@ -694,9 +694,9 @@ class CityLight {
     held.size * _world,
   );
 
-  /// The distant tiles whose buildings come in with a fade, and how much of
-  /// them is not there yet. They stand whole, but their shade has to wait as
-  /// that of rising ones does.
+  /// The tiles whose buildings come in with a fade where none stood, and how
+  /// much of them is not there yet. They stand whole, but their shade has to
+  /// wait as that of rising ones does.
   final Set<LoadedTile> _coming = {};
   double _toCome = 0;
 
