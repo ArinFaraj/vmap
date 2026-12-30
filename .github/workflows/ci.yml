@@ -48,6 +48,33 @@ jobs:
           echo "runs=$runs" >>"$GITHUB_OUTPUT"
           echo "::notice::Jobs this commit needs: $runs"
 
+  # Android phones draw on Vulkan, whose drivers say nothing of a wrong call and
+  # may crash on it. The emulator draws on OpenGL ES. Here every view a style has
+  # is shown once; devices.yml plays the long movements as well.
+  vulkan:
+    needs: scope
+    if: contains(fromJSON('["all", "quick"]'), needs.scope.outputs.runs)
+    strategy:
+      fail-fast: false
+      matrix:
+        hills: ['off', 'on']
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          worker: false
+      - run: tool/vulkan.sh first
+        env:
+          HILLS: ${{ matrix.hills }}
+          OUT: ${{ runner.temp }}/vulkan
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: vulkan-hills-${{ matrix.hills }}
+          path: ${{ runner.temp }}/vulkan/*.log
+
   check:
     needs: scope
     if: needs.scope.outputs.runs != 'none'
@@ -100,33 +127,6 @@ jobs:
           name: own-style-${{ strategy.job-index }}
           path: build/own_style
           if-no-files-found: ignore
-
-  # Android phones draw on Vulkan, whose drivers say nothing of a wrong call and
-  # may crash on it. The emulator draws on OpenGL ES. Here every view a style has
-  # is shown once; devices.yml plays the long movements as well.
-  vulkan:
-    needs: scope
-    if: contains(fromJSON('["all", "quick"]'), needs.scope.outputs.runs)
-    strategy:
-      fail-fast: false
-      matrix:
-        hills: ['off', 'on']
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-        with:
-          worker: false
-      - run: tool/vulkan.sh first
-        env:
-          HILLS: ${{ matrix.hills }}
-          OUT: ${{ runner.temp }}/vulkan
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: vulkan-hills-${{ matrix.hills }}
-          path: ${{ runner.temp }}/vulkan/*.log
 
   package:
     needs: scope
