@@ -130,6 +130,10 @@ class CityLight {
   /// part of it that is new, and the square whose place it takes.
   ({_Square next, _Square of, Rect part, StyleSheet sheet})? _making;
 
+  /// Whether what was being made was let go before the next frame came: where
+  /// frames take that long it is made in one, or it would never be done.
+  bool _cutShort = false;
+
   /// Since the light map began to wait for frames with less to draw.
   final Stopwatch _putOff = Stopwatch();
 
@@ -397,7 +401,7 @@ class CityLight {
         return;
       }
     }
-    for (final square in _gone.isEmpty ? _squares : _goneFirst()) {
+    for (final square in _inTurn()) {
       final moved = all || square.made != square.wanted;
       if (!all) {
         if (!_behind(device, square, tiles, sheet)) continue;
@@ -444,11 +448,15 @@ class CityLight {
       }
       final making = (next: next, of: square, part: part, sheet: sheet);
       _begin(device, buffers, layers, making);
-      if (!all) {
+      if (!all && !_cutShort) {
         _making = making;
         return;
       }
       _finish(device, buffers, layers, making, sun);
+      if (!all) {
+        _cutShort = false;
+        return;
+      }
     }
   }
 
@@ -596,10 +604,16 @@ class CityLight {
     }
   }
 
-  List<_Square> _goneFirst() => [
-    ..._squares.where((s) => s.held.keys.any(_gone.contains)),
-    ..._squares.where((s) => !s.held.keys.any(_gone.contains)),
-  ];
+  /// The squares in the order they are made in: first one that is not there,
+  /// as no shade shows without it, then one that holds what is [_gone].
+  List<_Square> _inTurn() {
+    int turn(_Square s) => !s.there
+        ? 0
+        : s.held.keys.any(_gone.contains)
+        ? 1
+        : 2;
+    return turn(_far) < turn(_near) ? [_far, _near] : _squares;
+  }
 
   /// Whether [a] and [b] are of one source and share ground.
   static bool _covers(_Held a, _Held b) {
@@ -844,7 +858,10 @@ class CityLight {
       keeps: true,
     );
     _made?.cancel();
-    _made = Timer(_lingers, _letGoMaking);
+    _made = Timer(_lingers, () {
+      _cutShort = _making != null;
+      _letGoMaking();
+    });
     _drawHeights(
       device,
       buffers,
