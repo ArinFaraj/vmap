@@ -140,6 +140,9 @@ after this one.
 - Fixed: taps and drags missed the ground across the 180 degree line as the globe
   turns flat.
 - Fixed: a rolled map much wider than tall threw an error in its frames.
+- Fixed: with `VmapCamera.padding` on a tilted map the GPU drew the ground,
+  lines and buildings away from the markers, labels and taps, the more so the
+  further from the camera's centre.
 
 **The built in styles**
 

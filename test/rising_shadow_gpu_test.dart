@@ -125,6 +125,7 @@ class _Scene {
     int frames = 6,
     TilesBefore? before,
     List<TileDraw> far = const [],
+    Duration apart = Duration.zero,
   }) async {
     final world = view.worldSize;
     final frame = RenderFrame(
@@ -148,6 +149,7 @@ class _Scene {
     bytes.clear();
     late ui.PictureRecorder recorder;
     for (var i = 0; i < frames; i++) {
+      if (apart > Duration.zero) await Future<void>.delayed(apart);
       recorder = ui.PictureRecorder();
       final canvas = ui.Canvas(recorder);
       await paintAfterGpu(map, heap, canvas, frame);
@@ -289,6 +291,33 @@ void main() {
       }
       expect(last.first, lessThan(24));
       expect(last.last, greaterThan(60));
+    },
+  );
+
+  test('shadows are made where frames take seconds', skip: gpuSkip, () async {
+    final own = await _picture(west: 0);
+    final scene = await _Scene.open();
+    final late = await scene.picture([
+      scene.draw(_west, 3820, 2010, 76, 0),
+    ], apart: const Duration(milliseconds: 2100));
+    expect(_apart(late, own).$1, 0);
+  });
+
+  test(
+    'shadows show while tiles go on coming in slow frames',
+    skip: gpuSkip,
+    () async {
+      final own = await _picture(west: 0);
+      final scene = await _Scene.open();
+      late Uint8List last;
+      for (var i = 0; i < 8; i++) {
+        last = await scene.picture(
+          [scene.draw(_west, 3820, 2010, 76, 0)],
+          frames: 1,
+          apart: const Duration(milliseconds: 300),
+        );
+      }
+      expect(_apart(last, own).$1, 0);
     },
   );
 
