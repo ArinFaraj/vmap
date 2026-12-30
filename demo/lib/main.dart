@@ -180,6 +180,9 @@ class _DemoPageState extends State<DemoPage> {
           languages: languages[_language],
           hills: _hills ? const VmapHills() : null,
         ),
+        config: const VmapConfig(
+          rendering: VmapRenderOptions(keepOverview: true),
+        ),
         limits: const VmapLimits(maxPitch: 80),
         data: [
           if (quakes != null && _quakes != Quakes.none)
