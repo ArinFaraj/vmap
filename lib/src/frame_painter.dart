@@ -30,6 +30,7 @@ import 'style/style_model.dart';
 import 'tiles/built_tile.dart';
 import 'tiles/tile_fade.dart';
 import 'tiles/tiles.dart';
+import 'trace.dart';
 import 'render/zoom_history.dart';
 
 const int _labelBudgetMicros = 1000, _movingLabelMicros = 400;
@@ -188,6 +189,7 @@ class FramePainter {
   }) {
     frame++;
     lastCamera = camera;
+    frameParts.begin();
     final now = _clock.elapsedMicroseconds;
     final dt = _lastPaintMicros == 0
         ? 0.0
@@ -490,7 +492,9 @@ class FramePainter {
     final sheet = f.sheet, renderer = f.renderer;
     _cutAtHorizon(f);
     final started = _clock.elapsedMicroseconds;
-    _stats.drawCalls = 0;
+    _stats
+      ..drawCalls = 0
+      ..compiling = false;
     if (f.drape) _collectRasters(f);
     if (renderer.paint(
       f.canvas,
@@ -738,12 +742,15 @@ class FramePainter {
     final shown = [
       for (final s in _sources) ...[...s.shown.ideal, ...s.shown.fallback],
     ];
-    _labels.occlusion.update(
-      view,
-      shown,
-      sheet,
-      f.styleZoom,
-      standing: f.standing,
+    traced(
+      'vmap.labels.hiding',
+      () => _labels.occlusion.update(
+        view,
+        shown,
+        sheet,
+        f.styleZoom,
+        standing: f.standing,
+      ),
     );
     if (_transitions.isNotEmpty &&
         _transitions.touches({for (final s in sheet.symbols) s.id})) {
@@ -851,7 +858,8 @@ class FramePainter {
             'buildings=$_buildingMicros '
             'shadows=${_stats.shadowsDrawn} '
             'z=${f.camera.zoom.toStringAsFixed(2)} '
-            'tiles=$ideal+$fallback cached=$cached',
+            'tiles=$ideal+$fallback cached=$cached '
+            '${frameParts.describe()}',
       );
     timings.labels.take(_labels.work);
     if (holes > 0) timings.framesWithHoles++;

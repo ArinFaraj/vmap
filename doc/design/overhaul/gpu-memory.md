@@ -1,7 +1,7 @@
 # Memory on the GPU
 
 What a map holds on the GPU, by kind, what was let go, and what is left. The
-state before is 92962fb.
+state before is 9c525a0.
 
 Measured with a view of 2560x1600 pixels: in Chrome by counting what WebGL is
 asked for (`tool/versus/count_gl.js`), natively on Linux by counting what
@@ -275,8 +275,8 @@ The same five minutes here, every Vulkan call counted:
   buffers again would not have helped.
 - Command pools, descriptor pools and pipelines stay at 17, 17 and 103.
 
-So the climb is in what the driver keeps. **Judged: its room for the vertices of a
-pass.** A GPU that draws in tiles stores what each vertex hands on until the
+So the climb is in what the driver keeps. **Judged then, and not borne out by the sixth
+run: its room for the vertices of a pass.** A GPU that draws in tiles stores what each vertex hands on until the
 pixels are drawn. In Linux's open driver for Arm GPUs that room grows by chunks
 when a pass needs more, up to a limit, and is not given back while it is used
 (read in `panthor_heap.c`, Linux 6.17). The phone has Arm's own driver, whose
@@ -310,13 +310,118 @@ on purpose, 154 of 290 fail, so they do draw with it.
 Shadows still need up to 38 MB in the single frames that draw a whole map of
 them again.
 
+## A sixth run: what the driver keeps
+
+The same phone with the change above: at most 857 MB for graphics in the long run,
+from 947. Beside what vmap holds, minute by minute: 483, 544, 553, 532 and 659 MB,
+from 222 at its start. After 30 seconds of light moving 607, after 10 at rest 567.
+With the map gone 449 after 10 seconds and 84 after 30.
+
+**The explanation above does not hold.** The short tour was played here again, 60
+frames a second on software Vulkan with a stand-in for the GPU that only takes
+time, and every step's work counted. The most vertex indices waiting for the GPU
+at once, beside what the phone reported at the end of each step:
+
+| | indices, millions | beside vmap on the phone, MB |
+| --- | --- | --- |
+| Tilt | 6.1 | 73 |
+| New York by day | 11.5 | 101 |
+| A city over hills | 11.5 | 246 |
+| A thousand moving things | 14.5 | 248 |
+| Globe | 1.6 | 236 |
+| Long run, first 30 seconds | 11.7 | 483 after a minute |
+
+New York needs as much room for its shapes as the long run and kept 28 MB more than
+a light step. So that room alone is not what grows.
+
+**It is not asked for by vmap or Flutter either.** Counted each second over the long
+run: all images and buffers in Vulkan are what vmap counts, 83 MB of Flutter's own
+samples and depth, and 7 to 8 MB. Blocks hold 4 MB more than what lies in them. The
+most was 534 MB over 200 seconds, with no climb. Command pools stay at 9 and
+descriptor pools at 9. A debug build, so Dart may collect at other times than in a
+release build.
+
+**One fault of vmap's was in it, now mended.** A timer started while a frame was drawn
+kept that whole frame: its passes, and with them its images, samples and depth.
+Frames shown kept their passes too, and these the images a second pass had read,
+after vmap had let go of them. Such images are not in what vmap counts. The most
+seen was 97 MB, in the last step of the tour, 20 in a shorter one, and 0 after. On the
+phone up to 80 of the 97, the samples and depth, may take nothing.
+
+What is left, some 300 to 400 MB, is the driver's, and which use of it makes it keep
+that much is not known. That it falls between 10 and 30 seconds after the last
+drawing, and that no reading was taken later than 10 seconds with a map open, leaves
+it open whether a map at rest gives it back.
+
+## A seventh run: tilted cities while moving
+
+The same phone, Android 17 on Vulkan, with the change above. The long run came in
+four parts, each followed by 40 seconds of a map standing still. Graphics memory beside
+what vmap holds, in MB:
+
+| | moving | after 40 s at rest |
+| --- | --- | --- |
+| New York | 179 | 98 |
+| Four tilted cities | 415 | 113 |
+| The same four, flat | 227 | 120 |
+| The four tilted, one frame waiting | 400 | 151 |
+
+So a map at rest gives it back, tilted cities take much more than flat ones, and one
+frame waiting for the GPU instead of two hardly helps. At most 667 MB in all, 77 with
+the map gone. The parts end over the same view of New York: what the second has more
+than the first was left by the flights and cities before it.
+
+**What a single frame needs.** All bytes that the vertices of one frame hand on
+were counted here, in the same long run at 60 frames a second with a stand-in for the GPU:
+its images, the pictures they fade from and the shadow map (24 bytes a vertex,
+worked out and not read from the driver). The largest frame was 124 MB over New York, 133
+and 153 in two runs of the flat cities, 239, 258 and 369 in three of the tilted ones. The order
+is that of the phone's readings, and is what one would see if the driver kept
+room for the largest frame it met. Three points do not prove it.
+
+The largest frames were made of:
+
+- the shadow map of a new place, both squares from above and from the sun in one
+  frame: up to 139 MB;
+- buildings drawn in the picture that fades as well as in the one that comes: up
+  to 181 MB for that second picture;
+- all buildings drawn twice as long as any of them rises.
+
+**What changed.**
+
+- A square of the shadow map is made over two frames, one square at a time. Frames read the one
+  before it until then. Making starts up to 250 ms later where the last frame handed
+  on more than 96 MB. When the sun moves all is still made at once.
+- Where a fade would take a frame past 96 MB, only the ground fades. Buildings
+  of the new tiles stand as high as those they replace, so they change place at once;
+  distant ones where none stood come in by themselves. Past 96 MB for the
+  image alone these show at once.
+- Only the buildings that rise are drawn twice. Those behind them show through while
+  they do; before, the ground did.
+
+| Largest frame, MB | before | after |
+| --- | --- | --- |
+| New York | 124, 124 | 119, 104 |
+| Four tilted cities | 369, 239, 258 | 167, 186, 192 |
+| Four flat cities | 153, 133 | 161, 104 |
+
+Each number is a run. Which tiles arrive together differs between runs, so single
+largest frames do too. The median of a frame is the same, 60 MB in the tilted cities.
+The largest shadow map in one frame went from 80 to 139 down to 36 to 40.
+Flat maps have no buildings or shadows to save on: their two runs say nothing.
+
+What is left in the largest tilted frames is the ground and buildings of a view
+at zoom 14 as it comes in, 110 to 140 MB, and up to 90 of the ground it fades from.
+Drawing the old ground only where tiles changed was tried: a fifth less of it on average, and
+nothing off the largest frames, so it was left out.
+
 ## Needs a device
 
-- Whether the long run now climbs less, and by how much. The room of the driver is
-  the phone's figure less what vmap holds, minute by minute.
-- Whether it falls once frames get light or only at rest: after the long run, 30
-  seconds of moving over a flat, empty place, then 10 of rest, with a reading
-  after each.
+- Whether smaller largest frames make the driver keep less over tilted cities. The
+  counts above are of what vmap asks for, not of what the driver sets aside.
+- Which kind of memory it is: `/proc/self/smaps` lists the driver's memory a
+  processor can reach, by size. Command buffers are in it. What the GPU alone
+  uses, such as the room for shapes, should not be.
 - That a map left and opened again no longer leaves memory behind on Android.
 - What making the samples or the light map again costs in the first frame after
   a rest.

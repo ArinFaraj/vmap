@@ -150,7 +150,7 @@ lines.push('- vmap loses on the UI thread, as `maplibre` works on threads of its
   '- Less is better in every row with a number.', '',
   '### With an early join of labels, web start and look', '',
   'Another session, so its numbers do not compare with the ones above. The build',
-  'is a trial join (labels at 9ae71c9, web start at efba060, look at aca504d), not',
+  'is a trial join (labels at 0d6402b, web start at ac62e27, look at 14a86e6), not',
   'the joined branch.', '',
   'Processor time of the whole app while moving, ms a second:', '');
 table(['', later.build, 'maplibre'], later.moves.map(([move, ours, theirs]) =>

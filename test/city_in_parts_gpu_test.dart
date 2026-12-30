@@ -157,6 +157,7 @@ void main() {
 void _compare(String name, List<(String, double, double, bool, String)> cases) {
   testWidgets(name, skip: !hasGpu, (tester) async {
     HttpOverrides.global = null;
+    smallScreen(tester);
     final (server, library) = (await tester.runAsync(() async {
       final ridges = await _ridges();
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -312,12 +313,7 @@ void _compare(String name, List<(String, double, double, bool, String)> cases) {
           ),
         ),
       );
-      for (var i = 0; i < 40; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
-        await tester.pump(const Duration(milliseconds: 50));
-      }
+      await atRest(tester, engine);
       expect(engine.drawingWith, VmapRenderer.gpu);
       final most = gpu.debugMostBytes;
       final box =

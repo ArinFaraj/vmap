@@ -8,13 +8,8 @@ import 'dart:io';
 /// those moved.
 String workerSourceHash(Directory lib) {
   final files = _workerFiles(lib).toList()..sort();
-  var hash = 0x811c9dc5;
-  void add(List<int> bytes) {
-    for (final b in bytes) {
-      hash ^= b;
-      hash = (hash * 16777619) & 0xffffffff;
-    }
-  }
+  var hash = _start;
+  void add(List<int> bytes) => hash = _add(hash, bytes);
 
   final root = lib.absolute.uri;
   for (final path in files) {
@@ -22,8 +17,21 @@ String workerSourceHash(Directory lib) {
     add(file.uri.toString().substring(root.toString().length).codeUnits);
     add(file.readAsStringSync().replaceAll('\r\n', '\n').codeUnits);
   }
-  return hash.toRadixString(16).padLeft(8, '0');
+  return _text(hash);
 }
+
+String fingerprint(List<int> bytes) => _text(_add(_start, bytes));
+
+const _start = 0x811c9dc5;
+
+int _add(int hash, List<int> bytes) {
+  for (final b in bytes) {
+    hash = ((hash ^ b) * 16777619) & 0xffffffff;
+  }
+  return hash;
+}
+
+String _text(int hash) => hash.toRadixString(16).padLeft(8, '0');
 
 /// The first line of the compiled worker, naming the code it came from.
 String workerHeader(String hash) => '// vmap web worker, built from lib $hash';

@@ -1,6 +1,6 @@
 # Third review: hills, shadows, names, graphics memory
 
-What came after [review-2.md](review-2.md), c65921f to 7baa42e, was read with a
+What came after [review-2.md](review-2.md), cb26815 to e6ad591, was read with a
 phone in mind. Three faults were mended. [M] is measured, [R] read, [J] judged.
 Nothing here ran on a phone: Linux, a software GPU, Flutter 3.50.4.
 

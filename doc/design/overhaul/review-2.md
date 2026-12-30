@@ -1,7 +1,7 @@
 # The phone fixes and the work before them
 
 A second review: everything joined after [review.md](review.md), up to
-`cdae537`. The parts that matter on a phone came first, as a test on one had
+`dc0cb67`. The parts that matter on a phone came first, as a test on one had
 failed ([phone-gpu.md](phone-gpu.md)). Done on 2026-12-27 on Linux with a
 software GPU, on Vulkan where it says so. [M] was measured, [R] read in the
 source, [J] judged. Nothing here was run on a phone. Each list is ranked by

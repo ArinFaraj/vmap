@@ -1,4 +1,4 @@
-## Unreleased
+## 0.32.0
 
 A new API beside the old one, regions kept offline, a compass, a scale bar and
 the user's place, a new look for the built in styles, labels that cost a moving
@@ -145,6 +145,10 @@ after this one.
 - Fixed: with `VmapCamera.padding` on a tilted map the GPU drew the ground,
   lines and buildings away from the markers, labels and taps, the more so the
   further from the camera's centre.
+- Fixed: on the globe a camera with a `roll` turned the markers, labels and
+  taps but not the map.
+- Fixed: with padding and a `roll` on a tilted map the ground could end short of
+  a corner of the screen.
 
 **The built in styles**
 
@@ -299,7 +303,8 @@ after this one.
 - Geometry further than two tiles from its own is cut off there, as MapLibre
   does.
 - Frames are drawn into two textures in turn instead of three, and what a fade
-  or a translucent layer needs is let go a second after its last use. In Chrome
+  or a translucent layer needs is let go a second after its last use, or once the
+  map has stood still that long. In Chrome
   at 2560 by 1600 pixels a tilted Erbil holds 72 MB of textures, down from 203,
   and a flat Zurich 72, down from 173 (MapLibre GL JS 35).
 - A tilted city takes fewer draw calls: 124 a frame instead of 317 over New
@@ -308,13 +313,22 @@ after this one.
 - Tiles cut from a deeper zoom's ancestor are cut 2.6 times as fast, and that
   ancestor is read once for all of them: New York's tiles are built in a fifth
   less time in Chrome.
-
 - When memory is short, pictures and heights off the screen are let go too.
 - A dense map is drawn in several passes, so that none outgrows the memory a
   phone's GPU has for one: raised ground took up to 4.2 million vertices in a
   pass and takes 0.55.
+- Flying over tilted cities, the largest frame hands the GPU about a third less:
+  shadows are made over several frames, only rising buildings are drawn twice, and
+  buildings do not fade where a frame has much to draw.
 - The shaders of an app take 45 KB compressed on iOS and macOS, 115 on Android,
   Linux and Windows and 40 in a page, from 58 on each.
+- What the GPU has to compile for a style is compiled a little at a time while
+  the map stands still. The first tilt, turn to the globe or tile that faded in
+  waited for it, by an estimate 0.15 seconds on a phone. On OpenGL it helps only
+  in part. `stats.compiling` tells of it, and `slowPaints` keeps the 300 slowest
+  paints, no longer the newest.
+- Fixed: a tile asked for again just as its download was called off failed, and
+  `onError` heard that it was cancelled.
 - Fixed: a flat map could go on drawing frames after the globe or raised ground.
 - Fixed: patterns could stay missing on the globe and on raised ground.
 - Fixed: in a browser raised ground could show a wrong tile for one frame.
@@ -384,6 +398,8 @@ after this one.
   of the last frame, some 50 MB. The map no longer draws once the app is left.
 - A dense city hands the GPU about 40% fewer bytes a frame from its vertices,
   which a phone's driver may keep room for: 66 MB over New York, from 107.
+- A frame that was drawn lets go of its passes. One could stay, with images as large
+  as the screen, up to 97 MB.
 - A phone lets go of 80 MB of a tilted map's GPU memory once the map has been
   flat for a while, as desktops did.
 - A closed map gives its GPU memory back within a second or so. An app at
@@ -393,6 +409,8 @@ after this one.
   keep fewer tiles that are out of view.
 - Shadows and ground shading come and go with their buildings. On a fast zoom
   into a city they showed first, as a dark patch.
+- Known: while a distant tile is on its way over a tilted city, a large building
+  can be missing for as long and only its shade show.
 - Icons, dashes, names, models, routes and fleets come back after a phone's GPU
   refused them memory once.
 - Fixed: a globe far out could throw at every frame. Where the canvas draws the
@@ -421,6 +439,12 @@ after this one.
   for the rest of the run.
 - Fixed: on Android's emulator, which draws with OpenGL ES, a map opened after
   another could be drawn only in part, cut to the size of the buildings' light map.
+- Fixed: on Android with OpenGL ES a tilted map could stop being drawn for good,
+  with no error, when the textures it smooths edges with came out unusable. They
+  are tried when they are made, made again, and after three tries gone without.
+- Fixed: zooming out over a city, distant buildings left before the coarser
+  tiles came, and their shadows stayed on the ground.
+- Fixed: the shade of distant buildings lay on the ground before they came in.
 - Fixed: a dense city beside routes, moving things, models or a second layer of
   buildings could ask more of a phone's GPU in one pass than it can hold. It is
   drawn in several now, and its buildings no longer pop up.
@@ -470,6 +494,21 @@ after this one.
 - Tiles are built in a third less time, and loading them over a city makes a half
   to three quarters less garbage, so Dart stops the map less often.
 - vmap no longer depends on `dart_earcut`.
+- Fixed: a map whose hills were switched off kept their heights, and up to 48 MB
+  of the picture laid over them while it drew no more frames.
+- Memory given back when the system asks for it goes at once, without another
+  frame.
+- Tiles are built in lists kept from the tile before, so Dart stops the map for
+  its memory less often while tiles load: 104 times in place of 171 in the same
+  flight.
+- A map that has just stopped spends less time on labels in one frame.
+- A slow paint in the stats names its parts and the CPU time it took.
+- Fixed: after a change between two styles with different fonts, letters already
+  drawn kept the old style's font.
+- Fixed: a map whose style changed over and over kept the text layers and letters
+  of the styles before.
+- Fixed: tilting a map to its horizon could bring down an Android emulator that
+  draws without a GPU.
 
 **The API**
 
@@ -486,6 +525,13 @@ after this one.
 - The render tests followed are those of MapLibre GL JS 6.23.1.
 - The license page names MapLibre GL JS, whose text shaping, globe and some of
   whose shaders vmap follows.
+
+Thanks to [Gaurav Yadav](https://github.com/gauravmehta13) for the padding of a
+tilted map, markers in step with the map in Chrome, `keepOverview`, and tinted
+models in vmap_scene ([#27](https://github.com/ArinFaraj/vmap/pull/27),
+[#28](https://github.com/ArinFaraj/vmap/pull/28),
+[#29](https://github.com/ArinFaraj/vmap/pull/29),
+[#30](https://github.com/ArinFaraj/vmap/pull/30)).
 
 ## 0.31.2
 

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/camera/mercator.dart';
 import 'package:latlong2/latlong.dart';
@@ -270,6 +272,37 @@ void main() {
     }
   });
 
+  test('the ground reaches every corner under padding and a roll', () {
+    for (final pitch in [40.0, 60.0, 70.0, 80.0]) {
+      for (final roll in [0.0, 20.0, -35.0, 90.0]) {
+        for (final pad in const [
+          EdgeInsets2.zero,
+          EdgeInsets2(bottom: 220),
+          EdgeInsets2(left: 150, bottom: 220),
+          EdgeInsets2(top: 200, right: 300),
+        ]) {
+          final view = MapView(
+            centerX: 0.5,
+            centerY: 0.4,
+            zoom: 15,
+            width: 800,
+            height: 600,
+            pitch: pitch,
+            roll: roll,
+            pad: pad,
+          );
+          expect(
+            view.groundTopY,
+            lessThanOrEqualTo(
+              math.max(view.unrolledBounds.top, view.horizonY) + 1e-6,
+            ),
+            reason: '$pad pitched $pitch rolled $roll',
+          );
+        }
+      }
+    }
+  });
+
   test('a roll turns the picture counterclockwise about the centre', () {
     final flat = _view(pitch: 40, bearing: 20);
     final rolled = _view(pitch: 40, bearing: 20, roll: 90);
@@ -331,6 +364,33 @@ void main() {
         expect((m[0] * sx + m[4] * sy + m[12]) / w, closeTo(want.x, 1e-3));
         expect((m[1] * sx + m[5] * sy + m[13]) / w, closeTo(want.y, 1e-3));
       }
+    }
+  });
+
+  test('a camera is the same only if all that aims it is', () {
+    MapView view({
+      double roll = 0,
+      double fov = 0.6,
+      double height = 600,
+      EdgeInsets2 pad = EdgeInsets2.zero,
+    }) => MapView(
+      centerX: 0.5,
+      centerY: 0.5,
+      zoom: 3,
+      width: 400,
+      height: height,
+      roll: roll,
+      fov: fov,
+      pad: pad,
+    );
+    expect(view().sameCamera(view()), isTrue);
+    for (final other in [
+      view(roll: 5),
+      view(fov: 0.7),
+      view(height: 500),
+      view(pad: const EdgeInsets2(bottom: 40)),
+    ]) {
+      expect(view().sameCamera(other), isFalse);
     }
   });
 }

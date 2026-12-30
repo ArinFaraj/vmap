@@ -618,6 +618,28 @@ void main() {
     expect(source.farMissing, isEmpty);
   });
 
+  test('finer tiles keep the buildings of a coarser one until it comes', () {
+    final camera = tilted();
+    ready(const TileId(14, 8000, 8000)).joined = 0;
+    final finer = [
+      for (var i = 0; i < 4; i++)
+        built(TileId(16, 32000 + (i & 1), 32000 + (i >> 1)))..joined = 0,
+    ];
+    void look() => step(
+      camera,
+      nowMs: 5000,
+      dataZoom: 15.3,
+      standing: true,
+      farBuildings: camera.view.buildingReach(),
+    );
+    look();
+    expect({for (final d in source.shown.far) d.tile}, containsAll(finer));
+    expect(source.farMissing, contains(const TileId(15, 16000, 16000)));
+    final own = built(const TileId(15, 16000, 16000))..joined = 0;
+    look();
+    expect([for (final d in source.shown.far) d.tile], [own]);
+  });
+
   test('buildings past the ground tiles fade in with the next picture', () {
     final camera = tilted();
     void stepAt(int nowMs) => step(

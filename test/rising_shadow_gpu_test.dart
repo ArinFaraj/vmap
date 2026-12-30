@@ -81,12 +81,19 @@ class _Scene {
   final clock = Stopwatch()..start();
 
   /// The tile [id] with one building [side] units wide at [x] and [y].
-  TileDraw draw(TileId id, int x, int y, int side, double sunk) {
+  TileDraw draw(
+    TileId id,
+    int x,
+    int y,
+    int side,
+    double sunk, {
+    StyleSheet? of,
+  }) {
     final span = view.worldSize / (1 << id.z);
     final d = TileDraw(
       LoadedTile(
         id,
-        TileBuilder(sheet, gpu: true).build(
+        TileBuilder(of ?? sheet, gpu: true).build(
           tile('building', [
             (
               polygon,
@@ -98,7 +105,7 @@ class _Scene {
           ]),
           14,
         ),
-        sheet,
+        of ?? sheet,
       ),
       id.x * span - view.centerX * view.worldSize,
       id.y * span - view.centerY * view.worldSize,
@@ -108,11 +115,17 @@ class _Scene {
     return d;
   }
 
-  /// The last of [frames] pictures of [draws].
+  /// What the vertices of each frame of the last [picture] handed on.
+  final List<double> bytes = [];
+
+  /// The last of [frames] pictures of [draws], fading from [before].
   Future<Uint8List> picture(
     List<TileDraw> draws, {
     double shown = 1,
     int frames = 6,
+    TilesBefore? before,
+    List<TileDraw> far = const [],
+    Duration apart = Duration.zero,
   }) async {
     final world = view.worldSize;
     final frame = RenderFrame(
@@ -121,6 +134,9 @@ class _Scene {
       sheet: sheet,
       fallback: const [[]],
       ideal: [draws],
+      farBuildings: far.isEmpty
+          ? null
+          : FarBuildings(view.buildingReach(variableZoom: true)!, [far]),
       context: EvalContext()..zoom = 16,
       styleZoom: 16,
       devicePixelRatio: 1,
@@ -128,13 +144,17 @@ class _Scene {
       states: const [null],
       labelsVisible: false,
       shown: shown,
+      before: before,
     );
+    bytes.clear();
     late ui.PictureRecorder recorder;
     for (var i = 0; i < frames; i++) {
+      if (apart > Duration.zero) await Future<void>.delayed(apart);
       recorder = ui.PictureRecorder();
       final canvas = ui.Canvas(recorder);
       await paintAfterGpu(map, heap, canvas, frame);
       map.presentUntil(canvas, sheet.runs.length);
+      bytes.add(map.debugFrameBytes);
     }
     await gpuFinished();
     final image = await recorder.endRecording().toImage(_side, _side);
@@ -273,4 +293,251 @@ void main() {
       expect(last.last, greaterThan(60));
     },
   );
+
+  test('shadows are made where frames take seconds', skip: gpuSkip, () async {
+    final own = await _picture(west: 0);
+    final scene = await _Scene.open();
+    final late = await scene.picture([
+      scene.draw(_west, 3820, 2010, 76, 0),
+    ], apart: const Duration(milliseconds: 2100));
+    expect(_apart(late, own).$1, 0);
+  });
+
+  test(
+    'shadows show while tiles go on coming in slow frames',
+    skip: gpuSkip,
+    () async {
+      final own = await _picture(west: 0);
+      final scene = await _Scene.open();
+      late Uint8List last;
+      for (var i = 0; i < 8; i++) {
+        last = await scene.picture(
+          [scene.draw(_west, 3820, 2010, 76, 0)],
+          frames: 1,
+          apart: const Duration(milliseconds: 300),
+        );
+      }
+      expect(_apart(last, own).$1, 0);
+    },
+  );
+
+  test('shadows of a new place are made over frames', skip: gpuSkip, () async {
+    final scene = await _Scene.open();
+    await scene.picture(const []);
+    await scene.picture([
+      scene.draw(_west, 3820, 2010, 76, 0),
+      scene.draw(_east, 200, 2010, 76, 0),
+    ]);
+    final least = scene.bytes.reduce(math.min);
+    final more = [for (final b in scene.bytes) b - least];
+    final all = more.reduce((a, b) => a + b);
+    expect(all, greaterThan(0));
+    expect(more.reduce(math.max), lessThan(all * 0.4));
+  });
+
+  test(
+    'tiles of the style before cast shadows until others come',
+    skip: gpuSkip,
+    () async {
+      final own = await _picture(west: 0);
+      final scene = await _Scene.open();
+      final old = scene.draw(_west, 3820, 2010, 76, 0, of: _sheet());
+      expect(_apart(await scene.picture([old]), own).$1, 0);
+    },
+  );
+
+  test(
+    'shadows leave with buildings that are not drawn any more',
+    skip: gpuSkip,
+    () async {
+      final alone = await _picture(west: 0);
+      final scene = await _Scene.open();
+      final held = CityLight.remakesMs;
+      addTearDown(() => CityLight.remakesMs = held);
+      CityLight.remakesMs = 1 << 30;
+      final west = scene.draw(_west, 3820, 2010, 76, 0);
+      final east = scene.draw(_east, 200, 2010, 76, 0);
+      await scene.picture([west, east]);
+      expect(_apart(await scene.picture([west]), alone).$1, 0);
+    },
+  );
+
+  test('only buildings that rise are drawn twice', skip: gpuSkip, () async {
+    final scene = await _Scene.open();
+    final west = scene.draw(_west, 3820, 2010, 76, 0);
+    final east = scene.draw(_east, 200, 2010, 76, 0);
+    await scene.picture([west, east]);
+    final whole = scene.bytes.last;
+    final held = CityLight.remakesMs;
+    addTearDown(() => CityLight.remakesMs = held);
+    CityLight.remakesMs = 1 << 30;
+    east.sunk = 0.8;
+    await scene.picture([west, east]);
+    expect(scene.bytes.last, closeTo(whole * 1.5, whole * 0.01));
+  });
+
+  test(
+    'where a frame is a lot for the GPU, buildings do not fade',
+    skip: gpuSkip,
+    () async {
+      final scene = await _Scene.open();
+      final now = [scene.draw(_west, 3820, 2010, 76, 0)];
+      final still = await scene.picture(now);
+      final once = scene.bytes.last;
+      final before = TilesBefore(
+        [
+          [scene.draw(_west, 3820, 2010, 76, 0)],
+        ],
+        const [[]],
+        const [[]],
+        0.5,
+      );
+      await scene.picture(now, before: before);
+      expect(scene.bytes.last, closeTo(once * 2, once * 0.01));
+      scene.map.debugPassBytes = (once * 1.5).round();
+      final fading = await scene.picture(now, before: before);
+      expect(scene.bytes.last, closeTo(once, once * 0.01));
+      expect(_apart(fading, still).$1, 0);
+      scene.map.debugPassBytes = 96 << 20;
+      await scene.picture(now, before: before);
+      expect(scene.bytes.last, closeTo(once, once * 0.01));
+    },
+  );
+
+  test(
+    'distant buildings come in where only the ground fades',
+    skip: gpuSkip,
+    () async {
+      final scene = await _Scene.open();
+      final near = [scene.draw(_west, 3820, 2010, 76, 0)];
+      final far = [scene.draw(_east, 200, 2010, 76, 0)];
+      Future<Uint8List> at(double? mix, {bool there = false}) => scene.picture(
+        near,
+        far: far,
+        before: mix == null
+            ? null
+            : TilesBefore([near], const [[]], [
+                if (there) far else const [],
+              ], mix),
+      );
+      final whole = await at(null);
+      scene.map.debugPassBytes = (scene.bytes.last * 1.75).round();
+      final (_, early) = _apart(await at(0.1), whole);
+      final (_, late) = _apart(await at(0.9), whole);
+      expect(early, greaterThan(100));
+      expect(late, inInclusiveRange(3, early ~/ 3));
+      expect(_apart(await at(0.1, there: true), whole).$1, 0);
+    },
+  );
+
+  test(
+    'distant buildings that fade in bring their shadow with them',
+    skip: gpuSkip,
+    () async {
+      final scene = await _Scene.open();
+      final held = CityLight.remakesMs;
+      addTearDown(() => CityLight.remakesMs = held);
+      CityLight.remakesMs = 0;
+      final near = [scene.draw(_west, 3820, 2010, 76, 0)];
+      final far = [scene.draw(_east, 200, 2010, 76, 0)];
+      final none = await scene.picture(near);
+      final all = await scene.picture(near, far: far);
+      Future<Uint8List> at(double mix) => scene.picture(
+        near,
+        far: far,
+        before: TilesBefore([near], const [[]], const [[]], mix),
+      );
+      expect(_apart(await at(0), none).$1, 0);
+      var least = 0;
+      for (final mix in [0.1, 0.3, 0.5, 0.8]) {
+        final (_, most) = _apart(await at(mix), none);
+        // As much of the building as came in, over ground that is not darker
+        // than that much of its shade.
+        final laid = 255 * (1 - (1 - mix) * (1 - mix * mix));
+        expect(most, lessThanOrEqualTo(laid + 3), reason: '$mix');
+        expect(most, greaterThanOrEqualTo(least), reason: '$mix');
+        least = most;
+      }
+      expect(_apart(await scene.picture(near, far: far), all).$1, 0);
+    },
+  );
+
+  test(
+    'shade waits where only a part of the ground had buildings before',
+    skip: gpuSkip,
+    () async {
+      final scene = await _Scene.open();
+      final held = CityLight.remakesMs;
+      addTearDown(() => CityLight.remakesMs = held);
+      CityLight.remakesMs = 0;
+      final whole = scene.draw(_east, 200, 2010, 76, 0);
+      final part = scene.draw(
+        TileId(15, _east.x * 2 + 1, _east.y * 2 + 1),
+        3000,
+        3000,
+        76,
+        0,
+      );
+      final none = await scene.picture([part]);
+      for (final far in [true, false]) {
+        final before = TilesBefore(
+          [
+            [part],
+          ],
+          const [[]],
+          const [[]],
+          0,
+        );
+        final first = far
+            ? await scene.picture(const [], far: [whole], before: before)
+            : await scene.picture([whole], before: before);
+        expect(_apart(first, none).$1, 0, reason: 'far: $far');
+      }
+    },
+  );
+
+  test(
+    'shade goes where others stand on only a part of the ground',
+    skip: gpuSkip,
+    () async {
+      final scene = await _Scene.open();
+      final whole = scene.draw(_east, 200, 2010, 76, 0);
+      final part = scene.draw(
+        TileId(15, _east.x * 2 + 1, _east.y * 2 + 1),
+        3000,
+        3000,
+        76,
+        0,
+      );
+      final none = await scene.picture([part]);
+      expect(_apart(await scene.picture([whole]), none).$1, greaterThan(100));
+      expect(_apart(await scene.picture([part]), none).$1, 0);
+    },
+  );
+
+  for (final remakes in [0, 1 << 30]) {
+    test(
+      'where frames are slow, shade goes with its buildings, '
+      '${remakes == 0 ? 'made again at once' : 'or waits for them'}',
+      skip: gpuSkip,
+      () async {
+        final held = CityLight.remakesMs;
+        addTearDown(() => CityLight.remakesMs = held);
+        CityLight.remakesMs = remakes;
+        final alone = await _picture(west: 0);
+        final scene = await _Scene.open();
+        final west = scene.draw(_west, 3820, 2010, 76, 0);
+        final east = scene.draw(_east, 200, 2010, 76, 0);
+        Future<Uint8List> next(List<TileDraw> draws) => scene.picture(
+          draws,
+          frames: 1,
+          apart: const Duration(milliseconds: 150),
+        );
+        await scene.picture([west, east]);
+        expect(_apart(await next([west]), alone).$1, 0);
+        await next([west, east]);
+        expect(_apart(await next([west]), alone).$1, 0);
+      },
+    );
+  }
 }

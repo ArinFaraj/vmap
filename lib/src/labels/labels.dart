@@ -37,6 +37,7 @@ import '../style/sprites.dart';
 import '../stats.dart';
 import '../terrain/terrain.dart';
 import '../text/bidi.dart' show textIsRightToLeft;
+import '../trace.dart';
 import '../style/style_model.dart';
 
 /// Chooses which labels show, fades them, and draws them. Text is laid out by
@@ -127,8 +128,9 @@ class LabelEngine {
   /// With the camera still a late frame shows nothing moving, so a still
   /// frame draws text through a placement, and draws text and asks which
   /// labels buildings hide for this many times as long, which settles a
-  /// map that has just loaded in a few frames instead of hundreds.
-  static const int _stillScale = 4;
+  /// map that has just loaded in a few frames instead of hundreds. What
+  /// placing took comes off that, or a frame would take twice as long.
+  static const int _stillScale = 3;
 
   /// Label states by key; a key holds more than one when places of one
   /// name share a cell, told apart by distance.
@@ -162,7 +164,7 @@ class LabelEngine {
 
   /// The same on a map at rest, where a placement spread thin only keeps
   /// the map drawing for longer.
-  static const int _restSliceMicros = 3000;
+  static const int _restSliceMicros = 2000;
   static const int _movingSliceMicros = 250;
 
   /// The view the placement under way is worked out through, the labels it
@@ -578,6 +580,7 @@ class LabelEngine {
     _view.still = frameKey == _frameCamera;
     _frameCamera = frameKey;
     final nowMs = _nowMs = clock.elapsedMilliseconds;
+    final started = clock.elapsedMicroseconds;
     final moved =
         zoom != _placedZoom ||
         origin != _placedOrigin ||
@@ -639,7 +642,10 @@ class LabelEngine {
     final rasterStart = clock.elapsedMicroseconds;
     final still = _view.still;
     final rasterMicros = still
-        ? rasterBudgetMicros * _stillScale
+        ? math.max(
+            rasterBudgetMicros,
+            rasterBudgetMicros * _stillScale - (rasterStart - started),
+          )
         : rasterBudgetMicros;
     bool timeUp() =>
         !_atOnce && clock.elapsedMicroseconds - rasterStart > rasterMicros;
@@ -730,12 +736,16 @@ class LabelEngine {
       animating = true;
     } else if (_untargeted) {
       _aimWaited = 0;
-      _aim(styleZoom);
+      traced('vmap.labels.aim', () => _aim(styleZoom));
     }
     if (_fade(_atOnce ? 1 : dt / _fadeSeconds)) animating = true;
     if (view.pitch > 0) _dropPassed(_held ? _loose : _drawn);
     if (tilt != _orderedTilt && (still || _drawn.isEmpty)) _unordered = true;
-    final again = _drawAgain(canvas, sdfText, view);
+    final onto = canvas;
+    final again = traced(
+      'vmap.labels.again',
+      () => _drawAgain(onto, sdfText, view),
+    );
     if (!again) {
       _drawn.removeWhere((st) {
         if (!st.drawn) st.held = false;
@@ -801,7 +811,11 @@ class LabelEngine {
     }
     _view.standAt(0);
     if (sdfText != null) {
-      canvas = sdfText.end(canvas, drawnBelow: _view.drewBelowText);
+      final onto = canvas;
+      canvas = traced(
+        'vmap.labels.text',
+        () => sdfText.end(onto, drawnBelow: _view.drewBelowText),
+      );
       if (sdfText.loading) animating = true;
       _view.sdf = null;
     }
@@ -1652,7 +1666,7 @@ class LabelEngine {
 
   /// The labels the last placement ran out of time to ask buildings about.
   final List<LabelState> _unasked = [];
-  static const _askMicros = 3000;
+  static const _askMicros = 2000;
 
   /// Asks about [_unasked] on a map at rest, for up to [_askMicros] a
   /// frame. Labels are placed again only once all are answered, and only if

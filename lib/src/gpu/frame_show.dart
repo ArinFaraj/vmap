@@ -254,21 +254,27 @@ class _KeptFrame {
 /// its own. It is sent when its image is laid down.
 class TextPass {
   /// [pass], which draws the frame's image [image], sent by [submit].
-  TextPass(this.pass, int image, void Function() submit)
-    : _image = image,
+  TextPass(gpu.RenderPass pass, int image, void Function() submit)
+    : _pass = pass,
+      _image = image,
       _submit = submit;
 
   /// [pass] as one text is drawn in, sent by whoever made it.
   @visibleForTesting
-  TextPass.on(this.pass) : _image = 0, _submit = _nothing;
+  TextPass.on(gpu.RenderPass pass)
+    : _pass = pass,
+      _image = 0,
+      _submit = _nothing;
 
   static void _nothing() {}
 
-  final gpu.RenderPass pass;
+  /// Null once [sent], as it keeps what it was recorded with.
+  gpu.RenderPass? _pass;
+  gpu.RenderPass get pass => _pass!;
 
   /// Which of the frame's images [pass] draws.
   final int _image;
-  final void Function() _submit;
+  void Function()? _submit;
 
   /// Whether text was drawn in [pass].
   bool drawn = false;
@@ -280,6 +286,9 @@ class TextPass {
   void _send() {
     if (_sent) return;
     _sent = true;
-    _submit();
+    final submit = _submit!;
+    _pass = null;
+    _submit = null;
+    submit();
   }
 }

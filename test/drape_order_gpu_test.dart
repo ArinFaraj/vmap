@@ -387,6 +387,37 @@ void main() {
   );
 
   test(
+    'flat ground lets go of the atlas without another frame, or when asked',
+    skip: gpuSkip,
+    () async {
+      final (_, device) = await gpuDevice();
+      final frame = _frame(_sheet([_fill('a', '#f00')]), await _picture());
+      device.blocks.frame
+        ..[26] = 1
+        ..[27] = 1;
+      device.paints.begin(frame);
+      final drape = Drape(device);
+      void lay() => drape.drawAtlas(<gpu.CommandBuffer>[], frame);
+      lay();
+      drape.trim();
+      expect(drape.atlasHeight, isPositive, reason: 'it is laid');
+      drape
+        ..rest()
+        ..trim();
+      expect(drape.atlasHeight, 0);
+      lay();
+      drape.rest();
+      lay();
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(drape.atlasHeight, isPositive, reason: 'it was laid again');
+      drape.rest();
+      expect(drape.atlasHeight, isPositive);
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(drape.atlasHeight, 0);
+    },
+  );
+
+  test(
     'ground that rises wears the pictures the flat map had at once',
     skip: gpuSkip,
     () async {

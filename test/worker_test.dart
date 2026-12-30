@@ -12,6 +12,7 @@ import 'package:vmap/src/net/net.dart';
 import 'package:vmap/src/tiles/protocol.dart';
 import 'package:vmap/src/tiles/tile_id.dart';
 import 'package:vmap/src/tiles/tile_store.dart';
+import 'package:vmap/src/tiles/tile_worker.dart';
 import 'package:vmap/src/options.dart';
 import 'package:vmap/src/tiles/worker.dart';
 
@@ -207,6 +208,49 @@ void main() {
     }
     expect(loaded, [const TileId(1, 0, 0)]);
     expect(failed, [const TileId(1, 1, 0)]);
+  });
+
+  test('a tile asked for as its download is called off comes', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) => request.response.close());
+    final style = _style({
+      'type': 'vector',
+      'tiles': ['http://127.0.0.1:${server.port}/{z}/{x}/{y}'],
+    }, 'roads');
+    final inbox = StreamController<Object?>();
+    final replies = <int, WorkerReply>{};
+    unawaited(
+      tileWorkerMain(
+        WorkerSetup(
+          template: '',
+          config: const VmapNetworkOptions(),
+          look: TileLook(style: style),
+          source: 0,
+        ).toWire(),
+        (message) {
+          final reply = WorkerReply.fromWire(message! as List<Object?>);
+          replies[reply.job] = reply;
+        },
+        inbox.stream,
+      ),
+    );
+    addTearDown(inbox.close);
+    for (final request in [
+      const BuildTile(1, TileId(5, 8, 8), maxZoom: 3),
+      const CancelTile(1),
+      const BuildTile(2, TileId(5, 9, 8), maxZoom: 3),
+      UseTemplate('http://127.0.0.1:${server.port}/{z}/{x}/{y}'),
+    ]) {
+      inbox.add(request.toWire());
+    }
+    final watch = Stopwatch()..start();
+    while (replies.length < 2) {
+      if (watch.elapsed > const Duration(seconds: 5)) fail('timed out');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(replies[1], isA<TileNotBuilt>());
+    expect(replies[2], isA<TileBuilt>());
   });
 
   test('a tile whose glyphs are late says its names follow', () async {

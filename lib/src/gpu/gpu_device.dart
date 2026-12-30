@@ -78,7 +78,11 @@ class GpuDevice {
       buildingVertexBytes = 100,
       cityVertexBytes = 72,
       standVertexBytes = 16,
+      castVertexBytes = 24,
       groundVertexBytes = 60;
+
+  /// Whether a tile was drawn from a wide stream.
+  bool drawsWide = false;
 
   final UniformArena host = UniformArena();
   final FrameBlocks blocks = FrameBlocks();

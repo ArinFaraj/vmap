@@ -2,13 +2,15 @@
 # Plays the crash hunt's app of tool/robust.sh on Vulkan, as Android phones
 # draw, with Vulkan's validation layers reading along. Fails on any error they
 # report that is not in tool/vulkan/known.tsv, on any error Flutter catches,
-# when the app dies, and when a thread waits for all the GPU is doing. flutter
-# test --enable-impeller draws on Vulkan too, but without the layers.
+# when the app dies, when a thread waits for all the GPU is doing, and when a
+# movement waits for a pipeline, which a map at rest is to have made ahead.
+# flutter test --enable-impeller draws on Vulkan too, but without the layers.
 #
 #     tool/vulkan.sh [kind ...]
 #
-# The kinds are those of tool/robust.sh, moves and styles when none is given.
-# ROUNDS is how many of each, SYNC=on has the layers follow synchronization too,
+# The kinds are those of tool/robust.sh, and first, which shows every
+# view a style has, moves, styles and first when none is given. ROUNDS is how
+# many of each but first, SYNC=on has the layers follow synchronization too,
 # which no app of Flutter GPU can change, and BUILD=off runs what was built
 # before. Needs Linux on x64, gcc and the packages libvulkan-dev,
 # vulkan-validationlayers and mesa-vulkan-drivers, whose software driver is taken
@@ -17,7 +19,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-[ $# -gt 0 ] || set -- moves styles
+[ $# -gt 0 ] || set -- first moves styles
 out=${OUT:-/tmp/vmap_vulkan}
 port=${PORT:-2960}
 mkdir -p "$out"
@@ -47,16 +49,21 @@ server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
 until curl -s -o /dev/null "http://127.0.0.1:$port/"; do sleep 0.2; done
 
+shaders="$root/bench/build/linux/x64/debug/bundle/data/flutter_assets/packages/vmap/build/shaderbundles/vmap_vulkan.shaderbundle"
 known=$(cut -f1 "$root/tool/vulkan/known.tsv" | grep -v '^#')
 try() {
-  local kind=$1 port=$2 behind=$3 log="$out/$1.log" status=0 faults new waits
+  local kind=$1 port=$2 behind=$3 log="$out/$1.log" status=0 faults new waits late
+  local rounds=${ROUNDS:-2}
+  local screen="1080 2400 3"
+  # Which pipelines are made does not hang on the size of the screen.
+  [ "$kind" = first ] && rounds=1 screen="540 1200 1.5"
   python3 "$root/tool/robust/fault_server.py" "$port" "$behind" \
     2>"$out/$kind.server.log" &
   faults=$!
   until curl -s -o /dev/null "http://127.0.0.1:$port/mode/well"; do sleep 0.2; done
-  KIND=$kind SERVER="http://127.0.0.1:$port" ROUNDS="${ROUNDS:-2}" \
+  KIND=$kind SERVER="http://127.0.0.1:$port" ROUNDS=$rounds SHADERS=$shaders \
     SYNC="${SYNC:-off}" LIMIT="${LIMIT:-600}" \
-    "$out/host" "$root/bench/build/linux/x64/debug/bundle" 1080 2400 3 \
+    "$out/host" "$root/bench/build/linux/x64/debug/bundle" $screen \
     >"$log" 2>&1 || status=$?
   kill $faults
   new=$(grep '^VULKAN ' "$log" | grep -vE -e "$known" || true)
@@ -77,6 +84,14 @@ try() {
   # Impeller does so to read a decoded image, for one: see imagePixels.
   if [ "$waits" != 0 ]; then
     echo "FAIL  $kind: waited $waits times for the whole GPU, see $log"
+    return 1
+  fi
+  late=$(awk '/^SCENE/ { scene = $0; moves = !/open/ }
+    /^PIPELINE/ { made++; if (moves) print scene ": " $0 }
+    END { if (!made) print "none was made at all" }' "$log")
+  if [ "$kind" = first ] && [ -n "$late" ]; then
+    echo "FAIL  $kind: movements waited for pipelines, see $log"
+    echo "$late"
     return 1
   fi
   echo "ok    $kind"

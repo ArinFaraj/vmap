@@ -10,6 +10,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:vmap/moving.dart';
 import 'package:vmap/src/camera/mercator.dart';
 import 'package:vmap/src/camera/view.dart';
+import 'package:vmap/src/gpu/draws_ahead.dart';
 import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
 import 'package:vmap/src/render/custom_layer.dart';
@@ -246,6 +247,9 @@ void main() {
   );
 
   test('progress writes one uniform block a frame', skip: gpuSkip, () async {
+    // What is drawn ahead at rest writes blocks of its own.
+    DrawsAhead.debugLeaveOut = true;
+    addTearDown(() => DrawsAhead.debugLeaveOut = false);
     final map = await _Map.open();
     final route = VmapRoute(
       path: [for (var i = 0; i < 2000; i++) map.at(1900 + i / 10, 2048)],

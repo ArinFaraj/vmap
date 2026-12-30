@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../camera/view.dart';
 import '../labels/sdf_text.dart';
 import '../render/frame_planes.dart';
+import '../text/glyphs/font_fields.dart';
 import '../text/glyphs/glyph_pbf.dart';
 import 'gpu_buffers.dart' show framesInFlight;
 import 'gpu_device.dart';
@@ -49,13 +50,21 @@ class SdfTextGpu implements SdfText {
       _atlas.full &&
       (_atlas.height < SdfAtlas.side || _sinceEmptied > _keptFull);
 
-  /// Makes room in a full atlas, before anything of the frame is placed. The
-  /// GPU may still be drawing from the old texture.
-  void _makeRoom() {
+  /// The style's glyph ranges the atlas holds letters of.
+  PbfGlyphs? _ranges;
+
+  /// Makes room in a full atlas, and empties one of another style's letters,
+  /// whose fonts had the same numbers, before anything of the frame is placed.
+  /// The GPU may still be drawing from the old texture.
+  void _makeRoom(PbfGlyphs glyphs) {
     _sinceEmptied++;
-    if (!_emptiesNext || _atlasTexture == null) return;
+    final ranges = glyphs is FieldGlyphs ? glyphs.ranges : glyphs;
+    final stale = _ranges != null && !identical(ranges, _ranges);
+    if (!stale) _ranges = ranges;
+    if (!stale && !_emptiesNext || _atlasTexture == null) return;
     final texture = _guard<gpu.Texture?>(null, _atlas.empty);
     if (texture == null) return;
+    _ranges = ranges;
     _atlasTexture = texture;
     _atlasNumber++;
     _sinceEmptied = 0;
@@ -200,7 +209,7 @@ class SdfTextGpu implements SdfText {
     _size = size;
     _dpr = devicePixelRatio;
     _glyphs = glyphs;
-    _makeRoom();
+    _makeRoom(glyphs);
     _count = 0;
     _again = _unlike = false;
     _old = null;
@@ -1091,6 +1100,23 @@ class SdfTextGpu implements SdfText {
       _stream.add(text, text._words, text._count, entry, halo: halo);
     }
     _segments.last.to = _stream.count;
+  }
+
+  /// Draws nothing in [pass] with the text's pipeline.
+  void drawNothing(gpu.RenderPass pass) {
+    final GpuDevice(:host, :sprites, :pipelines) = _device;
+    final zeros = host.emplace(ByteData(SdfBlock.bytes));
+    pass
+      ..bindPipeline(_pipeline!)
+      ..bindTexture(_glyphSlot!, sprites.blank)
+      ..bindTexture(_spriteSlot!, sprites.blank)
+      ..bindUniform(_groundSlot!, zeros)
+      ..bindUniform(_frameSlot!, zeros)
+      ..bindUniform(_fragmentFrameSlot!, zeros)
+      ..bindUniform(_labelSlot!, zeros)
+      ..bindVertexBuffer(pipelines.nothing)
+      ..bindVertexBuffer(pipelines.nothing, slot: 1)
+      ..draw(3);
   }
 
   /// Draws the labels queued in [pass].

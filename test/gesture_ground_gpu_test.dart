@@ -45,6 +45,7 @@ void main() {
     skip: !hasGpu,
     (tester) async {
       HttpOverrides.global = null;
+      smallScreen(tester);
       final (server, library) = (await tester.runAsync(() async {
         final hills = await _hills();
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -95,12 +96,7 @@ void main() {
             attribution: false,
           ),
         );
-        for (var i = 0; i < 40; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 15)),
-          );
-          await tester.pump(const Duration(milliseconds: 16));
-        }
+        await atRest(tester, engine);
         final fingers = Fingers(tester);
         final held = controller.toLatLng(from)!;
         const apart = Offset(60, 0);

@@ -245,6 +245,24 @@ class GlyphPages {
   /// Hands the rasterizer the glyphs of a style glyph range.
   void addPbf(int face, List<PbfGlyph> glyphs) => _worker.addPbf(face, glyphs);
 
+  /// Lets go of the glyphs of the last style's ranges, and of the pages they
+  /// may be drawn in: the next style numbers its fonts anew.
+  void forgetPbf() {
+    _worker.forgetPbf();
+    _dropPages();
+    generation++;
+  }
+
+  void _dropPages() {
+    for (final p in _pages.values) {
+      p.dispose();
+    }
+    _pages.clear();
+    _lookedUp = _exact = null;
+    _near.fillRange(0, _near.length, null);
+    _nearFound = false;
+  }
+
   /// The page of the cell [cell] last returned.
   late GlyphPage found;
 
@@ -399,11 +417,7 @@ class GlyphPages {
   }
 
   void dispose() {
-    for (final p in _pages.values) {
-      p.dispose();
-    }
-    _pages.clear();
-    _lookedUp = null;
+    _dropPages();
     fields.dispose();
     _worker.dispose();
   }

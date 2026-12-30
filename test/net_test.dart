@@ -221,12 +221,18 @@ void main() {
   test('clearing the cache goes past a folder it cannot delete', () async {
     final cache = await Directory.systemTemp.createTemp('vmap-net');
     final locked = Directory('${cache.path}/tiles-m')..createSync();
-    File('${locked.path}/tile').writeAsStringSync('kept');
-    _mode('555', locked);
     addTearDown(() {
       _mode('755', locked);
       cache.deleteSync(recursive: true);
     });
+    File('${locked.path}/tile').writeAsStringSync('kept');
+    _mode('555', locked);
+    try {
+      File('${locked.path}/other').writeAsStringSync('');
+      return markTestSkipped('root may delete it');
+    } on FileSystemException {
+      // As it should be.
+    }
     final others = [
       for (final name in ['a', 'f', 'k', 'p', 'u', 'z'])
         Directory('${cache.path}/tiles-$name')..createSync(),

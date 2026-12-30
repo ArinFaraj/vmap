@@ -46,6 +46,30 @@ void main() {
     _expectBack(GroundView(_view(pitch: 55, bearing: 30, roll: 12)), _points);
   });
 
+  test(
+    'a rolled globe is the unrolled one turned, and is read where drawn',
+    () {
+      for (final globeness in [0.4, 1.0]) {
+        final upright = _view(pitch: 45, bearing: 30, globeness: globeness);
+        final view = _view(
+          pitch: 45,
+          bearing: 30,
+          roll: 25,
+          globeness: globeness,
+        );
+        final ground = GroundView(view);
+        _expectBack(ground, _points);
+        for (final p in _points) {
+          final at = ground.toGround(p)!;
+          final before = GroundView(upright).toScreen(at.x, at.y)!;
+          final turned = view.rolled(before.dx, before.dy);
+          expect(turned.x, closeTo(p.dx, 0.1));
+          expect(turned.y, closeTo(p.dy, 0.1));
+        }
+      }
+    },
+  );
+
   test('on hills it is the slope facing the camera that is read', () {
     double hills(double x, double y) =>
         60 * math.sin(x * 60000) + 40 * math.cos(y * 45000);

@@ -38,6 +38,7 @@ void main() {
         ('mercator', 0.0, LatLng(48.8728, 2.2935)),
         ('mercator', 25.0, LatLng(48.8745, 2.2975)),
         ('vertical-perspective', 0.0, LatLng(48.8755, 2.2965)),
+        ('vertical-perspective', 25.0, LatLng(48.8745, 2.2975)),
       ]) {
         final controller = VmapController(
           VmapCamera(

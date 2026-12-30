@@ -163,6 +163,66 @@ class TilesBefore {
 
   final List<List<TileDraw>> ideal, fallback, far;
   final double mix;
+
+  /// Those of [tiles], a frame's own distant ones, whose buildings come in with
+  /// the fade: none stood in their place before.
+  Iterable<TileDraw> coming(List<List<TileDraw>> tiles) sync* {
+    for (final (source, own) in tiles.indexed) {
+      if (own.isEmpty) continue;
+      final stood = [
+        for (final all in [ideal, fallback, far])
+          for (final d in all[source])
+            if (d.tile.extrusions.isNotEmpty) d,
+      ];
+      yield* own.where((d) => !stood.any(d.overlaps));
+    }
+  }
+
+  /// Those of [tiles] with buildings that did not stand before on all of their
+  /// ground, neither their own nor those of others: where one of four finer
+  /// tiles was there, three quarters are bare until the fade ends.
+  Iterable<TileDraw> bareUnder(List<List<TileDraw>> tiles) sync* {
+    for (final (source, own) in tiles.indexed) {
+      if (own.isEmpty) continue;
+      final stood = [
+        for (final all in [ideal, fallback, far]) ...all[source],
+      ];
+      final same = {for (final d in stood) d.tile};
+      for (final d in own) {
+        if (d.tile.extrusions.isEmpty || same.contains(d.tile)) continue;
+        final under = [
+          for (final s in stood)
+            if (_tells(s.tile, d.tile) && s.overlaps(d)) s,
+        ];
+        if (!_cover(under, d)) yield d;
+      }
+    }
+  }
+
+  /// Whether [before] says what stood where [now] is: it has buildings, or none
+  /// where [now] has none either.
+  static bool _tells(LoadedTile before, LoadedTile now) =>
+      before.extrusions.isNotEmpty ||
+      !before.wantsBuildings && before.id.z >= now.id.z;
+
+  static bool _cover(List<TileDraw> under, TileDraw d) {
+    const across = 4;
+    if (under.isEmpty) return false;
+    for (var i = 0; i < across * across; i++) {
+      final x = d.left + d.size * (i % across + 0.5) / across;
+      final y = d.top + d.size * (i ~/ across + 0.5) / across;
+      if (!under.any(
+        (s) =>
+            x >= s.left &&
+            x < s.left + s.size &&
+            y >= s.top &&
+            y < s.top + s.size,
+      )) {
+        return false;
+      }
+    }
+    return true;
+  }
 }
 
 /// Draws the map's fill, line and circle layers and its buildings: the GPU
