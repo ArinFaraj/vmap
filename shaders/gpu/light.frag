@@ -58,7 +58,9 @@ out vec4 frag_color;
 // The light and the haze on flat ground, laid over all of it at once.
 void main() {
   if (v_ground.z <= 0.0) {
-    frag_color = vec4(look_info.haze_color.rgb, 1.0) * look_info.haze_color.a;
+    // Over the horizon it thins out and leaves the sky its own colours, as in
+    // globe_sky.frag.
+    frag_color = vec4(look_info.haze_color.rgb, 1.0) * look_info.haze_color.a * exp(3.0 * v_ground.z);
     return;
   }
   vec2 p = v_ground.xy / v_ground.z;

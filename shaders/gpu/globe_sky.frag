@@ -5,6 +5,7 @@ in float v_above;
 uniform SkyInfo {
   // w: the cosine of how far from straight down all is ground, 2 for nowhere.
   vec4 ray_x;
+  // w: one over how far the flat map's horizon is above the middle.
   vec4 ray_y;
   // w: how far the camera is from the middle of the screen.
   vec4 ray_origin;
@@ -112,8 +113,9 @@ void main() {
     float t = toward <= 0.0 ? 1.0 : clamp((far - sky_info.edge.y) / (sky_info.edge.z - sky_info.edge.y), 0.0, 1.0);
     float thick = t * t * (3.0 - 2.0 * t) * sky_info.haze.a;
     vec4 haze = vec4(sky_info.haze.rgb, 1.0) * thick;
-    // The haze hides the flat map's sky, which this one turns into.
-    sky.rgb = mix(sky.rgb, sky_info.haze.rgb, pow(sky_info.haze.a, 4.0));
+    // Over the flat map's horizon it thins out as in light.frag.
+    float left = exp(3.0 * min(1.0 - (sky_info.roll.w - coord.y) * sky_info.ray_y.w, 0.0));
+    sky.rgb = mix(sky.rgb, sky_info.haze.rgb, left * pow(sky_info.haze.a, 4.0));
     float outside = clamp(blend - 0.5, 0.0, 1.0);
     frag_color = mix(haze, sky, outside);
     frag_color.rgb += dither() * frag_color.a;

@@ -82,7 +82,12 @@ there, cheap where all is ground.
   with and without hills, wide and at a phone's size, to the north, east and
   south, at 70 degrees north and over the date line.
 
-## Left
+## The sky over the flat map
 
-On the flat map tilted past 60 degrees the haze covers the whole sky, so the
-sky's own colours never show there. That was so before.
+The haze of the built in styles was laid whole over all that is above the
+horizon, so past 60 degrees the sky was one plain colour. Now it thins out going
+up, by `exp(-3 h)`, where h is the height over the horizon as a share of the
+horizon's height over the middle. `light.frag` has it for the flat map and
+`globe_sky.frag` for the end of the globe, from the same line, so nothing jumps
+at zoom 6.5: a test holds the two within 12 levels of 255 of each other. With
+hills the sky was not covered before either, and stays as it was.

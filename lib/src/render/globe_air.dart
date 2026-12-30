@@ -54,7 +54,7 @@ class GlobeAir {
     final ball = globe.radius / globe.transition;
     final pitch = view.pitch * math.pi / 180;
     final sky = Float32List.fromList([
-      ...[ax, ay, az, deep, bx, by, bz, 0],
+      ...[ax, ay, az, deep, bx, by, bz, math.tan(pitch) / d],
       ...[ox, oy, oz, view.cameraToCenterDistance],
       ...[cx, cy, cz, globe.radius],
       ...of(top),

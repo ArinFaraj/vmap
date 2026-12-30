@@ -204,6 +204,57 @@ void main() {
       await server.close(force: true);
     }),
   );
+
+  testWidgets(
+    'haze leaves the sky its colours high up, flat and just before',
+    skip: !hasGpu,
+    (tester) => tester.runAsync(() async {
+      HttpOverrides.global = null;
+      final server = await _noTiles();
+      final (library, _) = await gpuDevice();
+      final engine = VmapEngine(
+        style: VmapStyle.builtIn(
+          tileJsonUrl: 'http://127.0.0.1:${server.port}/planet',
+        ),
+        debugRenderer: GpuMap.withShaders(library, GpuHeap()),
+      );
+      Future<List<int>> column(double zoom) async {
+        late ui.Image image;
+        for (var i = 0; i < 12; i++) {
+          final recorder = ui.PictureRecorder();
+          engine.paint(
+            ui.Canvas(recorder),
+            _size,
+            VmapCamera(center: const LatLng(35, 45), zoom: zoom, pitch: 80),
+            devicePixelRatio: 1,
+          );
+          final picture = recorder.endRecording();
+          image = await picture.toImage(480, 400);
+          picture.dispose();
+          await gpuFinished();
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          if (i < 11) image.dispose();
+        }
+        final data = (await image.toByteData())!;
+        image.dispose();
+        return [
+          for (var y = 0; y < 100; y++) data.getUint8((y * 480 + 240) * 4),
+        ];
+      }
+
+      while (!engine.styleLoaded) {
+        await column(7);
+      }
+      final flat = await column(6.51), before = await column(6.49);
+      expect(flat.first, lessThan(flat.last - 40));
+      for (var y = 0; y < 100; y++) {
+        if (y > 0) expect(flat[y] - flat[y - 1], inInclusiveRange(-3, 6));
+        expect(before[y], closeTo(flat[y], 12), reason: 'row $y');
+      }
+      engine.dispose();
+      await server.close(force: true);
+    }),
+  );
 }
 
 const _columns = [30, 200, 400, 600, 775, 950, 1150, 1350, 1520];
