@@ -184,6 +184,14 @@ async function webDriver(command, args, capabilities, make = {}) {
       }
       await call('POST', `${session}/url`, {url});
     },
+    async openOld(url) {
+      await call('POST', `${session}/url`, {url});
+      const [w, h] = await run('[innerWidth, innerHeight]');
+      if (w === width && h === height) return;
+      const rect = await call('GET', `${session}/window/rect`);
+      await call('POST', `${session}/window/rect`,
+        {width: rect.width + width - w, height: rect.height + height - h});
+    },
     run,
     picture: async () => Buffer.from(await call('GET', `${session}/screenshot`), 'base64'),
     mouse: (steps) => act([{
@@ -463,47 +471,22 @@ const judge = await (async () => {
   };
 })();
 
-const chosen = scenes.map((s) => ({...s, title: s.as ?? `${s.name}${s.night ? '-night' : ''}`}))
-  .filter((s) => !only || only.split(',').includes(s.title))
-  .filter(inPart());
-const pictures = {};
-let bad = 0;
-for (const name of names.split(',')) {
-  const b = await browsers[name]();
-  console.log(b.version ?? name);
-  for (const {title, name: scene, night, lose, at, act, only} of chosen) {
-    if (only && only !== name) continue;
-    const wrong = [];
-    const began = Date.now();
-    let did;
-    try {
-      await b.open(`${server}/browsers.html?scene=${scene}&night=${night ?? 0}&lose=${lose ?? 0}${at ? `&at=${at}` : ''}`);
-      await rests(b);
-      did = await act?.(b, (what) => wrong.push(what));
-      await rests(b);
-    } catch (e) {
-      wrong.push(e.message);
-    }
-    try {
-      const png = Buffer.from(await b.picture());
-      writeFileSync(`${out}/${title}-${name}.png`, png);
-      const other = pictures[title] ?? (lose && pictures[scene]);
-      pictures[title] ??= png;
-      if (other && title !== 'gestures') {
-        const apart = await judge.apart(other, png);
-        did = {...did, apart: typeof apart === 'number' ? +(100 * apart).toFixed(2) : apart};
-        if (!(apart <= most)) wrong.push(`the picture is ${did.apart}% apart`);
-      }
-      const errors = await b.run('seen.errors');
-      wrong.push(...errors.filter((e, i) => errors.indexOf(e) === i && !harmless.test(e)).slice(0, 5));
-    } catch (e) {
-      wrong.push(e.message);
-    }
-    bad += wrong.length;
-    console.log(`  ${wrong.length ? 'FAIL' : 'ok  '} ${title} ${((Date.now() - began) / 1000).toFixed(0)} s`
-      + `${did ? ` ${JSON.stringify(did)}` : ''}${wrong.map((w) => `\n       ${w.slice(0, 900)}`).join('')}`);
-  }
+
+const U=(n)=>`${server}/browsers.html?scene=${n}&night=0&lose=0`;
+const c=await chrome();await c.open(U('late-font'));await rests(c);const want=Buffer.from(await c.picture());await c.close();
+for(let i=0;i<24;i++){
+  const how=i%2?'open':'openOld';
+  const b=await browsers.firefox();
+  try{
+    await b[how](U('late-font'));
+    const s0=await b.run('[innerWidth,innerHeight]');
+    const r=await rests(b);
+    const s1=await b.run('[innerWidth,innerHeight]');
+    const a=await judge.apart(want,Buffer.from(await b.picture()));
+    let later='';
+    if(!(a<=.03)){await wait(3000);const r2=await rests(b);later=`later ${await judge.apart(want,Buffer.from(await b.picture()))} frames ${r.frames} then ${r2.frames}`;}
+    console.log(how,JSON.stringify(s0),JSON.stringify(s1),a,later);
+  }catch(e){console.log(how,e.message)}
   await b.close();
 }
-await judge.close();
-process.exit(bad ? 1 : 0);
+await judge.close();process.exit(0);

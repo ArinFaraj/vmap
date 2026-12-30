@@ -1,0 +1,17 @@
+name: First scene in Firefox
+on: push
+permissions:
+  contents: read
+jobs:
+  look:
+    strategy:
+      matrix:
+        n: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: tool/browsers.sh "$RUNNER_TEMP/out" chrome,firefox 2>&1 | tee said.txt
+        env:
+          CHROME_ARGS: --use-gl=angle --use-angle=gl-egl
