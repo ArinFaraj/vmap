@@ -173,12 +173,7 @@ class DrawsAhead {
   bool _still(MapView view) {
     final last = _view;
     _view = view;
-    return last == null ||
-        last.centerX == view.centerX &&
-            last.centerY == view.centerY &&
-            last.zoom == view.zoom &&
-            last.pitch == view.pitch &&
-            last.bearing == view.bearing;
+    return last == null || last.sameCamera(view);
   }
 
   /// Lists what frames of [f]'s style draw with, those like [f] first.
