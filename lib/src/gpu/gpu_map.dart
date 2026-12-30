@@ -355,8 +355,10 @@ class GpuMap extends MapRenderer {
   int _drawnFrame = 0;
 
   @override
-  bool paint(ui.Canvas canvas, RenderFrame f) =>
-      _guard(true, () => _paint(canvas, f));
+  bool paint(ui.Canvas canvas, RenderFrame f) {
+    f.stats.compiling = _made?.ahead.pending ?? false;
+    return _guard(true, () => _paint(canvas, f));
+  }
 
   /// Runs [draw], the frame's work on the GPU. Where the device refuses a
   /// texture, a buffer or a command buffer in it, [lost] is answered.
@@ -460,7 +462,10 @@ class GpuMap extends MapRenderer {
       _frames.shown.again(view);
       return true;
     }
-    sprites.sheet = f.sprites;
+    // Raised ground wears patterns, and does not ask for their pixels itself.
+    sprites
+      ..sheet = f.sprites
+      ..current();
     _frame++;
     _heap.frame = _frame;
     traced('vmap.gpu.topup', _heap.topUp);
