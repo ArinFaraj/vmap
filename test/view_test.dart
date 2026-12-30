@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/camera/mercator.dart';
 import 'package:latlong2/latlong.dart';
@@ -265,6 +267,37 @@ void main() {
               reason: 'pad $pad pitch $pitch p $p y',
             );
           }
+        }
+      }
+    }
+  });
+
+  test('the ground reaches every corner under padding and a roll', () {
+    for (final pitch in [40.0, 60.0, 70.0, 80.0]) {
+      for (final roll in [0.0, 20.0, -35.0, 90.0]) {
+        for (final pad in const [
+          EdgeInsets2.zero,
+          EdgeInsets2(bottom: 220),
+          EdgeInsets2(left: 150, bottom: 220),
+          EdgeInsets2(top: 200, right: 300),
+        ]) {
+          final view = MapView(
+            centerX: 0.5,
+            centerY: 0.4,
+            zoom: 15,
+            width: 800,
+            height: 600,
+            pitch: pitch,
+            roll: roll,
+            pad: pad,
+          );
+          expect(
+            view.groundTopY,
+            lessThanOrEqualTo(
+              math.max(view.unrolledBounds.top, view.horizonY) + 1e-6,
+            ),
+            reason: '$pad pitched $pitch rolled $roll',
+          );
         }
       }
     }
