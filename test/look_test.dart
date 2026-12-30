@@ -168,7 +168,7 @@ void main() {
   test("the package's palettes have walls of paper", () {
     for (final palette in [VmapPalette.light, VmapPalette.dark]) {
       expect(walls(palette).skip(3), [
-        0, '#f4f0e9', 60, '#f1eee9', 200, '#eaeff5', //
+        0, '#f3f2ef', 60, '#f0f0ef', 200, '#e9eff5', //
       ]);
     }
   });
@@ -180,10 +180,10 @@ void main() {
       return (part(1), part(3), part(5));
     }
 
-    final (r, g, b) = low(VmapPalette.light, const Color(0xFFDFD9D1));
+    final (r, g, b) = low(VmapPalette.light, const Color(0xFFE4E3E1));
     expect(r, 244);
-    expect(g, closeTo(237, 1));
-    expect(b, closeTo(229, 2));
+    expect(g, closeTo(243, 1));
+    expect(b, closeTo(240, 2));
 
     for (final (palette, green, grey) in [
       (VmapPalette.light, const Color(0xFF8FBF98), const Color(0xFFB0B0B0)),
