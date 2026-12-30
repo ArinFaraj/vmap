@@ -723,12 +723,13 @@ class TileSource {
     for (final tile in tiles.values) {
       if (tile.joined != null && !drawn.contains(tile)) tile.comeBack();
     }
-    final last = LastView(lastPicked);
+    LastView? last;
     for (final t in picked) {
       final id = idOf(t);
-      if (id == null || last.showed(id)) continue;
       final tile = tiles[id];
-      if (tile == null || !tile.prepared || tile.joined != null) continue;
+      if (id == null || tile == null) continue;
+      if (!tile.prepared || tile.joined != null) continue;
+      if ((last ??= LastView(lastPicked)).showed(id)) continue;
       if (awaitsBuildings(tile, nowMs)) continue;
       tile
         ..joined = 0

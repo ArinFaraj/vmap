@@ -604,6 +604,10 @@ class LabelEngine {
       _leaned = false;
       _placeAgain = true;
     }
+    // At rest names need no more room than they take.
+    if (_boxes.spread != 1 && _view.still && _placing == _pass) {
+      _placeAgain = true;
+    }
     if (_placing != _pass) {
       final t0 = clock.elapsedMicroseconds;
       _placeSome(size);
