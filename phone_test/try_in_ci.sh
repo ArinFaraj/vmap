@@ -16,7 +16,5 @@ else
     [ "$(adb shell cat /proc/loadavg | cut -d. -f1)" -lt 4 ] && break
     sleep 10
   done
-  adb logcat -G 16M || true
-  adb logcat >"$pictures/live.txt" 2>/dev/null &
   "$here/play.py" android --apk "$apk" --tour "$2" --flight --out "$pictures"
 fi
