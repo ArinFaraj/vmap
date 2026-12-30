@@ -448,8 +448,10 @@ class _CheckPageState extends State<CheckPage>
             stats.tilesDrawn > 0 &&
             stats.tilesLoading + stats.resourcesLoading == 0;
         quiet = whole ? quiet + 1 : 0;
+        if (quiet == 2) await auto.picture('$name-early');
         // The counts are those of the last frame, which may take seconds.
       } while (quiet < 10 && waited.elapsed.inSeconds < 60);
+      auto.tell('picture after ${waited.elapsed.inSeconds} s, quiet $quiet');
       try {
         await auto.picture(name);
       } on Object catch (e) {
