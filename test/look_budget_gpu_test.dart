@@ -130,7 +130,8 @@ void main() {
 
       final flat = _frame(_sheet(look: false), buildings: false);
       final clock = Stopwatch()..start();
-      while (await paint(flat) && clock.elapsed.inSeconds < 10) {}
+      while ((await paint(flat) || map.drawsAhead) &&
+          clock.elapsed.inSeconds < 10) {}
       expect(await paint(flat), isFalse);
 
       final recorder = ui.PictureRecorder();

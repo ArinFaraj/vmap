@@ -52,7 +52,7 @@ void main() {
     canvas = ui.Canvas(ui.PictureRecorder());
     addTearDown(map.dispose);
     final clock = Stopwatch()..start();
-    while (await paintAfterGpu(map, heap, canvas, frame) &&
+    while ((await paintAfterGpu(map, heap, canvas, frame) || map.drawsAhead) &&
         clock.elapsed.inSeconds < 10) {}
   }
 
