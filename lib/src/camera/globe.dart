@@ -285,25 +285,33 @@ class Globe {
 
   /// The tiles that cover the side of the sphere in view, nearest first:
   /// MapLibre's `coveringTiles` for the globe, each tile at the zoom its
-  /// distance from the camera asks for, no deeper than [maxZoom].
+  /// distance from the camera asks for, no deeper than [maxZoom]. What is
+  /// [standing] on a tile beside the view may reach into it, so those within
+  /// the view's height and width are kept.
   List<CoverTile> cover({
     required int maxZoom,
     int minZoom = 0,
     double hold = 0,
-  }) => _covers[(maxZoom, minZoom, hold)] ??= _cover(maxZoom, minZoom, hold);
+    bool standing = false,
+  }) => _covers[(maxZoom, minZoom, hold, standing)] ??= _cover(
+    maxZoom,
+    minZoom,
+    hold,
+    standing,
+  );
 
   /// Each source of a frame covers the same view, most with the same zooms.
-  final Map<(int, int, double), List<CoverTile>> _covers = {};
+  final Map<(int, int, double, bool), List<CoverTile>> _covers = {};
 
   late final _Sight _sight = _Sight(this);
 
-  List<CoverTile> _cover(int maxZoom, int minZoom, double hold) {
+  List<CoverTile> _cover(int maxZoom, int minZoom, double hold, bool standing) {
     final out = <CoverTile>[];
     final zoom = view.zoom + hold;
     final centreDistance = view.cameraToCenterDistance / radius;
     final spread = math.max(0.5, math.cos(view.fov / 2));
     void visit(int z, int x, int y) {
-      final far = _sight.of(z, x, y);
+      final far = _sight.of(z, x, y, standing: standing);
       if (z > 2 && far < 0) return;
       final nearest = far.abs();
       final wanted = math.max(
@@ -502,7 +510,10 @@ class _Sight {
 
   /// How far the nearest of the tile is from the camera, on the unit sphere's
   /// scale, and less than zero where none of it is in view.
-  double of(int z, int x, int y) => _known[_key(z, x, y)] ??= _look(z, x, y);
+  double of(int z, int x, int y, {bool standing = false}) =>
+      _known[_key(z, x, y) * 2 + (standing ? 1 : 0)] ??= z > 2
+      ? _look(z, x, y, standing)
+      : _lookAtLarge(z, x, y);
 
   /// [_reaches], worked out once.
   bool meets(int z, int x, int y) => _met[_key(z, x, y)] ??= _reaches(z, x, y);
@@ -535,12 +546,141 @@ class _Sight {
     return false;
   }
 
+  /// From this zoom on a tile's edges are as good as straight on the screen
+  /// between two of its samples, off by this share of its size.
+  static const _flat = 6, _bulge = 0.01;
+
+  double _look(int z, int x, int y, bool standing) {
+    final (last, nearest) = _sample(z, x, y);
+    return _inView(z, x, y, last, standing) ? nearest : -nearest;
+  }
+
+  bool _holdsSeen(int z, int x, int y) {
+    final n = 1 << z;
+    for (final p in _seen) {
+      final tx = p.x * n - x, ty = p.y * n - y;
+      if (tx >= 0 && tx <= 1 && ty >= 0 && ty <= 1) return true;
+    }
+    return false;
+  }
+
+  bool _inView(int z, int x, int y, int last, bool standing) {
+    if (_holdsSeen(z, x, y)) return true;
+    final n = 1 << z;
+    // How far the sphere rises over the samples between them, at most.
+    final rise = 1 - math.cos(math.pi / 2 / n * math.sqrt1_2);
+    final m = _globe.matrix, m12 = m[12], m13 = m[13], m15 = m[15];
+    final halfWidth = _width / 2, halfHeight = _height / 2;
+    final straight = z >= _flat && !standing;
+    final Globe(:view, transition: round) = _globe;
+    // The copy of the world nearest the middle.
+    final around = ((x + 0.5) / n - view.centerX).roundToDouble() * n;
+    final points = <WorldPoint>[];
+    // How far inside each side of the view, and over the globe's edge, the
+    // farthest in is.
+    var left = double.negativeInfinity, right = left, bottom = left, top = left;
+    var facing = left;
+    var behind = false;
+    var minX = double.infinity, maxX = double.negativeInfinity;
+    var minY = double.infinity, maxY = double.negativeInfinity;
+    for (var k = 0; k < (_raised ? 3 : 1); k++) {
+      final lift = k == 0 ? 1.0 : _lifts[k - 1].$1;
+      final over = k == 0 ? _globe.plane[3] : _lifts[k - 1].$2;
+      for (var at = 0; at < last; at++) {
+        var cx = _seenAt[at * 4 + 1] * lift + m12;
+        var cy = _seenAt[at * 4 + 2] * lift + m13;
+        var w = _seenAt[at * 4 + 3] * lift + m15;
+        facing = math.max(facing, _seenAt[at * 4] * lift + over);
+        final i = at % (_samples + 1), j = at ~/ (_samples + 1);
+        if (round < 1 && at < _pole) {
+          // As the shaders lay it, between where the two maps do.
+          view.projectFlat(
+            (x + i / _samples - around) * view.worldSize / n,
+            (y + j / _samples) * view.worldSize / n,
+            (lift - 1) * _globe.radius,
+          );
+          final flat = view.outDepth * view.cameraToCenterDistance;
+          cx = cx * round + (view.outX / halfWidth - 1) * flat * (1 - round);
+          cy = cy * round + (1 - view.outY / halfHeight) * flat * (1 - round);
+          w = w * round + flat * (1 - round);
+        }
+        left = math.max(left, w + cx);
+        right = math.max(right, w - cx);
+        bottom = math.max(bottom, w + cy);
+        top = math.max(top, w - cy);
+        behind |= w <= 0;
+        if (behind || !straight) continue;
+        if (at < _pole && i > 0 && i < _samples && j > 0 && j < _samples) {
+          continue;
+        }
+        final sx = (cx / w + 1) * halfWidth, sy = (1 - cy / w) * halfHeight;
+        if (sx < minX) minX = sx;
+        if (sx > maxX) maxX = sx;
+        if (sy < minY) minY = sy;
+        if (sy > maxY) maxY = sy;
+        points.add((x: sx, y: sy));
+      }
+    }
+    final high = _raised ? _lifts.first.$1 : 1.0;
+    if (facing < -rise * high) return false;
+    final sides = _sides;
+    if (left < -rise * high * sides[0] ||
+        right < -rise * high * sides[1] ||
+        bottom < -rise * high * sides[2] ||
+        top < -rise * high * sides[3]) {
+      return false;
+    }
+    // Where a tile that reaches behind the camera is on the screen says
+    // nothing.
+    if (!behind && straight && _isBeside(points, minX, maxX, minY, maxY)) {
+      return false;
+    }
+    return facing >= 0 || meets(z, x, y);
+  }
+
+  /// Whether [points], a tile's edges on the screen within the bounds given,
+  /// are all beside it, as at the corners of a turned map.
+  bool _isBeside(
+    List<WorldPoint> points,
+    double minX,
+    double maxX,
+    double minY,
+    double maxY,
+  ) {
+    final room = 1 + (maxX - minX + maxY - minY) * _bulge;
+    final hull = MapView.hullOf(points);
+    for (var i = 0; i < hull.length; i++) {
+      final a = hull[i], b = hull[(i + 1) % hull.length];
+      final dx = b.x - a.x, dy = b.y - a.y;
+      // How far inside the edge the screen's corners are, at most.
+      final most =
+          dy * a.x -
+          dx * a.y +
+          math.max(0, dx * _height) +
+          math.max(0, -dy * _width);
+      if (most < -room * math.sqrt(dx * dx + dy * dy)) return true;
+    }
+    return false;
+  }
+
+  /// How much what is inside each side of the view grows a unit of the sphere.
+  late final List<double> _sides = [
+    for (final (row, sign) in [(0, 1), (0, -1), (1, 1), (1, -1)])
+      () {
+        final m = _globe.matrix;
+        double part(int c) => m[c * 4 + 3] + sign * m[c * 4 + row];
+        final x = part(0), y = part(1), z = part(2);
+        return math.sqrt(x * x + y * y + z * z);
+      }(),
+  ];
+
+  /// Puts where the tile's samples are, before any lift, in [_seenAt]. Gives
+  /// how many there are and how far the nearest is from the camera.
   // Plain loops: a closure's doubles would each be an object.
-  double _look(int z, int x, int y) {
+  (int, double) _sample(int z, int x, int y) {
     final n = 1 << z;
     final m = _globe.matrix, p = _globe.plane, c = _globe.camera;
     final cx = c[0], cy = c[1], cz = c[2];
-    final halfWidth = _width / 2, halfHeight = _height / 2;
     for (var i = 0; i <= _samples; i++) {
       final lng = (x + i / _samples) / n * 2 * math.pi + math.pi;
       _sinLng[i] = math.sin(lng);
@@ -573,33 +713,19 @@ class _Sight {
       _seenAt[at * 4 + 2] = m[1] * px + m[5] * py + m[9] * pz;
       _seenAt[at * 4 + 3] = m[3] * px + m[7] * py + m[11] * pz;
     }
-    nearest = math.sqrt(nearest);
+    return (last, math.sqrt(nearest));
+  }
 
-    var minX = double.infinity, maxX = double.negativeInfinity;
-    var minY = double.infinity, maxY = double.negativeInfinity;
-    final m12 = m[12], m13 = m[13], m15 = m[15];
+  double _lookAtLarge(int z, int x, int y) {
+    final (last, nearest) = _sample(z, x, y);
+    if (_holdsSeen(z, x, y)) return nearest;
     for (var k = 0; k < (_raised ? 3 : 1); k++) {
       final lift = k == 0 ? 1.0 : _lifts[k - 1].$1;
-      final left = k == 0 ? p[3] : _lifts[k - 1].$2;
+      final over = k == 0 ? _globe.plane[3] : _lifts[k - 1].$2;
       for (var at = 0; at < last * 4; at += 4) {
-        if (_seenAt[at] * lift + left < 0) continue;
-        final w = _seenAt[at + 3] * lift + m15;
-        final sx = ((_seenAt[at + 1] * lift + m12) / w + 1) * halfWidth;
-        final sy = (1 - (_seenAt[at + 2] * lift + m13) / w) * halfHeight;
-        if (sx < minX) minX = sx;
-        if (sx > maxX) maxX = sx;
-        if (sy < minY) minY = sy;
-        if (sy > maxY) maxY = sy;
-      }
-      // Nothing seen leaves the greatest less than any.
-      if (maxX >= 0 && minX <= _width && maxY >= 0 && minY <= _height) {
-        return nearest;
+        if (_seenAt[at] * lift + over >= 0) return nearest;
       }
     }
-    for (final p in _seen) {
-      final tx = p.x * n - x, ty = p.y * n - y;
-      if (tx >= 0 && tx <= 1 && ty >= 0 && ty <= 1) return nearest;
-    }
-    return z <= 2 && maxX > double.negativeInfinity ? nearest : -nearest;
+    return -nearest;
   }
 }
