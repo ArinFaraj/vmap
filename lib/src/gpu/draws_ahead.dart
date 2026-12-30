@@ -110,11 +110,17 @@ class DrawsAhead {
   MapView? _view;
   int _moving = 0;
 
-  /// How many frames of a moving map go by between two draws, so that one that
-  /// never rests has them too, but never many in one frame.
+  /// How many frames of a moving map go by between two draws where one takes no
+  /// time, as when the driver has kept what it compiled. Where it does the map
+  /// waits for a rest.
   static const _between = 8;
 
   static const _most = Duration(milliseconds: 3);
+
+  /// What took long is followed by a pause as long, so that an app that just
+  /// opened still answers a finger.
+  final Stopwatch _clock = Stopwatch()..start();
+  Duration _next = Duration.zero, _took = Duration.zero;
 
   /// In a browser making a pipeline only starts its shaders compiling. Those
   /// of a style's own light get a while to finish, so that no frame waits.
@@ -123,12 +129,17 @@ class DrawsAhead {
 
   /// Draws what is next into [buffers] for frame [f], whose passes are
   /// multisampled with [sampled] and could be with [multisamples].
+  ///
+  /// It has a small target of its own, but for samples on OpenGL ES, where
+  /// Android's emulator can give a renderbuffer the size of another: [into],
+  /// which the frame clears and draws into after.
   @apart
   void draw(
     List<gpu.CommandBuffer> buffers,
     RenderFrame f, {
     required bool sampled,
     required bool multisamples,
+    required PassTarget into,
   }) {
     _list(f, sampled: sampled, multisamples: multisamples);
     if (_at == _left.length) {
@@ -136,9 +147,10 @@ class DrawsAhead {
       return;
     }
     final still = _still(f.view);
-    if (!still && ++_moving < _between) return;
+    if (!still && (_took > _most || ++_moving < _between)) return;
+    final start = _clock.elapsed;
+    if (start < _next) return;
     _moving = 0;
-    final clock = Stopwatch()..start();
     do {
       final next = _left[_at];
       if (kIsWeb && _lights.contains(next.shader)) {
@@ -151,9 +163,11 @@ class DrawsAhead {
       }
       _at++;
       _done.add(_keyOf(next));
-      _drawOne(buffers, next);
+      _drawOne(buffers, next, into);
       // On OpenGL ES another thread compiles, and says nothing of how long.
-    } while (still && pending && !_apart && clock.elapsed < _most);
+    } while (still && pending && !_apart && _clock.elapsed - start < _most);
+    _took = _clock.elapsed - start;
+    if (_took > _most) _next = _clock.elapsed + _took;
   }
 
   bool get _apart =>
@@ -203,7 +217,7 @@ class DrawsAhead {
     final circles = sheet.layers.any((l) => l is CircleLayer);
     final raster = sheet.rasters.isNotEmpty;
     final kinds = multisamples && (raised || sheet.extrusions.isNotEmpty)
-        ? [sampled, !sampled]
+        ? [sampled, if (sampled || !GpuDevice.gles) !sampled]
         : [sampled];
     final draws = <_Draw>[], listed = {..._done};
     for (final sampled in kinds) {
@@ -415,7 +429,7 @@ class DrawsAhead {
     );
   }
 
-  void _drawOne(List<gpu.CommandBuffer> buffers, _Draw draw) {
+  void _drawOne(List<gpu.CommandBuffer> buffers, _Draw draw, PassTarget into) {
     if (draw.shader case _Shader.cast || _Shader.unlight || _Shader.soften) {
       _city.drawNothing(
         _device,
@@ -428,7 +442,11 @@ class DrawsAhead {
     buffers.add(commands);
     final text = draw.shader == _Shader.text;
     final apart = draw.shader == _Shader.textApart;
-    final target = apart ? PassTarget(_texture()) : _target ??= _makeTarget();
+    final target = apart
+        ? PassTarget(_texture())
+        : draw.sampled && GpuDevice.gles
+        ? into
+        : _target ??= _makeTarget();
     final pass = target.begin(commands, multisample: draw.sampled);
     if (!text && !apart) _bind(pass, draw.shader);
     draw.state.set(pass);

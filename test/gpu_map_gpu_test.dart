@@ -31,7 +31,7 @@ void main() {
       await paint();
       expect(map.sdfText, isNotNull);
       expect(map.textIntoMap(), isTrue);
-      expect(await _framesToRest(paint), inInclusiveRange(1, 40));
+      await _toRest(paint);
       expect(await paint(), isFalse);
       map.dispose();
     },
@@ -49,7 +49,7 @@ void main() {
       Future<bool> paint() => paintAfterGpu(map, heap, canvas, frame);
 
       expect(await paint(), isTrue, reason: 'the draws ahead to come');
-      expect(await _framesToRest(paint), inInclusiveRange(1, 40));
+      await _toRest(paint);
       for (var i = 0; i < 3; i++) {
         expect(await paint(), isFalse);
         expect(map.sdfText, isNull);
@@ -59,11 +59,10 @@ void main() {
   );
 }
 
-/// How many frames the map asks for until it is at rest.
-Future<int> _framesToRest(Future<bool> Function() paint) async {
-  var frames = 1;
+/// Paints until the map asks for no more frames.
+Future<void> _toRest(Future<bool> Function() paint) async {
+  final clock = Stopwatch()..start();
   while (await paint()) {
-    if (++frames > 200) break;
+    if (clock.elapsed > const Duration(seconds: 10)) fail('never at rest');
   }
-  return frames;
 }

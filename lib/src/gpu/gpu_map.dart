@@ -562,8 +562,9 @@ class GpuMap extends MapRenderer {
         () => ahead.draw(
           buffers,
           f,
-          sampled: _frames.sampled && !GpuDevice.gles,
-          multisamples: _frames.multisamples && !GpuDevice.gles,
+          sampled: _frames.sampled,
+          multisamples: _frames.multisamples,
+          into: _frames.next,
         ),
       );
     }
