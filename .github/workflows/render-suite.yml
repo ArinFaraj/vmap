@@ -1,8 +1,8 @@
 name: MapLibre render tests
 
-# Pull requests are drawn on Linux, whose runners are quicker to come by;
-# main on macOS too. A commit whose drawing a run of the last week has scored is
-# not drawn again, see tool/ci_scope.sh.
+# Dealt out to several machines, and scored together. The Mac's run is in
+# devices.yml. A commit whose drawing a run of the last week has scored is not
+# drawn again, see tool/ci_scope.sh.
 on:
   push:
     branches: [main]
@@ -34,42 +34,35 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
-    runs-on: ${{ matrix.os }}
+        part: [1/4, 2/4, 3/4, 4/4]
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          repository: maplibre/maplibre-gl-js
-          ref: 4598385389ccba024dff049ff39e7925ae555e29 # v6.23.1
-          path: maplibre-gl-js
-          sparse-checkout: test/integration
-      - name: MapLibre's vector tile fixtures
-        working-directory: maplibre-gl-js
-        run: npm install --no-save --ignore-scripts @mapbox/mvt-fixtures@4.0.0
-      - name: What a Linux build needs, a display and a software GPU
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config \
-            libgtk-3-dev xvfb libegl1 libgl1-mesa-dri
       - uses: ./.github/actions/setup
+        with:
+          worker: false
       - run: flutter pub get --directory bench
-      - name: Run the suite on the GPU
-        run: tool/render_suite.sh "$GITHUB_WORKSPACE/maplibre-gl-js" "$RUNNER_TEMP/suite" "" --gpu | tee "$RUNNER_TEMP/summary.txt"
-      - name: No fewer tests pass than the floor
+      - name: Draw a part of the suite on the GPU
         run: |
-          passed=$(sed -nE 's/.*must pass: ([0-9]+) of.*/\1/p' "$RUNNER_TEMP/summary.txt")
-          floor=$(cat tool/render_suite_floor.txt)
-          echo "must pass: $passed, floor: $floor"
-          test -n "$passed" && test "$passed" -ge "$floor"
-      - name: The score, beside the run
-        if: always()
-        run: |
-          sed -E 's/^(flutter: )?/::notice::/; /::notice::report/d' "$RUNNER_TEMP/summary.txt"
+          mkdir -p "$RUNNER_TEMP/suite"
+          tool/render_suite.sh "$(tool/maplibre_tests.sh)" "$RUNNER_TEMP/suite" "" --gpu |
+            tee "$RUNNER_TEMP/suite/score.txt"
+        env:
+          PART: ${{ matrix.part }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: render-suite-report-${{ runner.os }}
+          name: render-suite-${{ strategy.job-index }}
           path: ${{ runner.temp }}/suite
+
+  score:
+    needs: render-suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: parts
+          pattern: render-suite-*
+      - run: tool/render_suite_floor.sh parts/render-suite-{0,1,2,3}/score.txt
