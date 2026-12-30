@@ -368,6 +368,9 @@ void main() {
     final east = scene.draw(_east, 200, 2010, 76, 0);
     await scene.picture([west, east]);
     final whole = scene.bytes.last;
+    final held = CityLight.remakesMs;
+    addTearDown(() => CityLight.remakesMs = held);
+    CityLight.remakesMs = 1 << 30;
     east.sunk = 0.8;
     await scene.picture([west, east]);
     expect(scene.bytes.last, closeTo(whole * 1.5, whole * 0.01));

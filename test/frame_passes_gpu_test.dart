@@ -292,7 +292,7 @@ void main() {
           if (!frames.sampled) break;
           asked = false;
           final commands = gpu.gpuContext.createCommandBuffer();
-          frames.spare.begin(commands, multisample: true);
+          frames.next.begin(commands, multisample: true);
           commands.submit();
           for (var wait = 0; wait < 20 && !asked; wait++) {
             await Future<void>.delayed(const Duration(milliseconds: 10));

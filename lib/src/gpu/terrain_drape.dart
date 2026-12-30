@@ -1022,12 +1022,9 @@ class Drape {
       ..setDepthWriteEnable(false)
       ..setDepthCompareOperation(gpu.CompareFunction.always)
       ..setColorBlendEnable(false)
+      ..setColorBlendEquation(overBlend)
       ..setStencilReference(0)
-      ..setStencilConfig(
-        gpu.StencilConfig(
-          depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
-        ),
-      )
+      ..setStencilConfig(MapPass.marks)
       ..bindVertexBuffer(
         gpu.BufferView(p.quad, offsetInBytes: 0, lengthInBytes: 48),
       )
@@ -1535,7 +1532,9 @@ class Drape {
       if (t.y == 0) pole(grid.count);
       if (t.y == (1 << t.z) - 1) pole(grid.count + grid.poleCount);
     }
-    pass.setColorBlendEquation(overBlend);
+    pass
+      ..setColorBlendEquation(overBlend)
+      ..setWindingOrder(gpu.WindingOrder.clockwise);
     return bytes;
   }
 

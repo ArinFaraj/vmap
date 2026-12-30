@@ -48,9 +48,12 @@ class GpuFrames {
 
   /// The images a pass reads, and the pictures an image fades from. The
   /// ring shares them, as each is read in the frame that draws it, and
-  /// they go once no frame has asked for one in [_lingers].
+  /// they go once no frame has asked for one, and the map has not moved, in
+  /// [_lingers]: a moving map soon fades in the next tile, and a phone takes
+  /// longer than a frame lasts to give one of them again.
   final List<PassTarget> _fed = [], _before = [];
-  final Stopwatch _asked = Stopwatch();
+  final Stopwatch _asked = Stopwatch(), _moved = Stopwatch();
+  MapView? _seen;
   Timer? _letGo;
   static const _lingers = Duration(seconds: 1);
 
@@ -66,7 +69,10 @@ class GpuFrames {
   void _dropAsked() {
     _letGo?.cancel();
     _letGo = null;
-    final left = _lingers - _asked.elapsed;
+    final since = _moved.isRunning && _moved.elapsed < _asked.elapsed
+        ? _moved.elapsed
+        : _asked.elapsed;
+    final left = _lingers - since;
     if (left > Duration.zero) {
       _letGo = Timer(left, _dropAsked);
       return;
@@ -390,8 +396,8 @@ class GpuFrames {
     return _densities[index];
   }
 
-  /// What the device's state is warmed up in.
-  PassTarget get spare => _ring.last.map.target;
+  /// What the next frame is drawn into, which begins by clearing it.
+  PassTarget get next => _ring[_next].map.target;
 
   /// Whether the app was left and what is drawn now would stay in memory.
   /// Flutter starts one more frame after an app is left. On OpenGL ES the
@@ -477,6 +483,12 @@ class GpuFrames {
     void Function(MapPass pass)? over,
     bool snapshot = true,
   }) {
+    if (_seen case final seen? when !seen.sameCamera(view)) {
+      _moved
+        ..reset()
+        ..start();
+    }
+    _seen = view;
     layers.close();
     final images = layers.images;
     final under = FrameShow.upTo(textRun, images.length, layers.splits) - 1;

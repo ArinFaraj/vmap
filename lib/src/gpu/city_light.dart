@@ -6,6 +6,7 @@ import 'dart:ui' show Offset, Rect;
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import '../apart.dart';
+import '../camera/view.dart';
 import '../render/map_renderer.dart';
 import '../style/expr.dart';
 import '../style/look.dart';
@@ -100,8 +101,8 @@ class _Square {
 /// straight above. A soft map is made from both: how open the sky is, and the
 /// ground's soft shadows. They are held to the ground and made again only when
 /// the view leaves them or a tile comes or goes, so a moving frame just reads
-/// the first and the soft one. The other is let go once none was made for
-/// [_lingers].
+/// the first and the soft one. The other is let go once none was made, and the
+/// map has not moved, for [_lingers].
 class CityLight {
   static const width = int.fromEnvironment(
     'VMAP_LIGHT_MAP',
@@ -122,6 +123,8 @@ class CityLight {
   gpu.Texture? _depth;
   Timer? _made;
   static const _lingers = Duration(seconds: 2);
+  final Stopwatch _moved = Stopwatch();
+  MapView? _seen;
   final _Square _near = _Square(far: false), _far = _Square(far: true);
   late final List<_Square> _squares = [_near, _far];
   (double, double, double)? _sun;
@@ -188,98 +191,59 @@ class CityLight {
     heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
   );
 
-  /// Whether every pipeline of the light has been drawn with once.
-  bool get warm => _warmed > 3;
-  int _warmed = 0;
-  final Stopwatch _compiling = Stopwatch();
-
-  /// Draws nothing with each pipeline of the light once, one a frame, ahead
-  /// of the first building in view, whose frame would wait for them all.
-  /// Where making a pipeline only starts its shaders compiling, as in a
-  /// browser, they get [compile] to finish first, so no frame waits.
+  /// Draws nothing with one of the pipelines that make the light map, [step]
+  /// below [steps].
   @apart
-  void warmUp(
+  void drawNothing(
     GpuDevice device,
-    List<gpu.CommandBuffer> buffers, {
-    required Duration compile,
-    required bool multisample,
-  }) {
-    if (warm) return;
+    List<gpu.CommandBuffer> buffers,
+    int step,
+  ) {
     final GpuDevice(pipelines: p, :host) = device;
-    if (compile > Duration.zero) {
-      if (!_compiling.isRunning) {
-        p.makeLight();
-        _compiling.start();
-      }
-      if (_compiling.elapsed < compile) return;
-    }
     const size = 4;
-    PassTarget target(gpu.PixelFormat format) => PassTarget(
-      makeTexture(gpu.StorageMode.devicePrivate, size, size, format: format),
-      depth: device.scratch(
-        size,
-        size,
-        gpu.gpuContext.defaultDepthStencilFormat,
-        1,
-      ),
-      multisampled: multisample
-          ? (
-              samples: device.scratch(size, size, format, 4),
-              depth: device.scratch(
-                size,
-                size,
-                gpu.gpuContext.defaultDepthStencilFormat,
-                4,
-              ),
-            )
-          : null,
-    );
-    const plain = gpu.PixelFormat.r8g8b8a8UNormInt;
+    PassTarget target(gpu.PixelFormat format, {bool depth = true}) =>
+        PassTarget(
+          makeTexture(
+            gpu.StorageMode.devicePrivate,
+            size,
+            size,
+            format: format,
+          ),
+          depth: !depth
+              ? null
+              : device.scratch(
+                  size,
+                  size,
+                  gpu.gpuContext.defaultDepthStencilFormat,
+                  1,
+                ),
+        );
     final commands = gpu.gpuContext.createCommandBuffer();
     buffers.add(commands);
-    switch (_warmed++) {
+    switch (step) {
       case 0:
         _castPass(p, target(_heights).begin(commands))
           ..bindVertexBuffer(p.nothing)
           ..bindUniform(p.castInfo, host.emplace(_infoBytes))
           ..draw(3);
       case 1:
+        _clear(device, target(_heights).begin(commands));
+      case 2:
         _softPass(
             p,
-            PassTarget(target(plain).texture).begin(commands),
+            target(
+              gpu.PixelFormat.r8g8b8a8UNormInt,
+              depth: false,
+            ).begin(commands),
             device.sprites.blank,
             device.sprites.blank,
           )
           ..bindUniform(p.softenInfo, host.emplace(_infoBytes))
           ..draw(3);
-      case 2:
-        layGround(
-          device,
-          target(device.color).begin(commands, multisample: multisample),
-        );
-      case 3:
-        final pass =
-            target(device.color).begin(commands, multisample: multisample)
-              ..bindPipeline(p.city)
-              ..setCullMode(gpu.CullMode.backFace)
-              ..setWindingOrder(gpu.WindingOrder.clockwise)
-              ..setColorBlendEnable(true)
-              ..setColorBlendEquation(overBlend)
-              ..setDepthWriteEnable(true)
-              ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
-              ..setStencilConfig(gpu.StencilConfig())
-              ..bindVertexBuffer(p.nothing)
-              ..bindUniform(
-                p.cityFrame,
-                host.emplace(
-                  ByteData(device.blocks.buildingBytes.lengthInBytes),
-                ),
-              );
-        bindBuildings(device, pass);
-        device.heights.bind(pass, p, host, null, null, city: true);
-        pass.draw(3);
     }
   }
+
+  static const steps = 3;
 
   /// Readies the light for frame [f], drawing the light map into [buffers]
   /// when it has to be made again, which where frames are [heavy] waits a
@@ -295,6 +259,12 @@ class CityLight {
   }) {
     final RenderFrame(:view, :sheet, :origin) = f;
     final look = sheet.look!;
+    if (_seen case final seen? when !seen.sameCamera(view)) {
+      _moved
+        ..reset()
+        ..start();
+    }
+    _seen = view;
     _world = view.worldSize;
     _originX = origin.dx;
     _originY = origin.dy;
@@ -756,6 +726,16 @@ class CityLight {
     }
   }
 
+  void _letGoAtRest() {
+    final left = _moved.isRunning ? _lingers - _moved.elapsed : Duration.zero;
+    if (left > Duration.zero) {
+      _made = Timer(left, _letGoAtRest);
+    } else {
+      _cutShort = _making != null;
+      _letGoMaking();
+    }
+  }
+
   /// Lets go of what only making the maps takes. On native the depth stays
   /// as long as [_cast], whose framebuffer Impeller keeps with it on Vulkan.
   void _letGoMaking() {
@@ -864,10 +844,7 @@ class CityLight {
       keeps: true,
     );
     _made?.cancel();
-    _made = Timer(_lingers, () {
-      _cutShort = _making != null;
-      _letGoMaking();
-    });
+    _made = Timer(_lingers, _letGoAtRest);
     _drawHeights(
       device,
       buffers,
@@ -1135,12 +1112,17 @@ class CityLight {
       ..setColorBlendEquation(overBlend)
       ..bindVertexBuffer(
         gpu.BufferView(p.screen, offsetInBytes: 0, lengthInBytes: 48),
-      )
-      ..bindUniform(p.lightScreen, device.host.emplace(_screenBytes));
-    _bindMaps(device, pass, look: p.lightLook, soft: p.lightSoft);
+      );
+    bindGround(device, pass);
     pass
       ..draw(6)
       ..clearBindings();
+  }
+
+  void bindGround(GpuDevice device, gpu.RenderPass pass) {
+    final p = device.pipelines;
+    pass.bindUniform(p.lightScreen, device.host.emplace(_screenBytes));
+    _bindMaps(device, pass, look: p.lightLook, soft: p.lightSoft);
   }
 
   void bindBuildings(GpuDevice device, gpu.RenderPass pass) => _bindMaps(

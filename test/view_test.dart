@@ -366,4 +366,31 @@ void main() {
       }
     }
   });
+
+  test('a camera is the same only if all that aims it is', () {
+    MapView view({
+      double roll = 0,
+      double fov = 0.6,
+      double height = 600,
+      EdgeInsets2 pad = EdgeInsets2.zero,
+    }) => MapView(
+      centerX: 0.5,
+      centerY: 0.5,
+      zoom: 3,
+      width: 400,
+      height: height,
+      roll: roll,
+      fov: fov,
+      pad: pad,
+    );
+    expect(view().sameCamera(view()), isTrue);
+    for (final other in [
+      view(roll: 5),
+      view(fov: 0.7),
+      view(height: 500),
+      view(pad: const EdgeInsets2(bottom: 40)),
+    ]) {
+      expect(view().sameCamera(other), isFalse);
+    }
+  });
 }
