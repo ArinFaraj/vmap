@@ -64,6 +64,10 @@ code. `tool/check.sh` builds it too.
 - A block of Dart in a guide or README compiles: one with imports as a whole
   file, any other as a piece that knows the names in `tool/guides/names.dart`.
 - User facing changes get a line in `CHANGELOG.md` under the next version.
+- Your commits stay yours: they are merged as they are, with a merge commit,
+  never squashed or copied, and changes on top are commits of their own. Give
+  them an email that your GitHub account knows, its noreply address included,
+  or GitHub cannot list you as a contributor.
 
 ## Generated files
 
