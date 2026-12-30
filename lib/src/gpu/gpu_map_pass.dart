@@ -1195,15 +1195,8 @@ class MapPass {
     final before = _frame.before, far = _far;
     if (before == null || far == null) return;
     final coming = Map<TileDraw, double>.identity();
-    for (final (source, tiles) in far.indexed) {
-      final stood = [
-        for (final all in [before.ideal, before.fallback, before.far])
-          for (final d in all[source])
-            if (d.tile.extrusions.isNotEmpty) d,
-      ];
-      for (final d in tiles) {
-        if (!stood.any(d.overlaps)) coming[d] = before.mix;
-      }
+    for (final d in before.coming(far)) {
+      coming[d] = before.mix;
     }
     if (coming.isNotEmpty) _new = coming;
   }

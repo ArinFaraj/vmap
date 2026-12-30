@@ -437,6 +437,7 @@ after this one.
   are tried when they are made, made again, and after three tries gone without.
 - Fixed: zooming out over a city, distant buildings left before the coarser
   tiles came, and their shadows stayed on the ground.
+- Fixed: the shade of distant buildings lay on the ground before they came in.
 - Fixed: a dense city beside routes, moving things, models or a second layer of
   buildings could ask more of a phone's GPU in one pass than it can hold. It is
   drawn in several now, and its buildings no longer pop up.
