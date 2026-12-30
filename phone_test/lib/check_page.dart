@@ -9,7 +9,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vmap/vmap.dart';
 
+import 'auto.dart';
 import 'director.dart';
+import 'fingers.dart';
 import 'gpu_memory.dart';
 import 'mappings.dart';
 import 'measure.dart';
@@ -27,12 +29,16 @@ class CheckPage extends StatefulWidget {
     required this.phone,
     required this.record,
     required this.onDone,
+    this.auto,
     super.key,
   });
 
   final Phone phone;
   final Record record;
   final VoidCallback onDone;
+
+  /// Plays the steps without anybody there.
+  final Auto? auto;
 
   static int _stepBegan = Timeline.now;
 
@@ -66,6 +72,7 @@ class _CheckPageState extends State<CheckPage>
   late final Ticker _ticker = createTicker(_tick);
 
   final List<FrameTiming> _frames = [];
+  SlowPaints _slow = SlowPaints();
   double _interval = 1000000 / 60;
   int _began = 0, _reused = 0, _holes = 0, _shadows = 0;
   int? _firstDrawn, _firstShown, _whole;
@@ -160,7 +167,12 @@ class _CheckPageState extends State<CheckPage>
   }
 
   void _drawn(Duration _) {
-    if (mounted) _watchRenderer();
+    if (mounted) {
+      _watchRenderer();
+      if (_controller.engine?.stats.timings case final timings?) {
+        _slow.take(timings, Timeline.now - _began);
+      }
+    }
     if (!mounted || _firstDrawn != null) return;
     final stats = _controller.engine?.stats;
     if (stats != null && stats.tilesDrawn > 0) _firstDrawn = Timeline.now;
@@ -237,12 +249,14 @@ class _CheckPageState extends State<CheckPage>
     if (_step.kind == StepKind.long) unawaited(_runLong());
     setState(() {});
     _play();
+    if (widget.auto case final auto?) unawaited(_playThrough(auto));
   }
 
   void _measureFrom() {
     _frames.clear();
     _began = Timeline.now;
     _controller.engine?.stats.resetTimers();
+    _slow = SlowPaints();
     _reused = _controller.engine?.stats.gpuFramesReused ?? 0;
     _holes = 0;
     _shadows = _controller.engine?.stats.shadowsDrawn ?? 0;
@@ -277,7 +291,7 @@ class _CheckPageState extends State<CheckPage>
 
   void _tick(Duration time) => _scene?.tick(time.inMicroseconds / 1e6);
 
-  String _measuredTo(int end) {
+  Frames _framesTo(int end) {
     final frames = Frames();
     for (final t in _frames) {
       final start = t.timestampInMicroseconds(FramePhase.buildStart);
@@ -286,9 +300,10 @@ class _CheckPageState extends State<CheckPage>
         t.buildDuration.inMicroseconds,
         t.rasterDuration.inMicroseconds,
         _interval,
+        at: start - _began,
       );
     }
-    return '$frames';
+    return frames;
   }
 
   Future<void> _answer(String verdict, {String note = '', int? at}) async {
@@ -300,8 +315,9 @@ class _CheckPageState extends State<CheckPage>
     final reused = (stats?.gpuFramesReused ?? 0) - _reused;
     final holes = _holes + (stats?.timings.framesWithHoles ?? 0);
     final paints = _step.paints && stats != null
-        ? paintsOf(stats.timings, shadows: stats.shadowsDrawn - _shadows)
+        ? paintsOf(stats.timings, _slow, shadows: stats.shadowsDrawn - _shadows)
         : null;
+    final overLong = _slow.overLong;
     _watchRenderer();
     final canvas = switch (_canvasFrom) {
       null => '',
@@ -316,6 +332,7 @@ class _CheckPageState extends State<CheckPage>
     final long = _step.kind == StepKind.long;
     final memory = await memoryNow();
     if (!mounted) return;
+    final frames = long ? null : _framesTo(end);
     _record.answers[_at] = Answer(
       _step.title,
       verdict: verdict,
@@ -323,7 +340,7 @@ class _CheckPageState extends State<CheckPage>
       canvas: canvas,
       refused: _refused,
       measured: [
-        if (!long) _measuredTo(end),
+        if (frames != null) '$frames',
         memory,
         if (reused > 0) 'GPU behind in $reused',
         if (holes > 0) 'empty patches in $holes',
@@ -333,6 +350,8 @@ class _CheckPageState extends State<CheckPage>
               '${_backShown == null ? 'not seen' : 'after ${_ms(_backShown! - _back!)} ms'}',
         ..._heat,
         ..._readings,
+        if (frames?.overLong case final frames?) '\n      $frames',
+        if (!long && overLong != null) '\n      $overLong',
         if (paints != null && !long) '\n      $paints',
       ].join('; '),
     );
@@ -340,6 +359,11 @@ class _CheckPageState extends State<CheckPage>
     _record
       ..step = _at + 1
       ..save();
+    if (widget.auto case final auto?) {
+      auto.result(_record.text());
+      await _takePictures(auto);
+      if (!mounted) return;
+    }
     _closing = false;
     _go(_at + 1);
   }
@@ -353,6 +377,89 @@ class _CheckPageState extends State<CheckPage>
     }
     setState(() => _at = to);
     WidgetsBinding.instance.addPostFrameCallback((_) => _begin());
+  }
+
+  /// Does the step without anybody there and goes on to the next.
+  Future<void> _playThrough(Auto auto) async {
+    final at = _at;
+    bool here() => mounted && _at == at && !_closing;
+    Future<bool> until(bool Function() done, {required int seconds}) async {
+      final waited = Stopwatch()..start();
+      while (here() && !done() && waited.elapsed.inSeconds < seconds) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      return here() && done();
+    }
+
+    Future<void> rest(int seconds) =>
+        Future<void>.delayed(Duration(seconds: seconds));
+
+    final fingers = Fingers(View.of(context));
+    auto.tell('step ${at + 1} of ${steps.length}: ${_step.title}');
+    var verdict = 'played', note = '';
+    switch (_step.kind) {
+      case StepKind.long:
+        await until(() => _longDone, seconds: 3600);
+      case StepKind.offline:
+        if (_offline == _Offline.ready) _keep();
+        await until(() => _offline == _Offline.waiting, seconds: 180);
+        if (here() && _offline == _Offline.waiting) auto.tell('no network');
+        if (await until(() => _offline == _Offline.showing, seconds: 60)) {
+          await rest(8);
+        } else {
+          (verdict, note) = ('skipped', 'the network stayed on');
+        }
+      case StepKind.background:
+        auto.tell('leave');
+        if (await until(() => _away != null, seconds: 120)) {
+          await rest(4);
+        } else {
+          (verdict, note) = ('skipped', 'nobody left the app');
+        }
+      case _ when _step.play != null:
+        await until(
+          () => _playedOnce || (_director?.stopped ?? true),
+          seconds: 240,
+        );
+      case _ when _step.fingers != null:
+        await rest(3);
+        if (here()) await _step.fingers!(fingers);
+        await rest(1);
+      case _:
+        await rest(_step.scene == null ? 8 : 15);
+    }
+    if (here()) await _answer(verdict, note: note);
+  }
+
+  /// After the step is measured, as a picture holds up the frames.
+  Future<void> _takePictures(Auto auto) async {
+    final name =
+        '${'${_at + 1}'.padLeft(2, '0')}-'
+        '${_step.title.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '-')}';
+    Future<void> take(String name) async {
+      final waited = Stopwatch()..start();
+      do {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        if (!mounted) return;
+        final stats = _controller.engine?.stats;
+        if (stats == null || stats.tilesLoading + stats.resourcesLoading == 0) {
+          break;
+        }
+      } while (waited.elapsed.inSeconds < 20);
+      try {
+        await auto.picture(name);
+      } on Object catch (e) {
+        _record.fault('Picture $name: $e', at: CheckPage.when());
+      }
+    }
+
+    await take(name);
+    for (final (look, style) in _step.looks) {
+      if (!mounted) return;
+      setState(() => _shown = style);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      await take('$name-$look');
+    }
   }
 
   Future<void> _answerWithNote(String verdict) async {
@@ -478,11 +585,16 @@ class _CheckPageState extends State<CheckPage>
       sampler.cancel();
       if (over()) return;
       final end = Timeline.now;
-      final frames = _measuredTo(end);
+      final frames = _framesTo(end);
+      final overLong = _slow.overLong;
       final stats = _controller.engine?.stats;
       final paints = stats == null
           ? ''
-          : paintsOf(stats.timings, shadows: stats.shadowsDrawn - _shadows);
+          : paintsOf(
+              stats.timings,
+              _slow,
+              shadows: stats.shadowsDrawn - _shadows,
+            );
       final reading = await _reading();
       final heat = await Phone.heat();
       // The part that holds the most.
@@ -491,7 +603,8 @@ class _CheckPageState extends State<CheckPage>
       _heat.add(
         '\n   Part ${i + 1}, ${part.name}: $frames; $heat'
         '\n      moving: $reading; most resident ${most >> 20} MB, '
-        'now ${ProcessInfo.currentRss >> 20}\n      $paints'
+        'now ${ProcessInfo.currentRss >> 20}'
+        '${[frames.overLong, overLong, paints].nonNulls.map((s) => '\n      $s').join()}'
         '${largest == null ? '' : '\n      largest mappings: ${largest.join('; ')}'}',
       );
       director.stop();

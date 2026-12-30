@@ -33,7 +33,8 @@ void main() {
 
   test('the slowest paints are told, slowest first, without empty parts', () {
     final timings = VmapTimings();
-    expect(paintsOf(timings), 'the map painted nothing');
+    final slow = SlowPaints();
+    expect(paintsOf(timings, slow), 'the map painted nothing');
     for (var i = 1; i <= 12; i++) {
       timings.frame(
         paint: i * 1000,
@@ -48,15 +49,50 @@ void main() {
             'tiles=20+0 cached=0 draw=1.2 cpu=0',
       );
     }
-    final lines = paintsOf(timings).split('\n      ');
+    slow.take(timings, 1500000);
+    final lines = paintsOf(timings, slow).split('\n      ');
     expect(
       lines.first,
       '12 paints, mean 6.5 (labels 0.5, of it placing 0.1), '
       'most 12.0 (labels 0.5, tiles 0.2), 4 over 8 ms, '
       'shadows drawn 0 times',
     );
-    expect(lines[1], 't=12 paint=12000 z=15.10 tiles=20+0 draw=1.2 cpu=0');
+    expect(
+      lines[1],
+      '1.5 s in: t=12 paint=12000 z=15.10 tiles=20+0 draw=1.2 cpu=0',
+    );
     expect(lines, hasLength(8));
+    expect(slow.overLong, isNull);
+  });
+
+  test('a freeze is told however many slow paints follow it', () {
+    final timings = VmapTimings();
+    final slow = SlowPaints();
+    void paint(int micros) => timings.frame(
+      paint: micros,
+      labels: 0,
+      place: 0,
+      raster: 0,
+      prep: 0,
+      draw: 0,
+      unpack: 0,
+      describe: () => 't=1 paint=$micros buildings=$micros',
+    );
+    for (var i = 0; i < 1000; i++) {
+      paint(i == 3 ? 154100 : 6000 + i);
+      slow.take(timings, i * 10000);
+    }
+    expect(
+      slow.overLong,
+      '1 paints over 50 ms:\n'
+      '         0.0 s in: t=1 paint=154100 buildings=154100',
+    );
+    expect(slow.others, hasLength(10));
+    expect(slow.others.first, contains('paint=6999'));
+    final frames = Frames()
+      ..add(1000, 1000, 8333)
+      ..add(155200, 3000, 8333, at: 12340000);
+    expect(frames.overLong, '1 frames over 50 ms: 12.3 s in ui 155 raster 3');
   });
 
   test('mappings of the driver are summed by kind and size', () {

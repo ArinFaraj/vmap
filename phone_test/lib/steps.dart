@@ -1,6 +1,9 @@
+import 'dart:ui' show Offset;
+
 import 'package:vmap/vmap.dart';
 
 import 'director.dart';
+import 'fingers.dart';
 import 'scenes.dart';
 
 /// What a step needs of the page besides a map and two buttons.
@@ -19,6 +22,8 @@ class CheckStep {
     this.scene,
     this.kind = StepKind.usual,
     this.paints = false,
+    this.fingers,
+    this.looks = const [],
   });
 
   final String title, text;
@@ -30,6 +35,65 @@ class CheckStep {
 
   /// Whether the result tells what the map's own paints took.
   final bool paints;
+
+  /// What a tour that plays by itself does where a person would touch the map.
+  final Future<void> Function(Fingers)? fingers;
+
+  /// Other styles to take pictures of once the step is measured.
+  final List<(String name, VmapStyle style)> looks;
+}
+
+Future<void> _fling(Fingers f) async {
+  await f.drag(const Offset(0.5, 0.7), const Offset(0.6, 0.3));
+  await f.rest(2);
+  await f.drag(const Offset(0.8, 0.5), const Offset(0.2, 0.55));
+  await f.rest(2);
+  await f.drag(const Offset(0.4, 0.3), const Offset(0.5, 0.7));
+  await f.rest(3);
+}
+
+Future<void> _pinch(Fingers f) async {
+  for (final (from, to) in const [(0.2, 0.7), (0.2, 0.7), (0.7, 0.2)]) {
+    await f.pinch(from, to);
+    await f.rest(2.5);
+  }
+  for (var i = 0; i < 2; i++) {
+    await f.tap(const Offset(0.8, 0.4));
+    await f.rest(0.1);
+  }
+  await f.rest(3);
+}
+
+Future<void> _tilt(Fingers f) async {
+  await f.tilt(0.7, 0.3, millis: 900);
+  await f.rest(1);
+  await f.drag(const Offset(0.5, 0.4), const Offset(0.5, 0.7));
+  await f.rest(3);
+  await f.drag(const Offset(0.5, 0.7), const Offset(0.5, 0.35));
+  await f.rest(3);
+}
+
+Future<void> _quickTilt(Fingers f) async {
+  for (final (from, to) in const [(0.6, 0.4), (0.4, 0.6), (0.65, 0.35)]) {
+    await f.tilt(from, to, millis: 120);
+    await f.rest(2);
+  }
+}
+
+Future<void> _turnGlobe(Fingers f) async {
+  await f.drag(const Offset(0.7, 0.5), const Offset(0.3, 0.5), millis: 600);
+  await f.rest(2);
+  await f.drag(const Offset(0.5, 0.35), const Offset(0.5, 0.7), millis: 600);
+  await f.rest(3);
+}
+
+Future<void> _peak(Fingers f) async {
+  await f.drag(const Offset(0.5, 0.5), const Offset(0.65, 0.65), millis: 900);
+  await f.rest(1.5);
+  await f.pinch(0.3, 0.6, millis: 700);
+  await f.rest(1.5);
+  await f.pinch(0.6, 0.3, millis: 700);
+  await f.rest(3);
 }
 
 const erbil = LatLng(36.1912, 44.0092);
@@ -196,6 +260,7 @@ final fullTour = <CheckStep>[
     'Fling',
     'Fling the map hard, a few times and in different directions. It should '
         'glide on for a pleasant distance, not too far.',
+    fingers: _fling,
     camera: _city,
   ),
   const CheckStep(
@@ -203,12 +268,14 @@ final fullTour = <CheckStep>[
     'Pinch quickly and let go, a few times. It should zoom on a little, and '
         'the place between your fingers should stay there. Then double tap '
         'near an edge, and double tap and drag.',
+    fingers: _pinch,
     camera: _city,
   ),
-  const CheckStep(
+  CheckStep(
     'Pins and taps',
     'Fling the map and stop it with a finger on a pin: the number below '
         'should stay. Then tap a pin slowly: it should go up by one.',
+    fingers: (f) => f.tap(const Offset(0.5, 0.49)),
     camera: _city,
     kind: StepKind.pins,
   ),
@@ -217,12 +284,14 @@ final fullTour = <CheckStep>[
     'Put two fingers down and move both up, to tilt the map all the way. Then '
         'fling it up and down, also from near the horizon. It should never '
         'jump or stop dead.',
+    fingers: _tilt,
     camera: VmapCamera(center: erbil, zoom: 15.5),
   ),
   const CheckStep(
     'Quick tilt',
     'Flick the map up and down with two fingers, quickly, a few times. Each '
         'flick should tilt it, and it should not zoom or turn.',
+    fingers: _quickTilt,
     camera: VmapCamera(center: erbil, zoom: 15.5, pitch: 30),
   ),
   const CheckStep(
@@ -262,6 +331,7 @@ final fullTour = <CheckStep>[
     'Globe',
     'Turn the globe with a finger, also up to a pole. It should follow the '
         'finger and keep its size, and the names should be sharp.',
+    fingers: _turnGlobe,
     camera: _globe,
   ),
   CheckStep(
@@ -325,6 +395,7 @@ final fullTour = <CheckStep>[
     'Hills under a finger',
     'Drag and pinch with a finger on a peak. The peak should stay under the '
         'finger, also when you let go.',
+    fingers: _peak,
     camera: _matterhorn,
     style: _hills,
   ),
@@ -400,6 +471,7 @@ final fullTour = <CheckStep>[
     'The mountains rise and go flat again, three quarters of a minute in all. '
         'Leave the map alone until Fine can be pressed. The flat map should '
         'be whole, without a trace of the hills.',
+    looks: const [('with-hills', _hills), ('flat-again', VmapStyle.light)],
     camera: _matterhorn,
     kind: StepKind.once,
     play: (d) async {
@@ -421,6 +493,7 @@ final fullTour = <CheckStep>[
     'The same names in two styles. On white ground every letter should be '
         'thick and upright, on green ground every letter thin and slanted. '
         'Look for names that mix the two.',
+    looks: [('thick', _thick), ('slanted', _slanted)],
     camera: const VmapCamera(center: _paris, zoom: 9.5),
     style: _thick,
     kind: StepKind.once,
