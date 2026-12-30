@@ -71,7 +71,7 @@ done
 for pid in "${pids[@]}"; do wait "$pid"; done
 step "web worker" dart run tool/build_web_worker.dart
 
-if touches "$engine|^test/|^tool/|^android/"; then
+if touches "$engine|^test/|^android/|^tool/[^/]*\.(dart|tsv|txt)$"; then
   step "unit tests" unit &
 fi
 {
@@ -84,10 +84,10 @@ fi
   done
 } &
 {
-  if touches "^lib/|\.md$|^doc/|^tool/|^vmap_|^pubspec"; then
+  if touches "^lib/|\.md$|^doc/|^tool/(guides/|.*guides)|^vmap_|^pubspec"; then
     step guides dart run tool/check_guides.dart
   fi
-  if touches "^lib/|^tool/"; then step "dart fix" dart run tool/check_fixes.dart; fi
+  if touches "^lib/|^tool/(fixes/|.*fixes)"; then step "dart fix" dart run tool/check_fixes.dart; fi
   if touches "pubspec|ignore$|^[A-Z]+\.md$|^assets/|^vmap_flutter_map/"; then
     step "publish dry run" dart pub publish --dry-run
     step "adapter's package" tool/adapter_package.sh
