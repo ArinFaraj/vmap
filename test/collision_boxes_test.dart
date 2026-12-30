@@ -59,4 +59,19 @@ void main() {
     expect(boxes.hits(91, 91, 92, 92), isFalse);
     expect(boxes.hits(98, 98, 102, 102), isTrue);
   });
+
+  test('what comes nearer as the map shrinks keeps clear before it does', () {
+    final boxes = CollisionBoxes()..add(0, 0, 40, 10);
+    expect(boxes.hits(60, 0, 100, 10), isFalse);
+    expect(boxes.hitsCircle(60, 5, 10), isFalse);
+
+    boxes
+      ..clear()
+      ..spread = 2
+      ..add(0, 0, 40, 10);
+    // Their middles are 60 apart, 30 once the map is half the size.
+    expect(boxes.hits(60, 0, 100, 10), isTrue);
+    expect(boxes.hitsCircle(60, 5, 10), isTrue);
+    expect(boxes.hits(90, 0, 130, 10), isFalse);
+  });
 }
