@@ -168,11 +168,25 @@ class MapPass {
   }
 
   /// About what drawing [layer]'s buildings once would add to [bytes].
-  double bytesOfBuildings(ExtrusionLayer layer) {
+  double bytesOfBuildings(ExtrusionLayer layer) =>
+      _bytesOfThose(layer, (d) => true);
+
+  /// How much more those cost that [drawBuildings] draws twice.
+  double bytesAgain(
+    ExtrusionLayer layer,
+    double opacity, {
+    required bool whole,
+  }) {
+    if (!drawsTwice(layer, opacity, whole: whole)) return 0;
+    final all = _allTwice(layer, opacity);
+    return _bytesOfThose(layer, (d) => all || _come(layer, d) < 1);
+  }
+
+  double _bytesOfThose(ExtrusionLayer layer, bool Function(TileDraw d) those) {
     var bytes = 0.0;
     for (final sources in [_ideal, _fallback, ?_far]) {
       for (final d in sources.expand((tiles) => tiles)) {
-        if (_stands(layer, d)) bytes += _bytesIn(layer, d);
+        if (_stands(layer, d) && those(d)) bytes += _bytesIn(layer, d);
       }
     }
     return bytes;
@@ -1101,8 +1115,9 @@ class MapPass {
   /// after the flat layers. Below 1 they are drawn as
   /// MapLibre draws them, in this pass: their depth alone first, then their
   /// colour where it is the nearest, each pixel once, so the walls behind
-  /// do not show through those in front. With [whole] none of them shows only
-  /// in part, so that they are drawn once.
+  /// do not show through those in front. So are those that come in, after the
+  /// others, which are drawn once and show through them. With [whole] none of
+  /// them shows only in part, so that they are drawn once.
   void drawBuildings(
     ExtrusionLayer layer, {
     double opacity = 1,
@@ -1113,8 +1128,11 @@ class MapPass {
     if (!drawsTwice(layer, opacity, whole: whole)) {
       _drawBuildings(layer, _Walls.whole, 1);
     } else {
-      _drawBuildings(layer, _Walls.depth, 1);
-      _drawBuildings(layer, _Walls.colour, opacity);
+      final all = _allTwice(layer, opacity);
+      if (!all) _drawBuildings(layer, _Walls.whole, 1, coming: false);
+      final coming = all ? null : true;
+      _drawBuildings(layer, _Walls.depth, 1, coming: coming);
+      _drawBuildings(layer, _Walls.colour, opacity, coming: coming);
       _clearStencil();
     }
     renderPass.setCullMode(gpu.CullMode.none);
@@ -1122,7 +1140,11 @@ class MapPass {
 
   bool _whole = false;
 
-  /// Whether [drawBuildings] draws [layer]'s twice.
+  /// Whether [drawBuildings] draws all of [layer]'s twice if it does any.
+  bool _allTwice(ExtrusionLayer layer, double opacity) =>
+      opacity < 1 || (layer.nearestOnly && _cityOf(layer) == null);
+
+  /// Whether [drawBuildings] draws some of [layer]'s twice.
   bool drawsTwice(
     ExtrusionLayer layer,
     double opacity, {
@@ -1134,16 +1156,41 @@ class MapPass {
 
   /// How much of themselves the buildings of [layer] in [d] show.
   double _seen(ExtrusionLayer layer, TileDraw d) =>
-      !_whole && _frame.looksAfter(layer)
-      ? MapLook.seen(1 - d.sunk) * _frame.shown
+      _whole ? 1 : _come(layer, d);
+
+  double _come(ExtrusionLayer layer, TileDraw d) => _frame.looksAfter(layer)
+      ? MapLook.seen(1 - d.sunk) * _frame.shown * (_new?[d] ?? 1)
       : 1;
+
+  /// How much the distant tiles show that come in where no buildings stood.
+  /// Others rise from the ground.
+  Map<TileDraw, double>? _new;
+
+  /// Has the buildings come in by themselves that a fade of the ground alone
+  /// leaves out.
+  void bringIn() {
+    final before = _frame.before, far = _far;
+    if (before == null || far == null) return;
+    final coming = Map<TileDraw, double>.identity();
+    for (final (source, tiles) in far.indexed) {
+      final stood = [
+        for (final all in [before.ideal, before.fallback, before.far])
+          for (final d in all[source])
+            if (d.tile.extrusions.isNotEmpty) d,
+      ];
+      for (final d in tiles) {
+        if (!stood.any(d.overlaps)) coming[d] = before.mix;
+      }
+    }
+    if (coming.isNotEmpty) _new = coming;
+  }
 
   /// Whether some of [layer]'s buildings show only in part.
   bool _comesIn(ExtrusionLayer layer) {
     if (!_frame.looksAfter(layer)) return false;
     if (_frame.shown < 1) return true;
     bool part(List<TileDraw> tiles) =>
-        tiles.any((d) => _stands(layer, d) && MapLook.seen(1 - d.sunk) < 1);
+        tiles.any((d) => _stands(layer, d) && _come(layer, d) < 1);
     return _ideal.any(part) ||
         _fallback.any(part) ||
         (_far?.any(part) ?? false);
@@ -1182,13 +1229,22 @@ class MapPass {
   CityLight? _cityOf(ExtrusionLayer layer) =>
       _frame.looksAfter(layer) ? city : null;
 
+  /// Draws those of [layer]'s buildings that show only in part if [coming],
+  /// those that show whole if not, and all when that is null.
   @apart
-  void _drawBuildings(ExtrusionLayer layer, _Walls walls, double opacity) {
+  void _drawBuildings(
+    ExtrusionLayer layer,
+    _Walls walls,
+    double opacity, {
+    bool? coming,
+  }) {
+    bool stands(TileDraw d) =>
+        _stands(layer, d) && (coming == null || coming == _seen(layer, d) < 1);
     final city = _cityOf(layer);
     final stand = walls == _Walls.stand;
     List<TileDraw> standing(List<TileDraw> tiles) => [
       for (final d in tiles)
-        if (_stands(layer, d)) d,
+        if (stands(d)) d,
     ];
     final own = _frame.sheet.buckets[layer.bucket].source;
     for (var source = 0; source < _ideal.length; source++) {
@@ -1201,7 +1257,7 @@ class MapPass {
       final alone = <TileDraw>[], shared = <TileDraw>[];
       final sharedMarks = <int>[];
       for (final (j, f) in fallback.indexed) {
-        if (!_stands(layer, f)) continue;
+        if (!stands(f)) continue;
         final overlaps =
             all.any(f.overlaps) ||
             fallback.any((o) => !identical(o, f) && o.overlaps(f));
@@ -1237,7 +1293,9 @@ class MapPass {
         ..setDepthCompareOperation(gpu.CompareFunction.lessEqual);
       switch (walls) {
         case _Walls.whole:
-          renderPass.setStencilConfig(gpu.StencilConfig());
+          renderPass
+            ..setColorBlendEquation(overBlend)
+            ..setStencilConfig(gpu.StencilConfig());
         case _Walls.depth:
           renderPass
             ..setColorBlendEquation(keepColour)
