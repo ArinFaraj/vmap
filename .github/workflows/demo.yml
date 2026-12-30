@@ -30,16 +30,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          name=demo-$(git rev-parse 'HEAD^{tree}')
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" --jq '
-            [.artifacts[] | select(.expired | not) | .workflow_run
-             | select(.head_repository_id == .repository_id)][0].id // empty') || run=
-          echo "name=$name" >>"$GITHUB_OUTPUT"
+          tree=$(git rev-parse 'HEAD^{tree}')
+          of() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=demo-$1-$tree" --jq '
+              .artifacts[] | select(.expired | not) | .workflow_run
+              | select(.head_repository_id == .repository_id) | .id'
+          }
+          run=$(comm -12 <(of page | sort) <(of compare | sort) | head -1)
+          echo "tree=$tree" >>"$GITHUB_OUTPUT"
           echo "run=$run" >>"$GITHUB_OUTPUT"
       - if: steps.built.outputs.run
         uses: actions/download-artifact@v8
         with:
-          name: ${{ steps.built.outputs.name }}
+          pattern: demo-*-${{ steps.built.outputs.tree }}
+          merge-multiple: true
           run-id: ${{ steps.built.outputs.run }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/demo

@@ -64,6 +64,7 @@ async function chrome() {
     executablePath: chromeFile,
     headless: true,
     args: ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--touch-events=enabled',
+      ...(process.env.CHROME_ARGS?.split(' ') ?? []),
       ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])],
     defaultViewport: {width, height, deviceScaleFactor: 1},
   });

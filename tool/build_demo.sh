@@ -2,7 +2,7 @@
 # Builds the page vmap's public demo is, with the comparison beside it, as
 # GitHub Pages serves it. The two builds go side by side.
 #
-#     tool/build_demo.sh <out dir>
+#     tool/build_demo.sh <out dir> [page|compare]    one of them, or both
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p "$1"
@@ -27,7 +27,11 @@ maplibre() {
   npm install --ignore-scripts --no-audit --no-fund
 }
 dart run tool/build_web_worker.dart
-parts=(page compare maplibre)
+case ${2:-} in
+  '') parts=(page compare maplibre) ;;
+  compare) parts=(compare maplibre) ;;
+  *) parts=("$2") ;;
+esac
 pids=()
 for part in "${parts[@]}"; do
   (set -e; "$part") >"$logs/$part.log" 2>&1 &
@@ -42,7 +46,8 @@ for i in "${!parts[@]}"; do
 done
 [ $failed = 0 ]
 
-cp -R "$logs/page/." "$out/"
+[ ! -d "$logs/page" ] || cp -R "$logs/page/." "$out/"
+[ -d "$logs/compare" ] || exit 0
 mkdir -p "$out/compare/dist"
 cp -R "$logs/compare/." "$out/compare/"
 from=tool/style_compare/node_modules
