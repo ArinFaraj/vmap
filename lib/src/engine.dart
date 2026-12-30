@@ -1215,6 +1215,7 @@ class VmapEngine extends ChangeNotifier {
     maxCachedTiles: config.rendering.maxCachedTiles,
     host: _Host(this),
     farBuildings: config.rendering.farBuildings,
+    keepOverview: config.rendering.keepOverview,
     tileFadeMs: config.rendering.tileFade.inMilliseconds,
   );
 
