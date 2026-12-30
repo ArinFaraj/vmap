@@ -41,17 +41,21 @@ in [R].
   within one movement. A phone's paints of 12 to 16 ms in `begin=` fit the making
   of such a picture [J]; in the host the slowest `begin=` was that frame [M].
 
+- Raised ground wears patterns but never asked for their pixels itself: the old
+  warm up did so by chance. The first frame asks now.
+
 ## What it costs
 
 - A style with buildings and the globe has some 50 states. At 15 ms each, a guess
   for a phone, that is under two seconds of every other frame coming late after
   the first start, while the map rests [J]. Impeller keeps what Vulkan compiled on
   disk [R], so later starts should not see it.
-- On OpenGL nothing is kept, and a state took about 165 ms on the software driver
-  [M]. There, 17 states fill the first five seconds and a map that moves before
-  that still waits: 2 paints over 50 ms in motion, 4 before [M]. Only the samples in
-  use are drawn ahead there: Android's emulator can mix up the sizes of
-  renderbuffers, so these go into the frame's own target.
+- On OpenGL nothing is kept, and a state took 90 to 200 ms on the software driver
+  [M]. The gain is small there: over New York 2 or 3 paints over 50 ms fell into
+  movements, not 4, and 4 to 9 more came in the first five seconds, at rest. 3.2
+  and 3.5% of all frames were late, not 1.3 [M]. Only the samples in use are drawn
+  ahead there: Android's emulator can mix up the sizes of renderbuffers, so these
+  go into the frame's own target.
 - 10 MB for the fading picture and 8 MB for the shadows' stay while the map moves,
   at 1080 by 2400.
 
