@@ -133,6 +133,10 @@ class CityLight {
   /// part of it that is new, and the square whose place it takes.
   ({_Square next, _Square of, Rect part, StyleSheet sheet})? _making;
 
+  /// Whether what was being made was let go before the next frame came: where
+  /// frames take that long it is made in one, or it would never be done.
+  bool _cutShort = false;
+
   /// Since the light map began to wait for frames with less to draw.
   final Stopwatch _putOff = Stopwatch();
 
@@ -329,6 +333,7 @@ class CityLight {
     final maps = casts && width > 0 && tiles.isNotEmpty;
     _idle = maps ? 0 : _idle + 1;
     if (!casts || _idle > 60) _letGo();
+    _find(f, clip, tiles, sheet);
     if (maps) {
       final before = made;
       _remake(device, buffers, layers, tiles, sheet, sun, heavy: heavy);
@@ -366,12 +371,15 @@ class CityLight {
         return;
       }
     }
-    for (final square in _squares) {
+    for (final square in _inTurn()) {
       final moved = all || square.made != square.wanted;
       if (!all) {
         if (!_behind(device, square, tiles, sheet)) continue;
-        if (!moved && square.clock.elapsedMilliseconds <= remakesMs) continue;
-        if (heavy) {
+        final gone = square.held.keys.any(_gone.contains);
+        if (!moved && !gone && square.clock.elapsedMilliseconds <= remakesMs) {
+          continue;
+        }
+        if (heavy && !gone) {
           _putOff.start();
           if (_putOff.elapsedMilliseconds <= remakesMs) return;
         }
@@ -410,11 +418,15 @@ class CityLight {
       }
       final making = (next: next, of: square, part: part, sheet: sheet);
       _begin(device, buffers, layers, making);
-      if (!all) {
+      if (!all && !_cutShort) {
         _making = making;
         return;
       }
       _finish(device, buffers, layers, making, sun);
+      if (!all) {
+        _cutShort = false;
+        return;
+      }
     }
   }
 
@@ -484,6 +496,7 @@ class CityLight {
       if (d.sunk > 0 && !square.rising.contains(d.tile)) return true;
       if (!_holds(square, d, source, sheet)) return true;
     }
+    if (_gone.isNotEmpty && square.held.keys.any(_gone.contains)) return true;
     if (_bare.isEmpty) return false;
     for (final MapEntry(key: tile, value: held) in square.held.entries) {
       if (_isBared(tile, held) && !tiles.keys.any((d) => d.tile == tile)) {
@@ -491,6 +504,93 @@ class CityLight {
       }
     }
     return false;
+  }
+
+  /// The tiles the light map holds with buildings in view that are not drawn,
+  /// nor others with buildings in their place: their shade would lie on bare
+  /// ground.
+  final Set<LoadedTile> _gone = {};
+
+  /// How much of the screen's middle they are looked for in: at its edges
+  /// tiles come and go as the map turns.
+  static const _middle = 0.85;
+  static final Float32List _whole = Float32List.fromList([
+    0,
+    0,
+    tileExtent,
+    tileExtent,
+    500,
+  ]);
+  final Float64List _inside = Float64List(16);
+
+  void _find(
+    RenderFrame f,
+    Float64List clip,
+    Map<TileDraw, int> tiles,
+    StyleSheet sheet,
+  ) {
+    _gone.clear();
+    if (_squares.every((s) => s.held.isEmpty)) return;
+    final drawn = {for (final d in tiles.keys) d.tile};
+    late final own = [
+      for (final MapEntry(key: d, value: source) in tiles.entries)
+        _heldAs(d, source, sheet),
+    ];
+    final reach = f.farBuildings?.reach.distance ?? 0;
+    final eye = f.view.eye;
+    final inside = _inside..setAll(0, clip);
+    for (var i = 0; i < 16; i += 4) {
+      inside[i] /= _middle;
+      inside[i + 1] /= _middle;
+    }
+    for (final square in _squares) {
+      for (final MapEntry(key: tile, value: held) in square.held.entries) {
+        if (drawn.contains(tile) || tile.extrusions.isEmpty) continue;
+        if (_gone.contains(tile)) continue;
+        final d = _drawOf(tile, held), unit = d.size / tileExtent;
+        _sight.through(
+          inside,
+          left: d.left,
+          top: d.top,
+          scale: unit,
+          perMetre: _perMetre,
+        );
+        // Their shade ends with the buildings.
+        if (reach > 0) {
+          _sight.within(
+            (eye.x - _originX - d.left) / unit,
+            (eye.y - _originY - d.top) / unit,
+            reach * 0.8 / unit,
+          );
+        }
+        if (!_sight.reaches(_whole, 0)) continue;
+        if (own.any((o) => _covers(o, held))) continue;
+        if (tile.extrusions.any(
+          (e) => (_parts..look(e, _sight)).runs.isNotEmpty,
+        )) {
+          _gone.add(tile);
+        }
+      }
+    }
+  }
+
+  /// The squares in the order they are made in: first one that is not there,
+  /// as no shade shows without it, then one that holds what is [_gone].
+  List<_Square> _inTurn() {
+    int turn(_Square s) => !s.there
+        ? 0
+        : s.held.keys.any(_gone.contains)
+        ? 1
+        : 2;
+    return turn(_far) < turn(_near) ? [_far, _near] : _squares;
+  }
+
+  /// Whether [a] and [b] are of one source and share ground.
+  static bool _covers(_Held a, _Held b) {
+    final (across, down) = _shared(a, b);
+    return a.source == b.source &&
+        across > b.size * 1e-3 &&
+        down > b.size * 1e-3;
   }
 
   /// The tiles in view that have no buildings.
@@ -564,15 +664,8 @@ class CityLight {
     for (final MapEntry(key: tile, value: held) in square.held.entries) {
       if (inView.contains(tile) || !identical(tile.sheet, sheet)) continue;
       if (square.rising.contains(tile) || tile.extrusions.isEmpty) continue;
-      if (_isBared(tile, held)) continue;
-      if (own.any((o) {
-        final (across, down) = _shared(o, held);
-        return o.source == held.source &&
-            across > held.size * 1e-3 &&
-            down > held.size * 1e-3;
-      })) {
-        continue;
-      }
+      if (_gone.contains(tile) || _isBared(tile, held)) continue;
+      if (own.any((o) => _covers(o, held))) continue;
       final d = _drawOf(tile, held);
       if (_isIn(device, square, d) && device.drawn(d) != null) {
         all[d] = held.source;
@@ -632,6 +725,7 @@ class CityLight {
     if (left > Duration.zero) {
       _made = Timer(left, _letGoAtRest);
     } else {
+      _cutShort = _making != null;
       _letGoMaking();
     }
   }
