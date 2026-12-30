@@ -1,237 +1,290 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:ui' as ui;
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+import 'dart:math' as math;
 import 'dart:ui_web' as ui_web;
 
-import 'package:flutter/gestures.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:vmap/vmap.dart';
 
-import 'layers.dart';
-import 'panel.dart';
-import 'styles.dart';
-import 'tour.dart';
+import 'controls.dart';
+import 'looks.dart';
+import 'places.dart';
+import 'quakes.dart';
 
 void main() {
   // Lets Chrome take the path Safari takes, to compare the two.
-  if (Uri.base.queryParameters['engine'] == 'webkit') {
+  if (_asked['engine'] == 'webkit') {
     ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.webkit;
   }
   runApp(const DemoApp());
 }
 
-const accent = Color(0xFF4C8DFF);
+final _asked = Uri.base.queryParameters;
 
-class DemoApp extends StatelessWidget {
+/// Pixels the map draws for each point at most. A phone's screen has three or
+/// more, over twice the work of two for a difference hard to see.
+final _sharpest = double.tryParse(_asked['ratio'] ?? '') ?? 2;
+
+T? _named<T extends Enum>(List<T> values, String? name) =>
+    values.where((v) => v.name == name).firstOrNull;
+
+class DemoApp extends StatefulWidget {
   const DemoApp({super.key});
+
+  @override
+  State<DemoApp> createState() => _DemoAppState();
+}
+
+class _DemoAppState extends State<DemoApp> {
+  late Look _look =
+      _named(Look.values, _asked['look']) ??
+      (WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+              Brightness.dark
+          ? Look.night
+          : Look.day);
+
+  ThemeData _theme(Brightness brightness) => ThemeData(
+    brightness: brightness,
+    fontFamily: 'Inter',
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: const Color(0xFF3B6FE0),
+      brightness: brightness,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'vmap',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: accent,
-        brightness: Brightness.dark,
-      ),
-      useMaterial3: true,
-    ),
-    home: const DemoPage(),
+    theme: _theme(_look.dark ? Brightness.dark : Brightness.light),
+    themeAnimationDuration: Duration.zero,
+    home: DemoPage(look: _look, onLook: (look) => setState(() => _look = look)),
   );
 }
 
 class DemoPage extends StatefulWidget {
-  const DemoPage({super.key});
+  const DemoPage({required this.look, required this.onLook, super.key});
+
+  final Look look;
+  final ValueChanged<Look> onLook;
 
   @override
   State<DemoPage> createState() => _DemoPageState();
 }
 
-/// Whether a link opens on its stop with the tour paused, as `?still`.
-final bool _still = Uri.base.queryParameters.containsKey('still');
-
-/// The stop a link opens at, as `?stop=3`.
-final int _firstStop =
-    (int.tryParse(Uri.base.queryParameters['stop'] ?? '') ?? 0) %
-    tourStops.length;
-
-class _DemoPageState extends State<DemoPage> with TickerProviderStateMixin {
-  final _controller = VmapController(tourStops[_firstStop].camera);
-  late final Tour _tour = Tour(
-    controller: _controller,
-    vsync: this,
-    viewWidth: () => _viewWidth,
-    onStop: (i) => setState(() => _stop = i),
-    onArriving: (i) => setState(() {
-      _terrain = tourStops[i].terrain;
-      _data = tourStops[i].data;
-    }),
+class _DemoPageState extends State<DemoPage> {
+  final _controller = VmapController();
+  late Place _at = places.firstWhere(
+    (p) => p.id == _asked['place'],
+    orElse: () => places.first,
   );
-  double _viewWidth = 1200;
-
-  int _stop = _firstStop;
-  bool _touring = !_still;
-  bool _panel = false;
-
-  DemoStyle _style = demoStyles.first;
-  bool _globe = true;
-  bool _terrain = tourStops[_firstStop].terrain;
-  DataLayer _data = tourStops[_firstStop].data;
+  late bool _hills = _at.hills;
+  late Quakes _quakes = _at.quakes;
+  Map<String, Object?>? _quakeData;
   String _language = 'Local';
-  VmapStyle? _resolved;
-  Map<String, Object?>? _quakes;
+  bool _panel = false;
+  Size _size = Size.zero;
+
+  /// Counts the flights, so one that was replaced does not turn at its end.
+  int _flight = 0;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_restyle());
-    unawaited(
-      rootBundle.loadString('assets/earthquakes.geojson').then((text) {
-        if (!mounted) return;
-        setState(() => _quakes = jsonDecode(text) as Map<String, Object?>);
-      }),
-    );
-  }
-
-  Future<void> _restyle() async {
-    final style = await resolveStyle(
-      _style,
-      globe: _globe && _style.canGlobe,
-      language: demoLanguages[_language]!,
-    );
-    if (mounted) setState(() => _resolved = style);
-  }
-
-  void _startTour() {
-    setState(() {
-      _touring = true;
-      _panel = false;
-    });
-    _tour.play(_stop);
-  }
-
-  void _stopTour() {
-    if (!_touring) return;
-    _tour.pause();
-    setState(() => _touring = false);
+    HardwareKeyboard.instance.addHandler(_key);
+    if (_quakes != Quakes.none) unawaited(_showQuakes(_quakes));
   }
 
   @override
   void dispose() {
-    _tour.dispose();
+    HardwareKeyboard.instance.removeHandler(_key);
     _controller.dispose();
     super.dispose();
   }
 
+  Future<void> _showQuakes(Quakes shown) async {
+    setState(() => _quakes = shown);
+    if (shown == Quakes.none || _quakeData != null) return;
+    final data = await loadQuakes();
+    if (mounted) setState(() => _quakeData = data);
+  }
+
+  bool _key(KeyEvent event) {
+    final place = int.tryParse(event.character ?? '') ?? 0;
+    if (event is! KeyDownEvent || place < 1 || place > places.length) {
+      return false;
+    }
+    unawaited(_go(places[place - 1]));
+    return true;
+  }
+
+  EdgeInsets get _padding => EdgeInsets.only(bottom: _narrow ? 130 : 60);
+
+  bool get _narrow => _size.width < wideFrom;
+
+  Future<void> _go(Place place) async {
+    final flight = ++_flight;
+    setState(() {
+      _at = place;
+      _hills = place.hills;
+    });
+    unawaited(_showQuakes(place.quakes));
+    final arrived = await _controller.flyTo(place.cameraIn(_size, _padding));
+    if (arrived && mounted && flight == _flight) _turn(place);
+  }
+
+  void _turn(Place place) {
+    if (place.turn == 0 || _asked.containsKey('still')) return;
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    final camera = _controller.camera;
+    unawaited(
+      _controller.easeTo(
+        camera.copyWith(bearing: camera.bearing + place.turn),
+        duration: const Duration(seconds: 10),
+        curve: Curves.easeInOutSine,
+      ),
+    );
+  }
+
+  void _tilt() => _controller.easeTo(
+    _controller.camera.copyWith(pitch: _controller.camera.pitch > 10 ? 0 : 60),
+    duration: const Duration(milliseconds: 700),
+  );
+
+  bool _ready = false;
+
+  /// Lets the page's start screen go: once the first view is whole, or soon
+  /// after the style is there on a slow network.
+  void _show() {
+    if (_ready) return;
+    _ready = true;
+    globalContext.callMethod('vmapShown'.toJS);
+  }
+
+  void _open(String address) =>
+      globalContext.callMethod('open'.toJS, address.toJS, '_blank'.toJS);
+
+  Widget _map(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final quakes = _quakeData;
+    return MediaQuery(
+      data: media.copyWith(
+        devicePixelRatio: math.min(media.devicePixelRatio, _sharpest),
+      ),
+      child: Vmap(
+        controller: _controller,
+        initialCamera: _at.cameraIn(_size, _padding),
+        style: widget.look.style.copyWith(
+          languages: languages[_language],
+          hills: _hills ? const VmapHills() : null,
+        ),
+        limits: const VmapLimits(maxPitch: 80),
+        data: [
+          if (quakes != null && _quakes != Quakes.none)
+            quakeData(_quakes, quakes),
+        ],
+        onError: (error) => debugPrint('vmap: $error'),
+        onStyleLoaded: () =>
+            Future.delayed(const Duration(milliseconds: 1500), _show),
+        onIdle: _show,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final resolved = _resolved;
+    final ink = Tones.of(context);
     return Scaffold(
-      backgroundColor: const Color(0xFF0B1220),
+      backgroundColor: ink.ground,
       body: LayoutBuilder(
         builder: (context, box) {
-          _viewWidth = box.maxWidth;
-          final narrow = box.maxWidth < 760;
+          _size = box.biggest;
+          final panel = _panel
+              ? MapPanel(
+                  key: const ValueKey('panel'),
+                  look: widget.look,
+                  language: _language,
+                  quakes: _quakes,
+                  onLook: widget.onLook,
+                  onLanguage: (v) => setState(() => _language = v),
+                  onQuakes: _showQuakes,
+                  onOpen: _open,
+                  onClose: () => setState(() => _panel = false),
+                )
+              : null;
+          final card = PlacesCard(at: _at, onPick: _go);
           return Stack(
             fit: StackFit.expand,
             children: [
-              if (resolved != null)
-                Listener(
-                  onPointerDown: (_) => _stopTour(),
-                  onPointerSignal: (e) {
-                    if (e is PointerScrollEvent) _stopTour();
-                  },
-                  onPointerPanZoomStart: (_) => _stopTour(),
-                  child: Vmap(
-                    controller: _controller,
-                    initialCamera: tourStops[_firstStop].camera,
-                    style: resolved,
-                    limits: const VmapLimits(maxPitch: 85),
-                    data: [
-                      demoData(
-                        terrain: _terrain,
-                        shown: _data,
-                        quakes: _quakes,
-                        shadeBefore: _style.shadeBefore,
+              _map(context),
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 26),
+                  child: Stack(
+                    children: [
+                      Align(
+                        alignment: Alignment.topLeft,
+                        child: _Brand(onTap: () => _open(links[1].$2)),
                       ),
+                      Align(
+                        alignment: Alignment.topRight,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            RoundButton(
+                              label: 'Map settings',
+                              icon: Icons.layers_outlined,
+                              onTap: () => setState(() => _panel = !_panel),
+                            ),
+                            const SizedBox(height: 10),
+                            RoundButton(
+                              label: widget.look.dark ? 'Day' : 'Night',
+                              icon: widget.look.dark
+                                  ? Icons.light_mode_outlined
+                                  : Icons.dark_mode_outlined,
+                              onTap: () => widget.onLook(
+                                widget.look.dark ? Look.day : Look.night,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            RoundButton(
+                              label: 'Tilt the map',
+                              text: '3D',
+                              onTap: _tilt,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_narrow)
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: box.maxHeight * 0.66,
+                            ),
+                            child: panel ?? card,
+                          ),
+                        )
+                      else ...[
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: IntrinsicWidth(child: card),
+                        ),
+                        if (panel != null)
+                          Align(
+                            alignment: Alignment.topRight,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 58),
+                              child: SizedBox(width: 360, child: panel),
+                            ),
+                          ),
+                      ],
                     ],
-                    onError: (error) => debugPrint('vmap: $error'),
-                    onStyleLoaded: () {
-                      if (_touring && !_tour.playing) _tour.play(_stop);
-                    },
                   ),
-                ),
-              Positioned(left: 20, top: 18, child: const _Brand()),
-              Positioned(
-                right: 16,
-                top: 16,
-                child: _TopActions(
-                  touring: _touring,
-                  panel: _panel,
-                  onTour: _touring ? _stopTour : _startTour,
-                  onPanel: () => setState(() {
-                    _stopTour();
-                    _panel = !_panel;
-                  }),
                 ),
               ),
-              if (_touring)
-                Positioned(
-                  left: narrow ? 12 : 20,
-                  right: narrow ? 12 : null,
-                  bottom: narrow ? 12 : 28,
-                  child: _Caption(
-                    stop: tourStops[_stop],
-                    index: _stop,
-                    count: tourStops.length,
-                    onPick: (i) => _tour.play(i),
-                  ),
-                ),
-              if (_panel)
-                Positioned(
-                  right: 16,
-                  top: 72,
-                  bottom: narrow ? null : 16,
-                  child: ExplorePanel(
-                    style: _style,
-                    globe: _globe,
-                    terrain: _terrain,
-                    data: _data,
-                    language: _language,
-                    onStyle: (s) {
-                      setState(() => _style = s);
-                      _restyle();
-                    },
-                    onGlobe: (v) {
-                      setState(() => _globe = v);
-                      _restyle();
-                    },
-                    onTerrain: (v) => setState(() => _terrain = v),
-                    onData: (v) => setState(() => _data = v),
-                    onLanguage: (v) {
-                      setState(() => _language = v);
-                      _restyle();
-                    },
-                    onPlace: (stop) {
-                      setState(() {
-                        _terrain = stop.terrain || _terrain;
-                      });
-                      _controller.flyTo(stop.camera);
-                    },
-                    onTilt: () => _controller.easeTo(
-                      _controller.camera.copyWith(
-                        pitch: _controller.camera.pitch > 10 ? 0 : 60,
-                      ),
-                    ),
-                    onNorth: () => _controller.easeTo(
-                      _controller.camera.copyWith(bearing: 0),
-                    ),
-                  ),
-                ),
-              const Positioned(left: 20, bottom: 6, child: _FrameRate()),
             ],
           );
         },
@@ -240,249 +293,48 @@ class _DemoPageState extends State<DemoPage> with TickerProviderStateMixin {
   }
 }
 
-/// A dark card the controls sit on. No backdrop blur: the map is a page
-/// element under Flutter's canvas, so a blur has nothing to blur and still
-/// costs a pass every frame.
-class Panel extends StatelessWidget {
-  const Panel({required this.child, this.padding, super.key});
-
-  final Widget child;
-  final EdgeInsetsGeometry? padding;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: const Color(0xCC0E1626),
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: const Color(0x22FFFFFF)),
-    ),
-    child: Padding(padding: padding ?? const EdgeInsets.all(16), child: child),
-  );
-}
-
 class _Brand extends StatelessWidget {
-  const _Brand();
+  const _Brand({required this.onTap});
+
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Panel(
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: const BoxDecoration(
-            color: accent,
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 10),
-        const Text(
-          'vmap',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.2,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Text(
-          'a GPU map engine for Flutter',
-          style: TextStyle(
-            fontSize: 13,
-            color: Colors.white.withValues(alpha: 0.7),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-class _TopActions extends StatelessWidget {
-  const _TopActions({
-    required this.touring,
-    required this.panel,
-    required this.onTour,
-    required this.onPanel,
-  });
-
-  final bool touring, panel;
-  final VoidCallback onTour, onPanel;
-
-  @override
-  Widget build(BuildContext context) => Panel(
-    padding: const EdgeInsets.all(6),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        TextButton.icon(
-          onPressed: onTour,
-          icon: Icon(touring ? Icons.pause_rounded : Icons.play_arrow_rounded),
-          label: Text(touring ? 'Pause tour' : 'Play tour'),
-        ),
-        const SizedBox(width: 4),
-        FilledButton.tonalIcon(
-          onPressed: onPanel,
-          icon: const Icon(Icons.tune_rounded),
-          label: Text(panel ? 'Hide' : 'Explore'),
-        ),
-      ],
-    ),
-  );
-}
-
-class _Caption extends StatelessWidget {
-  const _Caption({
-    required this.stop,
-    required this.index,
-    required this.count,
-    required this.onPick,
-  });
-
-  final TourStop stop;
-  final int index, count;
-  final ValueChanged<int> onPick;
-
-  @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: 520),
-    child: Panel(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 500),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        transitionBuilder: (child, animation) => FadeTransition(
-          opacity: animation,
-          child: SlideTransition(
-            position: Tween(
-              begin: const Offset(0, 0.06),
-              end: Offset.zero,
-            ).animate(animation),
-            child: child,
-          ),
-        ),
-        child: Column(
-          key: ValueKey(index),
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              stop.title,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              stop.caption,
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.4,
-                color: Colors.white.withValues(alpha: 0.78),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0x66000000),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Text(
-                  stop.code,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12.5,
-                    color: Color(0xFF9CC2FF),
+  Widget build(BuildContext context) {
+    final ink = Tones.of(context);
+    return Surface(
+      radius: 23,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          height: 46,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'vmap',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.6,
+                    color: ink.text,
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                for (var i = 0; i < count; i++)
-                  GestureDetector(
-                    onTap: () => onPick(i),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 400),
-                      curve: Curves.easeOutCubic,
-                      margin: const EdgeInsets.only(right: 6),
-                      width: i == index ? 26 : 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: i == index
-                            ? accent
-                            : Colors.white.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
+                const SizedBox(width: 9),
+                Text(
+                  'maps for Flutter',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    color: ink.soft,
                   ),
+                ),
               ],
             ),
-          ],
+          ),
         ),
       ),
-    ),
-  );
-}
-
-/// Frames drawn in the last second, from the engine's frame timings.
-class _FrameRate extends StatefulWidget {
-  const _FrameRate();
-
-  @override
-  State<_FrameRate> createState() => _FrameRateState();
-}
-
-class _FrameRateState extends State<_FrameRate> {
-  final _times = <Duration>[];
-  int _fps = 0;
-  Timer? _timer;
-
-  void _onTimings(List<FrameTiming> timings) {
-    for (final t in timings) {
-      _times.add(
-        Duration(
-          microseconds: t.timestampInMicroseconds(ui.FramePhase.rasterFinish),
-        ),
-      );
-    }
+    );
   }
-
-  @override
-  void initState() {
-    super.initState();
-    SchedulerBinding.instance.addTimingsCallback(_onTimings);
-    _timer = Timer.periodic(const Duration(milliseconds: 500), (_) {
-      if (_times.isEmpty) {
-        if (_fps != 0) setState(() => _fps = 0);
-        return;
-      }
-      final last = _times.last;
-      _times.removeWhere((t) => last - t > const Duration(seconds: 1));
-      setState(() => _fps = _times.length);
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    SchedulerBinding.instance.removeTimingsCallback(_onTimings);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Text(
-    // An idle map draws only when something changes, which is no rate.
-    _fps < 10 ? '' : '$_fps fps',
-    style: TextStyle(
-      fontSize: 11,
-      fontFeatures: const [ui.FontFeature.tabularFigures()],
-      color: Colors.white.withValues(alpha: 0.55),
-    ),
-  );
 }
