@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/camera/view.dart';
 import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/gpu_device.dart';
@@ -14,6 +15,7 @@ import 'package:vmap/src/stats.dart';
 import 'package:vmap/src/style/expr.dart';
 import 'package:vmap/src/style/style_model.dart';
 import 'package:vmap/src/text/glyphs/glyph_pbf.dart';
+import 'package:vmap/vmap.dart';
 
 /// Whether Flutter GPU is there, as it is under
 /// `flutter test --enable-impeller --enable-flutter-gpu`.
@@ -52,6 +54,43 @@ Future<void> gpuFinished() {
     completionCallback: (_) => done.complete(),
   );
   return done.future;
+}
+
+/// Gives the test a screen of 800 by 600 pixels rather than of 2400 by 1800,
+/// which a GPU in software takes several times as long to fill.
+void smallScreen(WidgetTester tester) {
+  tester.view
+    ..physicalSize = const ui.Size(800, 600)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
+/// Draws frames [step] apart until the map of [engine] has nothing left to
+/// load, move or draw for [quiet] of them on end, and fails when it never does.
+Future<void> atRest(
+  WidgetTester tester,
+  VmapEngine engine, {
+  Duration wait = const Duration(milliseconds: 20),
+  Duration step = const Duration(milliseconds: 50),
+  int quiet = 10,
+}) async {
+  final clock = Stopwatch()..start();
+  final stats = engine.stats;
+  for (var still = 0; still < quiet;) {
+    if (clock.elapsed > const Duration(seconds: 90)) {
+      fail('the map never came to rest');
+    }
+    await tester.runAsync(() => Future<void>.delayed(wait));
+    await tester.pump(step);
+    final done =
+        engine.styleLoaded &&
+        !stats.busy &&
+        !stats.preparing &&
+        stats.tilesLoading == 0 &&
+        stats.resourcesLoading == 0 &&
+        !tester.binding.hasScheduledFrame;
+    still = done ? still + 1 : 0;
+  }
 }
 
 /// Runs a GPU text's [draw] with no guard, so a refusal fails the test.
