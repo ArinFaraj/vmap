@@ -1,50 +1,57 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <!-- Cross-origin isolation for the WebAssembly build, which GitHub Pages cannot set by headers. -->
-  <script src="coi-serviceworker.js"></script>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
-
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="vmap: a GPU map engine for Flutter. A guided tour of any MapLibre style, 3D buildings, terrain and the globe.">
-
-  <!-- iOS meta tags & icons -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="vmap: maps for Flutter, drawn on the GPU. Cities in 3D, mountains, the globe and your own data.">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="theme-color" content="#0B1220">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="vmap_demo">
+  <meta name="apple-mobile-web-app-title" content="vmap">
+  <meta name="theme-color" content="#F4F2EC" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#131925" media="(prefers-color-scheme: dark)">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
-
-  <title>vmap: a GPU map engine for Flutter</title>
+  <link rel="icon" type="image/png" href="favicon.png">
   <link rel="manifest" href="manifest.json">
-  <style>html, body { margin: 0; background: #0B1220; }</style>
+  <link rel="preload" as="fetch" crossorigin href="main.dart.wasm">
+  <link rel="preload" as="fetch" crossorigin href="canvaskit/skwasm.wasm">
+  <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+  <title>vmap: maps for Flutter</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #F4F2EC; color: #11161F; }
+    #start {
+      position: fixed; inset: 0; z-index: 10; display: grid; place-content: center;
+      justify-items: center; gap: 18px; background: inherit; pointer-events: none;
+      transition: opacity .35s; font: 800 34px/1 system-ui, sans-serif; letter-spacing: -.04em;
+    }
+    #start i { width: 120px; height: 3px; border-radius: 2px; overflow: hidden; background: #11161f1f; }
+    #start i::after {
+      content: ''; display: block; width: 40%; height: 100%; border-radius: 2px;
+      background: currentColor; animation: run 1.1s ease-in-out infinite alternate;
+    }
+    @keyframes run { to { transform: translateX(150%); } }
+    @media (prefers-reduced-motion: reduce) { #start i::after { animation: none; } }
+    @media (prefers-color-scheme: dark) {
+      html, body { background: #131925; color: #F3F5F9; }
+      #start i { background: #ffffff26; }
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <div id="start">vmap<i></i></div>
+  <script>
+    window.vmapShown = () => {
+      const start = document.getElementById('start');
+      if (!start) return;
+      start.style.opacity = 0;
+      setTimeout(() => start.remove(), 400);
+    };
+  </script>
+  <script>
+    // Earlier versions of this page ran a service worker that every tile went through.
+    navigator.serviceWorker?.getRegistrations().then((all) => {
+      for (const one of all) if (one.scope === document.baseURI) one.unregister();
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

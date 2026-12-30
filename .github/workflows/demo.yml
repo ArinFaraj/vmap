@@ -27,7 +27,7 @@ jobs:
       - run: flutter pub get
         working-directory: demo
       - run: >-
-          flutter build web --wasm --release --no-tree-shake-icons
+          flutter build web --wasm --release
           --no-web-resources-cdn --pwa-strategy=none --base-href /vmap/
         working-directory: demo
       - uses: actions/setup-node@v7
