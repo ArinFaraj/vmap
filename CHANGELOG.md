@@ -1,3 +1,9 @@
+## Unreleased
+
+- Fixed: on the web, hills were dense spikes in browsers that guard against
+  fingerprinting by changing what a page reads back from a canvas. Heights are
+  read another way there, and so are letters drawn from the device's fonts.
+
 ## 0.32.1
 
 Even flights, and distant buildings whole while their ground loads.
