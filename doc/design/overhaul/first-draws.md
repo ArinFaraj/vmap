@@ -29,7 +29,8 @@ in [R].
 - `lib/src/gpu/draws_ahead.dart` lists what a style can draw with and draws
   nothing in each state while the map stands still: until 3 ms have passed, then
   a pause as long as the frame took. A moving map is left alone, unless the last
-  one took under 3 ms. In a browser it draws with what it did before.
+  one took under 3 ms. While tiles and labels still fade in, only every eighth
+  frame does it. In a browser it draws with what it did before.
 - A timer asks for those frames. The map does not call itself busy with them, so
   `onIdle` comes as early as before; `stats.compiling` tells of them.
 - The same views now make no pipeline outside a rest [M]. `tool/vulkan.sh first`

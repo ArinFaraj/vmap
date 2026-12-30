@@ -116,9 +116,9 @@ class DrawsAhead {
   MapView? _view;
   int _moving = 0;
 
-  /// How many frames of a moving map go by between two draws where one takes no
-  /// time, as when the driver has kept what it compiled. Where it does the map
-  /// waits for a rest.
+  /// How many frames go by between two draws while tiles and labels fade in, and
+  /// while the map moves if a draw takes no time, as when the driver has kept
+  /// what it compiled. Where it does take time a moving map waits for a rest.
   static const _between = 8;
 
   static const _most = Duration(milliseconds: 3);
@@ -153,7 +153,9 @@ class DrawsAhead {
       return;
     }
     final still = _still(f.view);
-    if (!still && (_took > _most || ++_moving < _between)) return;
+    final calm = still && !f.stats.busy;
+    if (!still && _took > _most) return;
+    if (!calm && ++_moving < _between) return;
     final start = _clock.elapsed;
     if (start < _next) return;
     _moving = 0;
@@ -171,7 +173,7 @@ class DrawsAhead {
       _done.add(_keyOf(next));
       _drawOne(buffers, next, into);
       // On OpenGL ES another thread compiles, and says nothing of how long.
-    } while (still && pending && !_apart && _clock.elapsed - start < _most);
+    } while (calm && pending && !_apart && _clock.elapsed - start < _most);
     _took = _clock.elapsed - start;
     if (_took > _most) _next = _clock.elapsed + _took;
   }
