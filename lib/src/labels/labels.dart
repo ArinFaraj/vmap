@@ -97,6 +97,13 @@ class LabelEngine {
 
   static const int _placementIntervalMs = 90;
 
+  /// How far ahead a map zooming out has its labels keep clear of each other:
+  /// about as long as a placement takes to be replaced by the next.
+  static const double _aheadSeconds = 0.25;
+
+  /// How many times nearer to each other the labels are by then.
+  double _crowds = 1;
+
   /// While the map moves, a placement starts once the labels the last one
   /// brought have faded in, as MapLibre's do.
   static const int _movingIntervalMs = 300;
@@ -579,6 +586,11 @@ class LabelEngine {
     final frameKey = (zoom, origin, tilt);
     _view.still = frameKey == _frameCamera;
     _frameCamera = frameKey;
+    _crowds = _view.still || dt <= 0
+        ? 1
+        : math
+              .pow(2, ((_lastZoom - zoom) / dt * _aheadSeconds).clamp(0, 1.25))
+              .toDouble();
     final nowMs = _nowMs = clock.elapsedMilliseconds;
     final started = clock.elapsedMicroseconds;
     final moved =
@@ -927,7 +939,10 @@ class LabelEngine {
       if (st.opacity < st.target) {
         st.opacity = math.min(1, st.opacity + step);
       } else if (st.opacity > st.target) {
-        st.opacity = math.max(0, st.opacity - (st.leaving ? step * 3 : step));
+        st.opacity = math.max(
+          0,
+          st.opacity - (st.leaving || _crowds > 1.2 ? step * 3 : step),
+        );
       }
       _faded.add(st);
       if (st.drawn != st.opacity > 0) {
@@ -1316,6 +1331,7 @@ class LabelEngine {
     ui.Size size,
   ) {
     _placing = _pass + 1;
+    _boxes.spread = _crowds;
     _placeAgain = _answered = false;
     _unasked.clear();
     occlusion.startPass(scale: _view.still ? _stillScale : 1);
