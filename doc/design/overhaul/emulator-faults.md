@@ -100,6 +100,12 @@ shade, until the rest of the tiles came or it was made again for another reason.
 
 A tile's shade now goes when one of its buildings in view stands where none of
 the others are. The light map is made as often as before on that route: 15 to
-20 times in four tilts, 15 to 18 before. As it is made over two frames, the
-shade still goes a frame or two after the buildings. The case is repeated in
+20 times in four tilts, 15 to 18 before. The case is repeated in
 `test/rising_shadow_gpu_test.dart`, which failed before.
+
+As a square is made over two frames, and one square after the other, the shade
+still went up to three frames after the buildings. At 60 frames a second nobody
+sees that. An emulator shows one frame for seconds, and there it was a dark line
+where a large building had stood. Where the last frame took over 100 ms, all
+squares that hold such buildings are now made at once in the frame they leave.
+That this is all of the line the emulators showed is judged.
