@@ -58,6 +58,8 @@ abstract base class WebBackend {
 
   void checkPipeline(RenderPipeline pipeline);
 
+  RenderPipeline laidOut(RenderPipeline pipeline, VertexLayout layout);
+
   void forgetFramebuffers(List<Texture> drop);
 
   bool isGpuLost(GpuContext context);
@@ -358,6 +360,11 @@ bool writeGeometryData(
 /// only starts that work, so pipelines made together build in parallel; a
 /// pipeline's first bind checks it too.
 void checkPipeline(RenderPipeline pipeline) => _backend.checkPipeline(pipeline);
+
+/// [pipeline] for vertices laid out as [layout] says. Both have one program
+/// here, so going from one to the other keeps every uniform and texture bound.
+RenderPipeline laidOut(RenderPipeline pipeline, VertexLayout layout) =>
+    _backend.laidOut(pipeline, layout);
 
 /// Lets go of the framebuffers kept for render targets, which hold their
 /// textures, when those textures are about to go. The ones still drawn

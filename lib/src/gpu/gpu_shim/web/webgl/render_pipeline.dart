@@ -43,6 +43,18 @@ final class WebGlRenderPipeline extends RenderPipeline {
     gl.linkProgram(program);
   }
 
+  /// [first]'s program over vertices laid out another way.
+  WebGlRenderPipeline._laidOut(WebGlRenderPipeline first, this._vertexLayout)
+    : _gpuContext = first._gpuContext,
+      vertexShader = first.vertexShader,
+      fragmentShader = first.fragmentShader,
+      _sharedWith = first.owner;
+
+  WebGlRenderPipeline? _sharedWith;
+
+  /// The pipeline that holds the program, and all that was bound to it.
+  WebGlRenderPipeline get owner => _sharedWith ?? this;
+
   final WebGlContext _gpuContext;
   @override
   final WebGlShader vertexShader;

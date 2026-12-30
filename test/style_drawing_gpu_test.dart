@@ -175,8 +175,8 @@ void main() {
       'tilted by $pitch',
       skip: gpuSkip,
       () async {
-        final kept = GpuStream.plainFrom;
-        addTearDown(() => GpuStream.plainFrom = kept);
+        final kept = GpuStream.drawBytes;
+        addTearDown(() => GpuStream.drawBytes = kept);
         const layers = [
           {
             'type': 'fill',
@@ -227,8 +227,11 @@ void main() {
                 ]) ...[near(x * 1000 + dx) - 300, near(y * 1000 + dy) - 300],
               ],
         ];
-        Future<(Uint8List, double)> picture(int from) async {
-          GpuStream.plainFrom = from;
+        Future<(Uint8List, double)> picture(
+          int from,
+          List<Map<String, Object?>> layers,
+        ) async {
+          GpuStream.drawBytes = from;
           late double bytes;
           final pixels = await _picture(
             layers,
@@ -239,9 +242,13 @@ void main() {
           return (pixels, bytes);
         }
 
-        final (all, allBytes) = await picture(1 << 30);
-        final (plain, plainBytes) = await picture(1);
+        // A line with an offset is not drawn with it.
+        final fit = [...layers]..removeAt(3);
+        final (_, allBytes) = await picture(1 << 30, fit);
+        final (_, plainBytes) = await picture(0, fit);
         expect(plainBytes, lessThan(allBytes * 0.7));
+        final (all, _) = await picture(1 << 30, layers);
+        final (plain, _) = await picture(0, layers);
         expect(all.toSet().length, greaterThan(50));
         for (var i = 0; i < all.length; i++) {
           expect(plain[i], closeTo(all[i], 1), reason: 'byte $i');

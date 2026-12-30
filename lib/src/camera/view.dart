@@ -356,7 +356,7 @@ class MapView {
       _projectGlobe(globe, x, y, h);
       return;
     }
-    _projectFlat(x, y, h);
+    projectFlat(x, y, h);
   }
 
   void _projectGlobe(Globe globe, double x, double y, double h) {
@@ -369,7 +369,7 @@ class MapView {
     // Mixed before the division by depth, as the shaders mix the two: mixed
     // after it, a place behind the flat map's camera landed on the screen.
     if (amount < 1) {
-      _projectFlat(x, y, h);
+      projectFlat(x, y, h);
       final flat = outDepth * (1 - amount), round = depth * amount;
       depth = flat + round;
       sx = (outX * flat + sx * round) / depth;
@@ -402,7 +402,8 @@ class MapView {
       ..[11] = _sy;
   }
 
-  void _projectFlat(double x, double y, double h) {
+  /// [projectAt] as the flat map has it, whatever the [globe] does.
+  void projectFlat(double x, double y, double h) {
     final dx = x - _cx, dy = y - _cy;
     final u = _cosB * dx + _sinB * dy;
     final v = -_sinB * dx + _cosB * dy;
@@ -794,7 +795,7 @@ class MapView {
         more.add((x: ex + (c.x - ex) * k, y: ey + (c.y - ey) * k));
       }
     }
-    return more.isEmpty ? corners : _hull([...corners, ...more]);
+    return more.isEmpty ? corners : hullOf([...corners, ...more]);
   }
 
   /// How tall, in metres, the buildings a tile is kept for may stand: none
@@ -807,7 +808,7 @@ class MapView {
   }
 
   /// The convex hull of [points], clockwise as the screen shows it.
-  static List<WorldPoint> _hull(List<WorldPoint> points) {
+  static List<WorldPoint> hullOf(List<WorldPoint> points) {
     final sorted = [...points]
       ..sort((a, b) => a.x != b.x ? a.x.compareTo(b.x) : a.y.compareTo(b.y));
     double cross(WorldPoint o, WorldPoint a, WorldPoint b) =>
@@ -851,7 +852,12 @@ class MapView {
     double standing = 0,
   }) {
     if (globe case final globe?) {
-      return globe.cover(maxZoom: maxZoom, minZoom: minZoom, hold: hold);
+      return globe.cover(
+        maxZoom: maxZoom,
+        minZoom: minZoom,
+        hold: hold,
+        standing: standing > 0,
+      );
     }
     final camH = eye.height;
     final tileZoom = variableZoom || pitch > 60 ? _TileZoom(this) : null;

@@ -7,6 +7,8 @@ Measured means here: Linux, a software GPU, 1280x800 at 2 pixels a point, and
 Chrome by `tool/versus.sh`. These are the sizes asked for. Nothing here was run
 on a phone.
 
+Most of what is named as left here is gone since: [globe-memory.md](globe-memory.md).
+
 ## Result
 
 Tile buffers on Linux, MB, before and now:

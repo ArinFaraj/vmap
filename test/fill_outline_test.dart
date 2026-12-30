@@ -38,7 +38,7 @@ void main() {
   test('a fill of many edges gives each to a line of its outline once', () {
     final outlined = _round({'fill-color': '#f00'}, many);
     expect(outlined.outlines, [0, 0, (many - 2) * 3, many * 2]);
-    expect(outlined.vertexBytes, many * outlined.stride);
+    expect(outlined.vertexBytes, many * 8);
     expect(outlined.indices.sublist((many - 2) * 3), [
       for (var i = 0; i < many; i++) ...[i, (i + 1) % many],
     ]);
@@ -47,11 +47,11 @@ void main() {
   test('a fill of few edges has them as quads after its triangles', () {
     final outlined = _round({'fill-color': '#f00'}, 4);
     expect(outlined.outlines, isEmpty);
-    expect(outlined.segments, [0, 2 * 3 + 4 * 6, 0, 0]);
+    expect(outlined.segments, [0, 2 * 3 + 4 * 6, 0, 0, GpuStream.strokes]);
     expect(outlined.layerFirst, [0, 2 * 3 + 4 * 6]);
     double code(int vertex) =>
-        (outlined.vertices[vertex * 4 + 1] / (1 << 17)).floorToDouble();
-    double place(int vertex) => outlined.vertices[vertex * 4 + 1] % (1 << 17);
+        (outlined.vertices[vertex * 3 + 1] / (1 << 17)).floorToDouble();
+    double place(int vertex) => outlined.vertices[vertex * 3 + 1] % (1 << 17);
     expect([for (var v = 0; v < 4; v++) code(v)], [0, 0, 0, 0]);
     for (var edge = 0; edge < 4; edge++) {
       final first = 4 + edge * 4;

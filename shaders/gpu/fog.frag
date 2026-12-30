@@ -16,7 +16,7 @@ void main() {
     highp float along = dot(ray, middle);
     highp vec3 aside = middle - ray * along;
     highp float inside = 1.0 - dot(aside, aside);
-    if (inside < 0.0 && (globe > 0.999 || flat_depth >= 1.0)) discard;
+    if (inside < 0.0 && globe > 0.999) discard;
     highp float ratio = (along - sqrt(max(inside, 0.0))) / fog_info.range.x;
     highp float globe_depth = globe_fog_depth(ratio);
     depth = globe > 0.999 ? globe_depth : mix(flat_depth, globe_depth, globe);

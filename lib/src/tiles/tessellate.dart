@@ -51,6 +51,10 @@ abstract interface class MeshSink {
 
   void triangle(int a, int b, int c);
 
+  /// Whether what draws these cuts a line's round end out of a square, which
+  /// takes a quarter of the vertices of an end made round here.
+  bool get cutsRound;
+
   /// Adds an edge of a fill's ring, for the outline drawn round it.
   void edge(int a, int b);
 }
@@ -100,6 +104,9 @@ class ChunkSink implements MeshSink {
   final _dst = DoubleBuffer();
   final _off = DoubleBuffer();
   final _idx = IndexBuffer();
+
+  @override
+  bool get cutsRound => false;
   final List<MeshChunk> _chunks = [];
 
   @override
@@ -326,14 +333,18 @@ class LineMesher {
   /// the centre line point. A butt end is followed by a pair the GPU moves
   /// a pixel past it, [edgeLeftAhead] to [edgeRightBehind], and draws
   /// nothing beyond the end, so under multisampling the end is cut at pixel
-  /// centres as MapLibre's is.
+  /// centres as MapLibre's is. A round end drawn as a square has a pair half a
+  /// line's width past it, [edgeLeftRound] and [edgeRightRound], and the GPU
+  /// cuts the half circle out of what lies between.
   static const edgeLeft = 0,
       edgeRight = 1,
       edgeRound = 2,
       edgeLeftAhead = 3,
       edgeLeftBehind = 4,
       edgeRightAhead = 5,
-      edgeRightBehind = 6;
+      edgeRightBehind = 6,
+      edgeLeftRound = 7,
+      edgeRightRound = 8;
 
   final LineJoin join;
 
@@ -663,16 +674,22 @@ class LineMesher {
           if (hasPrev) {
             final (ox, oy) = _eased(ojx, ojy, pnx, pny, fallback);
             _pair(cx, cy, pnx, pny, 0, 0, ox, oy);
-            _ox = ox;
-            _oy = oy;
-            _fan(cx, cy, pnx, pny, _backwards);
+            if (_sink.cutsRound) {
+              _square(cx, cy, pnx, pny, 1);
+            } else {
+              _fan(cx, cy, pnx, pny, _backwards);
+            }
           }
           if (hasFollowing) {
             final (ox, oy) = _eased(ojx, ojy, nnx, nny, fallback);
             _ox = ox;
             _oy = oy;
-            _fan(cx, cy, nnx, nny, _forwards);
             _e1 = _e2 = -1;
+            if (_sink.cutsRound) {
+              _square(cx, cy, nnx, nny, -1);
+            } else {
+              _fan(cx, cy, nnx, nny, _forwards);
+            }
             _pair(cx, cy, nnx, nny, 0, 0, ox, oy);
           }
       }
@@ -797,6 +814,14 @@ class LineMesher {
     _oy = oy;
     _strip(_vertex(x, y, nx + ny * endLeft, ny - nx * endLeft, 0), false);
     _strip(_vertex(x, y, -nx + ny * endRight, -ny - nx * endRight, 1), true);
+  }
+
+  /// The pair of a round end drawn as a square, half a width [ahead] of
+  /// ([x], [y]).
+  void _square(double x, double y, double nx, double ny, double ahead) {
+    final tx = ny * ahead, ty = -nx * ahead;
+    _strip(_vertex(x, y, nx + tx, ny + ty, 0, edgeLeftRound), false);
+    _strip(_vertex(x, y, tx - nx, ty - ny, 1, edgeRightRound), true);
   }
 
   /// The cosine and sine of each turn of a half circle's fan and how it

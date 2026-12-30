@@ -65,20 +65,25 @@ void main() {
   /// Each vertex of [layer]'s geometry as its kind, where it sits across
   /// the line, a [LineMesher] edge, and its distance along it.
   List<(int, int, double)> vertices(GpuStream stream, int layer) {
-    final seen = <int>{};
-    for (
-      var i = stream.layerFirst[layer];
-      i < stream.layerFirst[layer + 1];
-      i++
-    ) {
-      seen.add(stream.indices[i]);
+    final from = stream.layerFirst[layer], to = stream.layerFirst[layer + 1];
+    final segments = stream.segments;
+    var s = 0;
+    while (segments[s] + segments[s + 1] <= from) {
+      s += GpuStream.segmentLength;
     }
+    final area = segments[s + 4];
+    final first = stream.starts[area] ~/ 4, floats = stream.strideOf(area) ~/ 4;
+    final seen = stream.indices.sublist(from, to).toSet();
     return [
       for (final v in seen)
         () {
-          final at = v * GpuStream.floatsPerVertex;
+          final at = first + v * floats;
           final code = stream.vertices[at + 1] ~/ GpuGeometry.positionCodes;
-          return (code % 7, code ~/ 7, stream.vertices[at + 3].toDouble());
+          return (
+            code % 7,
+            code ~/ 7,
+            floats > 3 ? stream.vertices[at + 3] : 0.0,
+          );
         }(),
     ];
   }
@@ -162,8 +167,7 @@ void main() {
     double area(GpuStream stream) {
       final v = stream.vertices, order = stream.indices;
       double at(int i, int part) => GpuGeometry.unpackPosition(
-        v[order[i] * GpuStream.floatsPerVertex + part].toInt() %
-            GpuGeometry.positionCodes,
+        v[order[i] * 2 + part].toInt() % GpuGeometry.positionCodes,
       );
       var sum = 0.0;
       for (var i = 0; i < order.length; i += 3) {
@@ -180,12 +184,12 @@ void main() {
     for (final cells in [2, 16]) {
       final cut = build(cells);
       final places = {
-        for (var o = 0; o < cut.vertices.length; o += 4)
+        for (var o = 0; o < cut.vertices.length; o += 2)
           (cut.vertices[o], cut.vertices[o + 1]),
       };
-      expect(places.length, cut.vertices.length ~/ 4);
+      expect(places.length, cut.vertices.length ~/ 2);
       expect(area(cut), closeTo(whole, whole * 1e-3));
     }
-    expect(build(2).vertices.length ~/ 4, lessThan(points * 1.5));
+    expect(build(2).vertices.length ~/ 2, lessThan(points * 1.5));
   });
 }
