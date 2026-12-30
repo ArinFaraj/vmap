@@ -97,6 +97,8 @@ class GpuPipelines {
     compositeInfo = _compositeFragment.getUniformSlot('CompositeInfo');
     compositeLayer = _compositeFragment.getUniformSlot('layer');
 
+    _skyVertex = shader('SkyVertex');
+    skyPlace = _skyVertex.getUniformSlot('SkyPlace');
     _globeSkyFragment = shader('GlobeSkyFragment');
     globeSkyInfo = _globeSkyFragment.getUniformSlot('SkyInfo');
     _airFragment = shader('AirFragment');
@@ -185,6 +187,7 @@ class GpuPipelines {
       _heatVertex,
       _heatFragment,
       _compositeFragment,
+      _skyVertex,
       _globeSkyFragment,
       _airFragment,
       _fogVertex,
@@ -325,7 +328,7 @@ class GpuPipelines {
 
   /// The sky around the globe, and the air over it.
   late final gpu.RenderPipeline globeSky = _onPositions(
-    _heatVertex,
+    _skyVertex,
     _globeSkyFragment,
   );
   late final gpu.RenderPipeline air = _onPositions(_heatVertex, _airFragment);
@@ -421,6 +424,7 @@ class GpuPipelines {
       compositeInfo,
       compositeLayer,
       globeSkyInfo,
+      skyPlace,
       airInfo,
       fogPlace,
       fogInfo;

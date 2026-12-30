@@ -43,6 +43,7 @@ const scenes = [
   {name: 'above', as: 'globe-hills', at: '45.5,8.5,5.4,60,0'},
   {name: 'flat', as: 'globe-edge', at: '35.2,45.5,5.5,60,0', night: 1},
   {name: 'flat', as: 'globe-edge-day', at: '35.2,45.5,5.9,70,0'},
+  {name: 'flat', as: 'flat-sky', at: '35.2,45.5,6.8,75,0'},
   {name: 'hills', as: 'globe-edge-hills', at: '45.5,8.5,5.9,65,0'},
   {name: 'box'}, {name: 'moving'}, {name: 'models'},
   {name: 'data', act: tapsData, takes: 14}, {name: 'controls', act: turnsNorth},

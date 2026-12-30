@@ -613,6 +613,13 @@ class GlobeHorizon {
     return angles[i] + (angles[i + 1] - angles[i]) * (at - i);
   }
 
+  /// [angles] for the shaders, at 25 even steps: eight times four, each four
+  /// starting with the last of those before.
+  Float64List get fours => Float64List.fromList([
+    for (var four = 0; four < 8; four++)
+      for (var i = 0; i < 4; i++) angleAt(span * ((four * 3 + i) / 12 - 1)),
+  ]);
+
   /// Which way screen point [sx], [sy] is seen, as [angleAt] has it, and how
   /// far from straight down.
   (double, double) _aim(double sx, double sy) {

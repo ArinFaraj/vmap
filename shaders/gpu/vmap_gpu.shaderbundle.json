@@ -103,6 +103,10 @@
     "type": "vertex",
     "file": "shaders/gpu/light.vert"
   },
+  "SkyVertex": {
+    "type": "vertex",
+    "file": "shaders/gpu/sky.vert"
+  },
   "GlobeSkyFragment": {
     "type": "fragment",
     "file": "shaders/gpu/globe_sky.frag"
