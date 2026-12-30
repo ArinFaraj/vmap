@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1/5, 2/5, 3/5, 4/5, 5/5]
+        part: [1/4, 2/4, 3/4, 4/4]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -65,4 +65,4 @@ jobs:
         with:
           path: parts
           pattern: render-suite-*
-      - run: tool/render_suite_floor.sh parts/render-suite-{0..4}/score.txt
+      - run: tool/render_suite_floor.sh parts/render-suite-{0..3}/score.txt
