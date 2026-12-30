@@ -1,5 +1,7 @@
 name: Demo
 
+# Publishes the demo a run of CI built from the same files in the last week, as
+# after a merge that takes over a tested branch, or else builds it.
 on:
   push:
     branches: [main]
@@ -7,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -15,50 +18,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - run: flutter pub get
-      - run: dart run tool/build_web_worker.dart
-      - run: flutter pub get
-        working-directory: demo
-      - run: >-
-          flutter build web --wasm --release
-          --no-web-resources-cdn --pwa-strategy=none --base-href /vmap/
-        working-directory: demo
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npm install --no-audit --no-fund
-        working-directory: tool/style_compare
-      - run: flutter pub get
-        working-directory: bench
-      - run: >-
-          flutter build web --wasm --release --no-tree-shake-icons
-          --no-web-resources-cdn --pwa-strategy=none --base-href /vmap/compare/
-          -t lib/compare_web.dart -o ../demo/build/web/compare
-        working-directory: bench
-      - run: |
-          out=demo/build/web/compare
-          mkdir -p "$out/dist"
-          cp tool/style_compare/node_modules/maplibre-gl/dist/maplibre-gl.mjs \
-             tool/style_compare/node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs \
-             tool/style_compare/node_modules/maplibre-gl/dist/maplibre-gl.css "$out/dist/"
-          cp tool/style_compare/node_modules/@mapbox/mapbox-gl-rtl-text/dist/mapbox-gl-rtl-text.js "$out/rtl.js"
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: demo/build/web
-
   deploy:
-    needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v7
+      # A fork can keep files under any name, so only this repository's count.
+      - id: built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=demo-$(git rev-parse 'HEAD^{tree}')
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" --jq '
+            [.artifacts[] | select(.expired | not) | .workflow_run
+             | select(.head_repository_id == .repository_id)][0].id // empty') || run=
+          echo "name=$name" >>"$GITHUB_OUTPUT"
+          echo "run=$run" >>"$GITHUB_OUTPUT"
+      - if: steps.built.outputs.run
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.built.outputs.name }}
+          run-id: ${{ steps.built.outputs.run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/demo
+      - if: ${{ !steps.built.outputs.run }}
+        uses: ./.github/actions/setup
+      - if: ${{ !steps.built.outputs.run }}
+        run: tool/build_demo.sh "$RUNNER_TEMP/demo"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/demo
       - id: deployment
         uses: actions/deploy-pages@v5

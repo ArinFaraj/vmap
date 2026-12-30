@@ -5,6 +5,8 @@
 //
 //     node browsers.mjs <server> <out dir> <browser,browser> [scene,scene]
 //
+// PART=2/4 opens the second of four parts of the scenes, for as many machines.
+//
 // Chrome is driven through puppeteer and the others through WebDriver:
 // firefox by geckodriver, webkit by WebKitGTK's WebKitWebDriver, safari by
 // macOS's safaridriver. FIREFOX, GECKODRIVER, WEBKIT, WEBKITDRIVER and CHROME
@@ -27,6 +29,7 @@ const chromeFile = process.env.CHROME || found(
 // browser's own canvas and the odd label stands elsewhere.
 const most = 0.03;
 
+// `takes` is about how many seconds, 6 when not said.
 const scenes = [
   {name: 'flat'}, {name: 'flat', night: 1},
   // Kurdish names, whose letters come in a font fetched once they are met.
@@ -39,13 +42,13 @@ const scenes = [
   {name: 'flat', as: 'scripts', at: '27.5,84,4,0,0'}, {name: 'globe', as: 'globe-scripts', at: '30,95,2.6,0,0'},
   {name: 'above', as: 'globe-hills', at: '45.5,8.5,5.4,60,0'},
   {name: 'box'}, {name: 'moving'}, {name: 'models'},
-  {name: 'data', act: tapsData}, {name: 'controls', act: turnsNorth},
+  {name: 'data', act: tapsData, takes: 14}, {name: 'controls', act: turnsNorth},
   {name: 'two'},
-  {name: 'play', act: plays},
-  {name: 'flat', as: 'gestures', act: gestures},
-  {name: 'tilted', as: 'troubled', act: troubles}, {name: 'hills', as: 'hills-troubled', act: troubles},
-  {name: 'tilted', as: 'lost', act: losesContext},
-  {name: 'tilted', as: 'reopened', act: reopens},
+  {name: 'play', act: plays, takes: 36},
+  {name: 'flat', as: 'gestures', act: gestures, takes: 26},
+  {name: 'tilted', as: 'troubled', act: troubles, takes: 33}, {name: 'hills', as: 'hills-troubled', act: troubles, takes: 33},
+  {name: 'tilted', as: 'lost', act: losesContext, takes: 16},
+  {name: 'tilted', as: 'reopened', act: reopens, takes: 49},
   {name: 'above', as: 'pictures-lost', lose: 1, act: losesPictures, only: 'chrome'},
 ];
 
@@ -386,6 +389,21 @@ async function reopens(b) {
 
 // ---- the run
 
+// Whether a scene is in this machine's part. Each goes to the part with the
+// least to do, the longest first, and a scene compared with another's picture
+// goes where that one is.
+function inPart() {
+  const [part, parts] = (process.env.PART ?? '1/1').split('/').map(Number);
+  const sums = Array(parts).fill(0), of = new Map();
+  for (const {name, as, takes = 6, lose} of [...scenes].sort((a, b) => (b.takes ?? 6) - (a.takes ?? 6))) {
+    const least = sums.indexOf(Math.min(...sums));
+    const to = lose ? of.get(name) : of.get(as ?? name) ?? least;
+    sums[to] += takes;
+    of.set(as ?? name, to);
+  }
+  return ({title, name}) => of.get(title.replace(/-night$/, '')) === part - 1;
+}
+
 const judge = await (async () => {
   const browser = await puppeteer.launch({
     executablePath: chromeFile, headless: true,
@@ -433,7 +451,8 @@ const judge = await (async () => {
 })();
 
 const chosen = scenes.map((s) => ({...s, title: s.as ?? `${s.name}${s.night ? '-night' : ''}`}))
-  .filter((s) => !only || only.split(',').includes(s.title));
+  .filter((s) => !only || only.split(',').includes(s.title))
+  .filter(inPart());
 const pictures = {};
 let bad = 0;
 for (const name of names.split(',')) {

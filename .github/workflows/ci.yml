@@ -1,7 +1,7 @@
 name: CI
 
 # What a change waits for on its way to main: Linux and the web, dealt out to
-# many machines, see tool/part_of_tests.sh. Macs, Windows, the emulator and the
+# many machines, of which an account has 20 at once, see tool/part_of_tests.sh. Macs, Windows, the emulator and the
 # oldest Flutter are in devices.yml, which reports on main and before a release.
 # A commit runs what its files need, see tool/ci_scope.sh: nothing when a run of
 # the last week passed with the same ones. `quick`, for a branch still worked on,
@@ -70,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1/7, 2/7, 3/7, 4/7, 5/7, 6/7, 7/7]
+        part: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -144,3 +144,62 @@ jobs:
       - name: The map draws
         run: xvfb-run -a flutter test integration_test/map_draws_test.dart -d linux
         working-directory: example
+
+  # What the browsers below open, built once.
+  pages:
+    needs: scope
+    if: needs.scope.outputs.runs == 'all'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: BUILD=only tool/browsers.sh "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: browsers-page
+          path: /tmp/vmap_browsers
+          retention-days: 1
+
+  browsers:
+    needs: pages
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          worker: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: browsers-page
+          path: /tmp/vmap_browsers
+      - run: tool/browsers.sh "$RUNNER_TEMP/out" chrome,firefox
+        env:
+          BUILD: 'off'
+          PART: ${{ matrix.part }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: browsers-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/out
+
+  # Kept under the name of the files it was made of, so that main, once it holds
+  # the same ones, publishes it without building it again, see demo.yml.
+  demo:
+    needs: scope
+    if: contains(fromJSON('["all", "docs"]'), needs.scope.outputs.runs) && !startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: tool/build_demo.sh "$RUNNER_TEMP/demo"
+      - run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >>"$GITHUB_ENV"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-${{ env.tree }}
+          path: ${{ runner.temp }}/demo
+          retention-days: 7
