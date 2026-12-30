@@ -11,6 +11,7 @@ import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/frame_show.dart';
 import 'package:vmap/src/gpu/gpu_frames.dart';
 import 'package:vmap/src/gpu/gpu_map_pass.dart';
+import 'package:vmap/src/gpu/gpu_shim/gpu.dart' as gpu;
 import 'package:vmap/src/gpu/sdf_text_gpu.dart';
 import 'package:vmap/src/labels/sdf_text.dart';
 import 'package:vmap/src/text/glyphs/glyph_pbf.dart';
@@ -269,4 +270,41 @@ void main() {
       },
     );
   }
+
+  test(
+    'samples nothing can be drawn into are made again, or gone without',
+    skip: gpuSkip,
+    () async {
+      final (_, device) = await gpuDevice(GpuHeap());
+      GpuFrames.provesSamples = true;
+      addTearDown(() {
+        GpuFrames.provesSamples = false;
+        GpuFrames.debugSpoiled = 0;
+      });
+      Future<(int, bool)> madeWith(int spoiled) async {
+        GpuFrames.debugSpoiled = spoiled;
+        final frames = GpuFrames(multisample: true)..size(device, 64, 64);
+        final targets = <Object?>{};
+        var asked = false;
+        for (var i = 0; i < 6; i++) {
+          frames.sample(device, true, onSettled: () => asked = true);
+          targets.add(frames.anyTarget);
+          if (!frames.sampled) break;
+          asked = false;
+          final commands = gpu.gpuContext.createCommandBuffer();
+          frames.next.begin(commands, multisample: true);
+          commands.submit();
+          for (var wait = 0; wait < 20 && !asked; wait++) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          if (!asked) break;
+        }
+        return (targets.length, frames.sampled);
+      }
+
+      expect(await madeWith(0), (1, true));
+      expect(await madeWith(1), (2, true));
+      expect(await madeWith(3), (4, false));
+    },
+  );
 }

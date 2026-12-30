@@ -81,7 +81,7 @@ software GPU makes of a shader. The constants that shader read were the nine sto
 of the sky's gradient: it was Flutter's `linear_gradient_uniform_fill.frag`, a loop over
 arrays of 256 colours and 128 pairs of stops. Flutter draws a gradient with it on
 OpenGL ES unless the gradient ends exactly at its rectangle's edges; then the
-vertices carry the colours. The sky's now does. The tilts were played 70 times on seven
+vertices carry the colours. The sky's now does. The tilts were played 80 times on eight
 emulators without a crash; before, each of eight fell within the first two
 rounds. That the emulator's compiler is at fault and not the shader is judged.
 

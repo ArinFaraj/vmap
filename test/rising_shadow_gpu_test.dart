@@ -125,6 +125,7 @@ class _Scene {
     int frames = 6,
     TilesBefore? before,
     List<TileDraw> far = const [],
+    Duration apart = Duration.zero,
   }) async {
     final world = view.worldSize;
     final frame = RenderFrame(
@@ -148,6 +149,7 @@ class _Scene {
     bytes.clear();
     late ui.PictureRecorder recorder;
     for (var i = 0; i < frames; i++) {
+      if (apart > Duration.zero) await Future<void>.delayed(apart);
       recorder = ui.PictureRecorder();
       final canvas = ui.Canvas(recorder);
       await paintAfterGpu(map, heap, canvas, frame);
@@ -292,6 +294,33 @@ void main() {
     },
   );
 
+  test('shadows are made where frames take seconds', skip: gpuSkip, () async {
+    final own = await _picture(west: 0);
+    final scene = await _Scene.open();
+    final late = await scene.picture([
+      scene.draw(_west, 3820, 2010, 76, 0),
+    ], apart: const Duration(milliseconds: 2100));
+    expect(_apart(late, own).$1, 0);
+  });
+
+  test(
+    'shadows show while tiles go on coming in slow frames',
+    skip: gpuSkip,
+    () async {
+      final own = await _picture(west: 0);
+      final scene = await _Scene.open();
+      late Uint8List last;
+      for (var i = 0; i < 8; i++) {
+        last = await scene.picture(
+          [scene.draw(_west, 3820, 2010, 76, 0)],
+          frames: 1,
+          apart: const Duration(milliseconds: 300),
+        );
+      }
+      expect(_apart(last, own).$1, 0);
+    },
+  );
+
   test('shadows of a new place are made over frames', skip: gpuSkip, () async {
     final scene = await _Scene.open();
     await scene.picture(const []);
@@ -314,6 +343,22 @@ void main() {
       final scene = await _Scene.open();
       final old = scene.draw(_west, 3820, 2010, 76, 0, of: _sheet());
       expect(_apart(await scene.picture([old]), own).$1, 0);
+    },
+  );
+
+  test(
+    'shadows leave with buildings that are not drawn any more',
+    skip: gpuSkip,
+    () async {
+      final alone = await _picture(west: 0);
+      final scene = await _Scene.open();
+      final held = CityLight.remakesMs;
+      addTearDown(() => CityLight.remakesMs = held);
+      CityLight.remakesMs = 1 << 30;
+      final west = scene.draw(_west, 3820, 2010, 76, 0);
+      final east = scene.draw(_east, 200, 2010, 76, 0);
+      await scene.picture([west, east]);
+      expect(_apart(await scene.picture([west]), alone).$1, 0);
     },
   );
 

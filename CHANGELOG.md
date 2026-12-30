@@ -140,6 +140,9 @@ after this one.
 - Fixed: taps and drags missed the ground across the 180 degree line as the globe
   turns flat.
 - Fixed: a rolled map much wider than tall threw an error in its frames.
+- Fixed: with `VmapCamera.padding` on a tilted map the GPU drew the ground,
+  lines and buildings away from the markers, labels and taps, the more so the
+  further from the camera's centre.
 
 **The built in styles**
 
@@ -419,6 +422,11 @@ after this one.
   for the rest of the run.
 - Fixed: on Android's emulator, which draws with OpenGL ES, a map opened after
   another could be drawn only in part, cut to the size of the buildings' light map.
+- Fixed: on Android with OpenGL ES a tilted map could stop being drawn for good,
+  with no error, when the textures it smooths edges with came out unusable. They
+  are tried when they are made, made again, and after three tries gone without.
+- Fixed: zooming out over a city, distant buildings left before the coarser
+  tiles came, and their shadows stayed on the ground.
 - Fixed: a dense city beside routes, moving things, models or a second layer of
   buildings could ask more of a phone's GPU in one pass than it can hold. It is
   drawn in several now, and its buildings no longer pop up.

@@ -49,17 +49,28 @@ const _mostFar = 40;
   }
 
   // Until a tile of zoom z is ready, the coarser one that held its
-  // buildings in the last frames keeps them standing, so crossing a zoom
-  // level does not empty the distance for the frames it loads in.
+  // buildings in the last frames keeps them standing, or the four finer ones
+  // that did, so crossing a zoom level does not empty the distance for the
+  // frames it loads in.
   void standIn(CoverTile t) {
     for (var up = 1; up <= 2 && z - up >= 1; up++) {
       final cz = z - up, cx = t.x >> up, cy = t.y >> up;
       final coarse = _anyLayout(source, cz, cx % (1 << cz), cy);
       if (coarse == null || !layout.has(coarse)) continue;
-      if (coarse.extrusions.isEmpty || drawn.contains(coarse)) return;
+      if (coarse.extrusions.isEmpty) break;
+      if (drawn.contains(coarse)) return;
       coarse.usedFrame = frame;
       if (standingIn.add(tileKey(cz, cx, cy))) addFar(coarse, cz, cx, cy);
       return;
+    }
+    if (z >= source.maxDataZoom) return;
+    final fine = z + 1, across = 1 << fine;
+    for (var child = 0; child < 4; child++) {
+      final cx = t.x * 2 + (child & 1), cy = t.y * 2 + (child >> 1);
+      final tile = _anyLayout(source, fine, cx % across, cy);
+      if (tile == null || !layout.has(tile) || drawn.contains(tile)) continue;
+      tile.usedFrame = frame;
+      if (tile.extrusions.isNotEmpty) addFar(tile, fine, cx, cy);
     }
   }
 
