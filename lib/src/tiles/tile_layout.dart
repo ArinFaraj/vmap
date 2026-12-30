@@ -69,7 +69,10 @@ class TileLayout {
     // their place until they are, and they then take it over together:
     // one at a time, the tile would stand in for the rest cut to their
     // squares, and with it its buildings standing over the ready ones.
+    // Not where finer tiles stand: zooming out they are what the screen
+    // showed, and the tile over them only filled the ground around.
     final holding = <(int, int, int), LoadedTile>{};
+    final finer = <(int, int, int)>{};
     for (final t in picked) {
       if (t.z == 0) continue;
       final id = source.idOf(t);
@@ -82,8 +85,12 @@ class TileLayout {
       // what the screen showed a frame ago, buildings and all.
       if (_completeChildren(id) != null) continue;
       final parent = _readyAt(t.z - 1, (t.x >> 1) % (1 << (t.z - 1)), t.y >> 1);
-      if (parent != null) holding[(t.z - 1, t.x >> 1, t.y >> 1)] = parent;
+      if (parent == null) continue;
+      final key = (t.z - 1, t.x >> 1, t.y >> 1);
+      holding[key] = parent;
+      if (_anyUnder(id, 3)) finer.add(key);
     }
+    finer.forEach(holding.remove);
     final held = <(int, int, int)>{};
     for (final (rank, t) in picked.indexed) {
       final id = source.idOf(t);
@@ -216,6 +223,52 @@ class TileLayout {
       }
       return;
     }
+    if (_addAncestor(id, x, y, left, top, tileSize, origin, keeps: keeps)) {
+      _addChildren(id, left, top, tileSize, 3, keeps: keeps);
+      return;
+    }
+    final at = into.fallback.length;
+    final under = _addChildren(id, left, top, tileSize, 3, keeps: keeps);
+    // Zooming out, what is ready lies under what the screen showed while it
+    // waits for the fade that runs, or the ground just reached would be bare.
+    final own = _tiles[id];
+    if (under &&
+        own != null &&
+        own.prepared &&
+        !source.awaitsBuildings(own, nowMs)) {
+      into.fallback.insert(at, TileDraw(own, left, top, tileSize));
+      return;
+    }
+    if (_addAncestor(
+      id,
+      x,
+      y,
+      left,
+      top,
+      tileSize,
+      origin,
+      keeps: keeps,
+      at: at,
+    )) {
+      return;
+    }
+    if (!under) into.uncovered++;
+  }
+
+  /// Covers [id] with the nearest ancestor in the picture, cut to its square,
+  /// or, given the place [at] which it lies among the stand-ins, with the
+  /// nearest one ready. Returns whether there was one.
+  bool _addAncestor(
+    TileId id,
+    int x,
+    int y,
+    double left,
+    double top,
+    double tileSize,
+    ui.Offset origin, {
+    required bool keeps,
+    int? at,
+  }) {
     var ancestor = id;
     for (var dz = 1; ancestor.z > 0; dz++) {
       ancestor = ancestor.parent;
@@ -225,7 +278,7 @@ class TileLayout {
       final big = tileSize * (1 << dz);
       // One whose renderer let its data go, idle for long, is sent again.
       if (!tile.prepared) prepare(tile, big / tileExtent);
-      if (!has(tile)) continue;
+      if (at == null ? !has(tile) : !tile.prepared) continue;
       final ax = x >> dz;
       final ay = y >> dz;
       final draw = _fallbackByKey[tileKey(ancestor.z, ax, ay)] ??= () {
@@ -235,17 +288,14 @@ class TileLayout {
           ay * big - origin.dy,
           big,
         )..clips = [];
-        into.fallback.add(d);
+        into.fallback.insert(at ?? into.fallback.length, d);
         return d;
       }();
       if (keeps) draw.builtFor ??= _builtFor(tile);
       draw.clips!.add(ui.Rect.fromLTWH(left, top, tileSize, tileSize));
-      _addChildren(id, left, top, tileSize, 3, keeps: keeps);
-      return;
+      return true;
     }
-    if (!_addChildren(id, left, top, tileSize, 3, keeps: keeps)) {
-      into.uncovered++;
-    }
+    return false;
   }
 
   /// Tile [id] or another layout of it in the picture, or null.
@@ -295,6 +345,16 @@ class TileLayout {
       children.add(child);
     }
     return children;
+  }
+
+  /// Whether any tile up to [depth] levels under [id] is in the picture.
+  bool _anyUnder(TileId id, int depth) {
+    if (depth == 0 || id.z >= _maxZoom) return false;
+    for (var c = 0; c < 4; c++) {
+      final child = TileId(id.z + 1, id.x * 2 + (c & 1), id.y * 2 + (c >> 1));
+      if (has(_tiles[child]) || _anyUnder(child, depth - 1)) return true;
+    }
+    return false;
   }
 
   /// Covers [id] with its descendants in the picture down to [depth]

@@ -359,6 +359,57 @@ void main() {
     expect(tilesOf(source.before), isNot(contains(late)));
   });
 
+  /// Shows the view at [zoom] with all of its tiles, and none fading.
+  Iterable<LoadedTile> whole(double zoom, int nowMs) {
+    final camera = _frame(zoom);
+    step(camera, nowMs: nowMs);
+    for (final (id, _) in [...source.missing]) {
+      ready(id);
+    }
+    for (var i = 1; i < 4; i++) {
+      step(camera, nowMs: nowMs + i * 1000);
+    }
+    expect(fade.running, isFalse);
+    return [...tilesOf(source.shown)];
+  }
+
+  test('a tile a zoom brings back from the cache fades in again', () {
+    final far = whole(4.2, 0), near = whole(5.2, 10000);
+    expect(far.toSet().intersection(near.toSet()), isEmpty);
+
+    step(_frame(4.2), nowMs: 20000);
+    expect(tilesOf(source.shown), unorderedEquals(far));
+    expect(fade.running, isTrue);
+    expect(tilesOf(source.before), containsAll(near));
+  });
+
+  test('a fade is from what showed, not from a coarser tile in the cache', () {
+    final coarse = whole(3.2, 0), near = whole(5.2, 10000);
+    whole(4.2, 20000);
+    step(_frame(5.2), nowMs: 30000);
+    step(_frame(5.2), nowMs: 31000);
+
+    step(_frame(4.2), nowMs: 32000);
+    expect(fade.running, isTrue);
+    final before = tilesOf(source.before);
+    expect(before, containsAll(near));
+    for (final tile in coarse) {
+      expect(source.before.ideal.map((d) => d.tile), isNot(contains(tile)));
+    }
+  });
+
+  test('zooming out, ground just reached is not bare while others fade', () {
+    whole(4.2, 0);
+    whole(3.2, 10000);
+    whole(5.2, 20000);
+    step(_frame(4.4), nowMs: 30000);
+    expect(fade.running, isTrue);
+    step(_frame(3.2), nowMs: 30001);
+    expect(fade.running, isTrue);
+    expect(source.shown.uncovered, 0);
+    expect(source.before.uncovered, 0);
+  });
+
   test('a tile standing in for ones on their way keeps its own layers', () {
     final parent = ready(const TileId(5, 16, 16))..joined = 0;
     final camera = _frame(6.4, x: 16.5 / 32, y: 16.5 / 32);
