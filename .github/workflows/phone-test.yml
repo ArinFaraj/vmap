@@ -15,24 +15,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {by: play, tour: short, try: 1}
+          - {by: play, tour: short, try: 2}
+          - {by: play, tour: short, try: 3}
+          - {by: play, tour: short, try: 4}
+          - {by: play, tour: short, try: 5}
           - {by: play, tour: full, try: 1}
           - {by: play, tour: full, try: 2}
-          - {by: play, tour: full, try: 3}
-          - {by: play, tour: full, try: 4}
-          - {by: play, tour: full, try: 5}
-          - {by: play, tour: full, try: 6}
-          - {by: play, tour: full, try: 7}
-          - {by: play, tour: full, try: 8}
-          - {by: play, tour: full, try: 9}
-          - {by: play, tour: full, try: 10}
-          - {by: play, tour: '4,5,6,7', try: 1}
-          - {by: play, tour: '4,5,6,7', try: 2}
-          - {by: play, tour: '4,5,6,7', try: 3}
-          - {by: play, tour: '4,5,6,7', try: 4}
-          - {by: play, tour: '4,5,6,7', try: 5}
-          - {by: play, tour: '4,5,6,7', try: 6}
-          - {by: play, tour: '4,5,6,7', try: 7}
-          - {by: play, tour: '4,5,6,7', try: 8}
+          - {by: taps, tour: short, try: 1}
+          - {by: taps, tour: short, try: 2}
+          - {by: taps, tour: full, try: 1}
     steps:
       - uses: actions/checkout@v7
         with:
