@@ -28,7 +28,7 @@ flutter clean >/dev/null
 flutter pub get >/dev/null
 flutter build apk --release --target-platform "$abi" \
   --build-number "$(git rev-list --count HEAD)" \
-  --dart-define=COMMIT="$commit" ${LONG:+--dart-define=LONG="$LONG"} \
+  --dart-define=COMMIT="$commit" ${LONG:+--dart-define=LONG="$LONG"} ${WITHOUT:+--dart-define=WITHOUT="$WITHOUT"} \
   ${LIGHT_MAP:+--dart-define=VMAP_LIGHT_MAP="$LIGHT_MAP"}
 cp build/app/outputs/flutter-apk/app-release.apk "$out/vmap-phone-test-$commit-${abi#android-}.apk"
 ls -l "$out/vmap-phone-test-$commit-${abi#android-}.apk"

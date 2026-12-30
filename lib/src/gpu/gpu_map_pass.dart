@@ -1,3 +1,5 @@
+import 'without.dart';
+
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Offset;
@@ -552,6 +554,7 @@ class MapPass {
 
   /// Lays [fog] over the ground drawn so far, behind what stands in front.
   void layFog(GroundFog fog) {
+    if (without == 'fog') return;
     final GpuDevice(pipelines: p, :host) = _device;
     renderPass
       ..clearBindings()
@@ -598,6 +601,7 @@ class MapPass {
   /// Draws the paint layers of [runs] into this pass.
   @apart
   void drawRuns(Iterable<StyleRun> runs) {
+    if (without == 'flat') return;
     _writeUniforms(runs);
     var bound = false;
     for (final run in runs) {
@@ -1066,6 +1070,7 @@ class MapPass {
   /// Lays the buildings' light and shade on the ground.
   @apart
   void layLight() {
+    if (without == 'light') return;
     city?.layGround(_device, renderPass);
     _marked = -1;
   }
@@ -1184,6 +1189,7 @@ class MapPass {
 
   @apart
   void _drawBuildings(ExtrusionLayer layer, _Walls walls, double opacity) {
+    if (without == 'buildings') return;
     final city = _cityOf(layer);
     final stand = walls == _Walls.stand;
     List<TileDraw> standing(List<TileDraw> tiles) => [

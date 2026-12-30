@@ -1,8 +1,8 @@
-name: Phone test
+name: Emulator crash
 
 on:
   push:
-    branches: [overhaul/5-phone-test]
+    branches: [claude/project-thread-gdttkt]
 
 permissions:
   contents: read
@@ -10,21 +10,11 @@ permissions:
 jobs:
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {by: play, tour: short, try: 1}
-          - {by: play, tour: short, try: 2}
-          - {by: play, tour: short, try: 3}
-          - {by: play, tour: short, try: 4}
-          - {by: play, tour: short, try: 5}
-          - {by: play, tour: full, try: 1}
-          - {by: play, tour: full, try: 2}
-          - {by: taps, tour: short, try: 1}
-          - {by: taps, tour: short, try: 2}
-          - {by: taps, tour: full, try: 1}
+        without: [nothing, shadows, light, fog, buildings, names, edges, flat]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,11 +29,12 @@ jobs:
       - name: Build for the emulator and for phones
         run: |
           key="$RUNNER_TEMP/key.jks"
-          ABI=android-x64 LONG=12 phone_test/build.sh "$RUNNER_TEMP/x64" "$key"
-          git worktree add ../old 9c9f18f
-          ABI=android-x64 LONG=1 ../old/phone_test/build.sh "$RUNNER_TEMP/old" "$key"
+          WITHOUT=${{ matrix.without }} ABI=android-x64 LONG=12 phone_test/build.sh "$RUNNER_TEMP/x64" "$key"
       - name: Let the emulator use the processor
         run: |
+          sudo mkdir -p /mnt/cores && sudo chmod 777 /mnt/cores
+          echo '/mnt/cores/%e.%p' | sudo tee /proc/sys/kernel/core_pattern
+          p=$$; while [ "$p" -gt 1 ]; do sudo prlimit --core=unlimited --pid "$p" || true; p=$(ps -o ppid= -p "$p" | tr -d ' '); done
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -57,11 +48,22 @@ jobs:
           cores: 4
           disable-animations: false
           script: |
-            phone_test/try_in_ci.sh ${{ matrix.by }} ${{ matrix.tour }}
-      - name: The pictures, small, in the log
+            phone_test/try_in_ci.sh
+      - name: Who crashed
         if: always()
         run: |
-          sudo apt-get install -y imagemagick >/dev/null
-          cd "$RUNNER_TEMP/pictures" && ls -la
-          montage *.png -tile 7x -geometry 270x600+3+3 -quality 60 /tmp/all.jpg
-          echo PICTURES-BEGIN; base64 -w 4000 /tmp/all.jpg; echo PICTURES-END
+          sudo dmesg | grep -iE "segfault|oom|killed process" | tail
+          core=$(ls -S /mnt/cores/RenderThread* 2>/dev/null | head -1)
+          ls -la /mnt/cores
+          if [ -n "$core" ]; then
+            sudo apt-get install -y gdb >/dev/null
+            exe=$(ls $ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless)
+            timeout 600 gdb -batch -ex 'p $_siginfo._sifields._sigfault' -ex 'info registers' \
+              -ex 'p $xmm0' -ex 'p $xmm1' -ex 'p $xmm2' -ex 'p $xmm3' -ex 'p $xmm4' -ex 'p $xmm5' \
+              -ex 'x/60gx $rsp' -ex 'x/16wf $rax' -ex 'x/220i $rip-0' -ex 'x/900xb $rip-900' "$exe" "$core" 2>&1 | grep -v warning | tail -500
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.without }}
+          path: ${{ runner.temp }}/pictures

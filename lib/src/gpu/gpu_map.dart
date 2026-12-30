@@ -12,6 +12,7 @@ import 'ground_fog.dart';
 import '../style/expr.dart';
 import '../labels/sdf_text.dart';
 import '../options.dart' show VmapEffects;
+import 'without.dart';
 import '../render/map_renderer.dart';
 import '../style/style_model.dart';
 import '../tiles/extrusion.dart' show BuiltExtrusion;
@@ -69,7 +70,8 @@ class GpuMap extends MapRenderer {
   }) {
     try {
       gpu.gpuContext;
-      return GpuMap._(multisample, GpuHeap(), effects).._load();
+      return GpuMap._(multisample && without != 'edges', GpuHeap(), effects)
+        .._load();
     } catch (_) {
       return null;
     }
@@ -549,11 +551,13 @@ class GpuMap extends MapRenderer {
       drape.rest();
     }
     final lit = sheet.look != null && globe == null;
-    city.casts = switch (_effects) {
-      VmapEffects.full => true,
-      VmapEffects.reduced => false,
-      VmapEffects.auto => !_slow.found,
-    };
+    city.casts =
+        without != 'shadows' &&
+        switch (_effects) {
+          VmapEffects.full => true,
+          VmapEffects.reduced => false,
+          VmapEffects.auto => !_slow.found,
+        };
     if (!lit) city.rest();
     if (sheet.look != null && _frame >= 4) {
       city.warmUp(
@@ -1033,7 +1037,7 @@ class GpuMap extends MapRenderer {
     final sdf = _made?.sdf;
     final pass = _frames.shown.textPass;
     if (sdf == null || !sdf.ready || pass == null) return false;
-    sdf.drawInto(pass);
+    if (without != 'names') sdf.drawInto(pass);
     return true;
   }
 
