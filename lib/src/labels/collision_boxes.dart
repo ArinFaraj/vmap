@@ -58,6 +58,11 @@ class CollisionBoxes {
   /// for none.
   double quantum = 0;
 
+  /// How many times their size boxes and circles take and are weighed at, each
+  /// around its middle. On a map that shrinks they come this much nearer to
+  /// each other before they are placed again.
+  double spread = 1;
+
   double _cut(double half) =>
       quantum <= 0 ? half : (half / quantum).truncateToDouble() * quantum;
 
@@ -113,6 +118,13 @@ class CollisionBoxes {
   }) => _add(l, t, r, b, never, circle);
 
   int _add(double l, double t, double r, double b, bool never, bool circle) {
+    if (spread != 1) {
+      final w = (r - l) * (spread - 1) / 2, h = (b - t) * (spread - 1) / 2;
+      l -= w;
+      t -= h;
+      r += w;
+      b += h;
+    }
     if (_count + 4 > _boxes.length) {
       _boxes = Float32List(_boxes.length * 2)..setRange(0, _count, _boxes);
     }
@@ -171,6 +183,13 @@ class CollisionBoxes {
     bool cooperative,
   ) {
     if (_count == 0) return false;
+    if (spread != 1) {
+      final w = (r - l) * (spread - 1) / 2, h = (b - t) * (spread - 1) / 2;
+      l -= w;
+      t -= h;
+      r += w;
+      b += h;
+    }
     final boxes = _boxes;
     final query = ++_query;
     final x1 = _at(r), y1 = _at(b);
@@ -232,6 +251,7 @@ class CollisionBoxes {
 
   bool _hitsCircle(double x, double y, double radius, bool cooperative) {
     if (_count == 0) return false;
+    radius *= spread;
     final boxes = _boxes;
     final query = ++_query;
     final x1 = _at(x + radius), y1 = _at(y + radius);

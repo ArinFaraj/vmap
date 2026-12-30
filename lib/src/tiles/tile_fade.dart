@@ -1,7 +1,6 @@
 import '../camera/camera.dart';
-import '../camera/view.dart' show CoverTile;
 import '../render/map_renderer.dart' show TilesBefore;
-import 'tile_id.dart';
+import 'last_view.dart';
 import 'tiles.dart';
 
 /// The cross-fade from the picture a map's tiles made to the one they make
@@ -118,12 +117,12 @@ class TileFade {
   /// the last frame showed there. Returns whether any joined [next].
   bool _join(TileSource source, int next, int nowMs) {
     var any = false;
-    _LastView? last;
+    LastView? last;
     final shown = source.shown;
     for (final d in shown.ideal.followedBy(shown.fallback)) {
       final tile = d.tile;
       if (tile.joined != null) continue;
-      if (_fades && (last ??= _LastView(source.lastPicked)).showed(tile.id)) {
+      if (_fades && (last ??= LastView(source.lastPicked)).showed(tile.id)) {
         tile.joined = next;
         any = true;
       } else {
@@ -185,34 +184,5 @@ class TileFade {
       }
     }
     return rising;
-  }
-}
-
-/// The ground the last frame's view took: its tiles, and every tile over
-/// them, by [tileKey].
-class _LastView {
-  _LastView(List<CoverTile> picked) {
-    for (final t in picked) {
-      final n = 1 << t.z;
-      if (t.y < 0 || t.y >= n) continue;
-      final x = t.x % n;
-      _taken.add(tileKey(t.z, x, t.y));
-      for (var up = 0; up <= t.z; up++) {
-        if (!_over.add(tileKey(t.z - up, x >> up, t.y >> up))) break;
-      }
-    }
-  }
-
-  final Set<int> _taken = {}, _over = {};
-
-  /// Whether the view showed any of tile [id]'s ground.
-  bool showed(TileId id) {
-    if (_over.contains(tileKey(id.z, id.x, id.y))) return true;
-    for (var up = 1; up <= id.z; up++) {
-      if (_taken.contains(tileKey(id.z - up, id.x >> up, id.y >> up))) {
-        return true;
-      }
-    }
-    return false;
   }
 }

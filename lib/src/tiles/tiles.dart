@@ -15,6 +15,7 @@ import 'built_tile.dart';
 import 'tile_asks.dart';
 import 'tile_layout.dart';
 import 'worker.dart';
+import 'last_view.dart';
 import 'tile_id.dart';
 import '../camera/view.dart';
 
@@ -47,6 +48,13 @@ class LoadedTile {
 
   /// Set when buildings came after the tile, to rise from the ground.
   bool risesNow = false;
+
+  /// Has the tile, back from the cache where others show, fade in as one that
+  /// never showed, and its buildings rise.
+  void comeBack() {
+    joinAnew();
+    stoodSinceMs = null;
+  }
 
   /// Has the tile show as one that never did, its buildings with it.
   void joinAnew() {
@@ -643,6 +651,8 @@ class TileSource {
       beyond: variableZoom ? view.height : 0,
       standing: standing ? view.standingFor() : 0,
     );
+    if (dataZoom != _lastDataZoom) _comeBack(nowMs);
+    _lastDataZoom = dataZoom;
     farReach = farBuildings;
     final layout = TileLayout(
       this,
@@ -694,6 +704,37 @@ class TileSource {
     _hadWanted = wanting;
     final raising = _raise(nowMs, prepare);
     return ground.waiting || (far?.waiting ?? false) || raising;
+  }
+
+  double? _lastDataZoom;
+
+  /// Has the tiles a zoom brings back from the cache come in as new ones do,
+  /// over what the last frame showed there and not over others in the cache. A
+  /// camera that only turns or slides swaps them at once: a tilted view takes
+  /// some up and drops others all the while, and a fade draws the ground
+  /// twice.
+  void _comeBack(int nowMs) {
+    final drawn = {
+      for (final p in [shown, before])
+        for (final d in p.ideal.followedBy(p.fallback).followedBy(p.far))
+          d.tile,
+    };
+    if (drawn.isEmpty) return;
+    for (final tile in tiles.values) {
+      if (tile.joined != null && !drawn.contains(tile)) tile.comeBack();
+    }
+    LastView? last;
+    for (final t in picked) {
+      final id = idOf(t);
+      final tile = tiles[id];
+      if (id == null || tile == null) continue;
+      if (!tile.prepared || tile.joined != null) continue;
+      if ((last ??= LastView(lastPicked)).showed(id)) continue;
+      if (awaitsBuildings(tile, nowMs)) continue;
+      tile
+        ..joined = 0
+        ..standAs(lastStanding(id), nowMs);
+    }
   }
 
   /// Lays [before] out from the view [cover] took this frame, with the

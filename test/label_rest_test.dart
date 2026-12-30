@@ -591,6 +591,29 @@ void main() {
     expect(fading, greaterThan(3));
   });
 
+  test('names that only the way out kept apart both show at rest', () async {
+    final engine = _engine();
+    Future<void> rests(
+      List<LabelCandidate> places,
+      double zoom,
+      int key,
+    ) async {
+      var pending = true;
+      for (var frame = 0; pending && frame < 200; frame++) {
+        pending = _paint(engine, places, key: key, zoom: zoom);
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(pending, isFalse);
+    }
+
+    final names = [_place('a', 200, 200), _place('b', 200, 228)];
+    await rests(names, _zoom + 0.1, 1);
+    expect(engine.shownKeys, hasLength(2));
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    await rests(names, _zoom, 1);
+    expect(engine.shownKeys, hasLength(2));
+  });
+
   test('labels come while the map zooms out fast', () async {
     final engine = _engine();
     var pending = true;
