@@ -495,4 +495,23 @@ void main() {
       }
     },
   );
+
+  test(
+    'shade goes where others stand on only a part of the ground',
+    skip: gpuSkip,
+    () async {
+      final scene = await _Scene.open();
+      final whole = scene.draw(_east, 200, 2010, 76, 0);
+      final part = scene.draw(
+        TileId(15, _east.x * 2 + 1, _east.y * 2 + 1),
+        3000,
+        3000,
+        76,
+        0,
+      );
+      final none = await scene.picture([part]);
+      expect(_apart(await scene.picture([whole]), none).$1, greaterThan(100));
+      expect(_apart(await scene.picture([part]), none).$1, 0);
+    },
+  );
 }

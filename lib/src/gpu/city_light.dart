@@ -514,8 +514,8 @@ class CityLight {
   }
 
   /// The tiles the light map holds with buildings in view that are not drawn,
-  /// nor others with buildings in their place: their shade would lie on bare
-  /// ground.
+  /// nor others with buildings in place of each of theirs: their shade would lie
+  /// on bare ground.
   final Set<LoadedTile> _gone = {};
 
   /// How much of the screen's middle they are looked for in: at its edges
@@ -571,14 +571,49 @@ class CityLight {
           );
         }
         if (!_sight.reaches(_whole, 0)) continue;
-        if (own.any((o) => _covers(o, held))) continue;
-        if (tile.extrusions.any(
-          (e) => (_parts..look(e, _sight)).runs.isNotEmpty,
-        )) {
+        final over = [
+          for (final o in own)
+            if (_covers(o, held)) o,
+        ];
+        if (tile.extrusions.any((e) => _standsBare(e, held, over))) {
           _gone.add(tile);
         }
       }
     }
+  }
+
+  /// Whether a building of [e], in a tile [held], is in [_sight] and none of
+  /// [over] has its ground.
+  bool _standsBare(BuiltExtrusion e, _Held held, List<_Held> over) {
+    final parts = e.parts;
+    if (over.isEmpty || parts.isEmpty) {
+      return over.isEmpty && (_parts..look(e, _sight)).runs.isNotEmpty;
+    }
+    double at(double v) => (v / tileExtent).clamp(0.001, 0.999) * held.size;
+    for (var p = 4; p < parts.length; p += BuiltExtrusion.partStride) {
+      if (!_sight.reaches(parts, p)) continue;
+      final left = held.left + at(parts[p]), top = held.top + at(parts[p + 1]);
+      final right = held.left + at(parts[p + 2]);
+      final bottom = held.top + at(parts[p + 3]);
+      for (final (x, y) in [
+        ((left + right) / 2, (top + bottom) / 2),
+        (left, top),
+        (right, top),
+        (left, bottom),
+        (right, bottom),
+      ]) {
+        if (!over.any(
+          (o) =>
+              x >= o.left &&
+              x <= o.left + o.size &&
+              y >= o.top &&
+              y <= o.top + o.size,
+        )) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /// The squares in the order they are made in: first one that is not there,
