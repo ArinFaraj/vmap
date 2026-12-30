@@ -120,6 +120,10 @@ class GpuMap extends MapRenderer {
   @visibleForTesting
   double debugMostBytes = 0;
 
+  /// About what all vertices of the last frame handed on, in bytes.
+  @visibleForTesting
+  double debugFrameBytes = 0;
+
   /// Has the GPU refuse the next [count] submits.
   @visibleForTesting
   set debugRefusals(int count) => _frames.debugRefusals = count;
@@ -154,6 +158,15 @@ class GpuMap extends MapRenderer {
   /// lot for the GPU, or it was too slow before. A fade that runs is left
   /// to end.
   bool _fades = true;
+
+  /// Whether the fade that runs is of the ground alone, from the first of its
+  /// frames that would be a lot for the GPU to its end, and how far it was.
+  bool _fadesGround = false;
+  double _mixed = 0;
+
+  /// About how much the vertices of the last frame's images, and of those
+  /// they faded from, handed on, in bytes.
+  double _lastBytes = 0;
 
   /// What [_library] and all else held on the GPU were made in.
   late gpu.GpuContext _context;
@@ -579,17 +592,29 @@ class GpuMap extends MapRenderer {
     }
     final lightWaits =
         lit &&
-        traced('vmap.gpu.light', () => city.update(device, buffers, f, clip));
+        traced(
+          'vmap.gpu.light',
+          () => city.update(
+            device,
+            buffers,
+            f,
+            clip,
+            heavy: _lastBytes > device.passBytes,
+          ),
+        );
     final heats = traced(
       'vmap.gpu.heats',
       () => _heats(device, buffers, f, clip),
     );
     final fadesFrom = f.before;
+    final groundOnly =
+        _fadesGround && fadesFrom != null && fadesFrom.mix >= _mixed;
     final layers = traced(
       'vmap.gpu.begin',
       () => _frames.begin(
         mix: fadesFrom?.mix,
         most: kIsWeb ? double.infinity : device.passBytes.toDouble(),
+        groundOnly: groundOnly,
         passOn: (pass, {required before}) => before
             ? MapPass.before(
                 device,
@@ -710,6 +735,10 @@ class GpuMap extends MapRenderer {
     );
     _drawnFrame = _frame;
     debugMostBytes = layers.mostBytes;
+    _lastBytes = layers.bytes + layers.bytesBefore;
+    debugFrameBytes = _lastBytes + (lit ? city.bytes : 0);
+    _fadesGround = layers.groundOnly;
+    _mixed = fadesFrom?.mix ?? 0;
     if (fadesFrom == null && !kIsWeb) {
       _fades = !_slow.found && layers.bytes <= device.passBytes * 0.6;
     }
