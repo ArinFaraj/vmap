@@ -16,24 +16,16 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - {by: play, tour: '4,5', try: 1}
-          - {by: play, tour: '4,5', try: 2}
-          - {by: play, tour: '4,5', try: 3}
-          - {by: play, tour: '4,5', try: 4}
-          - {by: play, tour: '4,5', try: 5}
-          - {by: play, tour: '4,5', try: 6}
-          - {by: play, tour: '4,5', try: 7}
-          - {by: play, tour: '4,5', try: 8}
-          - {by: play, tour: '4,5', try: 9}
-          - {by: play, tour: '4,5', try: 10}
-          - {by: play, tour: '4,5', try: 11}
-          - {by: play, tour: '4,5', try: 12}
-          - {by: play, tour: '4,5', try: 13}
-          - {by: play, tour: '4,5', try: 14}
-          - {by: play, tour: '4,5', try: 15}
-          - {by: play, tour: '4,5', try: 16}
-          - {by: play, tour: '4,5', try: 17}
-          - {by: play, tour: '4,5', try: 18}
+          - {by: play, tour: short, try: 1}
+          - {by: play, tour: short, try: 2}
+          - {by: play, tour: short, try: 3}
+          - {by: play, tour: short, try: 4}
+          - {by: play, tour: short, try: 5}
+          - {by: play, tour: full, try: 1}
+          - {by: play, tour: full, try: 2}
+          - {by: taps, tour: short, try: 1}
+          - {by: taps, tour: short, try: 2}
+          - {by: taps, tour: full, try: 1}
     steps:
       - uses: actions/checkout@v7
         with:

@@ -72,6 +72,9 @@ class _CheckPageState extends State<CheckPage>
   late final Ticker _ticker = createTicker(_tick);
 
   final List<FrameTiming> _frames = [];
+
+  /// Since a frame was last told of as shown.
+  final _sinceShown = Stopwatch()..start();
   SlowPaints _slow = SlowPaints();
   double _interval = 1000000 / 60;
   int _began = 0, _reused = 0, _holes = 0, _shadows = 0;
@@ -129,6 +132,9 @@ class _CheckPageState extends State<CheckPage>
   }
 
   void _timed(List<FrameTiming> timings) {
+    _sinceShown
+      ..reset()
+      ..start();
     _frames.addAll(timings);
     if (_firstShown == null) {
       if (_firstDrawn case final drawn?) {
@@ -438,22 +444,24 @@ class _CheckPageState extends State<CheckPage>
         '${_step.title.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '-')}';
     Future<void> take(String name) async {
       final waited = Stopwatch()..start();
-      var quiet = 0;
+      // The counts are those of the last frame painted, which may take seconds
+      // to be shown.
+      var rests = false;
       do {
         await Future<void>.delayed(const Duration(milliseconds: 700));
         if (!mounted) return;
         final stats = _controller.engine?.stats;
-        final whole =
+        rests =
             stats != null &&
             stats.tilesDrawn > 0 &&
-            stats.tilesLoading + stats.resourcesLoading == 0;
-        quiet = whole ? quiet + 1 : 0;
-        if (quiet == 2) await auto.picture('$name-early');
-        // The counts are those of the last frame, which may take seconds.
-      } while (quiet < 10 && waited.elapsed.inSeconds < 60);
+            stats.tilesLoading + stats.resourcesLoading == 0 &&
+            !stats.busy &&
+            _sinceShown.elapsed.inSeconds >= 10;
+      } while (!rests && waited.elapsed.inSeconds < 60);
       final camera = _controller.camera;
       _record.facts.add(
-        'Picture $name after ${waited.elapsed.inSeconds} s: '
+        'Picture $name after ${waited.elapsed.inSeconds} s, '
+        '${rests ? 'at rest' : 'still busy'}: '
         '${camera.center.latitude}, ${camera.center.longitude}, '
         'zoom ${camera.zoom}, bearing ${camera.bearing}, pitch ${camera.pitch}',
       );
