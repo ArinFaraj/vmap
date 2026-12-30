@@ -19,6 +19,31 @@ builds the checkout it stands in as a release app for arm64 phones. Give it the
 same key each time, as a phone takes an update only then. `ABI=android-x64`
 builds for an emulator, and `LONG=12` gives each part of the long run 12 seconds.
 
+## By itself
+
+```sh
+phone_test/play.py linux
+phone_test/play.py android --apk app.apk
+```
+
+plays the short tour with nobody there and fetches the result, a picture of each
+step and the log. `linux` builds the app for this computer and draws with a
+software GPU, so its times say nothing of a phone. `android` plays on the phone
+or emulator that is connected, and builds the app when none is given.
+`--tour full` plays every step, `--tour 7,14` those two of the full tour, and
+`--long 6` gives each part of the long run six seconds.
+
+- Fingers are made in the app: flings, pinches, tilts and a tap on a pin.
+- The pictures are taken by the app once a step is measured and its tiles are
+  there, so they don't slow the frames that are timed. What shows only while the
+  map moves is not in them.
+- A step in which the app ends is marked, and the tour goes on with the next.
+- The step without a network needs `--flight`, which switches flight mode on and
+  off again. On Linux that step and the one that leaves the app are skipped.
+
+## What it tells
+
+- Every frame and every paint of the map over 50 ms is told with its time.
 - Frames are timed as Flutter reports them. The raster time is that of the
   thread and not of the GPU. Of the late frames it says which thread they
   waited for.
@@ -50,7 +75,9 @@ builds for an emulator, and `LONG=12` gives each part of the long run 12 seconds
 - The camera moves in steps that play by themselves, also where the system asks
   for less motion.
 
-`try_on_emulator.sh` goes through a tour on an emulator. With `AGAIN=7` it only
+## With taps
+
+`try_on_emulator.sh` goes through a tour on an emulator by its buttons. With `AGAIN=7` it only
 leaves the app with a map on the screen and opens it again in the same process,
 and prints what stays; `PROFILE=1` and `what_stays.py` name the code that holds
 it. On an emulator 25 to 45 MB stay each time over New York. Five sixths of it

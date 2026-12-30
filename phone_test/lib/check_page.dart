@@ -365,7 +365,7 @@ class _CheckPageState extends State<CheckPage>
       if (!mounted) return;
     }
     _closing = false;
-    _go(_at + 1);
+    _go(widget.auto?.next(_at + 1) ?? _at + 1);
   }
 
   void _go(int to) {

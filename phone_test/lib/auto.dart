@@ -9,8 +9,8 @@ import 'package:flutter/widgets.dart';
 class Auto {
   Auto._(this._folder, this.tour);
 
-  /// The tour asked for, `short` or `full`, or `resume` to go on after the
-  /// app ended.
+  /// The tour asked for: `short`, `full`, steps of the full one such as `7,14`,
+  /// or `resume` to go on after the app ended.
   final String tour;
   final Directory _folder;
 
@@ -19,6 +19,23 @@ class Auto {
 
   bool get resumes => tour == 'resume';
 
+  /// The step to play from [step] on, both counted from 0. All are played
+  /// where none was named.
+  int next(int step) {
+    final picked = [
+      for (final part in _steps.split(',')) ?int.tryParse(part.trim()),
+    ]..sort();
+    if (picked.isEmpty) return step;
+    final later = picked.where((n) => n > step);
+    return later.isEmpty ? 1 << 20 : later.first - 1;
+  }
+
+  /// Kept on disk for when the app ends on the way.
+  String get _steps {
+    final file = File('${_folder.path}/steps.txt');
+    return file.existsSync() ? file.readAsStringSync() : '';
+  }
+
   static Auto? of(String? tour, String folder) {
     if (tour == null) return null;
     final auto = Auto._(Directory('$folder/auto'), tour);
@@ -26,6 +43,7 @@ class Auto {
       auto._folder.deleteSync(recursive: true);
     }
     auto._folder.createSync(recursive: true);
+    if (!auto.resumes) auto._write('steps.txt', tour);
     return auto;
   }
 

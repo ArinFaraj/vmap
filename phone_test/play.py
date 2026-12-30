@@ -8,10 +8,10 @@ fetches its result and pictures.
 `linux` builds the checkout it stands in as a Linux app and draws on a screen of
 its own (Xvfb) with the software GPU. `android` plays on the one phone or
 emulator that adb sees, or on that of ANDROID_SERIAL, and never starts one.
-Without --apk it is built here, with build.sh and the key of --key. A phone has to be unlocked and to
-allow installs over USB.
+Without --apk it is built here, with build.sh and the key of --key. A phone has
+to be unlocked and to allow installs over USB.
 
-The result is OUT/result.txt, beside it are run.json, the pictures and the log.
+The result is OUT/result.txt, beside it are the pictures and the log.
 Ends with 0 when the tour came to its end and the map told of no fault but
 downloads that broke off.
 """
@@ -20,6 +20,7 @@ import argparse
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -34,7 +35,8 @@ def run(*command, limit=120, **more):
     return subprocess.run(
         [str(c) for c in command],
         timeout=limit,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         capture_output=True,
         **more,
     )
@@ -120,6 +122,9 @@ class Linux:
 
     def network(self, on):
         """Taking it away would take it from the whole machine."""
+
+    def keep(self):
+        """What is written is on this computer already."""
 
     def fetch(self):
         if (self.files / "auto").is_dir():
@@ -230,11 +235,19 @@ class Android:
             self.flight = not on
             self.shell(f"cmd connectivity airplane-mode {'disable' if on else 'enable'}")
 
+    def keep(self):
+        """Fetches the result so far, for when the phone is lost on the way."""
+        text = self.shell(f"cat {self.folder}/auto/result.txt 2>/dev/null")
+        if text:
+            (self.out / "result.txt").write_text(text + "\n", encoding="utf-8")
+
     def fetch(self):
         done = self.adb("pull", f"{self.folder}/auto/.", self.out, limit=300)
         if done.returncode:
             print(f"Its files can't be fetched: {done.stderr.strip()}")
-        (self.out / "log.txt").write_text(self.adb("logcat", "-d").stdout)
+        (self.out / "log.txt").write_text(
+            self.adb("logcat", "-d").stdout, encoding="utf-8"
+        )
 
     def close(self):
         if self.flight:
@@ -258,6 +271,7 @@ def play(device, args):
                 device.network(True)
             print(f"{time.strftime('%H:%M:%S')} {now}", flush=True)
             seen, since = now, time.monotonic()
+            device.keep()
             if now == "leave":
                 device.leave()
             elif now == "no network":
@@ -281,7 +295,7 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ask.add_argument("where", choices=["linux", "android"])
-    ask.add_argument("--tour", choices=["short", "full"], default="short")
+    ask.add_argument("--tour", default="short", help="short, full, or steps of the full one such as 7,14")
     ask.add_argument("--out", help="folder for the result")
     ask.add_argument("--apk", help="android: this app, not one built here")
     ask.add_argument("--key", help="android: key to sign the app with")
@@ -291,6 +305,8 @@ def main():
     ask.add_argument("--work", help="linux: folder to build in")
     ask.add_argument("--patience", type=int, default=900, help="seconds a step may take")
     args = ask.parse_args()
+    if not re.fullmatch(r"short|full|\d+(,\d+)*", args.tour):
+        ask.error("--tour is short, full or numbers of steps")
     if args.apk and args.long:
         ask.error("--long is built into the app")
     named = f"{args.where}-{args.tour}-{commit()}-{time.strftime('%m%d-%H%M%S')}"
@@ -298,6 +314,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     device = (Linux if args.where == "linux" else Android)(args, out)
     device.prepare()
+    # So that nothing is left running, or the phone in flight mode.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("Stopped"))
     try:
         ended = play(device, args)
     finally:
@@ -307,7 +325,7 @@ def main():
     if not result.exists():
         print(f"No result was left, see {out}")
         return 1
-    text = result.read_text()
+    text = result.read_text(encoding="utf-8", errors="replace")
     print(text)
     print(f"All of it is in {out}")
     faults = [
