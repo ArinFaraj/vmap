@@ -4,6 +4,7 @@ in vec3 v_sun;
 in vec3 v_up;
 in vec2 v_uv;
 in vec4 v_color;
+in vec4 v_tint;
 in float v_height;
 
 uniform SceneInfo {
@@ -27,6 +28,8 @@ uniform MaterialInfo {
   // 1 for a material that is always whole, how much of its occlusion texture
   // counts, how much light goes through it, and how deep its bumps are.
   vec4 more;
+  // 1 where the tint of a place colours it.
+  vec4 tinted;
 #ifdef BUMPS
   // From the texture's place to that of the bumps.
   vec4 bumps_u;
@@ -77,7 +80,8 @@ vec3 bumped(vec3 n) {
 
 void main() {
   vec4 painted = texture(base_map, v_uv);
-  vec4 base = vec4(linear(painted.rgb), painted.a) * v_color * material_info.base;
+  vec4 base = vec4(linear(painted.rgb), painted.a) * v_color * material_info.base *
+      mix(vec4(1.0), v_tint, material_info.tinted.x);
   if (base.a < material_info.how.z) discard;
   float alpha = max(clamp(base.a, 0.0, 1.0), material_info.more.x);
   vec3 lit = base.rgb;

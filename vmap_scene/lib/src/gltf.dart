@@ -70,6 +70,7 @@ class ModelMaterial {
     this.through = 0,
     this.bumps = 1,
     this.bumpPlace = const [1, 0, 0, 0, 1, 0],
+    this.tinted = true,
     this.baseMap,
     this.surfaceMap,
     this.emissiveMap,
@@ -86,6 +87,9 @@ class ModelMaterial {
   /// From a corner's texture place to that of the normal map.
   final List<double> bumpPlace;
   final bool blended, bothSides, unlit;
+
+  /// Whether the tint of a place colours it.
+  final bool tinted;
   final ModelTexture? baseMap, surfaceMap, emissiveMap, normalMap;
 }
 
@@ -216,8 +220,26 @@ class GltfFile {
   final List<Map<String, Object?>> _nodes, _accessors, _views;
 
   /// Makes the model, with the animations [clips] names, or with all of them
-  /// where that is null.
-  static Model build(GltfFile file, {Set<String>? clips}) => file._build(clips);
+  /// where that is null. The materials [tinted] names take a place's tint, or
+  /// all of them where that is null.
+  static Model build(
+    GltfFile file, {
+    Set<String>? clips,
+    Set<String>? tinted,
+  }) => (file.._tint(tinted))._build(clips);
+
+  Set<String>? _tinted;
+
+  void _tint(Set<String>? names) {
+    final has = {for (final json in _maps(_json['materials'])) json['name']};
+    for (final name in names ?? const <String>{}) {
+      if (has.contains(name)) continue;
+      throw FormatException(
+        'it has no material $name, only ${has.nonNulls.join(', ')}',
+      );
+    }
+    _tinted = names;
+  }
 
   final Set<String> _leftOut = {};
   final Set<int> _hidden = {};
@@ -1061,6 +1083,7 @@ class GltfFile {
       through: through,
       bothSides: json['doubleSided'] == true,
       unlit: more.containsKey('KHR_materials_unlit'),
+      tinted: _tinted?.contains(json['name']) ?? true,
       baseMap: worn(here(surface['baseColorTexture'], 'a colour')),
       surfaceMap: shadeImage == null || shadeImage == surfaceImage
           ? worn(surfaceTexture)

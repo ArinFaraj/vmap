@@ -212,6 +212,40 @@ void main() {
     },
   );
 
+  test('a tint colours only what it is told to', skip: _skip, () async {
+    final scene = Scene(pitch: 0, zoom: 22, block: const [0, 0, 1, 0, 1, 1]);
+    addTearDown(scene.dispose);
+    Future<Rgb> middle(String name, Set<String>? tinted) async => _at(
+      await scene.paint([
+        VmapModelLayer(
+          VmapModel.from(
+            () async => fileOf(
+              _tile({
+                'name': name,
+                'extensions': {'KHR_materials_unlit': <String, Object?>{}},
+              }),
+            ),
+            tinted: tinted,
+          ),
+          shadows: false,
+          places: [
+            VmapModelPlace(
+              placeAt(2048, 2048),
+              tint: const ui.Color(0xFF00FF00),
+            ),
+          ],
+        ),
+      ]),
+      scene,
+      200,
+      150,
+    );
+    expect(await middle('paint', {'paint'}), (0, 255, 0));
+    expect(await middle('glass', const {}), (255, 255, 255));
+    expect(await middle('glass', null), (0, 255, 0));
+    expect(scene.errors, isEmpty);
+  });
+
   test(
     'a shadow falls away from the sun, once however deep',
     skip: _skip,
