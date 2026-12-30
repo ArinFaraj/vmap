@@ -409,6 +409,9 @@ after this one.
   keep fewer tiles that are out of view.
 - Shadows and ground shading come and go with their buildings. On a fast zoom
   into a city they showed first, as a dark patch.
+- Known: where a frame takes seconds, as on an Android emulator without a GPU,
+  the shade of a large building can still show for a moment without it while
+  tiles arrive.
 - Icons, dashes, names, models, routes and fleets come back after a phone's GPU
   refused them memory once.
 - Fixed: a globe far out could throw at every frame. Where the canvas draws the

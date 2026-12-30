@@ -108,4 +108,7 @@ still went up to three frames after the buildings. At 60 frames a second nobody
 sees that. An emulator shows one frame for seconds, and there it was a dark line
 where a large building had stood. Where the last frame took over 100 ms, all
 squares that hold such buildings are now made at once in the frame they leave.
-That this is all of the line the emulators showed is judged.
+
+Still open: with this, the dark line came for a moment in 2 of 18 emulator runs,
+in the early picture only, and was gone in every later one. The mends made it
+rarer, not extinct. It was seen only where frames take seconds.
