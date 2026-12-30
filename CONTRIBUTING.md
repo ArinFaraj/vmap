@@ -26,11 +26,12 @@ code. `tool/check.sh` builds it too.
 | To | Run |
 | --- | --- |
 | run what CI checks: formatting, the analyzer, every package's tests and the publish dry run | `tool/check.sh`, with `--gpu` on a Mac or Linux for the Flutter GPU tests too |
+| run only what your changes can break, before a push | `tool/check.sh --changed` |
 | compile and run the code in the guides and READMEs, and follow their links | `dart run tool/check_guides.dart` |
 | check what `dart fix` makes of code written for old names, after a change to `lib/fix_data.yaml` | `dart run tool/check_fixes.dart`, with `--write` to take its result |
 | make the flutter_map adapter's package as pub.dev takes it | `tool/adapter_package.sh` |
 | run the unit and golden tests | `flutter test` |
-| run the tests that draw with Flutter GPU, on a Mac or Linux | `flutter test --enable-impeller --enable-flutter-gpu --tags gpu` |
+| run the tests that draw with Flutter GPU, on a Mac or Linux | `tool/gpu_tests.sh`, or `tool/gpu_tests.sh moving` for those with "moving" in their name |
 | run the map on Vulkan with its validation layers, on Linux | `tool/vulkan.sh` |
 | save the built in style's pictures anew, after a change of its look | `flutter test --enable-impeller --enable-flutter-gpu --update-goldens test/own_style_gpu_test.dart` |
 | draw a map with the example app on a device or desktop | `flutter test integration_test -d <device>`, in `example/`, after the web worker is built |
@@ -68,6 +69,15 @@ code. `tool/check.sh` builds it too.
   never squashed or copied, and changes on top are commits of their own. Give
   them an email that your GitHub account knows, its noreply address included,
   or GitHub cannot list you as a contributor.
+
+## What CI runs
+
+A commit runs what its files need (`tool/ci_scope.sh`): only the check job when
+nothing but documents changed since a run that passed in the last week, no job
+when the files are the same. On a branch that is still worked on,
+`gh workflow run ci.yml --ref <branch> -f quick=true` runs the check job, the
+GPU tests on Linux and Vulkan, and leaves the machines of the other jobs free.
+The whole runs before a branch is joined.
 
 ## Generated files
 

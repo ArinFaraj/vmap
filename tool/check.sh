@@ -1,30 +1,98 @@
 #!/usr/bin/env bash
 # Runs what CI's check job runs: formatting, the analyzer, the tests of the
 # package, the flutter_map adapter and the example, the code in the guides, what
-# `dart fix` makes of old code, and the publish dry runs.
+# `dart fix` makes of old code, and the publish dry runs. Three lines of work
+# go side by side; each check says how long it took, and one that fails shows
+# what it said.
 #
-#     tool/check.sh          everything
-#     tool/check.sh --gpu    also the tests that draw with Flutter GPU (macOS, Linux)
+#     tool/check.sh                    everything
+#     tool/check.sh --gpu              also the tests that draw with Flutter GPU
+#                                      (macOS, Linux)
+#     tool/check.sh --changed [ref]    only what the changes since ref can break,
+#                                      origin/main when not given, with the GPU
+#                                      tests when the engine changed
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-for dir in . vmap_flutter_map vmap_scene vmap_scene/example example bench demo; do
-  flutter pub get --directory "$dir" >/dev/null
+gpu=false
+changed=
+while (($#)); do
+  case $1 in
+    --gpu) gpu=true ;;
+    --changed)
+      changed=origin/main
+      if [ -n "${2:-}" ] && [ "${2#--}" = "$2" ]; then changed=$2 && shift; fi
+      ;;
+    *) echo "unknown: $1" >&2 && exit 64 ;;
+  esac
+  shift
 done
-dart run tool/build_web_worker.dart
-dart format --output=none --set-exit-if-changed \
-  lib test tool bench/lib example/lib example/test \
-  example/integration_test demo/lib vmap_flutter_map vmap_scene
-flutter analyze
-flutter test
-(cd vmap_flutter_map && flutter test)
-(cd vmap_scene && flutter test)
-(cd example && flutter test)
-dart run tool/check_guides.dart
-dart run tool/check_fixes.dart
-if [ "${1:-}" = "--gpu" ]; then
-  flutter test --enable-impeller --enable-flutter-gpu --tags gpu
-  (cd vmap_scene && flutter test --enable-impeller --enable-flutter-gpu --tags gpu)
+
+if [ -n "$changed" ]; then
+  since=$(git merge-base "$changed" HEAD)
+  files=$(git diff --name-only "$since" && git ls-files --others --exclude-standard)
 fi
-dart pub publish --dry-run
-tool/adapter_package.sh
+# Whether a file changed whose path matches, or everything is to be checked.
+touches() { [ -z "$changed" ] || grep -qE "$1" <<<"$files"; }
+
+engine='^(lib|shaders|hook|assets)/|^pubspec|^dart_test|^analysis_options'
+if [ -n "$changed" ] &&
+  touches "$engine|^test/.*_gpu_test|^test/support/|^vmap_scene/"; then
+  gpu=true
+fi
+
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+step() {
+  local name=$1 start=$SECONDS log
+  shift
+  log="$logs/${name// /_}"
+  if "$@" >"$log" 2>&1; then
+    echo "ok    $name, $((SECONDS - start)) s"
+  else
+    echo "FAIL  $name, $((SECONDS - start)) s"
+    grep -vE '^[0-9:]+ \+[0-9]+( ~[0-9]+)?: ' "$log" | tail -80
+    touch "$logs/failed"
+  fi
+}
+within() { (cd "$1" && shift && "$@"); }
+unit() { flutter test --exclude-tags gpu -j "$(($(getconf _NPROCESSORS_ONLN) * 3 / 4 + 1))"; }
+format() {
+  dart format --output=none --set-exit-if-changed \
+    lib test tool hook bench/lib example/lib example/test \
+    example/integration_test demo/lib vmap_flutter_map vmap_scene
+}
+
+pids=()
+for dir in . vmap_flutter_map vmap_scene vmap_scene/example example bench demo; do
+  flutter pub get --directory "$dir" >/dev/null &
+  pids+=($!)
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+step "web worker" dart run tool/build_web_worker.dart
+
+if touches "$engine|^test/|^tool/|^android/"; then
+  step "unit tests" unit &
+fi
+{
+  step format format
+  step analyze flutter analyze
+  for package in vmap_flutter_map vmap_scene example; do
+    if touches "$engine|^$package/"; then
+      step "tests of $package" within "$package" flutter test
+    fi
+  done
+} &
+{
+  if touches "^lib/|\.md$|^doc/|^tool/|^vmap_|^pubspec"; then
+    step guides dart run tool/check_guides.dart
+  fi
+  if touches "^lib/|^tool/"; then step "dart fix" dart run tool/check_fixes.dart; fi
+  if touches "pubspec|ignore$|^[A-Z]+\.md$|^assets/|^vmap_flutter_map/"; then
+    step "publish dry run" dart pub publish --dry-run
+    step "adapter's package" tool/adapter_package.sh
+  fi
+} &
+wait
+if $gpu; then step "GPU tests" tool/gpu_tests.sh; fi
+[ ! -e "$logs/failed" ]
