@@ -1,9 +1,3 @@
-## Unreleased
-
-- `VmapController.view` is how the map projects now, for an app that draws many
-  places over it itself. A place costs no object and no trigonometry with it, on
-  the globe as well.
-
 ## 0.32.2
 
 New colours for the built in styles, a clean edge for the globe, and far less
