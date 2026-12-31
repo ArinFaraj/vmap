@@ -191,4 +191,54 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'the view an app draws with is of the globe where the map is',
+    skip: !hasGpu,
+    (tester) async {
+      smallScreen(tester);
+      final (library, _) = (await tester.runAsync(gpuDevice))!;
+      final controller = VmapController(
+        const VmapCamera(center: LatLng(40, 100), zoom: 1, pitch: 40),
+      );
+      addTearDown(controller.dispose);
+      final engine = VmapEngine(
+        style: VmapStyle.json(const {
+          'version': 8,
+          'projection': {'type': 'vertical-perspective'},
+          'sources': <String, Object?>{},
+          'layers': [
+            {
+              'id': 'land',
+              'type': 'background',
+              'paint': {'background-color': '#999999'},
+            },
+          ],
+        }),
+        debugRenderer: GpuMap.withShaders(library, GpuHeap()),
+      );
+      addTearDown(engine.dispose);
+      await tester.pumpWidget(
+        Vmap(controller: controller, engine: engine, attribution: false),
+      );
+      await atRest(tester, engine);
+
+      Offset drawn(LatLng place) {
+        final view = controller.view;
+        view.projectTo(
+          worldX(place.longitude) * view.worldSize,
+          worldY(place.latitude) * view.worldSize,
+        );
+        return Offset(view.outX, view.outY);
+      }
+
+      const near = LatLng(52, 60), behind = LatLng(10, -80);
+      expect(
+        (drawn(near) - controller.toScreen(near)!).distance,
+        lessThan(.01),
+      );
+      expect(controller.toScreen(behind), isNull);
+      expect(drawn(behind).dx, lessThan(-1e5));
+    },
+  );
 }
