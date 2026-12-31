@@ -74,6 +74,69 @@ void main() {
     expect(refiltered.shape, isNot(plain.shape));
   });
 
+  group('a sheet with other data in its sources', () {
+    Map<String, Object?> line(List<List<double>> places) => {
+      'type': 'LineString',
+      'coordinates': places,
+    };
+    Map<String, Object?> with_(
+      Object data, {
+      String color = '#ff0000',
+      int maxZoom = 14,
+    }) => addData(_document(), [
+      VmapOverlay(
+        sources: {
+          'own': {'type': 'geojson', 'maxzoom': maxZoom, 'data': data},
+        },
+        layers: [
+          {
+            'id': 'own',
+            'type': 'line',
+            'source': 'own',
+            'paint': {'line-color': color},
+          },
+        ],
+      ),
+    ]);
+
+    final before = with_(
+      line([
+        [5, 52],
+      ]),
+    );
+    final data = line([
+      [5, 52],
+      [6, 53],
+    ]);
+
+    test('is the one that would be compiled for it', () {
+      final sheet = StyleSheet.compile(before);
+      final after = with_(data);
+      final refilled = sheet.refilled(before, after)!;
+      final compiled = StyleSheet.compile(after);
+      expect(refilled.shape, compiled.shape);
+      expect(
+        [for (final s in refilled.sources) (s.name, s.maxZoom)],
+        [for (final s in compiled.sources) (s.name, s.maxZoom)],
+      );
+      final own = refilled.sources.last as GeoJsonSource;
+      expect(own.data, same(data));
+      expect(own.signature, compiled.sources.last.signature);
+      expect(refilled.layers, same(sheet.layers));
+      // Its tiles are cut anew, and only its.
+      expect(own.signature, isNot(sheet.sources.last.signature));
+      expect(refilled.sources.first, same(sheet.sources.first));
+    });
+
+    test('is compiled when more is different', () {
+      final sheet = StyleSheet.compile(before);
+      expect(sheet.refilled(before, with_(data, color: '#00ff00')), isNull);
+      expect(sheet.refilled(before, with_(data, maxZoom: 10)), isNull);
+      expect(sheet.refilled(before, _document()), isNull);
+      expect(sheet.refilled(before, {...with_(data), 'sky': {}}), isNull);
+    });
+  });
+
   test('two lists of edits are the same when they say the same', () {
     expect(
       VmapStyleEdit.same(
