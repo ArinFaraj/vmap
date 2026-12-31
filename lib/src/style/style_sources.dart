@@ -111,7 +111,7 @@ sealed class VectorSource {
 final class GeoJsonSource extends VectorSource {
   GeoJsonSource({
     required super.name,
-    required super.signature,
+    required this.settings,
     required this.data,
     super.maxZoom,
     super.promoteId,
@@ -119,7 +119,27 @@ final class GeoJsonSource extends VectorSource {
     this.generateId = false,
     this.filter,
     this.buffer,
-  });
+  }) : super(
+         signature:
+             'g|${data is String ? data : identityHashCode(data)}'
+             '|$settings',
+       );
+
+  /// The same source with other [data].
+  GeoJsonSource withData(Object? data) => GeoJsonSource(
+    name: name,
+    settings: settings,
+    data: data,
+    maxZoom: maxZoom,
+    promoteId: promoteId,
+    cluster: cluster,
+    generateId: generateId,
+    filter: filter,
+    buffer: buffer,
+  );
+
+  /// Equal for two sources that cut the same data into the same tiles.
+  final String settings;
 
   /// A GeoJSON document, or the address of one.
   final Object? data;

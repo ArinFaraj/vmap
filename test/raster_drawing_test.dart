@@ -141,6 +141,63 @@ void main() {
     },
   );
 
+  test('pictures move with a map that moves, and lie on whole pixels at rest '
+      'only where they can', () async {
+    final server = await _serve(await _png(256, const ui.Color(0xffff0000)));
+    final loaded = Completer<void>();
+    final drawing = _drawing(
+      PictureTileLayer(
+        minZoom: 0,
+        maxZoom: 24,
+        opacity: (_) => 1,
+        tileJsonUrl: null,
+        tiles: 'http://127.0.0.1:${server.port}/{z}/{x}/{y}.png',
+        tileSize: 256,
+        sourceMaxZoom: 0,
+        fadeMs: 0,
+      ),
+      loaded,
+    );
+    await _paintUntilLoaded(drawing, loaded);
+
+    /// Where the tile lies with the middle of the map [east] pixels off that
+    /// of the tile, against where a map without rounding has it.
+    double off(double east, {double pitch = 0}) {
+      final view = MapView(
+        centerX: 0.5 + east / 256,
+        centerY: 0.5,
+        zoom: -1,
+        width: 256,
+        height: 256,
+        pitch: pitch,
+      );
+      final recorder = ui.PictureRecorder();
+      drawing.paint(
+        ui.Canvas(recorder),
+        EvalContext()..zoom = 0,
+        0,
+        ui.Offset(east, 0),
+        const ui.Size(256, 256),
+        view: view,
+        drape: true,
+      );
+      recorder.endRecording().dispose();
+      return drawing.drawn.first.target.left + east;
+    }
+
+    off(0);
+    for (var step = 1; step < 20; step++) {
+      expect(off(step * 0.3), closeTo(0, 1e-9), reason: 'step $step');
+    }
+    // It stopped at 5.7: the next frame lies on pixel 6.
+    expect((drawing as TileDrawing).fading, isTrue);
+    expect(off(5.7), closeTo(-0.3, 1e-9));
+    off(5.7);
+    expect(drawing.fading, isFalse);
+    // Tilted no pixel of a tile is one of the screen.
+    expect(off(5.7, pitch: 50), closeTo(0, 1e-9));
+  });
+
   test('a tile that loaded after it had failed rests no more', () {
     final tile = RasterTile()
       ..failedAtMs = 100

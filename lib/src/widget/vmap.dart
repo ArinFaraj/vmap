@@ -519,12 +519,24 @@ class _VmapState extends State<Vmap>
     if (!_cameraPending || _c.isFollowing) return;
     _cameraPending = false;
     _rests.value++;
+    // An app may move the camera while widgets are built, as from the dispose
+    // of a panel that closes, when nothing can be marked to be built again.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      _afterPainting(_tellCamera);
+    } else {
+      _tellCamera();
+    }
+    widget.onCameraIdle?.call(_c.camera);
+  }
+
+  /// Tells a screen reader where the camera came to rest.
+  void _tellCamera() {
     if (_busy) {
       _seen.value = (zoom: _c.camera.zoom.round(), names: _seen.value.names);
     } else {
       _look();
     }
-    widget.onCameraIdle?.call(_c.camera);
   }
 
   void _engineChanged() {

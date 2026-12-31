@@ -1,3 +1,7 @@
+## Unreleased
+
+- Fixed: picture tiles shook by up to a pixel under the rest of a moving map.
+
 ## 0.32.2
 
 New colours for the built in styles, a clean edge for the globe, and far less
