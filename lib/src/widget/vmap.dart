@@ -37,6 +37,7 @@ import 'map_showing.dart';
 import 'page_plane.dart' show mapShowing;
 import 'planes_view.dart';
 import 'vmap_controller.dart';
+import 'when_built.dart';
 
 /// A map of any MapLibre style, drawn by vmap.
 ///
@@ -519,14 +520,7 @@ class _VmapState extends State<Vmap>
     if (!_cameraPending || _c.isFollowing) return;
     _cameraPending = false;
     _rests.value++;
-    // An app may move the camera while widgets are built, as from the dispose
-    // of a panel that closes, when nothing can be marked to be built again.
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
-      _afterPainting(_tellCamera);
-    } else {
-      _tellCamera();
-    }
+    whenBuilt(this, _tellCamera);
     widget.onCameraIdle?.call(_c.camera);
   }
 

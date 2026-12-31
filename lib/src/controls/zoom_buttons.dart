@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../access/focus_ring.dart';
 import '../access/words.dart';
 import '../widget/vmap_controller.dart';
+import '../widget/when_built.dart';
 import 'control_look.dart';
 
 /// Two buttons that zoom the map in and out: for whoever cannot pinch, with
@@ -37,9 +38,9 @@ class _VmapZoomButtonsState extends State<VmapZoomButtons> {
     return (zoom < target.maxZoom - 0.01, zoom > target.minZoom + 0.01);
   }
 
-  void _moved() {
+  void _moved() => whenBuilt(this, () {
     if (_now != _can) setState(() => _can = _now);
-  }
+  });
 
   @override
   void initState() {

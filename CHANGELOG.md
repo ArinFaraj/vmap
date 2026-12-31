@@ -4,6 +4,8 @@
 - Fixed: with a screen reader on, moving or stopping the camera while widgets are
   built, as from the `dispose` of a panel that closes, threw "setState() or
   markNeedsBuild() called during build".
+- Fixed: the compass, the zoom buttons and the scale bar threw the same then, with
+  no screen reader too.
 - Fixed: `text-padding` did not let names along lines come closer. A layer of
   street names that sets it gets that room, and not the wide one that names only a
   few of the streets.

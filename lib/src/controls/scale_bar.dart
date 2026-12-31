@@ -7,6 +7,7 @@ import '../camera/map_camera.dart';
 import '../terrain/terrain.dart' show earthCircumference;
 import '../text/bidi.dart' show textIsRightToLeft;
 import '../widget/vmap_controller.dart';
+import '../widget/when_built.dart';
 import 'control_look.dart';
 
 /// What a [VmapScaleBar] measures in.
@@ -142,6 +143,7 @@ class _BarState extends State<_Bar> {
   }
 
   void _moved() => _shown.value = _measure();
+  void _cameraMoved() => whenBuilt(this, _moved);
 
   /// Counts the fonts that came late, as a browser's do: letters drawn before
   /// theirs are boxes until they are drawn again.
@@ -152,15 +154,15 @@ class _BarState extends State<_Bar> {
   void initState() {
     super.initState();
     PaintingBinding.instance.systemFonts.addListener(_fontsCame);
-    widget.bar.controller.addListener(_moved);
+    widget.bar.controller.addListener(_cameraMoved);
   }
 
   @override
   void didUpdateWidget(_Bar old) {
     super.didUpdateWidget(old);
     if (!identical(old.bar.controller, widget.bar.controller)) {
-      old.bar.controller.removeListener(_moved);
-      widget.bar.controller.addListener(_moved);
+      old.bar.controller.removeListener(_cameraMoved);
+      widget.bar.controller.addListener(_cameraMoved);
     }
     _moved();
   }
@@ -168,7 +170,7 @@ class _BarState extends State<_Bar> {
   @override
   void dispose() {
     PaintingBinding.instance.systemFonts.removeListener(_fontsCame);
-    widget.bar.controller.removeListener(_moved);
+    widget.bar.controller.removeListener(_cameraMoved);
     _shown.dispose();
     super.dispose();
   }
