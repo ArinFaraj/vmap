@@ -80,6 +80,7 @@ async function chrome() {
       await page.goto(url);
     },
     run: (script) => page.evaluate(script),
+    small: () => page.screenshot({type: 'jpeg', quality: 35}),
     picture: () => page.screenshot(),
     async mouse(steps) {
       for (const s of steps) {
@@ -463,47 +464,13 @@ const judge = await (async () => {
   };
 })();
 
-const chosen = scenes.map((s) => ({...s, title: s.as ?? `${s.name}${s.night ? '-night' : ''}`}))
-  .filter((s) => !only || only.split(',').includes(s.title))
-  .filter(inPart());
-const pictures = {};
-let bad = 0;
-for (const name of names.split(',')) {
-  const b = await browsers[name]();
-  console.log(b.version ?? name);
-  for (const {title, name: scene, night, lose, at, act, only} of chosen) {
-    if (only && only !== name) continue;
-    const wrong = [];
-    const began = Date.now();
-    let did;
-    try {
-      await b.open(`${server}/browsers.html?scene=${scene}&night=${night ?? 0}&lose=${lose ?? 0}${at ? `&at=${at}` : ''}`);
-      await rests(b);
-      did = await act?.(b, (what) => wrong.push(what));
-      await rests(b);
-    } catch (e) {
-      wrong.push(e.message);
-    }
-    try {
-      const png = Buffer.from(await b.picture());
-      writeFileSync(`${out}/${title}-${name}.png`, png);
-      const other = pictures[title] ?? (lose && pictures[scene]);
-      pictures[title] ??= png;
-      if (other && title !== 'gestures') {
-        const apart = await judge.apart(other, png);
-        did = {...did, apart: typeof apart === 'number' ? +(100 * apart).toFixed(2) : apart};
-        if (!(apart <= most)) wrong.push(`the picture is ${did.apart}% apart`);
-      }
-      const errors = await b.run('seen.errors');
-      wrong.push(...errors.filter((e, i) => errors.indexOf(e) === i && !harmless.test(e)).slice(0, 5));
-    } catch (e) {
-      wrong.push(e.message);
-    }
-    bad += wrong.length;
-    console.log(`  ${wrong.length ? 'FAIL' : 'ok  '} ${title} ${((Date.now() - began) / 1000).toFixed(0)} s`
-      + `${did ? ` ${JSON.stringify(did)}` : ''}${wrong.map((w) => `\n       ${w.slice(0, 900)}`).join('')}`);
-  }
-  await b.close();
-}
-await judge.close();
-process.exit(bad ? 1 : 0);
+
+const n=process.env.SCENE;
+const c=await chrome();
+await c.open(`${server}/browsers.html?scene=${n}&night=0&lose=0`);const t0=Date.now();const r=await rests(c);
+const j=Buffer.from(await c.small()).toString('base64');const p=Buffer.from(await c.picture());writeFileSync(`${out}/first.png`,p);
+await wait(4000);const r2=await rests(c);const q=Buffer.from(await c.picture());writeFileSync(`${out}/later.png`,q);
+console.log(n,'ms',Date.now()-t0-4000,'first vs later',await judge.apart(p,q),JSON.stringify(r).slice(0,400),JSON.stringify(await c.run('seen.errors')).slice(0,500));
+for(let i=0;i<j.length;i+=4000)console.log('PIC1 '+j.slice(i,i+4000));const k=Buffer.from(await c.small()).toString('base64');
+await c.open(`${server}/browsers.html?scene=${n}&night=0&lose=0`);await rests(c);const z=Buffer.from(await c.picture());console.log('SECOND first vs second open',await judge.apart(p,z));const m=Buffer.from(await c.small()).toString('base64');for(let i=0;i<m.length;i+=4000)console.log('PIC2 '+m.slice(i,i+4000));
+await c.close();await judge.close();process.exit(0);

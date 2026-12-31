@@ -1,0 +1,22 @@
+name: First scene in Chrome
+on: push
+permissions:
+  contents: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+        scene: [late-font, tilted]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: tool/browsers.sh "$RUNNER_TEMP/out" chrome
+        env:
+          SCENE: ${{ matrix.scene }}
+          CHROME_ARGS: --use-gl=angle --use-angle=gl-egl
+      - if: always()
+        run: grep -v '" 200' "$RUNNER_TEMP/out/server.log" | head -40
