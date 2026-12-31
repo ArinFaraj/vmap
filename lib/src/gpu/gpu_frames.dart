@@ -25,9 +25,13 @@ import 'pass_target.dart';
 /// into it again. On the web a frame leaves its texture as it is laid
 /// down, so one is enough there.
 class GpuFrames {
-  GpuFrames({required this._multisample});
+  GpuFrames({required this._multisample, this._keeps = false});
 
   final bool _multisample;
+
+  /// Keeps what only some frames are drawn with: images until memory runs
+  /// short, samples as long as this is there.
+  final bool _keeps;
   late bool _msaa =
       _multisample && !kIsWeb && gpu.gpuContext.doesSupportOffscreenMSAA;
 
@@ -58,10 +62,12 @@ class GpuFrames {
   static const _lingers = Duration(seconds: 1);
 
   PassTarget _ask(List<PassTarget> of, int index, PassTarget Function() make) {
-    _asked
-      ..reset()
-      ..start();
-    _letGo ??= Timer(_lingers, _dropAsked);
+    if (!_keeps) {
+      _asked
+        ..reset()
+        ..start();
+      _letGo ??= Timer(_lingers, _dropAsked);
+    }
     if (index == of.length) of.add(make());
     return of[index];
   }
@@ -233,7 +239,7 @@ class GpuFrames {
       _sampled = sampled;
       _settling?.cancel();
       _settled = false;
-      _settling = !_msaa || sampled && !_desktop
+      _settling = _keeps || !_msaa || sampled && !_desktop
           ? null
           : Timer(_desktop ? _settles : phoneSettles, () {
               _settling = null;
@@ -266,6 +272,9 @@ class GpuFrames {
   /// Whether the device multisamples at all.
   bool get multisamples => _msaa;
 
+  /// The images that only some frames are drawn with.
+  List<Object> get debugKept => [for (final target in _before) target.texture];
+
   /// Frames the GPU has been given and not finished.
   int _inFlight = 0;
 
@@ -287,11 +296,50 @@ class GpuFrames {
   @apart
   void size(GpuDevice device, int width, int height) {
     if (width == this.width && height == this.height && _ring.isNotEmpty) {
+      _steadyFor++;
       return;
     }
+    if (width != this.width || height != this.height) _forgetAhead();
     this.width = width;
     this.height = height;
     _make(device);
+  }
+
+  /// Makes what the first frame is drawn into before it, one image a call.
+  /// True as long as there was one to make, so that a frame of the app has one
+  /// at most. Only where images are kept, and only before there is a frame to
+  /// show: a map that is there goes on.
+  @apart
+  bool prepare(GpuDevice device, int width, int height) {
+    if (!_keeps || kIsWeb || _ring.isNotEmpty) return false;
+    if (width != this.width || height != this.height) {
+      _forgetAhead();
+      this.width = width;
+      this.height = height;
+    }
+    if (_ahead.length < 2) {
+      _ahead.add(_shown(device));
+      return true;
+    }
+    if (!_msaa || _multisampled != null) return false;
+    if (_samplesAhead case final samples?) {
+      _samplesAhead = null;
+      _useSamples(device, samples);
+    } else {
+      _samplesAhead = device.scratch(width, height, device.color, 4);
+    }
+    return true;
+  }
+
+  final List<FrameTexture> _ahead = [];
+  gpu.Texture? _samplesAhead;
+
+  void _forgetAhead() {
+    for (final frame in _ahead) {
+      frame.image?.dispose();
+    }
+    _ahead.clear();
+    _samplesAhead = _multisampled = null;
   }
 
   void _make(GpuDevice device) {
@@ -305,16 +353,19 @@ class GpuFrames {
     _densities.clear();
     _densityDepth = null;
     _depth = null;
-    _multisampled = null;
+    if (_ahead.isEmpty) _multisampled = null;
+    _readied = false;
+    _steadyFor = 0;
     _ring = [
       for (var i = 0; i < (kIsWeb ? 1 : 2); i++)
         _FrameTarget(
-          _shown(device),
+          i < _ahead.length ? _ahead[i] : _shown(device),
           () => _shown(device),
           (index) => _ask(_fed, index, () => _makeFed(device)),
           (index) => _ask(_before, index, () => _makeBefore(device)),
         ),
     ];
+    _ahead.clear();
     for (final frame in _ring) {
       gpu.gpuHost.page?.showsOnce(frame.map.target.texture);
     }
@@ -336,8 +387,15 @@ class GpuFrames {
 
   ({gpu.Texture samples, gpu.Texture depth})? _samples(GpuDevice device) {
     if (!_msaa || _multisampled != null) return _multisampled;
+    return _useSamples(device, device.scratch(width, height, device.color, 4));
+  }
+
+  ({gpu.Texture samples, gpu.Texture depth}) _useSamples(
+    GpuDevice device,
+    gpu.Texture samples,
+  ) {
     final made = _multisampled = (
-      samples: device.scratch(width, height, device.color, 4),
+      samples: samples,
       depth: _depthOf(device, samples: 4),
     );
     if (provesSamples) {
@@ -397,6 +455,24 @@ class GpuFrames {
       );
     }
     return _densities[index];
+  }
+
+  /// Whether [ready] is still to be called for the size the map has now.
+  bool get hasToReady => _keeps && !kIsWeb && !_readied;
+  bool _readied = false;
+
+  /// Frames in a row of one size, and after how many it is taken to stay.
+  int _steadyFor = 0;
+  bool get steady => _steadyFor >= 5;
+
+  /// Makes the picture an image fades from, and gives it the next time:
+  /// a pass begun into it makes the rest of what it takes.
+  PassTarget? ready() {
+    final isMade = _before.isNotEmpty;
+    final target = _ring.first._beforeAt(0);
+    if (!isMade) return null;
+    _readied = true;
+    return target;
   }
 
   /// What the next frame is drawn into, which begins by clearing it.
@@ -585,6 +661,7 @@ class GpuFrames {
       frame.dispose();
     }
     _ring = const [];
+    _forgetAhead();
     _settling?.cancel();
     _settling = null;
     _forgetAsked();

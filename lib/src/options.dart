@@ -253,6 +253,7 @@ class VmapRenderOptions {
     this.farBuildings = true,
     this.tileFade = const Duration(milliseconds: 200),
     this.keepOverview = false,
+    this.keepImages = false,
   });
 
   /// What draws the map: the GPU, or Flutter's canvas.
@@ -291,6 +292,15 @@ class VmapRenderOptions {
   /// in memory, more where the view crosses their edges.
   final bool keepOverview;
 
+  /// Makes the images the size of the map that it is drawn with one a frame
+  /// before the first picture, and keeps those that only some frames need: the
+  /// one that tiles fade in with until memory runs short, and the samples of a
+  /// tilted map as long as the map is there. So no frame has to wait for more
+  /// than one of them. It takes more memory, and the first picture comes a few
+  /// frames later. Off, they are made in the frame that needs them, and let go
+  /// some time after.
+  final bool keepImages;
+
   @override
   bool operator ==(Object other) =>
       other is VmapRenderOptions &&
@@ -301,7 +311,8 @@ class VmapRenderOptions {
       other.maxCachedTiles == maxCachedTiles &&
       other.farBuildings == farBuildings &&
       other.tileFade == tileFade &&
-      other.keepOverview == keepOverview;
+      other.keepOverview == keepOverview &&
+      other.keepImages == keepImages;
 
   @override
   int get hashCode => Object.hash(
@@ -313,6 +324,7 @@ class VmapRenderOptions {
     farBuildings,
     tileFade,
     keepOverview,
+    keepImages,
   );
 }
 

@@ -272,6 +272,86 @@ void main() {
   }
 
   test(
+    'what is kept is made once the size stays, and no later frame makes it again',
+    skip: gpuSkip,
+    () async {
+      final heap = GpuHeap();
+      final (_, device) = await gpuDevice(heap);
+      final frame = blankFrame(squareView(_side));
+      final frames = GpuFrames(multisample: true, keeps: true);
+      addTearDown(frames.dispose);
+      final side = _side.toInt();
+      void draw() {
+        frames
+          ..size(device, side, side)
+          ..sample(device, false, onSettled: () {});
+        final layers = frames.begin(
+          passOn: (pass, {required before}) =>
+              MapPass(device, pass, frame, Float64List(16)),
+        );
+        frames.finish(layers, frame.view, const [], heap, textRun: 0);
+        frames.shown.sendText();
+      }
+
+      draw();
+      expect(frames.steady, isFalse, reason: 'the size may still change');
+      for (var i = 0; i < 5; i++) {
+        draw();
+      }
+      expect(frames.steady, isTrue);
+      expect(frames.hasToReady, isTrue);
+      expect(frames.ready(), isNull, reason: 'only makes it');
+      expect(frames.hasToReady, isTrue);
+      final picture = frames.ready()!.texture;
+      expect(frames.hasToReady, isFalse);
+      for (var i = 0; i < 10; i++) {
+        draw();
+        await gpuFinished();
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      expect(frames.debugKept, [picture]);
+
+      frames.trim();
+      expect(frames.debugKept, isEmpty);
+      expect(
+        frames.hasToReady,
+        isFalse,
+        reason: 'memory was short: not before it is needed',
+      );
+    },
+  );
+
+  test(
+    'what the first frame is drawn into is made one image a call, and only '
+    'before there is a frame',
+    skip: gpuSkip,
+    () async {
+      final (_, device) = await gpuDevice();
+      const side = 68;
+      final frames = GpuFrames(multisample: true, keeps: true);
+      addTearDown(frames.dispose);
+      var calls = 0;
+      while (frames.prepare(device, side, side)) {
+        calls++;
+        expect(frames.anyTarget, isNull);
+      }
+      expect(calls, frames.multisamples ? 4 : 2);
+      expect(frames.holdsSamples, frames.multisamples);
+      expect(frames.prepare(device, side, side * 2), isTrue, reason: 'anew');
+      while (frames.prepare(device, side, side)) {}
+
+      frames.size(device, side, side);
+      expect(frames.anyTarget, isNotNull);
+      expect(frames.holdsSamples, frames.multisamples, reason: 'not dropped');
+      expect(frames.prepare(device, side * 2, side), isFalse);
+
+      final others = GpuFrames(multisample: true);
+      addTearDown(others.dispose);
+      expect(others.prepare(device, side, side), isFalse, reason: 'not kept');
+    },
+  );
+
+  test(
     'samples nothing can be drawn into are made again, or gone without',
     skip: gpuSkip,
     () async {
