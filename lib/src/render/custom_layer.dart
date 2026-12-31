@@ -38,6 +38,17 @@ abstract class VmapCustomLayer {
   /// `Animation`, or a `ValueNotifier` with the place of a vehicle.
   final Listenable? repaint;
 
+  /// Whether what it draws now needs a multisampled pass for smooth edges.
+  /// The whole map is drawn multisampled then, where the device can, so a
+  /// layer with nothing in view says no. It may be known only once [prepare]
+  /// has run: the frame after is multisampled.
+  bool get needsSamples => true;
+
+  /// Whether [prepare] has nothing left to do with [VmapCustomFrame.warmUp].
+  /// The map draws on until it has, so a layer can be done before something
+  /// of it comes into view.
+  bool get isWarm => true;
+
   /// Makes the layer's pipelines, buffers and textures. The layer is not
   /// drawn until this is done. Called again after [unload] when a browser
   /// took its WebGL context back, and all that was made in it, and a few times
@@ -75,6 +86,7 @@ class VmapCustomFrame {
     required this._emplace,
     required this.pixelRatio,
     required this.sampleCount,
+    this._warmUp,
     required this.colorFormat,
     required this.sunDirection,
     required this.sunColor,
@@ -142,6 +154,18 @@ class VmapCustomFrame {
   /// A colour, made linear and multiplied by these, looks as a building of
   /// that colour does, by day and by night.
   final Vector3 sunLight, skyLight, groundLight;
+
+  final void Function(void Function(gpu.RenderPass pass) draw)? _warmUp;
+
+  /// Has [draw] draw where nobody sees it, into a pass that begins as the
+  /// map's own does: once for each number of samples a frame can have.
+  ///
+  /// A GPU compiles a pipeline the first time it is drawn with in a state, and
+  /// the frame that does waits for it. Call this from
+  /// [VmapCustomLayer.prepare], for a pipeline or two a frame with
+  /// [VmapCustomLayer.isWarm] false meanwhile, and draw nothing on the map
+  /// until all are made: a map that moves by then does not stutter.
+  void warmUp(void Function(gpu.RenderPass pass) draw) => _warmUp?.call(draw);
 
   /// How high the ground stands at [place] as it is drawn, in metres above
   /// the height the camera looks at. Zero on flat ground.

@@ -9,6 +9,7 @@ import 'make_texture.dart';
 import 'gpu_uniforms.dart';
 import 'ground_heights.dart';
 import 'line_ramps.dart';
+import 'pass_target.dart';
 
 /// Leaves the colour as it is, for drawing depth alone.
 final keepColour = gpu.ColorBlendEquation(
@@ -156,6 +157,27 @@ class GpuDevice {
       }
     }
     throw StateError('vmap: no texture for the map pass');
+  }
+
+  static const _small = 4;
+
+  /// A texture of a few pixels in the map's format.
+  gpu.Texture smallTexture() =>
+      makeTexture(gpu.StorageMode.devicePrivate, _small, _small, format: color);
+
+  /// A target of a few pixels that begins passes like the map's, to draw in
+  /// what nobody is to see.
+  PassTarget smallTarget() {
+    gpu.Texture made(gpu.PixelFormat format, int samples) =>
+        scratch(_small, _small, format, samples);
+    final deep = gpu.gpuContext.defaultDepthStencilFormat;
+    final depth = made(deep, 1);
+    late final sampled = (samples: made(color, 4), depth: made(deep, 4));
+    return PassTarget.asking(
+      smallTexture(),
+      depth: () => depth,
+      multisampled: () => sampled,
+    );
   }
 
   /// [d]'s data on the GPU, stamped as drawn this frame. The engine hands
