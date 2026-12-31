@@ -931,6 +931,10 @@ class FramePainter {
     _stats
       ..tilesDrawn = ideal
       ..fallbackTiles = fallback
+      ..picturesDrawn = _rasters.whereType<TileDrawing>().fold(
+        0,
+        (n, r) => n + r.drawn.length,
+      )
       ..tilesCached = cached
       ..labelStates = _labels.stateCount
       ..labelSprites = _labels.spriteCount
