@@ -465,12 +465,18 @@ const judge = await (async () => {
 })();
 
 
-const n=process.env.SCENE;
+
+const n=process.env.SCENE, quiet=+process.env.QUIET;
 const c=await chrome();
-await c.open(`${server}/browsers.html?scene=${n}&night=0&lose=0`);const t0=Date.now();const r=await rests(c);
-const j=Buffer.from(await c.small()).toString('base64');const p=Buffer.from(await c.picture());writeFileSync(`${out}/first.png`,p);
-await wait(4000);const r2=await rests(c);const q=Buffer.from(await c.picture());writeFileSync(`${out}/later.png`,q);
-console.log(n,'ms',Date.now()-t0-4000,'first vs later',await judge.apart(p,q),JSON.stringify(r).slice(0,400),JSON.stringify(await c.run('seen.errors')).slice(0,500));
-for(let i=0;i<j.length;i+=4000)console.log('PIC1 '+j.slice(i,i+4000));const k=Buffer.from(await c.small()).toString('base64');
-await c.open(`${server}/browsers.html?scene=${n}&night=0&lose=0`);await rests(c);const z=Buffer.from(await c.picture());console.log('SECOND first vs second open',await judge.apart(p,z));const m=Buffer.from(await c.small()).toString('base64');for(let i=0;i<m.length;i+=4000)console.log('PIC2 '+m.slice(i,i+4000));
+const st=async()=>{const s=await state(c);return `${s.idles}/${s.frames}`;};
+await c.open(`${server}/browsers.html?scene=${n}&night=0&lose=0`);
+await rests(c);await c.run(`(()=>{window.__log=[];const t0=performance.now();let k=-1;
+ const look=()=>{const all=[];const walk=(r)=>{for(const e of r.querySelectorAll('*')){if(e.shadowRoot)walk(e.shadowRoot);if(e.tagName==='CANVAS')all.push(e.width+'x'+e.height+(e.isConnected?'':'!')+getComputedStyle(e).visibility[0]+getComputedStyle(e).display[0]);}};walk(document);return all.join(',');};
+ const f=()=>{const s=look();if(s!==k){__log.push([Math.round(performance.now()-t0),s]);k=s;}if(performance.now()-t0<9000)requestAnimationFrame(f);};f();return 1;})()`);
+if(quiet)await wait(quiet);
+const t0=Date.now(),shots=[];
+for(let i=0;i<14;i++){const a=Date.now()-t0;const f=await st();const p=Buffer.from(await c.picture());shots.push([a,Date.now()-t0,f,p]);if(i>6)await wait(300);}
+await wait(3000);const end=Buffer.from(await c.picture());
+for(const [a,b,f,p] of shots)console.log('SHOT',quiet,a,b,f,p.length,await judge.apart(end,p));
+console.log('LOG',JSON.stringify(await c.run('__log')).slice(0,1500));
 await c.close();await judge.close();process.exit(0);
