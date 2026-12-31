@@ -4,6 +4,7 @@ import 'dart:ui' show Rect;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/gpu/parts_in_view.dart';
 import 'package:vmap/src/style/expr.dart';
+import 'package:vmap/src/style/style_model.dart';
 import 'package:vmap/src/tiles/extrusion.dart';
 
 void main() {
@@ -59,6 +60,92 @@ void main() {
     final back = BuiltExtrusion.fromMessage(built.toMessage());
     expect(back.info, built.info);
     expect(back.walls, built.walls);
+  });
+
+  test("a roof line adds a strip along every wall's top, inward", () {
+    BuiltExtrusion of(ExtrusionLight light) => (ExtrusionBuilder(
+      0,
+      light: light,
+    )..add(square(0, 0, 10), [0], [5], 5, 0, Rgba.black)).finish()!;
+    final plain = of(const ExtrusionLight());
+    final lined = of(const ExtrusionLight(edge: Rgba.black));
+    expect(lined.vertexCount, plain.vertexCount + 4 * 4);
+    expect(lined.indexCount, plain.indexCount + 4 * 6);
+  });
+
+  test('a roof line is marked as one, with an opacity of its own too', () {
+    for (final opacity in [null, 0.5]) {
+      final built =
+          (ExtrusionBuilder(0, light: const ExtrusionLight(edge: Rgba.black))
+                ..add(
+                  square(0, 0, 10),
+                  [0],
+                  [5],
+                  5,
+                  0,
+                  Rgba.black,
+                  opacity: opacity,
+                ))
+              .finish()!;
+      final v = built.vertices;
+      const stride = BuiltExtrusion.floatsPerVertex;
+      final roof = v[(built.vertexCount - 1) * stride + 2];
+      expect(roof < 0, opacity != null);
+      var marked = 0;
+      for (var i = 0; i < built.vertexCount; i++) {
+        if (v[i * stride] >= 0) continue;
+        marked++;
+        // As high as the roof, and as see-through.
+        expect(v[i * stride + 2], roof);
+      }
+      expect(marked, 4 * 4);
+    }
+  });
+
+  test('the parts of a town hold its roof lines too', () {
+    final builder = ExtrusionBuilder(
+      0,
+      light: const ExtrusionLight(edge: Rgba.black),
+    );
+    const houses = 6000;
+    for (var i = 0; i < houses; i++) {
+      builder.add(
+        square(i % 80 * 50, i ~/ 80 * 50, 30),
+        [0],
+        [5],
+        9,
+        0,
+        Rgba.black,
+      );
+    }
+    final built = builder.finish()!;
+    expect(built.pieces.length, greaterThan(3));
+    expect(built.vertexCount, greaterThanOrEqualTo(houses * 36));
+    expect(built.indexCount, houses * (8 * 6 + 6));
+    var vertices = 0, indices = 0;
+    for (var p = 0; p < built.parts.length; p += BuiltExtrusion.partStride) {
+      indices += built.parts[p + 2].toInt();
+      vertices += built.parts[p + 3].toInt();
+    }
+    expect(indices, built.indexCount);
+    expect(vertices, built.vertexCount);
+  });
+
+  test("a style's own walls replace its light", () {
+    final light = ExtrusionLight.of({
+      'vmap:walls': ['#ff0000', '#00ff00', '#0000ff'],
+      'vmap:roof-line': 'rgba(0, 0, 0, 0.5)',
+    });
+    int shade(double nx, double ny, double nz) =>
+        light.shade(1, 1, 1, nx, ny, nz);
+    expect(shade(0, 0, 1), 0xFFFFFF);
+    expect(shade(4, 0, 0), 0xFF0000);
+    expect(shade(0, 4, 0), 0x00FF00);
+    expect(shade(0, -4, 0), 0x00FF00);
+    expect(shade(-4, 0, 0), 0x0000FF);
+    expect(light.edge!.a, 0.5);
+    expect(ExtrusionLight.of(null).walls, isNull);
+    expect(ExtrusionLight.of(null).edge, isNull);
   });
 
   test('the parts of a town hold all of it, each within its bounds', () {

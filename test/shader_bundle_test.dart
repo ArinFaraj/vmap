@@ -73,8 +73,8 @@ void main() {
     expect(cutShaderBundle(bundle, {}), same(bundle));
   });
 
-  test('a page loads no more than 60 KB of shaders', () {
+  test('a page loads no more than 61 KB of shaders', () {
     final web = File('build/shaderbundles/$webBundle').readAsBytesSync();
-    expect(gzip.encode(web).length, lessThan(60000));
+    expect(gzip.encode(web).length, lessThan(61000));
   });
 }

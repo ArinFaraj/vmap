@@ -51,6 +51,17 @@ uniform sampler2D heights;
 
 const float PI = 3.141592653589793;
 
+// The style's own look for buildings. When walls[0].a is not zero, the
+// colours of the walls that face east, across and west, which nothing lights.
+// The colour of the line along a roof's edge, a its strength; line.x how many
+// logical pixels wide it is and line.y a tile unit in metres.
+uniform LookInfo {
+  vec4 walls[3];
+  vec4 edge;
+  vec4 line;
+}
+look;
+
 #ifndef VMAP_STAND
 // The patterns of fill-extrusion-pattern: each one's place in the sprite
 // sheet, in its pixels, in ratio.x how many of those a tile unit is, and in
@@ -134,24 +145,29 @@ void main() {
     position.z = high.x / 8.0;
     opacity = high.y / 1023.0;
   }
+  // The line along a roof's edge, a little over the roof it lies on.
+  bool line = words.x < 0.0 && look.edge.a > 0.0;
+  if (line) {
+    position.z += 0.04;
+  }
   vec2 rest = halves(more, 4194304.0);
   vec2 middle = (halves(rest.x, 2048.0) - 512.0) * 4.0;
   vec3 s = frame_info.tile.z > 0.0
       ? to_sphere(position.xy + frame_info.shift.xy)
       : vec3(0.0);
-#ifndef VMAP_STAND
   float gradient = px.y / 127.0;
   // The way the wall faces, of 1020 round from x towards y, from 1; zero is a
   // roof.
   float turn = py.y + rest.y * 128.0 + (words.y < 0.0 ? 512.0 : 0.0);
   bool roof = turn < 0.5;
   float angle = (turn - 1.0) / 1020.0 * 2.0 * PI;
+  vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(cos(angle), sin(angle), 0.0);
+#ifndef VMAP_STAND
   bool patterned = words.w < -0.5;
   vec2 wrap = halves(-1.0 - words.w, 262144.0);
   vec3 color = unpack_rgb(max(words.w, 0.0));
   // MapLibre's fill-extrusion lighting.
   float value = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(cos(angle), sin(angle), 0.0);
   float intensity = frame_info.light.w;
   float directional = facing(normal, s);
   float peak = max((patterned ? 0.5 : 1.0 - value) + intensity, 1.0);
@@ -166,6 +182,15 @@ void main() {
   vec3 straight = directional * tint * gradient;
   vec3 lit = clamp(face * (frame_info.place.rgb * gradient + straight), least, vec3(1.0));
   v_direct = vec4(clamp(face * straight, least, vec3(1.0)), 1.0);
+  if (look.walls[0].a > 0.0 && !patterned) {
+    lit = color;
+    if (!roof && !line) {
+      // As ExtrusionLight.side.
+      lit = normal.x > 0.6216 ? look.walls[0].rgb
+          : (normal.x > -0.5048 ? look.walls[1].rgb : look.walls[2].rgb);
+    }
+    v_direct.rgb = lit;
+  }
 #endif
   // Flat ground has no heights to read: scale.x is zero there.
   float ground = -dem_info.scale.z;
@@ -208,6 +233,26 @@ void main() {
   }
   float h = position.z * risen + ground;
   vec4 flat_pos = frame_info.mvp * vec4(position.xy, h, 1.0);
+  if (line) {
+    // Its inner side is as many pixels in from the edge however the roof lies
+    // to the camera, two metres at most. It fades out where houses are too
+    // small on the screen for one.
+    vec4 beside = frame_info.mvp * vec4(position.xy - normal.xy, h, 1.0);
+    float pixels = length(
+        (beside.xy / beside.w - flat_pos.xy / flat_pos.w) / frame_info.fade.zw);
+    float metre = max(look.line.y, 1.0e-4);
+    if (gradient < 0.5) {
+      float wide = min(look.line.x / max(pixels, 1.0e-4), 2.0 / metre);
+      flat_pos = frame_info.mvp * vec4(position.xy - normal.xy * wide, h, 1.0);
+    }
+#ifndef VMAP_STAND
+    if (gradient >= 0.5) {
+      float strength = look.edge.a * smoothstep(0.35, 1.2, pixels / metre);
+      v_color.rgb = mix(v_color.rgb, look.edge.rgb, strength);
+      v_direct.rgb = mix(v_direct.rgb, look.edge.rgb, strength);
+    }
+#endif
+  }
   if (risen <= 0.0) {
     flat_pos = vec4(2.0, 2.0, 2.0, 1.0);
   }
