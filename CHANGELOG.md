@@ -25,6 +25,10 @@ memory for it.
   loads tiles beside the screen, and fills and plain lines take less room, on the
   flat map too.
 - Fixed: some views of a globe lacked a tile, a gap in the ground.
+- Fixed: in Chrome, on a cross-origin isolated page of an app compiled to
+  WebAssembly, a slow device could show the map, cover it with its background
+  for a moment and show it again. The map also stands sooner there, and `onIdle`
+  waits until the page shows it.
 
 ## 0.32.1
 
