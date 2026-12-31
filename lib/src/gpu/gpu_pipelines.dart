@@ -27,6 +27,7 @@ class GpuPipelines {
     buildingDem = _buildingVertex.getUniformSlot('DemInfo');
     buildingHeights = _buildingVertex.getUniformSlot('heights');
     buildingPatterns = _buildingVertex.getUniformSlot('PatternInfo');
+    buildingSpot = _buildingVertex.getUniformSlot('SpotInfo');
     buildingSheet = _buildingFragment.getUniformSlot('SheetInfo');
     buildingSprites = _buildingFragment.getUniformSlot('sprite_sheet');
 
@@ -34,12 +35,14 @@ class GpuPipelines {
     standFrame = _standVertex.getUniformSlot('FrameInfo');
     standDem = _standVertex.getUniformSlot('DemInfo');
     standHeights = _standVertex.getUniformSlot('heights');
+    standSpot = _standVertex.getUniformSlot('SpotInfo');
 
     _cityVertex = shader('CityVertex');
     _cityFragment = shader('CityFragment');
     cityFrame = _cityVertex.getUniformSlot('FrameInfo');
     cityDem = _cityVertex.getUniformSlot('DemInfo');
     cityHeights = _cityVertex.getUniformSlot('heights');
+    citySpot = _cityVertex.getUniformSlot('SpotInfo');
     cityLook = _cityFragment.getUniformSlot('LookInfo');
     cityCast = _cityFragment.getUniformSlot('cast_map');
     citySoft = _cityFragment.getUniformSlot('soft_map');
@@ -87,6 +90,10 @@ class GpuPipelines {
     _stencilFragment = shader('StencilFragment');
     stencilFrame = _stencilVertex.getUniformSlot('FrameInfo');
 
+    _beamVertex = shader('BeamVertex');
+    _beamFragment = shader('BeamFragment');
+    beamInfo = _beamVertex.getUniformSlot('BeamInfo');
+
     _heatVertex = shader('HeatVertex');
     _heatFragment = shader('HeatFragment');
     heatInfo = _heatFragment.getUniformSlot('HeatInfo');
@@ -126,6 +133,7 @@ class GpuPipelines {
   late final gpu.UniformSlot cityFrame,
       cityDem,
       cityHeights,
+      citySpot,
       cityLook,
       cityCast,
       citySoft,
@@ -184,6 +192,8 @@ class GpuPipelines {
       _globeGroundFragment,
       _stencilVertex,
       _stencilFragment,
+      _beamVertex,
+      _beamFragment,
       _heatVertex,
       _heatFragment,
       _compositeFragment,
@@ -318,6 +328,9 @@ class GpuPipelines {
     _stencilFragment,
   );
 
+  /// A spotlight's light on the ground.
+  late final gpu.RenderPipeline beam = _onPositions(_beamVertex, _beamFragment);
+
   late final gpu.RenderPipeline heat = _onPositions(_heatVertex, _heatFragment);
 
   /// Lays an image drawn whole over the map at an opacity.
@@ -399,11 +412,13 @@ class GpuPipelines {
       buildingDem,
       buildingHeights,
       buildingPatterns,
+      buildingSpot,
       buildingSheet,
       buildingSprites,
       standFrame,
       standDem,
       standHeights,
+      standSpot,
       groundFrame,
       groundDem,
       groundHeights,
@@ -418,6 +433,7 @@ class GpuPipelines {
       globeGroundDrape,
       globeGroundFog,
       stencilFrame,
+      beamInfo,
       heatInfo,
       heatDensity,
       heatRamp,
@@ -433,6 +449,14 @@ class GpuPipelines {
   final gpu.DeviceBuffer quad = _triangles(const [
     0, 0, tileExtent, 0, tileExtent, tileExtent, //
     0, 0, tileExtent, tileExtent, 0, tileExtent,
+  ]);
+
+  /// The corners of [fan], and how many there are.
+  static const fanCorners = 28 * 3;
+
+  /// A spotlight's fan, as beam.vert takes it.
+  late final gpu.DeviceBuffer fan = _triangles([
+    for (var i = -14; i < 14; i++) ...[0, 0, i / 14, 1, (i + 1) / 14, 1],
   ]);
 
   /// The screen in clip space, two triangles, which a heatmap's density is

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import '../raster/shade_light.dart' show PieceShade;
 import '../style/expr.dart';
 import '../labels/sdf_text.dart';
+import '../style/spotlight.dart';
 import '../style/sprites.dart';
 import '../style/style_model.dart';
 import '../terrain/terrain.dart';
@@ -62,7 +63,11 @@ class RenderFrame {
     this.custom = const [],
     this.air,
     this.oneImage = false,
+    this.spotlight,
   });
+
+  /// The light over the buildings, or null for none.
+  final VmapSpotlight? spotlight;
 
   /// Whether nothing the canvas draws lies between the renderer's layers, or
   /// under its text, so the whole frame is one image.

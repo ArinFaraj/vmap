@@ -24,6 +24,7 @@ class MapPainter extends CustomPainter {
       controller.camera,
       devicePixelRatio: devicePixelRatio,
       ahead: controller.destination,
+      spotlight: controller.spotlight,
     );
     painted();
   }

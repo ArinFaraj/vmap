@@ -116,6 +116,12 @@ write on and back faces culled; flat layers write no depth. Translucent
 buildings are drawn as MapLibre draws them: depth alone first, then colour
 where the depth is their own, each pixel once.
 
+A `VmapSpotlight` colours, sinks and lifts buildings in their vertex shaders
+(`spotlight.glsl`), by where the middle of a building is from its start, and
+the ring by where the vertex is, as a house on two tiles has two middles. Its
+light on the ground is a fan of triangles laid once the first layer of
+buildings is drawn, so their depth hides it.
+
 Only frames that need it are multisampled: the globe, raised ground, and
 buildings on a tilted map, and a map with a custom layer. A flat map's edges are smoothed by its fills'
 outlines and its lines' faded edges, as MapLibre's are without its

@@ -64,6 +64,7 @@ vec3 unpack_rgb(float v) {
 }
 
 #include "heights.glsl"
+#include "spotlight.glsl"
 
 void main() {
   vec2 px = halves(abs(words.x), 131072.0);
@@ -100,9 +101,12 @@ void main() {
     risen *= smoothstep(0.0, 1.0,
         (frame_info.eye.w - away) / (frame_info.eye.w * 0.3));
   }
+  vec2 spotlit = spotlit_at(middle, position.xy);
+  risen *= stands_by(middle, spotlit.y);
   float h = position.z * risen + ground;
   gl_Position = frame_info.mvp * vec4(position.xy, h, 1.0);
-  v_color = vec4(unpack_rgb(max(words.w, 0.0)), frame_info.fade.x);
+  vec4 shine = shine_of(roof, spotlit.x);
+  v_color = vec4(mix(unpack_rgb(max(words.w, 0.0)), shine.rgb, shine.a), frame_info.fade.x);
   v_place = vec4(frame_info.place.xy + position.xy * frame_info.place.z,
       position.z, gl_Position.w);
   float seed = (number.x + number.y * 8.0) * 4.0;

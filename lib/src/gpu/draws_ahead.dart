@@ -81,6 +81,7 @@ enum _Shader {
   air,
   fog,
   heat,
+  beam,
 }
 
 typedef _Draw = ({_Shader shader, _State state, bool sampled});
@@ -223,6 +224,7 @@ class DrawsAhead {
       _device.drawsWide,
       sampled,
       multisamples,
+      (f.spotlight?.ground?.a ?? 0) > 0,
     );
     if (needs == _for) return;
     _for = needs;
@@ -251,6 +253,7 @@ class DrawsAhead {
         add(_Shader.mark, [_mark]);
         add(_Shader.flat, [_over]);
         add(_Shader.buildings, [_whole]);
+        if (needs.$6) add(_Shader.beam, [_overBehind]);
         if (look == null) continue;
         add(_Shader.cast, [_over]);
         add(_Shader.soften, [_over]);
@@ -285,6 +288,7 @@ class DrawsAhead {
       if (plainBuildings) add(_Shader.buildings, [_whole]);
       if (sheet.extrusions.isNotEmpty) add(_Shader.mark, [_unmark]);
       if (look != null) add(_Shader.light, [_over]);
+      if (needs.$6) add(_Shader.beam, [_overBehind]);
       add(_Shader.composite, [_dim, _added, _over]);
       for (final shader in [
         if (city) _Shader.city,
@@ -513,6 +517,7 @@ class DrawsAhead {
       _Shader.air => p.air,
       _Shader.fog => p.fog,
       _Shader.heat => p.heat,
+      _Shader.beam => p.beam,
       _ => throw StateError('$shader binds its own'),
     };
     pass
@@ -537,15 +542,20 @@ class DrawsAhead {
       case _Shader.buildings:
         pass
           ..bindUniform(p.buildingFrame, zeros)
-          ..bindUniform(p.buildingPatterns, zeros);
+          ..bindUniform(p.buildingPatterns, zeros)
+          ..bindUniform(p.buildingSpot, zeros);
         sprites.bindBuildings(pass, p, host);
         heights.bind(pass, p, host, null, null);
       case _Shader.city:
-        pass.bindUniform(p.cityFrame, zeros);
+        pass
+          ..bindUniform(p.cityFrame, zeros)
+          ..bindUniform(p.citySpot, zeros);
         _city.bindBuildings(_device, pass);
         heights.bind(pass, p, host, null, null, city: true);
       case _Shader.stand:
-        pass.bindUniform(p.standFrame, zeros);
+        pass
+          ..bindUniform(p.standFrame, zeros)
+          ..bindUniform(p.standSpot, zeros);
         heights.bind(pass, p, host, null, null, stand: true);
       case _Shader.composite:
         pass
@@ -591,6 +601,8 @@ class DrawsAhead {
           ..bindUniform(p.heatInfo, zeros)
           ..bindTexture(p.heatDensity, blank)
           ..bindTexture(p.heatRamp, blank);
+      case _Shader.beam:
+        pass.bindUniform(p.beamInfo, zeros);
       case _:
     }
   }

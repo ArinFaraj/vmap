@@ -159,6 +159,7 @@ class _PlanesViewState extends State<PlanesView> {
       widget.controller.camera,
       devicePixelRatio: widget.devicePixelRatio,
       ahead: widget.controller.destination,
+      spotlight: widget.controller.spotlight,
     );
     _drawn();
     widget.engine.frames.onPage = _goesAlone;

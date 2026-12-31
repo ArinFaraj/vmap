@@ -303,6 +303,22 @@ or that of a `VmapData.json`. Markers and labels stand on the raised ground.
 A style with `"projection": {"type": "globe"}` draws the globe at low zooms
 and the flat map up close, both with raised ground if the style has it.
 
+A `VmapSpotlight` lights the buildings ahead of a place, sinks the ones that
+would hide it, and can send a ring out from it that lifts what it passes. It
+can change with every frame, as no tile is built again for it:
+
+```dart
+controller.spotlight = VmapSpotlight(
+  point: place,
+  bearing: 60,
+  roof: const Color(0xFFFFD166),
+  wall: const Color(0xFFE09F3E),
+  ground: const Color(0x80FFD166),
+);
+```
+
+The canvas renderer draws none.
+
 ## Your own 3D
 
 A `VmapCustomLayer` draws with Flutter GPU in the map's own pass, so buildings

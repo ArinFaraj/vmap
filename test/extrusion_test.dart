@@ -179,4 +179,25 @@ void main() {
     expect(few.runs.length, all.runs.length);
     expect(indices(few), inInclusiveRange(1600 * 6, indices(all)));
   });
+
+  test('a building that jumps is in view before it is as tall', () {
+    final buildings = (ExtrusionBuilder(
+      0,
+    )..add(square(0, 0, 10), [0], [5], 30, 0, Rgba.black)).finish()!;
+    // A look at what is 40 metres up and higher.
+    final clip = Float64List(16)
+      ..[0] = 1 / 100
+      ..[5] = 1 / 100
+      ..[9] = -1 / 100
+      ..[13] = 1.4
+      ..[15] = 1;
+    int seen({double taller = 1}) {
+      final sight = PartSight()
+        ..through(clip, left: 0, top: 0, scale: 1, perMetre: 1, taller: taller);
+      return (PartsInView()..look(buildings, sight)).vertices;
+    }
+
+    expect(seen(), 0);
+    expect(seen(taller: 2), buildings.vertexCount);
+  });
 }

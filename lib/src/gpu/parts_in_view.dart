@@ -88,12 +88,12 @@ class PartsInView {
 /// across and metres up.
 class PartSight {
   final Float64List _planes = Float64List(16);
-  double _low = 0, _high = 0;
+  double _low = 0, _high = 0, _taller = 1;
   double _eyeX = 0, _eyeY = 0, _reach = double.infinity;
 
   /// Looks through [clip] at the tile with its corner at [left], [top], its
   /// units [scale] and metres [perMetre] long, on ground from [low] to [high]
-  /// metres up.
+  /// metres up. Buildings may be drawn up to [taller] times as tall as they are.
   void through(
     Float64List clip, {
     required double left,
@@ -102,6 +102,7 @@ class PartSight {
     required double perMetre,
     double low = 0,
     double high = 0,
+    double taller = 1,
   }) {
     for (var side = 0; side < 4; side++) {
       final row = side >> 1, sign = side.isEven ? 1.0 : -1.0;
@@ -117,6 +118,7 @@ class PartSight {
     }
     _low = low;
     _high = high;
+    _taller = taller;
     _reach = double.infinity;
   }
 
@@ -143,6 +145,7 @@ class PartSight {
       ..setAll(8, [0, unit, leanY, top - onto.top])
       ..setAll(12, [0, -unit, -leanY, onto.bottom - top]);
     _low = _high = 0;
+    _taller = 1;
     _reach = double.infinity;
   }
 
@@ -151,7 +154,7 @@ class PartSight {
   bool reaches(Float32List bounds, int at) {
     final x0 = bounds[at], y0 = bounds[at + 1];
     final x1 = bounds[at + 2], y1 = bounds[at + 3];
-    final top = _high + bounds[at + 4];
+    final top = _high + bounds[at + 4] * _taller;
     for (var p = 0; p < 16; p += 4) {
       final a = _planes[p], b = _planes[p + 1], c = _planes[p + 2];
       final most =
