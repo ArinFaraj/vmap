@@ -641,9 +641,19 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     final top = tileZoom(zoom);
     setUpPaint(context);
     final lap = overlap, ring = ringCells;
-    final (snapX, snapY) = _snap(origin, view);
+    final still = _drawnAt == null || _drawnAt == view.center;
+    _drawnAt = view.center;
+    _moved = _moved || !still;
+    // Snapped while the map moves, its pictures would shake under all else.
+    // A map that has moved stays unsnapped, so that nothing jumps as it stops,
+    // unless its tiles can lie pixel for pixel.
+    final aligns = _aligns(view, zoom);
+    final (snapX, snapY) = !_moved || still && aligns
+        ? _snap(view)
+        : (0.0, 0.0);
     waiting = 0;
-    fading = false;
+    // Another frame snaps a map that stops here.
+    fading = !still && aligns;
     for (final (z, x, y) in inView(top, view, variable: drape)) {
       final n = 1 << z;
       final span = 256.0 * math.pow(2, zoom - z);
@@ -1060,13 +1070,25 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     return null;
   }
 
+  /// The centre of the last frame, and whether it has ever changed.
+  WorldPoint? _drawnAt;
+  bool _moved = false;
+
+  /// Whether the pixels of a tile can fall on the screen's in [view].
+  static bool _aligns(MapView view, double zoom) {
+    final quarters = view.bearing / 90;
+    return view.pitch == 0 &&
+        zoom == zoom.roundToDouble() &&
+        quarters == quarters.roundToDouble();
+  }
+
   /// How far to move the tiles so the world's pixels fall on the screen's,
   /// as MapLibre's `alignedProjMatrix` aligns a map at rest: a tile at its
   /// own zoom is then drawn pixel for pixel instead of blurred across two,
   /// turned a quarter or a half included. The centre is rounded to a whole
   /// world pixel, plus half of one turned with the map along a side of the
   /// screen an odd number of pixels long.
-  static (double, double) _snap(ui.Offset origin, MapView view) {
+  static (double, double) _snap(MapView view) {
     final b = -view.bearing * math.pi / 180;
     final cos = math.cos(b), sin = math.sin(b);
     final xShift = (view.width % 2) / 2, yShift = (view.height % 2) / 2;
