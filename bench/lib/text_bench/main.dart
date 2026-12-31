@@ -13,6 +13,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:vmap/src/camera/map_camera.dart';
+import 'package:vmap/src/camera/mercator.dart';
+import 'package:vmap/src/camera/view.dart';
 import 'package:vmap/vmap.dart';
 
 import 'glyph_atlas.dart';
