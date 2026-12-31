@@ -569,12 +569,14 @@ class GpuMap extends MapRenderer {
       ramps.update(sheet, context);
       paints.begin(f);
     });
-    // Past 60 degrees MapLibre's far plane ends the ground short of the
-    // horizon; raised ground nearer than it still rises above that line.
+    // Past 60 degrees, and wherever the far edge of flat ground is on the
+    // screen, MapLibre's far plane ends the ground short of the horizon;
+    // raised ground nearer than it still rises above that line.
+    final flat = terrain == null && view.globe == null;
     final clip = view.clipMatrix(
       originX: origin.dx,
       originY: origin.dy,
-      far: view.pitch > 60
+      far: view.pitch > 60 || flat && view.groundTopY > 0
           ? view.farDistance / view.cameraToCenterDistance
           : 20,
     );

@@ -328,9 +328,10 @@ class FramePainter {
     final drape = threeD && (terrain != null || view.globe != null);
     // Raised ground is cut by the renderer's far plane instead, as hills
     // nearer than it rise above the flat ground's far edge. So are the
-    // GPU's layers past 60 degrees, as buildings near the far plane stand
-    // above that edge; only what the canvas draws is cut at it.
-    final farCut = threeD && !drape && view.pitch > 60;
+    // GPU's layers, as buildings near the far plane stand above that edge,
+    // and as the labels' text can then go into the map's own image; only what
+    // the canvas draws is cut at it.
+    final farCut = threeD && !drape;
     final variableZoom = terrain != null;
     final standing = sheet.look?.standing(styleZoom, view.pitch) ?? 1.0;
     final shown = _comeIn(standing > 0, dt);
