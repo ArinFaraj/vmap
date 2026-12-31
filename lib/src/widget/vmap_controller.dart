@@ -153,6 +153,13 @@ class VmapController extends ChangeNotifier {
     );
   }
 
+  /// How the map projects now, for drawing many places of your own over it:
+  /// work out a place's `worldX` and `worldY` once, times [MapView.worldSize]
+  /// here, and [MapView.projectTo] costs no trigonometry and no object. It is
+  /// one moment's view, so take a new one for every frame. On the globe a
+  /// place on its far side is far off the screen. Hills are left out of it.
+  MapView get view => _ground.view;
+
   MapView get _view => _camera.view(_size.width, _size.height);
 
   GroundView get _ground => _see(_camera);
