@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/custom_layer.dart' as gpu;
+import 'package:vmap_scene/src/drawing.dart';
 import 'package:vmap_scene/src/model.dart';
 import 'package:vmap_scene/vmap_scene.dart';
 
@@ -42,6 +43,19 @@ int _red(ByteData pixels) {
     if (pixels.getUint8(i) > 2 * pixels.getUint8(i + 1) + 20) count++;
   }
   return count;
+}
+
+/// Tells for each frame whether the car was warm as it began.
+class _Watched extends VmapModelLayer {
+  _Watched() : super(car);
+
+  final List<bool> wasWarm = [];
+
+  @override
+  void prepare(gpu.VmapCustomFrame frame) {
+    wasWarm.add(isWarm);
+    super.prepare(frame);
+  }
 }
 
 /// A square two metres wide lying on the ground, face up, its texture's top
@@ -482,6 +496,48 @@ void main() {
     final (dark, _, _) = await through([0.02, 0.02, 0.02, 1]);
     expect(dark, lessThan(90));
   });
+
+  test(
+    'models of the same shaders share their pipelines',
+    skip: _skip,
+    () async {
+      final (built, pictures) = await readModel(car);
+      Future<Drawing> drawing(String bundle) =>
+          Drawing.of(bundle, built, pictures);
+      final bundle = VmapModelLayer.shaderBundle;
+      final one = await drawing(bundle), other = await drawing(bundle);
+      expect(other.pipelines, same(one.pipelines));
+      // One that is not there is looked for again.
+      await expectLater(drawing('nowhere'), throwsA(anything));
+      await expectLater(drawing('nowhere'), throwsA(anything));
+    },
+  );
+
+  test(
+    'a model is warmed up before it is in view, and has smooth edges only then',
+    skip: _skip,
+    () async {
+      final scene = Scene(
+        zoom: 18,
+        block: const [0, 0, 1, 0, 1, 1],
+        multisample: true,
+      );
+      addTearDown(scene.dispose);
+      final empty = await scene.paint(const []);
+      final layer = _Watched();
+      final warm = await scene.paint([layer]);
+      expect(layer.wasWarm.first, isFalse);
+      expect(layer.isWarm, isTrue);
+      expect(layer.needsSamples, isFalse);
+      expect(Uint8List.sublistView(warm), Uint8List.sublistView(empty));
+      layer.places = [VmapModelPlace(placeAt(2048, 2048))];
+      expect(_red(await scene.paint([layer])), greaterThan(0));
+      expect(layer.needsSamples, isTrue);
+      layer.unload();
+      expect(layer.needsSamples, isFalse);
+      expect(scene.errors, isEmpty);
+    },
+  );
 
   test('a hundred cars are all there', skip: _skip, () async {
     final scene = Scene(zoom: 18, block: const [0, 0, 1, 0, 1, 1]);

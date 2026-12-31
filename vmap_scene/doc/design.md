@@ -46,6 +46,10 @@ its reader and materials could replace these behind the same API.
 - **Places** are instances of 128 bytes, written anew when a frame is drawn.
   Those outside the screen or behind the globe are left out. The shaders work
   in the model's own metres, so a float is precise enough anywhere on Earth.
+- **Pipelines** are made once for all layers. A GPU compiles one when it is
+  first drawn with, so a layer that has loaded draws its model without a size,
+  out of sight: its shadow's picture, its shadow and itself, each in a frame of
+  its own.
 - **Light** is the frame's `sunLight`, `skyLight` and `groundLight`, the same
   that falls on buildings, on a metallic and rough surface (GGX). At night a
   warm street light is added that fades over 8 metres of height.

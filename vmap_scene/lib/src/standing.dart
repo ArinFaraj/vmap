@@ -9,6 +9,11 @@ import 'layer.dart';
 
 /// The places of a model that a frame shows, as the shaders read them.
 class Standing {
+  Standing() : count = 0, shaded = 0;
+
+  /// One model that covers nothing of the screen.
+  Standing.nowhere() : count = 1, shaded = 1;
+
   /// To the screen, sixteen numbers; the sun, the way up and the eye as the
   /// model sees them, three each; its tint, four; its height over the ground,
   /// its shadow's and its scale, three.
@@ -19,7 +24,7 @@ class Standing {
 
   /// How many are in view, and how many of those, the first, are large enough
   /// on the screen for a shadow to be seen.
-  int count = 0, shaded = 0;
+  int count, shaded;
 
   ByteData get bytes => ByteData.sublistView(_floats, 0, count * floats);
 

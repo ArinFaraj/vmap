@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:vector_math/vector_math_64.dart';
 import 'package:vmap/custom_layer.dart';
 
@@ -13,8 +14,7 @@ import 'standing.dart';
 
 /// A model on the GPU.
 class Drawing {
-  Drawing(ShaderLibrary shaders, this.model, List<Pixels> pictures)
-    : _pipelines = _Pipelines(shaders) {
+  Drawing._(this._pipelines, this.model, List<Pixels> pictures) {
     final textures = [for (final picture in pictures) _texture(picture)];
     final white = _texture((
       width: 1,
@@ -29,8 +29,19 @@ class Drawing {
     if (model.motion case final motion?) _bones = _Bones(motion);
   }
 
+  /// Draws [model] with the shaders in [bundle].
+  static Future<Drawing> of(
+    String bundle,
+    Model model,
+    List<Pixels> pictures,
+  ) async => Drawing._(await _Pipelines.of(bundle), model, pictures);
+
   final Model model;
   final _Pipelines _pipelines;
+
+  /// To tell which models share theirs.
+  @visibleForTesting
+  Object get pipelines => _pipelines;
   final List<_Part> _parts = [];
   _Bones? _bones;
 
@@ -107,6 +118,33 @@ class Drawing {
       ...model.middle.storage, _fallen.span, //
       _fallen.reach, _Fallen.across + 0.0, _Fallen.down + 0.0, 0,
     ]);
+  }
+
+  /// What [warmUp] draws with for the first time in each frame: the pictures of
+  /// the shadows, a shadow, and the model.
+  static const _steps = 3;
+  int _warmed = 0;
+
+  /// Whether [warmUp] has drawn with all that [draw] does.
+  bool get isWarm => _warmed == _steps;
+
+  /// Draws a model without a size where nobody sees it, with a part of its
+  /// pipelines each time, before the first one that is seen.
+  void warmUp(VmapCustomFrame frame, {required bool shadows, Poses? poses}) {
+    // What this hands the GPU is only there for this frame.
+    ready(
+      frame,
+      Standing.nowhere(),
+      shadows: shadows,
+      poses: poses?..standStill(),
+    );
+    switch (_warmed++) {
+      case 1 when shadows:
+        frame.warmUp(_drawShadows);
+      case 2:
+        frame.warmUp(draw);
+    }
+    _count = 0;
   }
 
   static double _bright(Vector3 light) =>
@@ -456,8 +494,27 @@ class _Part {
   late BufferView info;
 }
 
+/// What models are drawn with, the same for all of them.
 class _Pipelines {
-  _Pipelines(this._shaders);
+  _Pipelines._(this._shaders);
+
+  static final Expando<Map<String, Future<_Pipelines>>> _made = Expando();
+
+  /// Those of the shaders in [bundle], made once for each GPU context: a
+  /// browser can take one back, and all that was made in it.
+  static Future<_Pipelines> of(String bundle) {
+    final made = _made[gpuContext] ??= {};
+    return made[bundle] ??= () async {
+      try {
+        final shaders = await loadShaderLibraryAsync(bundle);
+        if (shaders == null) throw StateError('no shader bundle at $bundle');
+        return _Pipelines._(shaders);
+      } catch (_) {
+        unawaited(made.remove(bundle));
+        rethrow;
+      }
+    }();
+  }
 
   final ShaderLibrary _shaders;
 

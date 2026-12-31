@@ -12,6 +12,9 @@ import '../style/look.dart';
 import '../style/style_model.dart';
 import 'frame_layers.dart';
 import 'gpu_device.dart';
+import 'gpu_map_pass.dart';
+import 'gpu_shim/gpu.dart' as gpu;
+import 'pass_target.dart';
 import 'pixel_texture.dart';
 
 /// The app's own layers as the renderer holds them: loaded when they first
@@ -26,13 +29,17 @@ class CustomLayers {
 
   void Function(Object error)? _fail;
 
-  /// Whether a layer is still loading.
-  bool get loading => _held.values.contains(_State.loading);
+  /// Whether a layer is still loading, or warmed up in this frame.
+  bool get loading => _warms || _held.values.contains(_State.loading);
+  bool _warms = false;
+
+  /// What layers warm up in, there while one does.
+  PassTarget? _small;
 
   /// Whether any of [layers] is drawn as the app draws it, with edges only a
   /// multisampled pass smooths. The map's own smooth theirs.
   static bool needSamples(List<VmapCustomLayer> layers) =>
-      layers.any((layer) => layer is! MapLayer);
+      layers.any((layer) => layer is! MapLayer && layer.needsSamples);
 
   /// Readies the layers of [f], or gives null when none is to be drawn. One
   /// that finishes loading later tells [onReady].
@@ -41,8 +48,10 @@ class CustomLayers {
     GpuDevice device,
     Float64List clip, {
     required bool sampled,
+    bool multisamples = false,
     required void Function() onReady,
   }) {
+    _warms = false;
     if (f.custom.isEmpty && _held.isEmpty) return null;
     _fail = device.fail;
     final wanted = Set<VmapCustomLayer>.identity()..addAll(f.custom);
@@ -77,6 +86,7 @@ class CustomLayers {
       emplace: device.host.emplace,
       pixelRatio: f.devicePixelRatio,
       sampleCount: sampled ? 4 : 1,
+      warmUp: (draw) => _warmUp(device, draw, multisamples: multisamples),
       colorFormat: device.color,
       sunDirection: Vector3(x, -y, z)..normalize(),
       sunColor: ui.Color.from(
@@ -98,10 +108,29 @@ class CustomLayers {
       groundLight: ground,
     );
     final draws = CustomDraws._(this, device, frame, ready, f.sheet);
+    _warms = ready.any((layer) => !layer.isWarm);
+    if (!_warms) _small = null;
     for (final layer in ready) {
       _guard(layer, device, () => layer.prepare(frame));
     }
     return draws;
+  }
+
+  void _warmUp(
+    GpuDevice device,
+    void Function(gpu.RenderPass pass) draw, {
+    required bool multisamples,
+  }) {
+    final target = _small ??= device.smallTarget();
+    // On OpenGL ES a program is the same whatever the samples, and Android's
+    // emulator can give samples this small the size of others.
+    for (final sampled in [false, if (multisamples && !GpuDevice.gles) true]) {
+      final commands = gpu.gpuContext.createCommandBuffer();
+      final pass = target.begin(commands, multisample: sampled);
+      MapPass.readyForCustom(pass);
+      draw(pass);
+      commands.submit();
+    }
   }
 
   /// The style's own light, or MapLibre's as it falls on a white building:
@@ -208,6 +237,7 @@ class CustomLayers {
     _again.clear();
     [..._held.keys].forEach(_unload);
     _retries.clear();
+    _small = null;
   }
 }
 

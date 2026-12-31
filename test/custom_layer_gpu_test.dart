@@ -11,6 +11,7 @@ import 'package:vector_math/vector_math_64.dart';
 import 'package:vmap/src/camera/mercator.dart';
 import 'package:vmap/src/camera/view.dart';
 import 'package:vmap/src/gpu/gpu_buffers.dart';
+import 'package:vmap/src/gpu/gpu_device.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
 import 'package:vmap/src/gpu/gpu_shim/gpu.dart' as gpu;
 import 'package:vmap/src/gpu/pixel_texture.dart' show Retry;
@@ -232,6 +233,54 @@ class _Map {
   bool waiting = false;
 }
 
+/// A pane that takes two frames to warm up, and draws only once it is warm.
+class _Slow extends _Pane {
+  _Slow(super.at);
+
+  int steps = 0, passes = 0;
+  bool _isReady = false;
+
+  @override
+  bool get isWarm => steps == 2;
+
+  @override
+  void prepare(VmapCustomFrame frame) {
+    if (isWarm) {
+      _isReady = true;
+    } else {
+      steps++;
+      frame.warmUp((pass) {
+        passes++;
+        super.draw(frame, pass);
+      });
+    }
+  }
+
+  @override
+  void draw(VmapCustomFrame frame, gpu.RenderPass pass) {
+    if (_isReady) super.draw(frame, pass);
+  }
+}
+
+/// A pane that knows only once it is readied whether it is in view.
+class _Standing extends _Pane {
+  _Standing(super.at);
+
+  bool stands = false, _isIn = false;
+
+  @override
+  bool get needsSamples => _isIn;
+
+  @override
+  void prepare(VmapCustomFrame frame) => _isIn = stands;
+
+  @override
+  void draw(VmapCustomFrame frame, gpu.RenderPass pass) {
+    samples = frame.sampleCount;
+    if (_isIn) super.draw(frame, pass);
+  }
+}
+
 int _at(ByteData pixels, ui.Offset at) =>
     pixels.getUint32((at.dy.floor() * _side + at.dx.floor()) * 4);
 
@@ -257,6 +306,30 @@ void main() {
       },
     );
   }
+
+  test(
+    'a layer warms up out of sight, for each number of samples, and the map '
+    'draws on until it is warm',
+    skip: gpuSkip,
+    () async {
+      await _Map.setUp();
+      for (final multisample in [false, true]) {
+        final map = _Map(_sheet(_fields), multisample: multisample);
+        addTearDown(map.map.dispose);
+        final plain = await map.paint(const [], frames: 6);
+        expect(map.waiting, isFalse);
+        final pane = _Slow(_place(2050, 2100));
+        await map.paint([pane], frames: 1);
+        final warming = await map.paint([pane], frames: 1);
+        expect(map.waiting, isTrue);
+        expect(pane.passes, multisample && !GpuDevice.gles ? 4 : 2);
+        expect(warming.buffer.asUint8List(), plain.buffer.asUint8List());
+        final after = await map.paint([pane], frames: 2);
+        expect(map.waiting, isFalse);
+        expect(_at(after, pane.middle) & 0xFF, 0);
+      }
+    },
+  );
 
   test(
     'a layer is told the light the buildings stand in',
@@ -408,6 +481,32 @@ void main() {
     expect(errors, hasLength(1));
     expect([pane.loads, pane.unloads], [3, 2]);
   });
+
+  test(
+    'the map is multisampled only while a layer needs it',
+    skip: gpuSkip,
+    () async {
+      await _Map.setUp();
+      final map = _Map(_sheet(_fields), multisample: true);
+      addTearDown(map.map.dispose);
+      final layer = _Standing(_place(2050, 2100));
+      await map.paint([layer], frames: 6);
+      expect(layer.samples, 1);
+      expect(map.waiting, isFalse);
+
+      layer.stands = true;
+      await map.paint([layer], frames: 1);
+      expect(layer.samples, 1);
+      expect(map.waiting, isTrue, reason: 'a frame with smooth edges follows');
+      await map.paint([layer], frames: 1);
+      expect(layer.samples, 4);
+      expect(map.waiting, isFalse);
+
+      layer.stands = false;
+      await map.paint([layer], frames: 2);
+      expect(layer.samples, 1);
+    },
+  );
 
   test('a layer that says it moved asks for a frame', skip: gpuSkip, () async {
     await _Map.setUp();
