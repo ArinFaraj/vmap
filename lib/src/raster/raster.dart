@@ -641,18 +641,21 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     final top = tileZoom(zoom);
     setUpPaint(context);
     final lap = overlap, ring = ringCells;
-    final still = _drawnAt == null || _drawnAt == view.center;
-    _drawnAt = view.center;
-    _moved = _moved || !still;
+    final now = clock.elapsedMilliseconds;
+    final at = (view.center, view.bearing, view.pitch);
+    if (_drawnAt != null && _drawnAt != at) _movedAtMs = now;
+    _drawnAt = at;
+    final movedAt = _movedAtMs;
+    final still = movedAt == null || now - movedAt >= _restMs;
     // Snapped while the map moves, its pictures would shake under all else.
     // A map that has moved stays unsnapped, so that nothing jumps as it stops,
     // unless its tiles can lie pixel for pixel.
     final aligns = _aligns(view, zoom);
-    final (snapX, snapY) = !_moved || still && aligns
+    final (snapX, snapY) = movedAt == null || still && aligns
         ? _snap(view)
         : (0.0, 0.0);
     waiting = 0;
-    // Another frame snaps a map that stops here.
+    // A later frame snaps a map that stops here.
     fading = !still && aligns;
     for (final (z, x, y) in inView(top, view, variable: drape)) {
       final n = 1 << z;
@@ -1070,9 +1073,13 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     return null;
   }
 
-  /// The centre of the last frame, and whether it has ever changed.
-  WorldPoint? _drawnAt;
-  bool _moved = false;
+  /// Where the last frame was seen from, and when that last changed.
+  (WorldPoint, double, double)? _drawnAt;
+  int? _movedAtMs;
+
+  /// How long the map lies still before it counts as stopped: a slow drag has
+  /// frames in which it does not move.
+  static const _restMs = 200;
 
   /// Whether the pixels of a tile can fall on the screen's in [view].
   static bool _aligns(MapView view, double zoom) {

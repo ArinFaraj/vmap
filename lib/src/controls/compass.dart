@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../access/focus_ring.dart';
 import '../access/words.dart';
 import '../widget/vmap_controller.dart';
+import '../widget/when_built.dart';
 import 'control_look.dart';
 
 /// A compass that turns and tilts with the map, and on a tap turns the map
@@ -86,9 +87,9 @@ class _VmapCompassState extends State<VmapCompass> {
     super.dispose();
   }
 
-  void _moved() {
+  void _moved() => whenBuilt(this, () {
     if (_turned != _shown) setState(() => _shown = _turned);
-  }
+  });
 
   void _tap() {
     if (widget.onTap case final onTap?) return onTap();

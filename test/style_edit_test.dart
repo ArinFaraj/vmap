@@ -75,6 +75,7 @@ void main() {
   });
 
   group('a sheet with other data in its sources', () {
+    final document = _document();
     Map<String, Object?> line(List<List<double>> places) => {
       'type': 'LineString',
       'coordinates': places,
@@ -83,7 +84,7 @@ void main() {
       Object data, {
       String color = '#ff0000',
       int maxZoom = 14,
-    }) => addData(_document(), [
+    }) => addData(document, [
       VmapOverlay(
         sources: {
           'own': {'type': 'geojson', 'maxzoom': maxZoom, 'data': data},
@@ -134,6 +135,18 @@ void main() {
       expect(sheet.refilled(before, with_(data, maxZoom: 10)), isNull);
       expect(sheet.refilled(before, _document()), isNull);
       expect(sheet.refilled(before, {...with_(data), 'sky': {}}), isNull);
+      Map<String, Object?> own(Map<String, Object?> more) => {
+        ..._document(),
+        'sources': {
+          'own': {'type': 'geojson', 'data': data, ...more},
+        },
+      };
+      final clustered = own({'cluster': true});
+      expect(
+        StyleSheet.compile(clustered)
+            .refilled(clustered, own({'filter': null})),
+        isNull,
+      );
     });
   });
 
