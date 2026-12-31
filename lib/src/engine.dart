@@ -45,6 +45,7 @@ import 'style/data.dart';
 import 'style/style.dart';
 import 'style/style_problems.dart';
 import 'style/transitions.dart';
+import 'style/style_compiler.dart';
 import 'style/style_model.dart';
 import 'tiles/built_tile.dart';
 import 'tiles/protocol.dart' show TileFailure;
@@ -573,9 +574,13 @@ class VmapEngine extends ChangeNotifier {
       _network,
       ready: _styleGlyphs ? Future<void>.value() : _fontsLoaded,
       cancel: cancel,
-      use: (document) {
+      use: (document) async {
+        final ahead = config.rendering.styleInSteps
+            ? await _compileInSteps(document, _style, cancel)
+            : null;
+        if (cancel.cancelled) return;
         _styleError = null;
-        _apply(document, _style, loaded: true);
+        _apply(document, _style, loaded: true, ahead: ahead);
       },
       onError: (e, {required drawn}) {
         if (!drawn) {
@@ -587,6 +592,35 @@ class VmapEngine extends ChangeNotifier {
       },
     );
     return load();
+  }
+
+  /// The longest a style that is compiled in steps holds up a frame, but for
+  /// a single layer that takes longer.
+  static const int _stepMicros = 2000;
+
+  /// Compiles [base] with what the app adds to it, a few layers at a time
+  /// with room for frames between them. Null once [cancel] calls it off.
+  Future<_Compiled?> _compileInSteps(
+    Map<String, Object?> base,
+    VmapStyle from,
+    Cancel cancel,
+  ) async {
+    await Future<void>.delayed(Duration.zero);
+    if (cancel.cancelled) return null;
+    final document = _document(derefLayers(base), from);
+    final compiler = StyleCompiler(
+      document,
+      nameKeys: from.names,
+      zoomOffset: from.zoomOffset,
+    );
+    final clock = Stopwatch()..start();
+    for (final _ in compiler.steps()) {
+      if (clock.elapsedMicroseconds < _stepMicros) continue;
+      await Future<void>.delayed(Duration.zero);
+      if (cancel.cancelled) return null;
+      clock.reset();
+    }
+    return _Compiled(compiler.sheet, document, from);
   }
 
   /// Calls off the style being loaded, and asking again for it.
@@ -751,11 +785,18 @@ class VmapEngine extends ChangeNotifier {
 
   final PaintTransitions _transitions = PaintTransitions();
 
+  /// Whether colours pass over from the style before.
+  @visibleForTesting
+  bool get debugTransitions => _transitions.isNotEmpty;
+
+  /// Draws with [base] from now on. One compiled [ahead] is taken as it is,
+  /// unless what the app adds to it has changed since.
   void _apply(
     Map<String, Object?> base,
     VmapStyle from, {
     bool keepLabels = false,
     bool loaded = false,
+    _Compiled? ahead,
   }) {
     base = derefLayers(base);
     final renamed =
@@ -768,11 +809,14 @@ class VmapEngine extends ChangeNotifier {
     _base = base;
     _drawn = from;
     _tellProblems();
-    final document = _transitions.apply(
-      _document(base, from),
-      _clock.elapsedMilliseconds.toDouble(),
-    );
+    final plain = _document(base, from);
+    final ready = ahead?.refilled(plain, from);
+    // Colours that pass over would have all of it compiled again, at once.
+    final document = ready != null
+        ? _transitions.skip(plain)
+        : _transitions.apply(plain, _clock.elapsedMilliseconds.toDouble());
     final sheet =
+        ready ??
         _compiled?.refilled(document, from) ??
         StyleSheet.compile(
           document,

@@ -34,6 +34,12 @@ class PaintTransitions {
 
   void clear() => _transitions.clear();
 
+  /// [document] with all of its values at once.
+  Map<String, Object?> skip(Map<String, Object?> document) {
+    clear();
+    return _applied = document;
+  }
+
   /// [document] with each paint property that changed since the last
   /// document passing from its old value to its new one, from [now] in
   /// milliseconds, over its `-transition` or the style's `transition`, 300

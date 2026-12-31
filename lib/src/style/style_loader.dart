@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import '../errors.dart';
@@ -17,7 +18,7 @@ Future<void> loadStyle(
   VmapNetworkOptions network, {
   required Future<void> ready,
   required Cancel cancel,
-  required void Function(Map<String, Object?> document) use,
+  required FutureOr<void> Function(Map<String, Object?> document) use,
   required void Function(VmapError error, {required bool drawn}) onError,
 }) async {
   final document = style.document;
@@ -25,7 +26,7 @@ Future<void> loadStyle(
     await ready;
     if (cancel.cancelled) return;
     try {
-      use(document);
+      await use(document);
     } catch (e) {
       onError(VmapError(VmapErrorKind.style, e), drawn: false);
     }
@@ -43,7 +44,8 @@ Future<void> loadStyle(
       remembered = utf8.decode(await readFile(file));
       await ready;
       if (cancel.cancelled) return;
-      use(jsonDecode(remembered) as Map<String, Object?>);
+      await use(jsonDecode(remembered) as Map<String, Object?>);
+      if (cancel.cancelled) return;
       drawn = true;
     }
   } catch (_) {
@@ -60,7 +62,8 @@ Future<void> loadStyle(
     final body = utf8.decode(reply.okBody(url));
     await ready;
     if (cancel.cancelled || body == remembered) return;
-    use(jsonDecode(body) as Map<String, Object?>);
+    await use(jsonDecode(body) as Map<String, Object?>);
+    if (cancel.cancelled) return;
     drawn = true;
     if (file != null) await writeFile(file, reply.bytes);
   } catch (e) {
