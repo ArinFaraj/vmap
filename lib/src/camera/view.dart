@@ -159,6 +159,13 @@ class MapView {
     return math.min(horizonY, _sy - above);
   }();
 
+  /// The [depth] of the ground at [skyY], past which the sky hides it.
+  late final double horizonDepth = () {
+    if (_sinP <= 1e-6) return double.infinity;
+    final left = _cosP - (_sy - skyY) * _k;
+    return left <= 0 ? double.infinity : _cosP / left;
+  }();
+
   /// The centre as a fraction of the world's width and height.
   final double centerX, centerY;
   final double zoom;

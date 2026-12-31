@@ -116,6 +116,25 @@ widget as the map moves. `controller.toScreen(place)` and
 `controller.toScreenAll(places)` converts many places at once, for an app that
 draws them itself in every frame.
 
+`controller.worldToScreenAll(world)` does the same and gives a third number for
+each place: how far it is from the camera, 1 for the middle of the map. On a
+tilted map that says how large to draw something on the ground, and what goes
+behind what. Places past the horizon are NaN. It takes the places in world
+coordinates, which are worked out once:
+
+```dart
+final world = VmapController.toWorldAll(places);
+
+// Then in each frame:
+final at = controller.worldToScreenAll(world);
+for (var i = 0; i < at.length; i += 3) {
+  if (at[i].isNaN) continue;
+  canvas.drawCircle(Offset(at[i], at[i + 1]), 8 / at[i + 2], Paint());
+}
+```
+
+Give the list back as the second argument and the next frame makes no new one.
+
 ## Following something
 
 ```dart

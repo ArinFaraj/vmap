@@ -223,6 +223,53 @@ class VmapController extends ChangeNotifier {
     return out;
   }
 
+  /// [places] as [worldToScreenAll] takes them: x and y in turn, in fractions
+  /// of the Web Mercator world, x to the east from 180 west and y to the south
+  /// from its top. The answer is in [into] when that is as long as it has to
+  /// be, and in a new list otherwise.
+  static Float64List toWorldAll(List<LatLng> places, [Float64List? into]) {
+    final n = places.length;
+    final out = into != null && into.length == n * 2
+        ? into
+        : Float64List(n * 2);
+    for (final (i, place) in places.indexed) {
+      out[i * 2] = worldX(place.longitude);
+      out[i * 2 + 1] = worldY(place.latitude);
+    }
+    return out;
+  }
+
+  /// [toScreenAll] for places that stay while the camera moves, or that an app
+  /// moves itself: [world] holds them as [toWorldAll] gives them, so that no
+  /// frame works that out again.
+  ///
+  /// Each place gives three numbers: x, y, and how far it is from the camera, 1
+  /// for the middle of the map, 2 for twice as far. What lies on the ground
+  /// looks as many times smaller, and what is further goes behind what is
+  /// nearer. All three are NaN where the map does not show the place's ground:
+  /// behind the camera, past the horizon and on the far side of the globe. Of
+  /// the copies of the world that a flat map shows, it is the one nearest the
+  /// middle.
+  Float32List worldToScreenAll(Float64List world, [Float32List? into]) {
+    final n = world.length ~/ 2;
+    final out = into != null && into.length == n * 3
+        ? into
+        : Float32List(n * 3);
+    if (_size.isEmpty) return out..fillRange(0, n * 3, double.nan);
+    final ground = _ground, view = ground.view;
+    final isFlat = view.globe == null;
+    final end = isFlat ? view.horizonDepth : double.infinity;
+    for (var i = 0; i < n; i++) {
+      var x = world[i * 2];
+      if (isFlat) x += (view.centerX - x).roundToDouble();
+      final shows = ground.sees(x, world[i * 2 + 1]) && view.outDepth <= end;
+      out[i * 3] = shows ? view.outX : double.nan;
+      out[i * 3 + 1] = shows ? view.outY : double.nan;
+      out[i * 3 + 2] = shows ? view.outDepth : double.nan;
+    }
+    return out;
+  }
+
   /// The place on the ground at [position] on the map, or null where the
   /// screen shows sky or no map has laid this controller out yet.
   LatLng? toLatLng(Offset position) {
