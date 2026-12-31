@@ -171,8 +171,8 @@ class VmapModelLayer extends gpu.VmapCustomLayer {
     }
   }
 
-  /// Where the shaders are found. A test of this package has them elsewhere.
-  @visibleForTesting
+  /// Where the shaders of this package are found. Its tests have them elsewhere.
+  @internal
   static String shaderBundle =
       'packages/vmap_scene/build/shaderbundles/vmap_scene.shaderbundle';
 
