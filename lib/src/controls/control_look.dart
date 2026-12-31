@@ -1,8 +1,8 @@
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../engine.dart';
 import '../widget/vmap_controller.dart';
+import '../widget/when_built.dart';
 
 /// The colours of the map's controls: the compass, the scale bar and the
 /// user's location.
@@ -105,7 +105,7 @@ class _ControlLookBuilderState extends State<ControlLookBuilder> {
     widget.controller.addListener(_attach);
     _attach();
     // The map may be built after its controls are.
-    SchedulerBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _attach();
     });
   }
@@ -144,16 +144,7 @@ class _ControlLookBuilderState extends State<ControlLookBuilder> {
     return true;
   }
 
-  void _changed() {
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() {});
-      });
-    } else {
-      setState(() {});
-    }
-  }
+  void _changed() => whenBuilt(this, () => setState(() {}));
 
   @override
   Widget build(BuildContext context) => widget.builder(

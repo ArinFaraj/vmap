@@ -79,7 +79,63 @@ double _opacity(WidgetTester tester) => tester
     )
     .opacity;
 
+/// Runs [onGone] as it leaves the tree for good.
+class _Panel extends StatefulWidget {
+  const _Panel(this.onGone);
+
+  final VoidCallback onGone;
+
+  @override
+  State<_Panel> createState() => _PanelState();
+}
+
+class _PanelState extends State<_Panel> {
+  @override
+  void dispose() {
+    widget.onGone();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+
 void main() {
+  testWidgets('controls follow a camera that is moved while widgets are '
+      'built', (tester) async {
+    final controller = _map(zoom: 6);
+    final open = ValueNotifier(true);
+    addTearDown(open.dispose);
+    await _pump(
+      tester,
+      controller,
+      Column(
+        children: [
+          VmapCompass(controller),
+          VmapZoomButtons(controller),
+          VmapScaleBar(controller),
+          ValueListenableBuilder(
+            valueListenable: open,
+            builder: (context, on, _) => on
+                ? _Panel(
+                    () => controller.camera = controller.camera.copyWith(
+                      zoom: 4,
+                      bearing: 40,
+                    ),
+                  )
+                : const SizedBox(),
+          ),
+        ],
+      ),
+    );
+    expect(_opacity(tester), 0);
+    open.value = false;
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(_opacity(tester), 1);
+  });
+
   group('compass', () {
     testWidgets('is away on a map facing north, and shows once it turns', (
       tester,
