@@ -5,6 +5,10 @@ import 'dart:math' as math;
 class VmapStats {
   int tilesDrawn = 0;
   int fallbackTiles = 0;
+
+  /// Pictures of raster tiles the last frame laid down, those that stood in
+  /// for one still to come too. The tiles of vectors are [tilesDrawn].
+  int picturesDrawn = 0;
   int tilesCached = 0;
   int tilesLoading = 0;
 

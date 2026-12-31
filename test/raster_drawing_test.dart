@@ -10,11 +10,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/camera/view.dart';
 import 'package:vmap/src/net/net.dart';
 import 'package:vmap/src/style/expr.dart';
-import 'package:vmap/src/options.dart';
 import 'package:vmap/src/raster/raster.dart';
 import 'package:vmap/src/raster/raster_dem.dart';
 import 'package:vmap/src/render/map_renderer.dart' show onGpu;
 import 'package:vmap/src/style/raster_style.dart';
+import 'package:vmap/vmap.dart';
 
 import 'support/files.dart';
 
@@ -90,6 +90,51 @@ RasterDrawing _drawing(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => HttpOverrides.global = null);
+
+  test('the pictures of tiles a frame laid down are counted', () async {
+    final server = await _serve(await _png(8, const ui.Color(0xffff0000)));
+    final engine = VmapEngine(
+      style: VmapStyle.json({
+        'version': 8,
+        'sources': {
+          'photos': {
+            'type': 'raster',
+            'tiles': ['http://127.0.0.1:${server.port}/{z}/{x}/{y}.png'],
+            'tileSize': 256,
+          },
+        },
+        'layers': [
+          {
+            'id': 'photos',
+            'type': 'raster',
+            'source': 'photos',
+            'minzoom': 1,
+            'paint': {'raster-fade-duration': 0},
+          },
+        ],
+      }),
+      rendering: const VmapRenderOptions(renderer: VmapRenderer.canvas),
+    );
+    addTearDown(engine.dispose);
+    int laid(double zoom) {
+      final recorder = ui.PictureRecorder();
+      engine.paint(
+        ui.Canvas(recorder),
+        const ui.Size(200, 200),
+        VmapCamera(center: const LatLng(0, 0), zoom: zoom),
+      );
+      recorder.endRecording().dispose();
+      return engine.stats.picturesDrawn;
+    }
+
+    expect(laid(1), 0, reason: 'none is there yet');
+    for (var i = 0; i < 100 && laid(1) < 4; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(laid(1), 4, reason: 'the four around the middle');
+    expect(engine.stats.tilesDrawn, 0);
+    expect(laid(0.5), 0, reason: 'under the zooms of the layer');
+  });
 
   test(
     'a picture at an angle is draped where its corners were moved',
