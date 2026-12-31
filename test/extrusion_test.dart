@@ -4,6 +4,7 @@ import 'dart:ui' show Rect;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/gpu/parts_in_view.dart';
 import 'package:vmap/src/style/expr.dart';
+import 'package:vmap/src/style/style_model.dart';
 import 'package:vmap/src/tiles/extrusion.dart';
 
 void main() {
@@ -59,6 +60,32 @@ void main() {
     final back = BuiltExtrusion.fromMessage(built.toMessage());
     expect(back.info, built.info);
     expect(back.walls, built.walls);
+  });
+
+  test('photo roofs name a raster layer of the style', () {
+    StyleSheet sheet(Object? id) => StyleSheet.compile({
+      'version': 8,
+      'light': {'vmap:photo-roofs': id},
+      'sources': {
+        for (final name in ['hills', 'air'])
+          name: {
+            'type': name == 'hills' ? 'raster-dem' : 'raster',
+            'tiles': ['http://127.0.0.1:1/{z}/{x}/{y}'],
+          },
+      },
+      'layers': const [
+        {'id': 'shade', 'type': 'hillshade', 'source': 'hills'},
+        {'id': 'photos', 'type': 'raster', 'source': 'air'},
+      ],
+    });
+    final photos = sheet('photos');
+    expect(photos.photo, 1);
+    for (final other in ['shade', 'none', null, 3]) {
+      expect(sheet(other).photo, -1);
+      expect(sheet(other).light.photo, isNull);
+    }
+    expect(ExtrusionLight.raisedBy(0), 0);
+    expect(ExtrusionLight.raisedBy(60), 1);
   });
 
   test('the parts of a town hold all of it, each within its bounds', () {

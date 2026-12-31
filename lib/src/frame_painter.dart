@@ -518,6 +518,7 @@ class FramePainter {
       ..drawCalls = 0
       ..compiling = false;
     if (f.drape) _collectRasters(f);
+    final photo = f.photo = _photoOf(f);
     if (renderer.paint(
       f.canvas,
       RenderFrame(
@@ -547,6 +548,7 @@ class FramePainter {
           ]),
         },
         before: f.before,
+        photo: photo,
         custom: _custom,
         air: _airOf(f),
         oneImage: _oneImage(f),
@@ -763,6 +765,32 @@ class FramePainter {
     return true;
   }
 
+  /// The tiles of the picture that roofs show, where the style asks for it and
+  /// they stand: found before the renderer draws, as [_collectRasters] says.
+  @apart
+  List<RasterPiece>? _photoOf(_Frame f) {
+    final sheet = f.sheet, view = f.view;
+    if (sheet.photo < 0 ||
+        f.drape ||
+        view.pitch <= 0 ||
+        !f.renderer.drawsIn3d ||
+        !sheet.extrusions.any((e) => e.showsAt(f.styleZoom))) {
+      return null;
+    }
+    final raster = _rasters[sheet.photo];
+    if (!raster.shows(_context)) return null;
+    raster.gather(
+      _context,
+      f.camera.zoom,
+      f.camera.origin,
+      f.camera.size,
+      view: view,
+      soon: f.camera.soon,
+      standing: photoTallest,
+    );
+    return raster.drawn;
+  }
+
   /// Lays out this frame's raster tiles for the GPU to drape before it
   /// draws: laid out after, the ground would wear the last frame's, a frame
   /// behind the camera. Only a picture source draws on the canvas here, and
@@ -805,7 +833,11 @@ class FramePainter {
         shown,
         sheet,
         f.styleZoom,
-        standing: f.standing,
+        standing: sheet.photo < 0
+            ? f.standing
+            : f.photo == null
+            ? 0
+            : ExtrusionLight.raisedBy(view.pitch),
       ),
     );
     if (_transitions.isNotEmpty &&
@@ -1132,6 +1164,9 @@ class _Frame {
   /// 0 when nothing is.
   final double horizon, canvasHorizon;
   final Float64List viewMatrix;
+
+  /// The tiles of the picture that roofs show, or null where none stand.
+  List<RasterPiece>? photo;
 
   /// Draws by [draw] what looks the same whenever [what] is the same, or,
   /// where that is null, what does not say. The page may fill [plain] instead.

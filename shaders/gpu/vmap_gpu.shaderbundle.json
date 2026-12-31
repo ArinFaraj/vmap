@@ -27,6 +27,18 @@
     "type": "fragment",
     "file": "shaders/gpu/building.frag"
   },
+  "PhotoBuildingVertex": {
+    "type": "vertex",
+    "file": "shaders/gpu/photo_building.vert"
+  },
+  "PhotoBuildingFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/photo_building.frag"
+  },
+  "PhotoSoftFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/photo_soft.frag"
+  },
   "StandVertex": {
     "type": "vertex",
     "file": "shaders/gpu/stand.vert"

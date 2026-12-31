@@ -8,6 +8,7 @@ gpu.Texture makeTexture(
   required gpu.PixelFormat format,
   int sampleCount = 1,
   bool enableShaderReadUsage = true,
+  int mipLevelCount = 1,
 }) => gpu.weighTexture(
   gpu.gpuContext.createTexture(
     storage,
@@ -16,5 +17,6 @@ gpu.Texture makeTexture(
     format: format,
     sampleCount: sampleCount,
     enableShaderReadUsage: enableShaderReadUsage,
+    mipLevelCount: mipLevelCount,
   ),
 );

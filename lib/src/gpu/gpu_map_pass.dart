@@ -24,6 +24,7 @@ import 'gpu_shim/gpu.dart' as gpu;
 import 'ground_fog.dart';
 import 'gpu_uniforms.dart' show FillEdges, FrameBlocks;
 import 'parts_in_view.dart';
+import 'photo_ground.dart';
 
 /// Where the sky goes over raised ground.
 enum SkyFill {
@@ -118,6 +119,10 @@ class MapPass {
   /// The style's own light on buildings, or null for MapLibre's.
   CityLight? city;
 
+  /// The photo that roofs show, or null where no building of such a style
+  /// stands.
+  PhotoGround? photo;
+
   /// The source whose tiles' numbers are in the stencil, or -1.
   int _marked = -1;
 
@@ -199,7 +204,9 @@ class MapPass {
     return bytes;
   }
 
-  int _wallBytes(ExtrusionLayer layer) => _cityOf(layer) == null
+  int _wallBytes(ExtrusionLayer layer) => photo != null
+      ? GpuDevice.photoVertexBytes
+      : _cityOf(layer) == null
       ? GpuDevice.buildingVertexBytes
       : GpuDevice.cityVertexBytes;
 
@@ -1256,6 +1263,7 @@ class MapPass {
   /// are shown by.
   bool _stands(ExtrusionLayer layer, TileDraw d) =>
       (only?.contains(d) ?? true) &&
+      (photo != null || _sheet.photo < 0) &&
       (_frame.shown > 0 || !_frame.looksAfter(layer)) &&
       d.tile.extrusions.isNotEmpty &&
       layer.showsAt(d.gate(_styleZoom));
@@ -1315,6 +1323,8 @@ class MapPass {
         ..bindPipeline(
           stand
               ? _device.pipelines.stand
+              : photo != null
+              ? _device.pipelines.photoBuildings
               : city == null
               ? _device.pipelines.buildings
               : _device.pipelines.city,
@@ -1344,7 +1354,9 @@ class MapPass {
             ..setStencilReference(_drawn)
             ..setStencilConfig(once);
       }
-      if (city != null && !stand) {
+      if (photo case final photo? when !stand) {
+        photo.bind(renderPass);
+      } else if (city != null && !stand) {
         city.bindBuildings(_device, renderPass);
       } else if (!stand) {
         _device.sprites.bindBuildings(
@@ -1432,7 +1444,8 @@ class MapPass {
     final city = _cityOf(layer);
     final perMetre = perMetreAt(view);
     final host = _device.host;
-    final standing = _frame.looksAfter(layer) ? _frame.standing : 1.0;
+    final photo = stand ? null : this.photo;
+    final standing = _frame.heightOf(layer) * (this.photo?.grown ?? 1);
     final (mx, my) = _moved(layer);
     final eye = view.eye, origin = _frame.origin;
     final reach = _frame.farBuildings?.reach;
@@ -1451,7 +1464,7 @@ class MapPass {
       )) {
         continue;
       }
-      if (terrain != null || !grounded) {
+      if (photo == null && (terrain != null || !grounded)) {
         grounded = true;
         _device.heights.bind(
           renderPass,
@@ -1490,6 +1503,8 @@ class MapPass {
       renderPass.bindUniform(
         stand
             ? _device.pipelines.standFrame
+            : photo != null
+            ? _device.pipelines.photoFrame
             : city == null
             ? _device.pipelines.buildingFrame
             : _device.pipelines.cityFrame,
@@ -1498,7 +1513,10 @@ class MapPass {
       for (final b in data.buildings) {
         if (b.extrusion.bucket != layer.bucket) continue;
         final plain = b.extrusion.patterns.isEmpty;
-        if (!stand && city == null && !(plain && unpatterned)) {
+        if (!stand &&
+            photo == null &&
+            city == null &&
+            !(plain && unpatterned)) {
           unpatterned = plain;
           renderPass.bindUniform(
             _device.pipelines.buildingPatterns,

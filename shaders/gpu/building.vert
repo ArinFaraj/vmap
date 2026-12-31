@@ -38,6 +38,7 @@ uniform FrameInfo {
 }
 frame_info;
 
+#ifndef VMAP_PHOTO
 // The ground the tile stands on, laid out as terrain.vert's DemInfo; scale.w
 // is how far below the ground a building standing on it starts, as
 // MapLibre's basement, so a slope shows no gap under it.
@@ -48,10 +49,22 @@ uniform DemInfo {
 dem_info;
 
 uniform sampler2D heights;
+#endif
 
 const float PI = 3.141592653589793;
 
-#ifndef VMAP_STAND
+#ifdef VMAP_PHOTO
+// place takes a point over its w in clip space to where it is in the photo of
+// the ground. shade.xyz are how light the walls that face east, across and
+// west are, and w how much of that is left at the ground. inset.x is how far
+// within the roof's edge a wall looks for its colour, in world pixels.
+uniform PhotoInfo {
+  vec4 place;
+  vec4 shade;
+  vec4 inset;
+}
+photo_info;
+#elif !defined(VMAP_STAND)
 // The patterns of fill-extrusion-pattern: each one's place in the sprite
 // sheet, in its pixels, in ratio.x how many of those a tile unit is, and in
 // ratio.w how far up a wall a metre moves the pattern, in tile units.
@@ -71,7 +84,11 @@ in vec4 words;
 // building whole by its height there, its roof flat; then two more bits of
 // the way the wall faces.
 in float more;
-#ifndef VMAP_STAND
+#ifdef VMAP_PHOTO
+out vec3 v_foot;
+out vec3 v_within;
+out vec3 v_tone;
+#elif !defined(VMAP_STAND)
 out vec4 v_color;
 out vec2 v_uv;
 out vec4 v_rect;
@@ -99,7 +116,9 @@ vec3 unpack_rgb(float v) {
   return vec3(halves(blue.x, 256.0), blue.y) / 255.0;
 }
 
+#ifndef VMAP_PHOTO
 #include "heights.glsl"
+#endif
 
 // The tile point p on the unit sphere, MapLibre's projectToSphere.
 vec3 to_sphere(vec2 p) {
@@ -107,7 +126,13 @@ vec3 to_sphere(vec2 p) {
   return sphere_at(m);
 }
 
-#ifndef VMAP_STAND
+#ifdef VMAP_PHOTO
+// Where the ground at the tile point [p] is in the photo, times z.
+vec3 foot_of(vec2 p) {
+  vec4 on = frame_info.mvp * vec4(p, 0.0, 1.0);
+  return vec3(on.xy * photo_info.place.xy + on.w * photo_info.place.zw, on.w);
+}
+#elif !defined(VMAP_STAND)
 // How square on to the light a surface facing [normal] is; on the globe its
 // normal turned to the sphere at [s], as MapLibre's globeGetRotationMatrix.
 float facing(vec3 normal, vec3 s) {
@@ -146,12 +171,26 @@ void main() {
   float turn = py.y + rest.y * 128.0 + (words.y < 0.0 ? 512.0 : 0.0);
   bool roof = turn < 0.5;
   float angle = (turn - 1.0) / 1020.0 * 2.0 * PI;
+  vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(cos(angle), sin(angle), 0.0);
+#ifdef VMAP_PHOTO
+  float light = 1.0;
+  if (!roof) {
+    light = normal.x > 0.6216 ? photo_info.shade.x
+        : (normal.x > -0.5048 ? photo_info.shade.y : photo_info.shade.z);
+    light *= position.z < 0.01 ? photo_info.shade.w : 1.0;
+  }
+  // The edge of a roof has the street's colour in a photo, so a wall's own is
+  // from farther in. fade.y is a tile unit in world pixels.
+  vec2 edge = position.xy - normal.xy * photo_info.inset.x / max(frame_info.fade.y, 1.0e-6);
+  v_foot = foot_of(roof ? position.xy : mix(edge, middle, 0.2));
+  v_within = foot_of(mix(edge, middle, 0.6));
+  v_tone = vec3(light, frame_info.fade.x * opacity, roof ? 1.0 : 0.0);
+#else
   bool patterned = words.w < -0.5;
   vec2 wrap = halves(-1.0 - words.w, 262144.0);
   vec3 color = unpack_rgb(max(words.w, 0.0));
   // MapLibre's fill-extrusion lighting.
   float value = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  vec3 normal = roof ? vec3(0.0, 0.0, 1.0) : vec3(cos(angle), sin(angle), 0.0);
   float intensity = frame_info.light.w;
   float directional = facing(normal, s);
   float peak = max((patterned ? 0.5 : 1.0 - value) + intensity, 1.0);
@@ -167,6 +206,10 @@ void main() {
   vec3 lit = clamp(face * (frame_info.place.rgb * gradient + straight), least, vec3(1.0));
   v_direct = vec4(clamp(face * straight, least, vec3(1.0)), 1.0);
 #endif
+#endif
+#ifdef VMAP_PHOTO
+  float ground = 0.0;
+#else
   // Flat ground has no heights to read: scale.x is zero there.
   float ground = -dem_info.scale.z;
   if (dem_info.scale.x != 0.0) {
@@ -175,7 +218,8 @@ void main() {
   if (position.z < 0.01) {
     ground -= dem_info.scale.w;
   }
-#ifndef VMAP_STAND
+#endif
+#if !defined(VMAP_STAND) && !defined(VMAP_PHOTO)
   v_rect = vec4(0.0);
   v_uv = vec2(0.0);
   if (patterned) {
@@ -212,7 +256,7 @@ void main() {
     flat_pos = vec4(2.0, 2.0, 2.0, 1.0);
   }
   gl_Position = flat_pos;
-#ifndef VMAP_STAND
+#if !defined(VMAP_STAND) && !defined(VMAP_PHOTO)
   v_sphere = vec4(0.0);
   v_camera = frame_info.camera.xyz;
 #endif
@@ -220,7 +264,7 @@ void main() {
     // MapLibre's projectTileFor3D: raised from the sphere by the height
     // over the earth's radius.
     vec3 raised = s * (1.0 + h / 6371008.8);
-#ifndef VMAP_STAND
+#if !defined(VMAP_STAND) && !defined(VMAP_PHOTO)
     v_sphere = vec4(raised, frame_info.camera.w);
 #endif
     vec4 globe = frame_info.globe_mvp * vec4(raised, 1.0);

@@ -79,6 +79,21 @@ VmapStyle.builtIn(
 )
 ```
 
+## Roofs from a photo
+
+Over an aerial photo, buildings of one colour hide the town they stand for. A
+style can name its raster layer in the root `light`, under a name of vmap's own
+that other renderers read past:
+
+```json
+"light": {"vmap:photo-roofs": "aerial"}
+```
+
+Every roof then shows the photo of the ground under it, and the walls take a
+soft colour from it. Looked at straight down there is the photo alone, and the
+buildings come up as the map tilts. They stand on the flat map only: not on the
+globe, on raised ground or with the canvas renderer.
+
 ## Single layers
 
 `edits` change one layer each, by its id: `VmapStyleEdit.paint`, `layout`,

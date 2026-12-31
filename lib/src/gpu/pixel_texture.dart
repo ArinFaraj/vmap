@@ -20,6 +20,55 @@ gpu.Texture pixelTexture(int width, int height, ByteData pixels) {
   )..overwrite(pixels);
 }
 
+/// As [pixelTexture], with up to three smaller ones under it, each half the
+/// size, where the sides can be halved so often and the device takes them.
+gpu.Texture mippedTexture(int width, int height, ByteData pixels) {
+  var levels = 1;
+  while (levels < 4 && (width | height) & ((1 << levels) - 1) == 0) {
+    levels++;
+  }
+  if (levels == 1 || !gpu.gpuContext.doesSupportManuallyMippedTextures) {
+    return pixelTexture(width, height, pixels);
+  }
+  final texture = makeTexture(
+    gpu.StorageMode.hostVisible,
+    width,
+    height,
+    format: gpu.PixelFormat.r8g8b8a8UNormInt,
+    mipLevelCount: levels,
+  )..overwrite(pixels);
+  var from = Uint32List.sublistView(pixels);
+  for (var level = 1; level < levels; level++) {
+    from = halved(from, width >> (level - 1), height >> (level - 1));
+    texture.overwrite(ByteData.sublistView(from), mipLevel: level);
+  }
+  return texture;
+}
+
+/// The pixels [from], [width] by [height], each two by two of them averaged.
+@visibleForTesting
+Uint32List halved(Uint32List from, int width, int height) {
+  final w = width ~/ 2, h = height ~/ 2;
+  final out = Uint32List(w * h);
+  for (var y = 0, to = 0; y < h; y++) {
+    var a = y * 2 * width, b = a + width;
+    for (var x = 0; x < w; x++, a += 2, b += 2) {
+      final p = from[a], q = from[a + 1], r = from[b], s = from[b + 1];
+      // Two bytes of each at a time, with room between them for the sum.
+      const even = 0x00FF00FF, half = 0x00020002;
+      final low = (p & even) + (q & even) + (r & even) + (s & even) + half;
+      final high =
+          (p >>> 8 & even) +
+          (q >>> 8 & even) +
+          (r >>> 8 & even) +
+          (s >>> 8 & even) +
+          half;
+      out[to++] = low >>> 2 & even | (high >>> 2 & even) << 8;
+    }
+  }
+  return out;
+}
+
 /// One pixel textures of plain colours, each made once. A colour that fades or
 /// follows the zoom is another one in every frame, so they start over after
 /// [most].
