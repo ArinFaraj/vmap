@@ -132,6 +132,31 @@ final walkers = VmapModelLayer(
 
 One animation plays at a time on a place, without a blend from one to the next.
 
+## Leave a trail behind them
+
+A `VmapTrailLayer` draws fading strips flat on the ground, such as the way a car
+has just come. Buildings hide them, and models drive over them. Give it to
+`customLayers` before the models:
+
+```dart
+final trails = VmapTrailLayer(
+  repaint: driven,
+  trailsIn: (frame, trails) {
+    for (final car in cars) {
+      trails.add(car.way, car.way.length ~/ 4, Colors.teal);
+    }
+  },
+);
+```
+
+- `way` is a `Float64List` with four numbers for each point: x and y in Web
+  Mercator, from 0 to 1 to the east and to the south; how opaque the trail is
+  there, from 0 to 1; and how wide, in metres.
+- `trailsIn` is asked in each frame the map draws. `repaint` asks for a frame
+  when a trail has changed.
+- All trails are one draw. They lie level, at the height of the ground under the
+  first point of the first, so over hills they can float or sink.
+
 ## A model from the network
 
 ```dart

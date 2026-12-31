@@ -53,6 +53,11 @@ its reader and materials could replace these behind the same API.
   one texture, again only when the sun's height changes. A place then draws one
   soft quad on the ground. Models that play an animation, 32 of them and no more
   than 400,000 corners in all, get a picture of their own pose each frame.
+- **Trails** are one strip of triangles for all of them, worked out anew on the
+  processor in every frame that is drawn, in metres around the first point.
+  Two corners on one spot carry the strip from one trail to the next. They test
+  the depth and do not write it, 3 cm over the ground, so that models and their
+  shadows lie over them.
 
 ## Cost
 

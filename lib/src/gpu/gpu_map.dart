@@ -586,8 +586,15 @@ class GpuMap extends MapRenderer {
       device,
       clip,
       sampled: _frames.sampled,
+      multisamples: _frames.multisamples,
       onReady: _askFrame,
     );
+    // Readying them can have brought something into view that needs samples,
+    // which this frame has not: another one follows.
+    final roughEdges =
+        _frames.multisamples &&
+        !_frames.sampled &&
+        CustomLayers.needSamples(f.custom);
     // The drape is drawn before the frame's own pass, which samples it.
     if (raised) {
       final laid = terrain == null ? null : custom?.laid;
@@ -798,6 +805,7 @@ class GpuMap extends MapRenderer {
         sprites.loading ||
         drape.sending ||
         _custom.loading ||
+        roughEdges ||
         (custom?.moving ?? false) ||
         (f.labelsVisible && sdf.unbuilt) ||
         _frame < 2;

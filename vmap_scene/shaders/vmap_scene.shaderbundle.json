@@ -9,5 +9,7 @@
   "ShadowVertex": {"type": "vertex", "file": "shaders/shadow.vert"},
   "ShadowMovingVertex": {"type": "vertex", "file": "shaders/shadow_moving.vert"},
   "ShadowFragment": {"type": "fragment", "file": "shaders/shadow.frag"},
-  "ShadowMovingFragment": {"type": "fragment", "file": "shaders/shadow_moving.frag"}
+  "ShadowMovingFragment": {"type": "fragment", "file": "shaders/shadow_moving.frag"},
+  "TrailVertex": {"type": "vertex", "file": "shaders/trail.vert"},
+  "TrailFragment": {"type": "fragment", "file": "shaders/trail.frag"}
 }
