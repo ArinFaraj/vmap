@@ -31,6 +31,7 @@ import '../style/pins.dart';
 import '../tiles/query.dart';
 import '../style/style.dart';
 import '../labels/text_style.dart';
+import 'kept_paint.dart';
 import 'map_painter.dart';
 import 'markers.dart';
 import 'map_showing.dart';
@@ -868,7 +869,7 @@ class _VmapState extends State<Vmap>
               ExcludeSemantics(
                 child: !_paged
                     ? RepaintBoundary(
-                        child: CustomPaint(
+                        child: KeptPaint(
                           size: constraints.biggest,
                           painter: MapPainter(engine, _c, dpr, _painted),
                         ),
