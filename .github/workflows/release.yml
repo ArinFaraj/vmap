@@ -1,0 +1,28 @@
+name: Release
+
+# Started by hand on main: sets the version's tag once every check has passed
+# there and starts publish.yml on it. Nothing reaches pub.dev before the
+# approval publish.yml waits for.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version in pubspec.yaml, such as 0.32.2
+        required: true
+        type: string
+
+concurrency: release
+
+jobs:
+  tag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: tool/set_release_tag.sh "$VERSION"
