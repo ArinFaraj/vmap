@@ -253,6 +253,7 @@ class VmapRenderOptions {
     this.farBuildings = true,
     this.tileFade = const Duration(milliseconds: 200),
     this.keepOverview = false,
+    this.styleFade = Duration.zero,
   });
 
   /// What draws the map: the GPU, or Flutter's canvas.
@@ -291,6 +292,13 @@ class VmapRenderOptions {
   /// in memory, more where the view crosses their edges.
   final bool keepOverview;
 
+  /// How long the last picture drawn with a style takes to dissolve into the
+  /// map drawn with the next. It stays, moving along with the map, until the
+  /// tiles of the new style are there, for 600 ms at most. With
+  /// [Duration.zero] the new style shows at once and its tiles as they come.
+  /// So it does in Safari and Firefox, whatever this says.
+  final Duration styleFade;
+
   @override
   bool operator ==(Object other) =>
       other is VmapRenderOptions &&
@@ -301,7 +309,8 @@ class VmapRenderOptions {
       other.maxCachedTiles == maxCachedTiles &&
       other.farBuildings == farBuildings &&
       other.tileFade == tileFade &&
-      other.keepOverview == keepOverview;
+      other.keepOverview == keepOverview &&
+      other.styleFade == styleFade;
 
   @override
   int get hashCode => Object.hash(
@@ -313,6 +322,7 @@ class VmapRenderOptions {
     farBuildings,
     tileFade,
     keepOverview,
+    styleFade,
   );
 }
 

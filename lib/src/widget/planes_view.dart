@@ -10,6 +10,7 @@ import '../render/page_frames.dart';
 import 'map_painter.dart';
 import 'map_showing.dart';
 import 'page_plane.dart';
+import 'page_still.dart';
 import 'vmap_controller.dart';
 
 /// The map in a browser: each frame's canvas pictures painted in turn
@@ -51,7 +52,12 @@ class PlanesView extends StatefulWidget {
   State<PlanesView> createState() => _PlanesViewState();
 }
 
-class _PlanesViewState extends State<PlanesView> {
+class _PlanesViewState extends State<PlanesView> implements ShowsInPage {
+  @override
+  PageStill? still() => _onCanvas || _whole
+      ? null
+      : stillOf(_pages, widget.engine.backgroundColor);
+
   final Map<int, PagePlane> _pages = {};
   late final _planes = FramePlanes()
     ..takes = _takes
