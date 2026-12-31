@@ -9,7 +9,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:vmap/src/camera/map_camera.dart';
-import 'package:vmap/src/camera/view.dart';
 import 'package:vmap/src/gpu/draws_ahead.dart';
 import 'package:vmap/vmap.dart';
 

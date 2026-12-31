@@ -35,6 +35,8 @@ export 'src/text/glyphs/vmap_font.dart' show VmapFont;
 export 'src/camera/bounds.dart' show VmapBounds;
 export 'src/camera/limits.dart' show VmapLimits;
 export 'src/camera/map_camera.dart' show VmapCamera;
+export 'src/camera/mercator.dart' show worldX, worldY;
+export 'src/camera/view.dart' show MapView;
 export 'src/engine_options.dart' show VmapEngineOptions;
 export 'src/widget/marker.dart' show VmapMarker;
 export 'src/options.dart'

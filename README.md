@@ -230,7 +230,9 @@ follows MapLibre's path, rising over long distances, and a released gesture
 or an interrupted animation keeps its speed. `VmapCamera.padding` keeps part
 of the map free, under a bottom sheet for example. `toScreen` and
 `toLatLng` convert between places and points on the map, and `follow` keeps
-the map on something that moves: see [The camera](doc/guides/camera.md).
+the map on something that moves: see [The camera](doc/guides/camera.md). To draw
+many places of your own over the map in every frame, take `controller.view`
+once a frame: it places them without an object for each.
 
 ## Gestures
 
