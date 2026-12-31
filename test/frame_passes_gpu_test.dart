@@ -271,6 +271,73 @@ void main() {
     );
   }
 
+  test('maps of one size share their samples', skip: gpuSkip, () async {
+    final (_, device) = await gpuDevice();
+    GpuFrames map(int side) {
+      final frames = GpuFrames(multisample: true)
+        ..size(device, side, side)
+        ..sample(device, true, onSettled: () {});
+      addTearDown(frames.dispose);
+      final commands = gpu.gpuContext.createCommandBuffer();
+      frames.next.begin(commands, multisample: frames.sampled);
+      commands.submit();
+      return frames;
+    }
+
+    // Sizes no other test has.
+    final first = map(72), second = map(72), other = map(76);
+    if (!first.multisamples) return;
+    expect(first.holdsSamples, isTrue);
+    expect(second.debugSamples, same(first.debugSamples));
+    expect(other.debugSamples, isNot(same(first.debugSamples)));
+    first.dispose();
+    expect(second.holdsSamples, isTrue, reason: 'the other still has them');
+  });
+
+  test(
+    'maps that share samples nothing can be drawn into all get others',
+    skip: gpuSkip,
+    () async {
+      final (_, device) = await gpuDevice();
+      GpuFrames.provesSamples = true;
+      GpuFrames.debugSpoiled = 1;
+      addTearDown(() {
+        GpuFrames.provesSamples = false;
+        GpuFrames.debugSpoiled = 0;
+      });
+      final maps = [
+        for (var i = 0; i < 2; i++)
+          GpuFrames(multisample: true)..size(device, 100, 100),
+      ];
+      var asked = 0;
+      void draw() {
+        for (final frames in maps) {
+          frames.sample(device, true, onSettled: () => asked++);
+          final commands = gpu.gpuContext.createCommandBuffer();
+          frames.next.begin(commands, multisample: frames.sampled);
+          commands.submit();
+        }
+      }
+
+      for (final frames in maps) {
+        addTearDown(frames.dispose);
+      }
+      if (!maps.first.multisamples) return;
+      draw();
+      final spoiled = maps.first.debugSamples;
+      expect(maps.last.debugSamples, same(spoiled));
+      for (var wait = 0; wait < 50 && asked < 2; wait++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(asked, 2, reason: 'both maps ask for a frame');
+      draw();
+      expect(maps.first.debugSamples, isNot(same(spoiled)));
+      expect(maps.last.debugSamples, same(maps.first.debugSamples));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(asked, 2, reason: 'these can be drawn into');
+    },
+  );
+
   test(
     'samples nothing can be drawn into are made again, or gone without',
     skip: gpuSkip,
@@ -283,7 +350,10 @@ void main() {
       });
       Future<(int, bool)> madeWith(int spoiled) async {
         GpuFrames.debugSpoiled = spoiled;
-        final frames = GpuFrames(multisample: true)..size(device, 64, 64);
+        // A size of its own each time, as maps of one size share samples.
+        final side = 80 + spoiled * 4;
+        final frames = GpuFrames(multisample: true)..size(device, side, side);
+        addTearDown(frames.dispose);
         final targets = <Object?>{};
         var asked = false;
         for (var i = 0; i < 6; i++) {
