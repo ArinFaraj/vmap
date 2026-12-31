@@ -1,8 +1,3 @@
-## Unreleased
-
-- New data in a GeoJSON source or a `VmapData`, such as a line that grows as a
-  vehicle drives, no longer has the whole style compiled again.
-
 ## 0.32.2
 
 New colours for the built in styles, a clean edge for the globe, and far less
