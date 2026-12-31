@@ -1,6 +1,9 @@
 ## Unreleased
 
 - Fixed: picture tiles shook by up to a pixel under the rest of a moving map.
+- Fixed: with a screen reader on, moving or stopping the camera while widgets are
+  built, as from the `dispose` of a panel that closes, threw "setState() or
+  markNeedsBuild() called during build".
 
 ## 0.32.2
 
