@@ -95,6 +95,30 @@ final cars = VmapModelLayer(
 A tint can only darken what it multiplies, so give the file white paint. A name
 the file lacks is reported to `onError` with those it has.
 
+Where the places follow from the camera, give `placesIn` instead. It is asked
+as each frame is drawn, with that frame's camera. This car is 60 pixels long at
+every zoom:
+
+```dart
+import 'dart:math' as math;
+
+const metresLong = 4.5;
+
+final car = VmapModelLayer(
+  VmapModel.asset('assets/car.glb'),
+  placesIn: (frame) {
+    final metresAPixel =
+        40075017 *
+        math.cos(place.latitude * math.pi / 180) /
+        (512 * math.pow(2, frame.zoom));
+    return [VmapModelPlace(place, scale: 60 * metresAPixel / metresLong)];
+  },
+);
+```
+
+It asks for no frames itself. For places that change while the camera rests,
+`repaint` takes an animation or a `ValueNotifier` that does.
+
 One layer draws all the places of its model at once: a draw for each material
 and one for the shadows, for one car or a thousand. Use a layer for each model.
 
