@@ -1,28 +1,15 @@
-## Unreleased
+## 0.32.3
 
-- Fixed: picture tiles shook by up to a pixel under the rest of a moving map.
-- Fixed: with a screen reader on, moving or stopping the camera while widgets are
-  built, as from the `dispose` of a panel that closes, threw "setState() or
-  markNeedsBuild() called during build".
-- Fixed: the compass, the zoom buttons and the scale bar threw the same then, with
-  no screen reader too.
-- Fixed: `text-padding` did not let names along lines come closer. A layer of
-  street names that sets it gets that room, and not the wide one that names only a
-  few of the streets.
-- New data in a GeoJSON source or a `VmapData`, such as a line that grows as a
-  vehicle drives, no longer has the whole style compiled again.
-- `VmapController.toScreenAll` tells where many places are on the map at once, for
-  an app that draws them over it itself in every frame.
-
-## 0.32.2
-
-New colours for the built in styles, a clean edge for the globe, and far less
-memory for it.
+New colours for the built in styles, a clean edge for the globe, far less memory
+for it, and a call that places many things over the map at once. 0.32.2 was
+tagged but never published, so all since 0.32.1 is here.
 
 - New colours for the built in styles. `VmapStyle.dark` is slate instead of navy,
   with water that is clearly blue, streets lighter by rank, gold for highways
   alone and buildings in moonlight, without the orange glow at their feet.
   `VmapStyle.light` is a cleaner white to match, with white main roads.
+- `VmapController.toScreenAll` tells where many places are on the map at once, for
+  an app that draws them over it itself in every frame.
 - Fixed: zooming over ground seen before swapped its tiles in one frame. They now
   fade like new ones, and ground just reached at the edges is no longer bare.
 - Fixed: names piled up on a map zooming out fast. They now keep clear of each
@@ -45,6 +32,22 @@ memory for it.
   WebAssembly, a slow device could show the map, cover it with its background
   for a moment and show it again. The map also stands sooner there, and `onIdle`
   waits until the page shows it.
+- Fixed: picture tiles shook by up to a pixel under the rest of a moving map.
+- Fixed: with a screen reader on, moving or stopping the camera while widgets are
+  built, as from the `dispose` of a panel that closes, threw "setState() or
+  markNeedsBuild() called during build".
+- Fixed: the compass, the zoom buttons and the scale bar threw the same then, with
+  no screen reader too.
+- Fixed: `text-padding` did not let names along lines come closer. A layer of
+  street names that sets it gets that room, and not the wide one that names only a
+  few of the streets.
+- New data in a GeoJSON source or a `VmapData`, such as a line that grows as a
+  vehicle drives, no longer has the whole style compiled again.
+
+Thanks to [Gaurav Yadav](https://github.com/gauravmehta13) for the picture tiles
+that move with the map, the camera that may move during a build, `text-padding`
+along lines, the style that is not compiled again, and the idea behind
+`toScreenAll`.
 
 ## 0.32.1
 
