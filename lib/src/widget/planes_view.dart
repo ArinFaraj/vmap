@@ -105,10 +105,19 @@ class _PlanesViewState extends State<PlanesView> {
   Size _size = Size.zero;
   final GlobalKey _boundary = GlobalKey();
 
-  bool get _goesAlone {
-    if (pageFrames == null || !widget.alone || !_still || !_shown) return false;
+  bool get _goesAlone =>
+      pageFrames != null &&
+      widget.alone &&
+      _still &&
+      _shown &&
+      !_onCanvas &&
+      !_missed &&
+      _shows;
+
+  /// Whether Flutter shows the map.
+  bool get _shows {
     final on = _boundary.currentContext?.findRenderObject();
-    return !_onCanvas && !_missed && on is _RenderShown && on.shows;
+    return on is _RenderShown && on.shows;
   }
 
   void _changed() {
@@ -184,6 +193,7 @@ class _PlanesViewState extends State<PlanesView> {
   @override
   void initState() {
     super.initState();
+    _unseen = !widget.engine.styleLoaded;
     _listen(widget);
     if (_trails) _await();
   }
@@ -229,11 +239,11 @@ class _PlanesViewState extends State<PlanesView> {
   /// out now, while none has reached it.
   double? _since;
 
-  /// How long to wait for word of it. A map going to the canvas shows right
-  /// meanwhile, and let go early it is empty where Flutter takes a second
-  /// over a frame.
+  /// How long to wait for word of it. The map shows right meanwhile. Let go
+  /// early it is empty, or shows and then goes under the cover Flutter drew
+  /// before it, which a slow device may take many seconds over.
   int get _patienceMicros =>
-      widget.showing == MapShowing.canvas ? 10000000 : 1000000;
+      widget.showing == MapShowing.canvas ? 10000000 : 60000000;
 
   /// Waits for Flutter's canvases to catch up with the page's elements.
   void _await() {
@@ -275,10 +285,15 @@ class _PlanesViewState extends State<PlanesView> {
   /// shown. Until the page's elements are there it draws unseen, over its
   /// background: a frame laid on Flutter's canvas for that moment would
   /// leave a copy the size of the screen in Flutter's memory.
-  late bool _unseen = !widget.engine.styleLoaded;
+  late bool _unseen;
 
+  /// Draws the frame if the map changed since the last one: drawn for each of
+  /// the frames it waits through, it would hold up the one it waits for.
   void _drawUnseen(Size size) {
-    _draw(size);
+    if (_stale || size != _size) {
+      _size = size;
+      _draw(size);
+    }
     _whole = false;
     _wait();
   }
@@ -297,20 +312,24 @@ class _PlanesViewState extends State<PlanesView> {
     _wait();
   }
 
-  /// Draws on until Flutter's canvases have caught up, or for as long as it
-  /// has patience.
+  /// Has Flutter send frames until its canvases have caught up, or for as
+  /// long as it has patience: it tells of a frame only as later ones are
+  /// drawn. The map is not painted again for them, which would hold them up.
   void _wait() {
-    final since = _since;
-    if (since == null) return;
-    if (pageMicros() - since > _patienceMicros) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _since != null) _caughtUp();
-      });
-    } else {
-      // Flutter tells of its frames only as later ones are drawn.
-      _drawAgain();
-    }
+    if (_waiting || _since == null) return;
+    _waiting = true;
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) {
+        _waiting = false;
+        final since = _since;
+        if (!mounted || since == null) return;
+        if (pageMicros() - since > _patienceMicros) return _caughtUp();
+        if (_shows) _wait();
+      })
+      ..scheduleFrame();
   }
+
+  bool _waiting = false;
 
   void _drawn() {
     final gpu = _planes.gpu;
@@ -347,6 +366,12 @@ class _PlanesViewState extends State<PlanesView> {
     _missed ? widget.missed() : widget.painted();
   }
 
+  /// A frame on a canvas that has not reached the page yet counts once it is
+  /// drawn again after that.
+  void _paintedWhole() => _since != null && widget.showing.canvasTrails
+      ? widget.missed()
+      : widget.painted();
+
   late MapPainter _map;
 
   @override
@@ -355,7 +380,7 @@ class _PlanesViewState extends State<PlanesView> {
       widget.engine,
       widget.controller,
       widget.devicePixelRatio,
-      widget.painted,
+      _paintedWhole,
     );
     return _Shown(
       key: _boundary,
