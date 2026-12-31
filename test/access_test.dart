@@ -95,6 +95,27 @@ Future<void> _tab(WidgetTester tester) async {
   await tester.pump();
 }
 
+/// Runs [onGone] as it leaves the tree.
+class _Leaving extends StatefulWidget {
+  const _Leaving(this.onGone);
+
+  final VoidCallback onGone;
+
+  @override
+  State<_Leaving> createState() => _LeavingState();
+}
+
+class _LeavingState extends State<_Leaving> {
+  @override
+  void deactivate() {
+    widget.onGone();
+    super.deactivate();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+
 void main() {
   setUp(() {
     FocusManager.instance.highlightStrategy =
@@ -106,6 +127,40 @@ void main() {
   });
 
   group('a screen reader', () {
+    testWidgets('hears of a camera that was moved while widgets were built', (
+      tester,
+    ) async {
+      final controller = _controller();
+      final hasPanel = ValueNotifier(true);
+      addTearDown(hasPanel.dispose);
+      await tester.pumpWidget(
+        _app(
+          Stack(
+            children: [
+              Vmap(style: _land, config: _canvas, controller: controller),
+              ValueListenableBuilder(
+                valueListenable: hasPanel,
+                builder: (context, has, _) => has
+                    ? _Leaving(
+                        () => controller.camera = controller.camera.copyWith(
+                          zoom: 9,
+                        ),
+                      )
+                    : const SizedBox(),
+              ),
+            ],
+          ),
+        ),
+      );
+      await _rest(tester);
+      expect(find.semantics.byValue('Zoom 12'), findsOne);
+      hasPanel.value = false;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await _rest(tester);
+      expect(find.semantics.byValue('Zoom 9'), findsOne);
+    });
+
     testWidgets('hears the map by itself, its zoom and what is next', (
       tester,
     ) async {
