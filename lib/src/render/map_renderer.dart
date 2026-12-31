@@ -85,6 +85,11 @@ class RenderFrame {
   /// Whether [layer] is the one the style's look lights and raises.
   bool looksAfter(ExtrusionLayer layer) => sheet.look?.buildings == layer.id;
 
+  /// How much of their height [layer]'s buildings have in this frame.
+  double heightOf(ExtrusionLayer layer) => looksAfter(layer)
+      ? standing
+      : sheet.light.risen(styleZoom - layer.minZoom);
+
   /// Whether [layer]'s buildings stand at all in this frame.
   bool shows(ExtrusionLayer layer) =>
       layer.showsAt(styleZoom) && (shown > 0 || !looksAfter(layer));

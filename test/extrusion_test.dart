@@ -4,7 +4,12 @@ import 'dart:ui' show Rect;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/src/gpu/parts_in_view.dart';
 import 'package:vmap/src/style/expr.dart';
+import 'package:vmap/src/style/style_model.dart';
+import 'package:vmap/src/tiles/built_tile.dart';
 import 'package:vmap/src/tiles/extrusion.dart';
+import 'package:vmap/src/tiles/tile_builder.dart';
+
+import 'support/mvt_fixture.dart' show polygon, tile;
 
 void main() {
   Float64List square(double x, double y, double s) => Float64List.fromList([
@@ -59,6 +64,82 @@ void main() {
     final back = BuiltExtrusion.fromMessage(built.toMessage());
     expect(back.info, built.info);
     expect(back.walls, built.walls);
+  });
+
+  test('a building under the smallest goes, and its courtyard with it', () {
+    final rings = Float64List.fromList([
+      ...square(0, 0, 100),
+      ...square(200, 200, 10),
+      202, 202, 202, 204, 204, 204, 204, 202, 202, 202, //
+    ]);
+    final built =
+        (ExtrusionBuilder(0)..add(
+              rings,
+              [0, 5, 10],
+              [5, 10, 15],
+              9,
+              0,
+              Rgba.black,
+              smallest: 150,
+            ))
+            .finish(vertices: false)!;
+    expect(built.walls.length, 16);
+    expect(built.roofIndices.length, 6);
+  });
+
+  test('the smallest building is given in square metres', () {
+    // About 0.6 metres a unit at the equator: houses of 6 and 60 metres.
+    BuiltTile of(Object? smallest) =>
+        TileBuilder(
+          StyleSheet.compile({
+            'version': 8,
+            'light': {'vmap:smallest-building': ?smallest},
+            'sources': {
+              'mine': {
+                'type': 'vector',
+                'tiles': ['http://127.0.0.1:1/{z}/{x}/{y}'],
+              },
+            },
+            'layers': [
+              {
+                'id': 'houses',
+                'type': 'fill-extrusion',
+                'source': 'mine',
+                'source-layer': 'house',
+                'paint': {'fill-extrusion-height': 9},
+              },
+            ],
+          }),
+          gpu: true,
+        ).build(
+          tile('house', [
+            for (final side in [10, 100])
+              (
+                polygon,
+                const {},
+                [
+                  [
+                    500,
+                    500,
+                    500 + side,
+                    500,
+                    500 + side,
+                    500 + side,
+                    500,
+                    500 + side,
+                  ],
+                ],
+              ),
+          ]),
+          14,
+          y: 8192,
+        );
+    int corners(BuiltTile tile) => tile.extrusions.single.vertexCount;
+    final all = corners(of(null));
+    expect(corners(of(30)), all);
+    expect(corners(of(45)), all ~/ 2);
+    expect(corners(of(3500)), all ~/ 2);
+    expect(of(4500).extrusions, isEmpty);
   });
 
   test('the parts of a town hold all of it, each within its bounds', () {

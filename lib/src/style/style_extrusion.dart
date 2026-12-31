@@ -47,6 +47,8 @@ class ExtrusionLight {
     this.position = const [1.15, 210, 30],
     this.viewport = true,
     this.ambient,
+    this.riseOver = 0,
+    this.smallest = 0,
   });
 
   /// Reads [json], the style's `light`, with MapLibre's defaults.
@@ -80,6 +82,8 @@ class ExtrusionLight {
           ? [for (final v in position) (asNumber(v) ?? 0).toDouble()]
           : const [1.15, 210, 30],
       viewport: light['anchor'] != 'map',
+      riseOver: (asNumber(light['vmap:rise-over']) ?? 0).toDouble(),
+      smallest: (asNumber(light['vmap:smallest-building']) ?? 0).toDouble(),
     );
   }
 
@@ -96,6 +100,26 @@ class ExtrusionLight {
 
   /// The light turns with the map's bearing, staying put on the screen.
   final bool viewport;
+
+  /// `vmap:rise-over`, vmap's own: the zoom levels, from the first one a layer
+  /// shows its buildings at, over which they come out of the ground. With 0
+  /// they are there at once, as in MapLibre.
+  final double riseOver;
+
+  /// `vmap:smallest-building`, vmap's own: buildings of fewer square metres
+  /// are left out.
+  final double smallest;
+
+  /// How much of their height buildings have, [zoomedIn] levels past the
+  /// first zoom that shows them.
+  double risen(double zoomedIn) {
+    if (riseOver <= 0) return 1;
+    final part = (zoomedIn / riseOver).clamp(0.0, 1.0);
+    return part * part * (3 - 2 * part);
+  }
+
+  /// What of this a tile is built with: tiles of another are built anew.
+  String get shape => smallest > 0 ? ' $smallest' : '';
 
   /// How much a wall's vertical gradient keeps of its light at [t], 1 at
   /// the top and 0 at the foot, of a building from [base] to [height]

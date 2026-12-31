@@ -77,11 +77,12 @@ class StyleCompiler {
     }
     final runs = _runs();
     final sprite = json['sprite'];
+    final light = ExtrusionLight.of(json['light']);
     return StyleSheet(
       terrain: _terrain(),
       sky: json['sky'] == null ? null : SkyPaint.of(json['sky']),
       projection: StyleProjection.of(json['projection']),
-      light: ExtrusionLight.of(json['light']),
+      light: light,
       look: MapLook.of(json['metadata']),
       layerOpacity: _layerOpacity,
       layerBlend: _layerBlend,
@@ -95,7 +96,7 @@ class StyleCompiler {
       runs: runs,
       labelsRun: _labelsRun(runs),
       zoomOffset: zoomOffset,
-      shape: _vectors.shape.toString(),
+      shape: '${_vectors.shape}${light.shape}',
       sprite: switch (sprite) {
         final String url => url,
         [{'url': final String url}, ...] => url,

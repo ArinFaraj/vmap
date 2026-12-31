@@ -215,6 +215,7 @@ class ExtrusionBuilder {
   /// Adds one feature: rings of x, y pairs in tile units between the point
   /// indices of [starts] and [ends], its corners rounded [rounding] tile
   /// units, its walls and roof covered in the sprite [pattern] when given.
+  /// Polygons of fewer than [smallest] square tile units are left out.
   ///
   /// In a tile cut from one [cut] times as wide, [middles] holds the mean
   /// corner of each ring before that, as [CutFeature.middles].
@@ -227,6 +228,7 @@ class ExtrusionBuilder {
     Rgba color, {
     double? opacity,
     double rounding = 0,
+    double smallest = 0,
     String? pattern,
     int cut = 1,
     List<double>? middles,
@@ -272,6 +274,11 @@ class ExtrusionBuilder {
       }
       if (a.abs() < 1) continue;
       final outer = a > 0;
+      if (outer && a / 2 < smallest) {
+        // Its courtyards go with it, not to the polygon before.
+        _endPolygon(building);
+        continue;
+      }
       if (outer) {
         _endPolygon(building);
         _inPolygon = true;

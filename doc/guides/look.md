@@ -79,6 +79,21 @@ VmapStyle.builtIn(
 )
 ```
 
+## Buildings
+
+A style can say two things about its buildings that MapLibre has no name for.
+Both are in the root `light`, which other renderers read past:
+
+```json
+"light": {"vmap:rise-over": 1, "vmap:smallest-building": 25}
+```
+
+- `vmap:rise-over`: over how many zoom levels, from a layer's `minzoom`, its
+  buildings come out of the ground. Without it they stand there at once. Those
+  of the built in style rise by themselves.
+- `vmap:smallest-building`: buildings of fewer square metres are left out, such
+  as sheds.
+
 ## Single layers
 
 `edits` change one layer each, by its id: `VmapStyleEdit.paint`, `layout`,

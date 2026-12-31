@@ -1432,7 +1432,7 @@ class MapPass {
     final city = _cityOf(layer);
     final perMetre = perMetreAt(view);
     final host = _device.host;
-    final standing = _frame.looksAfter(layer) ? _frame.standing : 1.0;
+    final standing = _frame.heightOf(layer);
     final (mx, my) = _moved(layer);
     final eye = view.eye, origin = _frame.origin;
     final reach = _frame.farBuildings?.reach;
