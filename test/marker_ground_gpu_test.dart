@@ -179,6 +179,8 @@ void main() {
         final marker = tester.getCenter(find.byKey(const ValueKey('marker')));
         expect(controller.engine!.drawingWith, VmapRenderer.gpu);
         expect(label, isNotNull);
+        final many = controller.toScreenAll([place]);
+        expect((marker - Offset(many[0], many[1])).distance, lessThan(1));
         final flat = controller.camera;
         expect(
           (marker - label!).distance,
@@ -193,7 +195,7 @@ void main() {
   );
 
   testWidgets(
-    'the view an app draws with is of the globe where the map is',
+    'many places at once lie on the globe where the map is one',
     skip: !hasGpu,
     (tester) async {
       smallScreen(tester);
@@ -223,22 +225,14 @@ void main() {
       );
       await atRest(tester, engine);
 
-      Offset drawn(LatLng place) {
-        final view = controller.view;
-        view.projectTo(
-          worldX(place.longitude) * view.worldSize,
-          worldY(place.latitude) * view.worldSize,
-        );
-        return Offset(view.outX, view.outY);
-      }
-
       const near = LatLng(52, 60), behind = LatLng(10, -80);
-      expect(
-        (drawn(near) - controller.toScreen(near)!).distance,
-        lessThan(.01),
-      );
+      final at = controller.toScreen(near)!;
       expect(controller.toScreen(behind), isNull);
-      expect(drawn(behind).dx, lessThan(-1e5));
+      final drawn = controller.toScreenAll(const [near, behind]);
+      expect(drawn[0], closeTo(at.dx, 0.01));
+      expect(drawn[1], closeTo(at.dy, 0.01));
+      expect(drawn[2], isNaN);
+      expect(drawn[3], isNaN);
     },
   );
 }

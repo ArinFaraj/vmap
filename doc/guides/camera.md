@@ -113,6 +113,8 @@ Vmap(
 The controller is a `ChangeNotifier`, so a `ListenableBuilder` rebuilds a
 widget as the map moves. `controller.toScreen(place)` and
 `controller.toLatLng(offset)` go between places and points on the map.
+`controller.toScreenAll(places)` converts many places at once, for an app that
+draws them itself in every frame.
 
 ## Following something
 
