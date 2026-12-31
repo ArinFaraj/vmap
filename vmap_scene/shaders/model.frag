@@ -28,7 +28,7 @@ uniform MaterialInfo {
   // 1 for a material that is always whole, how much of its occlusion texture
   // counts, how much light goes through it, and how deep its bumps are.
   vec4 more;
-  // 1 where the tint of a place colours it.
+  // 1 where the tint of a place colours it, and how opaque it all is.
   vec4 tinted;
 #ifdef BUMPS
   // From the texture's place to that of the bumps.
@@ -129,5 +129,6 @@ void main() {
     }
     lit += material_info.emissive.rgb * linear(texture(emissive_map, v_uv).rgb);
   }
-  frag_color = vec4(pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0) * alpha;
+  frag_color = vec4(pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0) *
+      (alpha * material_info.tinted.y);
 }

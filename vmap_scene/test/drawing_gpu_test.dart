@@ -157,6 +157,44 @@ void main() {
     );
   }
 
+  test('a hidden car shines through the house, faintly', skip: _skip, () async {
+    final layer = VmapModelLayer(car, shadows: false);
+    // How many points of the picture are another colour with a car there.
+    Future<int> seen(Scene scene, double y, double behind) async {
+      layer
+        ..behindBuildings = behind
+        ..places = const [];
+      final empty = await scene.paint([layer]);
+      layer.places = [VmapModelPlace(placeAt(2048, y), heading: 90)];
+      final pixels = await scene.paint([layer], save: 'hidden-$y-$behind');
+      var count = 0;
+      for (var i = 0; i < pixels.lengthInBytes; i += 4) {
+        if ((pixels.getUint8(i + 1) - empty.getUint8(i + 1)).abs() > 8) count++;
+      }
+      return count;
+    }
+
+    final scene = Scene();
+    addTearDown(scene.dispose);
+    final field = Scene(block: const [0, 0, 1, 0, 1, 1]);
+    addTearDown(field.dispose);
+    final open = await seen(field, 1990, 0);
+    expect(open, greaterThan(200));
+    expect(await seen(scene, 1990, 0), lessThan(open * 0.3));
+    expect(await seen(scene, 1990, 0.35), greaterThan(open * 0.8));
+
+    // Before the house it is whole, and does not shine through itself.
+    layer
+      ..behindBuildings = 0
+      ..places = [VmapModelPlace(placeAt(2048, 2160), heading: 90)];
+    final once = await scene.paint([layer]);
+    expect(_red(once), greaterThan(0));
+    layer.behindBuildings = 0.35;
+    final twice = await scene.paint([layer]);
+    expect(Uint8List.sublistView(twice), Uint8List.sublistView(once));
+    expect(scene.errors, isEmpty);
+  });
+
   test('a texture lies the right way round', skip: _skip, () async {
     final scene = Scene(pitch: 0, zoom: 22, block: const [0, 0, 1, 0, 1, 1]);
     addTearDown(scene.dispose);

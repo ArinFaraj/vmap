@@ -95,6 +95,9 @@ final cars = VmapModelLayer(
 A tint can only darken what it multiplies, so give the file white paint. A name
 the file lacks is reported to `onError` with those it has.
 
+Buildings and hills hide a model whole. `behindBuildings: 0.35` in the layer's
+constructor lets it shine through them, for a vehicle that has to be found.
+
 One layer draws all the places of its model at once: a draw for each material
 and one for the shadows, for one car or a thousand. Use a layer for each model.
 

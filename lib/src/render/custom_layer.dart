@@ -107,9 +107,12 @@ class VmapCustomFrame {
   @internal
   final bool buildings;
 
-  /// How opaque a thing is behind them that is [opaque] behind buildings of
-  /// their full height.
-  @internal
+  /// Whether something can stand before a layer: buildings, or raised ground.
+  bool get hides => buildings || _terrain != null;
+
+  /// How opaque to draw a thing where something hides it, that is [opaque]
+  /// behind buildings of their full height. They rise as the map tilts, and
+  /// what they hide fades with them.
   double behindBuildings(double opaque) =>
       1 - (1 - opaque.clamp(0.0, 1.0)) * _hiding;
   final double _hiding;
