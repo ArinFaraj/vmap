@@ -11,6 +11,8 @@
   few of the streets.
 - New data in a GeoJSON source or a `VmapData`, such as a line that grows as a
   vehicle drives, no longer has the whole style compiled again.
+- `VmapController.toScreenAll` tells where many places are on the map at once, for
+  an app that draws them over it itself in every frame.
 
 ## 0.32.2
 

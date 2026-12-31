@@ -200,6 +200,29 @@ class VmapController extends ChangeNotifier {
       ? null
       : _ground.toScreen(worldX(point.longitude), worldY(point.latitude));
 
+  /// [toScreen] of many [places] at once, for an app that draws them itself
+  /// in every frame: x and y in turn, both NaN where [toScreen] is null. The
+  /// answer is in [into] when that is as long as it has to be, so that a frame
+  /// makes no garbage, and in a new list otherwise.
+  Float32List toScreenAll(List<LatLng> places, [Float32List? into]) {
+    final n = places.length;
+    final out = into != null && into.length == n * 2
+        ? into
+        : Float32List(n * 2);
+    if (_size.isEmpty) return out..fillRange(0, n * 2, double.nan);
+    final ground = _ground, view = ground.view;
+    for (var i = 0; i < n; i++) {
+      final place = places[i];
+      final shows = ground.sees(
+        worldX(place.longitude),
+        worldY(place.latitude),
+      );
+      out[i * 2] = shows ? view.outX : double.nan;
+      out[i * 2 + 1] = shows ? view.outY : double.nan;
+    }
+    return out;
+  }
+
   /// The place on the ground at [position] on the map, or null where the
   /// screen shows sky or no map has laid this controller out yet.
   LatLng? toLatLng(Offset position) {

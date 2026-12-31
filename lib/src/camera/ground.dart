@@ -87,15 +87,17 @@ class GroundView {
 
   /// Where the place at [wx], [wy], in fractions of the world, stands on
   /// the screen, or null when the camera does not see it.
-  Offset? toScreen(double wx, double wy) {
+  Offset? toScreen(double wx, double wy) =>
+      sees(wx, wy) ? Offset(view.outX, view.outY) : null;
+
+  /// Whether the camera sees the place at [wx], [wy]. Where it stands on the
+  /// screen is then in [MapView.outX] and [MapView.outY] of [view].
+  bool sees(double wx, double wy) {
     _project(wx, wy);
-    if (!(view.outDepth > 0) ||
-        !view.outX.isFinite ||
-        !view.outY.isFinite ||
-        view.outX < -1e5) {
-      return null;
-    }
-    return Offset(view.outX, view.outY);
+    return view.outDepth > 0 &&
+        view.outX.isFinite &&
+        view.outY.isFinite &&
+        view.outX >= -1e5;
   }
 
   /// How much of what stands at [wx], [wy] shows: a hill in front leaves a

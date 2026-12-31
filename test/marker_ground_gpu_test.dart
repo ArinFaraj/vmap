@@ -179,6 +179,8 @@ void main() {
         final marker = tester.getCenter(find.byKey(const ValueKey('marker')));
         expect(controller.engine!.drawingWith, VmapRenderer.gpu);
         expect(label, isNotNull);
+        final many = controller.toScreenAll([place]);
+        expect((marker - Offset(many[0], many[1])).distance, lessThan(1));
         final flat = controller.camera;
         expect(
           (marker - label!).distance,
@@ -189,6 +191,48 @@ void main() {
         expect(read.latitude, closeTo(place.latitude, 2e-4));
         expect(read.longitude, closeTo(place.longitude, 2e-4));
       }
+    },
+  );
+
+  testWidgets(
+    'many places at once lie on the globe where the map is one',
+    skip: !hasGpu,
+    (tester) async {
+      smallScreen(tester);
+      final (library, _) = (await tester.runAsync(gpuDevice))!;
+      final controller = VmapController(
+        const VmapCamera(center: LatLng(40, 100), zoom: 1, pitch: 40),
+      );
+      addTearDown(controller.dispose);
+      final engine = VmapEngine(
+        style: VmapStyle.json(const {
+          'version': 8,
+          'projection': {'type': 'vertical-perspective'},
+          'sources': <String, Object?>{},
+          'layers': [
+            {
+              'id': 'land',
+              'type': 'background',
+              'paint': {'background-color': '#999999'},
+            },
+          ],
+        }),
+        debugRenderer: GpuMap.withShaders(library, GpuHeap()),
+      );
+      addTearDown(engine.dispose);
+      await tester.pumpWidget(
+        Vmap(controller: controller, engine: engine, attribution: false),
+      );
+      await atRest(tester, engine);
+
+      const near = LatLng(52, 60), behind = LatLng(10, -80);
+      final at = controller.toScreen(near)!;
+      expect(controller.toScreen(behind), isNull);
+      final drawn = controller.toScreenAll(const [near, behind]);
+      expect(drawn[0], closeTo(at.dx, 0.01));
+      expect(drawn[1], closeTo(at.dy, 0.01));
+      expect(drawn[2], isNaN);
+      expect(drawn[3], isNaN);
     },
   );
 }
