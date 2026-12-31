@@ -18,29 +18,33 @@ import 'package:vmap/src/tiles/tiles.dart';
 const _side = 200;
 const _zoom = 17.0;
 
-final _sheet = StyleSheet.compile({
-  'version': 8,
-  'light': {'intensity': 0},
-  'sources': {
-    'map': {
-      'type': 'vector',
-      'tiles': ['https://example.org/{z}/{x}/{y}'],
-    },
-  },
-  'layers': [
-    {
-      'id': 'buildings',
-      'type': 'fill-extrusion',
-      'source': 'map',
-      'source-layer': 'building',
-      'paint': {
-        'fill-extrusion-color': ['get', 'color'],
-        'fill-extrusion-height': ['get', 'height'],
-        'fill-extrusion-vertical-gradient': false,
+final _sheet = _sheetWith();
+
+StyleSheet _sheetWith({double riseOver = 0, double from = 0}) =>
+    StyleSheet.compile({
+      'version': 8,
+      'light': {'intensity': 0, 'vmap:rise-over': riseOver},
+      'sources': {
+        'map': {
+          'type': 'vector',
+          'tiles': ['https://example.org/{z}/{x}/{y}'],
+        },
       },
-    },
-  ],
-});
+      'layers': [
+        {
+          'id': 'buildings',
+          'type': 'fill-extrusion',
+          'source': 'map',
+          'source-layer': 'building',
+          'minzoom': from,
+          'paint': {
+            'fill-extrusion-color': ['get', 'color'],
+            'fill-extrusion-height': ['get', 'height'],
+            'fill-extrusion-vertical-gradient': false,
+          },
+        },
+      ],
+    });
 
 /// A building of [boxes], left, top, right and bottom in tile units.
 void _add(
@@ -64,18 +68,20 @@ void _add(
 /// How many pixels are red and how many blue in each frame of [cameras].
 Future<List<(int, int)>> _play(
   List<BuiltExtrusion> buildings,
-  Iterable<VmapCamera> cameras,
-) async {
+  Iterable<VmapCamera> cameras, {
+  StyleSheet? sheet,
+}) async {
+  final used = sheet ?? _sheet;
   final stats = VmapStats(), context = EvalContext();
   final meshes = MeshPainter(FrameBudget(), stats, context)
-    ..resize(_sheet.layers.length)
-    ..startFrame(_sheet, _zoom, 0, standing: true);
+    ..resize(used.layers.length)
+    ..startFrame(used, _zoom, 0, standing: true);
   final map = CanvasMap(meshes);
   addTearDown(map.dispose);
   final tile = LoadedTile(
     const TileId(14, 8192, 8192),
     BuiltTile(const [], const [], buildings),
-    _sheet,
+    used,
   );
   map.makeReady(tile, 1, Stopwatch(), 1 << 40);
   final counts = <(int, int)>[];
@@ -90,7 +96,7 @@ Future<List<(int, int)>> _play(
         RenderFrame(
           view: view,
           origin: ui.Offset.zero,
-          sheet: _sheet,
+          sheet: used,
           fallback: const [[]],
           ideal: [
             [
@@ -108,7 +114,7 @@ Future<List<(int, int)>> _play(
           stats: stats,
         ),
       )
-      ..presentUntil(canvas, _sheet.runs.length);
+      ..presentUntil(canvas, used.runs.length);
     final picture = recorder.endRecording();
     final image = await picture.toImage(_side, _side);
     final bytes = (await image.toByteData())!.buffer.asUint8List();
@@ -194,4 +200,28 @@ void main() {
       }
     },
   );
+
+  test('buildings rise over the zooms their style says', () async {
+    final walls = ExtrusionBuilder(_sheet.extrusions.single.bucket);
+    _add(
+      walls,
+      [
+        [1800, 1900, 2300, 2100],
+      ],
+      20,
+      const Rgba(1, 0, 0, 1),
+    );
+    final built = walls.finish(vertices: false)!;
+    Future<int> redWith(double riseOver, double from) async => (await _play(
+      [built],
+      [_over(2050, 2000)],
+      sheet: _sheetWith(riseOver: riseOver, from: from),
+    )).single.$1;
+    final whole = await redWith(0, _zoom);
+    final flat = await redWith(1, _zoom);
+    final half = await redWith(1, _zoom - 0.5);
+    expect(flat, inExclusiveRange(0, whole));
+    expect(half, inExclusiveRange(flat, whole));
+    expect(await redWith(1, _zoom - 1), whole);
+  });
 }

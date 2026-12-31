@@ -288,6 +288,10 @@ class TileBuilder {
           z,
           y,
         ),
+        smallest: switch (sheet.light.smallest) {
+          <= 0 => 0,
+          final area => area * math.pow(tileUnitsForMeters(1, z, y), 2),
+        },
         cut: cutFrom?.cut ?? 1,
         middles: cutFrom?.middles,
         pattern: switch (extrude.pattern?.call(context)) {

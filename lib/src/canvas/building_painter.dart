@@ -45,7 +45,7 @@ class BuildingPainter {
     for (final layer in sheet.extrusions) {
       if (!frame.shows(layer)) continue;
       final ownLook = frame.looksAfter(layer);
-      final standing = ownLook ? frame.standing : 1.0;
+      final standing = frame.heightOf(layer);
       final opacity =
           (asNumber(layer.opacity(frame.context)) ?? 1).clamp(0.0, 1.0) *
           (ownLook ? frame.shown : 1);
