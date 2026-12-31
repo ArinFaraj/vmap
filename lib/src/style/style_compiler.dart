@@ -37,8 +37,18 @@ class StyleCompiler {
   /// come before it.
   final List<(int, StyleRun)> _alone = [];
 
+  /// What the document compiles to, once all [steps] are taken.
+  late final StyleSheet sheet;
+
   StyleSheet compile() {
+    for (final _ in steps()) {}
+    return sheet;
+  }
+
+  /// Compiles one layer at each step.
+  Iterable<void> steps() sync* {
     for (final raw in jsonList(json['layers'])) {
+      yield null;
       if (raw is! Map) continue;
       final layer = LayerJson(raw);
       if (layer.hidden) continue;
@@ -75,9 +85,10 @@ class StyleCompiler {
         }
       }
     }
+    yield null;
     final runs = _runs();
     final sprite = json['sprite'];
-    return StyleSheet(
+    sheet = StyleSheet(
       terrain: _terrain(),
       sky: json['sky'] == null ? null : SkyPaint.of(json['sky']),
       projection: StyleProjection.of(json['projection']),

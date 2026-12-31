@@ -253,6 +253,7 @@ class VmapRenderOptions {
     this.farBuildings = true,
     this.tileFade = const Duration(milliseconds: 200),
     this.keepOverview = false,
+    this.styleInSteps = false,
   });
 
   /// What draws the map: the GPU, or Flutter's canvas.
@@ -291,6 +292,13 @@ class VmapRenderOptions {
   /// in memory, more where the view crosses their edges.
   final bool keepOverview;
 
+  /// Whether a style is taken in a few layers at a time, with frames between
+  /// them, so that a map that moves meanwhile goes on moving. The style before
+  /// stays on screen until then, and the colours of the next are there at once,
+  /// without passing over. Off, a style is taken in whole, before the next
+  /// frame.
+  final bool styleInSteps;
+
   @override
   bool operator ==(Object other) =>
       other is VmapRenderOptions &&
@@ -301,7 +309,8 @@ class VmapRenderOptions {
       other.maxCachedTiles == maxCachedTiles &&
       other.farBuildings == farBuildings &&
       other.tileFade == tileFade &&
-      other.keepOverview == keepOverview;
+      other.keepOverview == keepOverview &&
+      other.styleInSteps == styleInSteps;
 
   @override
   int get hashCode => Object.hash(
@@ -313,6 +322,7 @@ class VmapRenderOptions {
     farBuildings,
     tileFade,
     keepOverview,
+    styleInSteps,
   );
 }
 
