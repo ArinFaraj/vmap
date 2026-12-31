@@ -456,7 +456,7 @@ class VmapEngine extends ChangeNotifier {
     _rasters.clear();
     _ground.use(null);
     _labels.clear();
-    _sheet = null;
+    _sheet = _compiled = null;
     _rasterKey = null;
     _resources.forgetSprites();
     _tileWorkers.forget();
@@ -772,11 +772,14 @@ class VmapEngine extends ChangeNotifier {
       _document(base, from),
       _clock.elapsedMilliseconds.toDouble(),
     );
-    final sheet = StyleSheet.compile(
-      document,
-      nameKeys: from.names,
-      zoomOffset: from.zoomOffset,
-    );
+    final sheet =
+        _compiled?.refilled(document, from) ??
+        StyleSheet.compile(
+          document,
+          nameKeys: from.names,
+          zoomOffset: from.zoomOffset,
+        );
+    _compiled = _Compiled(sheet, document, from);
     _resources.useGlyphRanges(_styleGlyphs ? sheet.glyphs : null);
     final sameShape = _sheet != null && _sheet!.shape == sheet.shape;
     final renamedSources = renamed ? sheet.renamedFrom(_sheet!) : null;
@@ -855,6 +858,9 @@ class VmapEngine extends ChangeNotifier {
   }
 
   String? _rasterKey;
+
+  /// [_sheet], and what it was compiled from.
+  _Compiled? _compiled;
 
   late final RaisedGround _ground = RaisedGround(
     _network,
@@ -1377,4 +1383,24 @@ extension VmapEnginePlanes on VmapEngine {
     );
     planes.end();
   }
+}
+
+/// A [sheet] and what it was compiled from: [document], with the names and
+/// zooms of a style read as [_names] and [_zoomOffset] say.
+class _Compiled {
+  _Compiled(this.sheet, this.document, VmapStyle from)
+    : _names = from.names,
+      _zoomOffset = from.zoomOffset;
+
+  final StyleSheet sheet;
+  final Map<String, Object?> document;
+  final List<String>? _names;
+  final double _zoomOffset;
+
+  /// The sheet of [after] in the style [from], when only the data in its
+  /// sources is different.
+  StyleSheet? refilled(Map<String, Object?> after, VmapStyle from) =>
+      from.zoomOffset == _zoomOffset && listEquals(from.names, _names)
+      ? sheet.refilled(document, after)
+      : null;
 }
