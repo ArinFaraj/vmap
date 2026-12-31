@@ -189,8 +189,12 @@ void main() {
     for (var step = 1; step < 20; step++) {
       expect(off(step * 0.3), closeTo(0, 1e-9), reason: 'step $step');
     }
-    // It stopped at 5.7: the next frame lies on pixel 6.
+    // A frame without a move is no stop yet.
     expect((drawing as TileDrawing).fading, isTrue);
+    expect(off(5.7), closeTo(0, 1e-9));
+    expect(drawing.fading, isTrue);
+    // It stopped at 5.7: a little later it lies on pixel 6.
+    await Future<void>.delayed(const Duration(milliseconds: 250));
     expect(off(5.7), closeTo(-0.3, 1e-9));
     off(5.7);
     expect(drawing.fading, isFalse);

@@ -869,7 +869,10 @@ class StyleSheet {
   ) {
     if (before.length != after.length) return null;
     for (final MapEntry(:key, :value) in after.entries) {
-      if (key != 'sources' && !jsonEquals(value, before[key])) return null;
+      if (key == 'sources') continue;
+      if (!before.containsKey(key) || !jsonEquals(value, before[key])) {
+        return null;
+      }
     }
     final from = before['sources'], to = after['sources'];
     if (from is! Map || to is! Map || from.length != to.length) return null;
@@ -881,9 +884,13 @@ class StyleSheet {
         return null;
       }
       for (final MapEntry(:key, :value) in source.entries) {
-        if (jsonEquals(value, was[key])) continue;
-        if (key != 'data' || source['type'] != 'geojson') return null;
-        filled['$name'] = value;
+        if (!was.containsKey(key)) return null;
+        // Looking through large data costs more than compiling the style.
+        if (key == 'data' && source['type'] == 'geojson') {
+          if (!identical(value, was[key])) filled['$name'] = value;
+        } else if (!jsonEquals(value, was[key])) {
+          return null;
+        }
       }
     }
     return StyleSheet(
