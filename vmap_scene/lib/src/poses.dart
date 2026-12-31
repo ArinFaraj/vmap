@@ -28,6 +28,12 @@ class Poses {
   /// as much.
   static const _mixPixels = 24.0;
 
+  /// Has one model, in the pose of its file.
+  void standStill() {
+    _count = 1;
+    _floats.setAll(0, const [0, 0, 0, -1]);
+  }
+
   /// Works out the poses of [standing]'s models. True where one of them moves
   /// on by itself.
   bool take(List<VmapModelPlace> places, Standing standing) {

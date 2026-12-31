@@ -158,10 +158,8 @@ class VmapModelLayer extends gpu.VmapCustomLayer {
 
   @override
   Future<void> load() async {
-    final shaders = await gpu.loadShaderLibraryAsync(shaderBundle);
-    if (shaders == null) throw StateError('no shader bundle at $shaderBundle');
     final (built, pictures) = await readModel(model);
-    _drawing = Drawing(shaders, built, pictures);
+    _drawing = await Drawing.of(shaderBundle, built, pictures);
     _poses = switch (built.motion) {
       final motion? => Poses(motion, model.name),
       _ => null,
@@ -177,8 +175,18 @@ class VmapModelLayer extends gpu.VmapCustomLayer {
       'packages/vmap_scene/build/shaderbundles/vmap_scene.shaderbundle';
 
   @override
+  bool get isWarm => _drawing?.isWarm ?? true;
+
+  /// Only while one is in view: elsewhere the map needs no smooth edges.
+  @override
+  bool get needsSamples => _standing.count > 0;
+
+  @override
   void prepare(gpu.VmapCustomFrame frame) {
     final drawing = _drawing!;
+    if (!drawing.isWarm) {
+      return drawing.warmUp(frame, shadows: _shadows, poses: _poses);
+    }
     _standing.stand(
       _places,
       frame,
@@ -219,5 +227,8 @@ class VmapModelLayer extends gpu.VmapCustomLayer {
       _drawing!.draw(pass);
 
   @override
-  void unload() => _drawing = _poses = null;
+  void unload() {
+    _drawing = _poses = null;
+    _standing.count = 0;
+  }
 }
