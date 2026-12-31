@@ -232,7 +232,7 @@ of the map free, under a bottom sheet for example. `toScreen` and
 `toLatLng` convert between places and points on the map, and `follow` keeps
 the map on something that moves: see [The camera](doc/guides/camera.md). To draw
 many places of your own over the map in every frame, `toScreenAll` converts them
-all at once.
+all at once, and `worldToScreenAll` also says how far each is from the camera.
 
 ## Gestures
 

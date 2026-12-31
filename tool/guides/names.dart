@@ -10,6 +10,7 @@ typedef Shop = ({int id, String name, LatLng place});
 typedef Zone = ({int id, List<LatLng> outline});
 
 late BuildContext context;
+late Canvas canvas;
 late VmapController controller;
 late VmapCamera camera;
 late VmapConfig config;

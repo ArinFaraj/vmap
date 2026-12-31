@@ -181,6 +181,11 @@ void main() {
         expect(label, isNotNull);
         final many = controller.toScreenAll([place]);
         expect((marker - Offset(many[0], many[1])).distance, lessThan(1));
+        final world = controller.worldToScreenAll(
+          VmapController.toWorldAll([place]),
+        );
+        expect(world.take(2), many);
+        expect(world[2], greaterThan(0));
         final flat = controller.camera;
         expect(
           (marker - label!).distance,
@@ -233,6 +238,11 @@ void main() {
       expect(drawn[1], closeTo(at.dy, 0.01));
       expect(drawn[2], isNaN);
       expect(drawn[3], isNaN);
+      final world = controller.worldToScreenAll(
+        VmapController.toWorldAll(const [near, behind]),
+      );
+      expect(world.take(2), drawn.take(2));
+      expect(world.skip(3), everyElement(isNaN));
     },
   );
 }
