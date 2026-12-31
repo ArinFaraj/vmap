@@ -163,9 +163,8 @@ class StyleCompiler {
               generateId: from['generateId'] == true,
               filter: from['filter'],
               buffer: asNumber(from['buffer'])?.toDouble(),
-              signature:
-                  'g|${data is String ? data : identityHashCode(data)}'
-                  '|${cluster?.signature}|${from['promoteId']}'
+              settings:
+                  '${cluster?.signature}|${from['promoteId']}'
                   '|${from['generateId']}|${jsonText(from['filter'])}'
                   '|${from['buffer']}|$maxZoom',
             )
