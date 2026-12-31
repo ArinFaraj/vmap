@@ -143,6 +143,7 @@ class VmapEngine extends ChangeNotifier {
            (config.rendering.renderer == VmapRenderer.gpu
                ? GpuMap.create(
                    multisample: config.rendering.antialias,
+                   keepsImages: config.rendering.keepImages,
                    effects: config.rendering.effects,
                  )
                : null) {

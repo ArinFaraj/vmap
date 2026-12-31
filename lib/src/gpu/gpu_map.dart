@@ -48,9 +48,14 @@ final _bundle = 'packages/vmap/build/shaderbundles/$platformBundle';
 /// shader, buildings with a depth buffer. Set it as the engine's renderer;
 /// where Flutter GPU is missing, [create] gives null and the canvas draws.
 class GpuMap extends MapRenderer {
-  GpuMap._(bool multisample, this._heap, [this._effects = VmapEffects.auto])
-    : _multisample = multisample,
-      _frames = GpuFrames(multisample: multisample);
+  GpuMap._(
+    bool multisample,
+    this._heap, {
+    this._effects = VmapEffects.auto,
+    bool keepsImages = false,
+  }) : _multisample = multisample,
+       _keepsImages = keepsImages,
+       _frames = GpuFrames(multisample: multisample, keeps: keepsImages);
 
   /// A renderer drawing with [library], its frames counted in [heap].
   @visibleForTesting
@@ -58,7 +63,8 @@ class GpuMap extends MapRenderer {
     gpu.ShaderLibrary library,
     GpuHeap heap, {
     bool multisample = false,
-  }) => GpuMap._(multisample, heap)
+    bool keepsImages = false,
+  }) => GpuMap._(multisample, heap, keepsImages: keepsImages)
     .._context = gpu.gpuContext
     .._library = library;
 
@@ -67,11 +73,17 @@ class GpuMap extends MapRenderer {
   /// without its `antialias` option; the web never multisamples.
   static GpuMap? create({
     bool multisample = true,
+    bool keepsImages = false,
     VmapEffects effects = VmapEffects.auto,
   }) {
     try {
       gpu.gpuContext;
-      return GpuMap._(multisample, GpuHeap(), effects).._load();
+      return GpuMap._(
+        multisample,
+        GpuHeap(),
+        effects: effects,
+        keepsImages: keepsImages,
+      ).._load();
     } catch (_) {
       return null;
     }
@@ -106,9 +118,13 @@ class GpuMap extends MapRenderer {
   }
 
   final bool _multisample;
+  final bool _keepsImages;
   GpuHeap _heap;
   GpuFrames _frames;
   int _frame = 0;
+
+  /// The size it was first asked for, in pixels.
+  (int, int)? _firstSize;
 
   /// What waits for later is given this: a closure made while a frame is
   /// drawn would keep all of that frame.
@@ -122,6 +138,10 @@ class GpuMap extends MapRenderer {
   /// The most a pass should hand from vertices to pixels, in bytes.
   @visibleForTesting
   set debugPassBytes(int bytes) => _ready()!.device.passBytes = bytes;
+
+  /// How many images are there that only some frames are drawn with.
+  @visibleForTesting
+  int get debugKeptImages => _frames.debugKept.length;
 
   /// How many images the last frame drew.
   @visibleForTesting
@@ -241,7 +261,7 @@ class GpuMap extends MapRenderer {
       _letGo();
       _library = null;
       _heap = GpuHeap();
-      _frames = GpuFrames(multisample: _multisample);
+      _frames = GpuFrames(multisample: _multisample, keeps: _keepsImages);
       _frame = 0;
       _renew(_renewals, _firstRenewal);
       onNeedsFrame?.call();
@@ -369,6 +389,7 @@ class GpuMap extends MapRenderer {
 
   @override
   void trimMemory() {
+    _frames.trim();
     _made?.drape.trim();
     _releaseUndrawn();
   }
@@ -498,6 +519,20 @@ class GpuMap extends MapRenderer {
       _frames.shown.again(view);
       return true;
     }
+    final width = (view.width * devicePixelRatio).round();
+    final height = (view.height * devicePixelRatio).round();
+    if (width <= 0 || height <= 0) return false;
+    // One that changes its size as it opens is drawn at once: starting over
+    // for each size, it would stay empty until it holds still.
+    final size = (width, height);
+    if (_frame == 0 && (_firstSize ??= size) == size) {
+      if (_frames.prepare(device, width, height)) return true;
+      if (_frames.hasToReady) {
+        _frames.size(device, width, height);
+        _readyImage();
+        return true;
+      }
+    }
     // Raised ground wears patterns, and does not ask for their pixels itself.
     sprites
       ..sheet = f.sprites
@@ -506,9 +541,6 @@ class GpuMap extends MapRenderer {
     _heap.frame = _frame;
     traced('vmap.gpu.topup', _heap.topUp);
     traced('vmap.gpu.trim', _trim);
-    final width = (view.width * devicePixelRatio).round();
-    final height = (view.height * devicePixelRatio).round();
-    if (width <= 0 || height <= 0) return false;
     _frames
       ..size(device, width, height)
       ..sample(
@@ -536,6 +568,7 @@ class GpuMap extends MapRenderer {
       if (sheet.look == null) p.makeFog();
     }
     if (_frame >= 3 && f.labelsVisible) sdf.build();
+    if (_frame >= 4 && _frames.steady && _frames.hasToReady) _readyImage();
     final left = GpuFrames.left;
     final again = _frames.showAgain(
       view,
@@ -800,7 +833,8 @@ class GpuMap extends MapRenderer {
         _custom.loading ||
         (custom?.moving ?? false) ||
         (f.labelsVisible && sdf.unbuilt) ||
-        _frame < 2;
+        _frame < 2 ||
+        _frames.hasToReady;
   }
 
   /// Asks for the frame that draws ahead next. The map is not busy with it: an
@@ -1008,6 +1042,16 @@ class GpuMap extends MapRenderer {
   void _startPipelines(GpuDevice device, SdfTextGpu sdf) {
     device.pipelines.makeAll();
     if (_in?.labelsVisible ?? false) sdf.start();
+  }
+
+  /// Makes the image that tiles fade in with, and in the next frame what the
+  /// GPU needs to draw into it.
+  void _readyImage() {
+    final target = _frames.ready();
+    if (target == null) return;
+    final commands = gpu.gpuContext.createCommandBuffer();
+    target.begin(commands, multisample: _frames.multisamples);
+    _frames.submit(commands, _heap);
   }
 
   /// Adds up the kernels of heatmap [run]'s points into the frame's
