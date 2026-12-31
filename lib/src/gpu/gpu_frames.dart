@@ -99,7 +99,7 @@ class GpuFrames {
   /// image shares them: only the native backends multisample, and they run
   /// a frame's passes one after another. They are made for the first frame
   /// that is [sampled], and a flat map has none.
-  ({gpu.Texture samples, gpu.Texture depth})? _multisampled;
+  _Samples? _multisampled;
 
   /// Whether the samples are drawn into once and looked at when they are made.
   /// On Android's emulator they may come out as something no pass can draw
@@ -119,7 +119,8 @@ class GpuFrames {
 
   void Function()? _onUnfit;
 
-  Future<void> _prove(
+  /// Whether [samples] could be drawn into, and true where it cannot be told.
+  static Future<bool> _prove(
     gpu.Texture samples,
     gpu.Texture depth,
     gpu.Texture into,
@@ -143,18 +144,23 @@ class GpuFrames {
       if (debugSpoiled > 0) debugSpoiled--;
       commands.submit();
     } catch (_) {
-      return;
+      return true;
     }
-    final drawn = await _isDrawn(into);
-    if (!identical(samples, _multisampled?.samples)) return;
-    if (drawn) {
+    return _isDrawn(into);
+  }
+
+  /// Has [samples] made again once they turn out unfit, whichever of the maps
+  /// that share them made them.
+  void _watch(_Samples samples) => samples.fit?.then((fit) {
+    if (!identical(samples, _multisampled)) return;
+    if (fit) {
       _failed = 0;
       return;
     }
     _failed++;
     _unfit = true;
     _onUnfit?.call();
-  }
+  });
 
   /// Whether the middle of [texture] has the colour [_prove] lays, and true
   /// where it cannot be told.
@@ -259,6 +265,10 @@ class GpuFrames {
   /// One of what the frames are drawn into, to tell when they are collected.
   Object? get anyTarget => _ring.firstOrNull;
 
+  /// The samples of multisampled frames, to tell which maps share them.
+  @visibleForTesting
+  Object? get debugSamples => _multisampled;
+
   /// Whether the samples of multisampled frames are there.
   @visibleForTesting
   bool get holdsSamples => _multisampled != null;
@@ -335,15 +345,21 @@ class GpuFrames {
   );
 
   ({gpu.Texture samples, gpu.Texture depth})? _samples(GpuDevice device) {
-    if (!_msaa || _multisampled != null) return _multisampled;
-    final made = _multisampled = (
-      samples: device.scratch(width, height, device.color, 4),
-      depth: _depthOf(device, samples: 4),
-    );
-    if (provesSamples) {
-      unawaited(_prove(made.samples, made.depth, _texture(device)));
-    }
-    return made;
+    if (!_msaa) return null;
+    if (_multisampled case final there?) return there.textures;
+    final samples = _multisampled =
+        _Samples.ofAnother(width, height, device.color) ?? _makeSamples(device);
+    _watch(samples);
+    return samples.textures;
+  }
+
+  _Samples _makeSamples(GpuDevice device) {
+    final samples = device.scratch(width, height, device.color, 4);
+    final depth = _depthOf(device, samples: 4);
+    return _Samples((
+      samples: samples,
+      depth: depth,
+    ), fit: provesSamples ? _prove(samples, depth, _texture(device)) : null);
   }
 
   /// A texture for an image the canvas shows, the size of the screen. On
@@ -590,6 +606,46 @@ class GpuFrames {
     _forgetAsked();
     _depth = null;
     _multisampled = null;
+  }
+}
+
+/// The samples a frame is drawn into and their depth. They hold nothing from
+/// one pass to the next, and passes run one after another, so maps of one size
+/// share them: where the GPU cannot keep them in its tiles they are the most
+/// memory a map takes.
+class _Samples {
+  _Samples(this.textures, {this.fit}) {
+    fit?.then((fit) {
+      if (!fit) _all.removeWhere((other) => identical(other.target, this));
+    });
+    _all
+      ..removeWhere((other) => other.target == null)
+      ..add(WeakReference(this));
+  }
+
+  final ({gpu.Texture samples, gpu.Texture depth}) textures;
+
+  /// Whether they can be drawn into, where that is tried. No map is given
+  /// ones that cannot.
+  final Future<bool>? fit;
+
+  /// Those of every map there is. A map that ends leaves its own to the
+  /// collector.
+  static final List<WeakReference<_Samples>> _all = [];
+
+  /// Those another map of this size has, if any.
+  static _Samples? ofAnother(int width, int height, gpu.PixelFormat color) {
+    for (final other in _all) {
+      final there = other.target;
+      final samples = there?.textures.samples;
+      if (samples != null &&
+          samples.width == width &&
+          samples.height == height &&
+          samples.format == color) {
+        return there;
+      }
+    }
+    return null;
   }
 }
 
