@@ -62,6 +62,18 @@ final _sheet = StyleSheet.compile({
         'text-size': 14,
       },
     },
+    {
+      'id': 'every-road',
+      'type': 'symbol',
+      'source': 'places',
+      'source-layer': 'road',
+      'layout': {
+        'text-field': ['get', 'name'],
+        'symbol-placement': 'line',
+        'text-size': 14,
+        'text-padding': 2,
+      },
+    },
   ],
 });
 
@@ -326,6 +338,34 @@ void main() {
       [road],
     ]);
     expect(shown, {'road'});
+  });
+
+  test('streets side by side are all named when the style sets their '
+      'padding', () async {
+    // Two streets 24 pixels apart.
+    TileLabel street(int layer, String name, double y) => TileLabel(
+      name,
+      BuiltLabel(
+        layer,
+        1,
+        name,
+        0,
+        0,
+        Float32List.fromList([0, y, tileExtent, y]),
+      ),
+      0,
+      0,
+      400 / _world,
+    );
+    Future<Set<String>> named(int layer) => _settle(_engine(), [
+      [
+        street(layer, 'First Street', 1925),
+        street(layer, 'Second Street', 2171),
+      ],
+    ]);
+
+    expect(await named(1), hasLength(1));
+    expect(await named(2), {'First Street', 'Second Street'});
   });
 
   test(

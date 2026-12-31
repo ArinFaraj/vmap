@@ -44,7 +44,8 @@ class RoadPlacement {
   List<double>? debugCircles;
 
   /// Extra clear space kept around street names, so a grid of short streets
-  /// names a few of them instead of all of them.
+  /// names a few of them instead of all of them. A layer that sets its own
+  /// `text-padding` has that room and no more.
   static const double _minorRoom = 34;
   static const double _majorRoom = 14;
 
@@ -105,7 +106,7 @@ class RoadPlacement {
     }
     final overlaps = mapLibre && layer.textOverlaps;
     final ignored = mapLibre && layer.textIgnored;
-    final room = mapLibre
+    final room = mapLibre || layer?.textPadding != null
         ? 0.0
         : fontSize <= 12.5
         ? _minorRoom
