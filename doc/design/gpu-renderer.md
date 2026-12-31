@@ -147,6 +147,11 @@ sample count, under a style layer it names or over the buildings. It places
 itself with a matrix in metres around a point near what it draws, which is
 exact at any zoom.
 
+It can draw with its pipelines before they are needed, into a small target that
+nobody sees: once with one sample and, on a multisampled map, once with four.
+The map is multisampled for the layers that say they need it. They may know that
+only once they are readied, too late for this frame, so another one follows.
+
 ## Memory
 
 - **Tiles** live in `GpuHeap`: host visible 4 MB slabs handed out in

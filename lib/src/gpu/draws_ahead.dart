@@ -11,7 +11,6 @@ import 'city_light.dart';
 import 'gpu_device.dart';
 import 'gpu_map_pass.dart';
 import 'gpu_shim/gpu.dart' as gpu;
-import 'make_texture.dart';
 import 'pass_target.dart';
 import 'sdf_text_gpu.dart';
 
@@ -431,32 +430,6 @@ class DrawsAhead {
     winding: gpu.WindingOrder.counterClockwise,
   );
 
-  static const _side = 4;
-
-  gpu.Texture _scratch(gpu.PixelFormat format, int samples) =>
-      _device.scratch(_side, _side, format, samples);
-
-  gpu.Texture _texture() => makeTexture(
-    gpu.StorageMode.devicePrivate,
-    _side,
-    _side,
-    format: _device.color,
-  );
-
-  PassTarget _makeTarget() {
-    final deep = gpu.gpuContext.defaultDepthStencilFormat;
-    final depth = _scratch(deep, 1);
-    late final sampled = (
-      samples: _scratch(_device.color, 4),
-      depth: _scratch(deep, 4),
-    );
-    return PassTarget.asking(
-      _texture(),
-      depth: () => depth,
-      multisampled: () => sampled,
-    );
-  }
-
   void _drawOne(List<gpu.CommandBuffer> buffers, _Draw draw, PassTarget into) {
     if (draw.shader case _Shader.cast || _Shader.unlight || _Shader.soften) {
       _city.drawNothing(
@@ -471,10 +444,10 @@ class DrawsAhead {
     final text = draw.shader == _Shader.text;
     final apart = draw.shader == _Shader.textApart;
     final target = apart
-        ? PassTarget(_texture())
+        ? PassTarget(_device.smallTexture())
         : draw.sampled && GpuDevice.gles
         ? into
-        : _target ??= _makeTarget();
+        : _target ??= _device.smallTarget();
     final pass = target.begin(commands, multisample: draw.sampled);
     if (!text && !apart) _bind(pass, draw.shader);
     draw.state.set(pass);

@@ -195,6 +195,12 @@ class TowerLayer extends gpu.VmapCustomLayer {
   again each time.
 - A map at rest draws nothing. `repaint` asks for frames: an animation, or a
   `ValueNotifier` with the place of a vehicle.
+- The GPU readies a pipeline when it first draws with it, which can hold up that
+  frame. A layer whose things come into view later can do it before, a few a
+  frame: give what draws them to `frame.warmUp` in `prepare`, and say in
+  `isWarm` when that is done.
+- Smooth edges cost the whole map. A layer that has nothing in view gives
+  `needsSamples` as false.
 - The layer lies over the buildings and under the names. `before`, in its
   constructor, puts it under a layer of the style.
 - The import has a prefix because Flutter has a `Texture` and a `Viewport` too.

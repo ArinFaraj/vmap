@@ -1126,18 +1126,21 @@ class MapPass {
     _marked = -1;
   }
 
+  /// Puts [pass] in the state a layer of the app's begins in.
+  static void readyForCustom(gpu.RenderPass pass) => pass
+    ..clearBindings()
+    ..setCullMode(gpu.CullMode.none)
+    ..setWindingOrder(gpu.WindingOrder.clockwise)
+    ..setDepthWriteEnable(true)
+    ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
+    ..setStencilConfig(gpu.StencilConfig())
+    ..setColorBlendEnable(true)
+    ..setColorBlendEquation(overBlend);
+
   /// Draws the app's [layer] as part of [frame], and puts the pass back as
   /// the map's own layers expect it.
   void drawCustom(VmapCustomLayer layer, VmapCustomFrame frame) {
-    renderPass
-      ..clearBindings()
-      ..setCullMode(gpu.CullMode.none)
-      ..setWindingOrder(gpu.WindingOrder.clockwise)
-      ..setDepthWriteEnable(true)
-      ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
-      ..setStencilConfig(gpu.StencilConfig())
-      ..setColorBlendEnable(true)
-      ..setColorBlendEquation(overBlend);
+    readyForCustom(renderPass);
     try {
       layer.draw(frame, renderPass);
     } finally {
