@@ -40,6 +40,9 @@ class Drawing {
   late final _Fallen _fallen = _Fallen(_pipelines, model);
   int _count = 0, _shaded = 0;
 
+  /// Whether what is hidden is drawn as well.
+  bool _shines = false;
+
   static Texture _texture(Pixels picture) {
     final (:width, :height, :levels) = picture;
     final count = math.min(Texture.fullMipCount(width, height), levels.length);
@@ -61,10 +64,12 @@ class Drawing {
     VmapCustomFrame frame,
     Standing standing, {
     required bool shadows,
+    double behind = 0,
     Poses? poses,
   }) {
     _count = standing.count;
     _shaded = shadows ? standing.shaded : 0;
+    _shines = behind > 0;
     if (_count == 0) return;
     BufferView block(List<double> numbers) =>
         frame.uniform(ByteData.sublistView(Float32List.fromList(numbers)));
@@ -86,6 +91,9 @@ class Drawing {
     ]);
     for (final part in _parts) {
       part.info = block(part.numbers);
+      if (_shines) {
+        part.faint = block([...part.numbers]..[_Part.opaque] = behind);
+      }
     }
     final bones = _bones;
     bones?.info = block(bones.size);
@@ -116,6 +124,18 @@ class Drawing {
     if (_count == 0) return;
     if (_shaded > 0) _drawShadows(pass);
     pass.setWindingOrder(WindingOrder.counterClockwise);
+    // First, while the only depths are those of what stands before the model.
+    if (_shines) {
+      pass.setDepthCompareOperation(CompareFunction.greater);
+      _drawParts(pass, faint: true);
+      pass
+        ..clearBindings()
+        ..setDepthCompareOperation(CompareFunction.lessEqual);
+    }
+    _drawParts(pass);
+  }
+
+  void _drawParts(RenderPass pass, {bool faint = false}) {
     _Worn? worn;
     for (final part in _parts) {
       final material = part.material;
@@ -133,12 +153,15 @@ class Drawing {
         pass.bindTexture(p.normalMap, texture, sampler: sampler);
       }
       pass
-        ..setColorBlendEnable(material.blended)
-        ..setDepthWriteEnable(!material.blended)
-        ..setCullMode(material.bothSides ? CullMode.none : CullMode.backFace)
+        ..setColorBlendEnable(faint || material.blended)
+        ..setDepthWriteEnable(!faint && !material.blended)
+        // Through a faint side the other one would be seen.
+        ..setCullMode(
+          material.bothSides && !faint ? CullMode.none : CullMode.backFace,
+        )
         ..bindVertexBuffer(part.vertices)
         ..bindIndexBuffer(part.indices, part.indexType)
-        ..bindUniform(p.material, part.info)
+        ..bindUniform(p.material, faint ? part.faint : part.info)
         ..bindTexture(p.baseMap, part.base.$1, sampler: part.base.$2)
         ..bindTexture(p.surfaceMap, part.surface.$1, sampler: part.surface.$2)
         ..bindTexture(
@@ -430,7 +453,7 @@ class _Part {
       material.bothSides ? 1 : 0,
       material.blended ? 0 : 1, material.occlusion, material.through, //
       material.bumps,
-      material.tinted ? 1 : 0, 0, 0, 0, //
+      material.tinted ? 1 : 0, 1, 0, 0, //
       if (normal != null) ...[
         ...material.bumpPlace.take(3), 0, //
         ...material.bumpPlace.skip(3), 0,
@@ -454,6 +477,10 @@ class _Part {
   /// The material as the shader reads it, and this frame's copy of it.
   late final List<double> numbers;
   late BufferView info;
+
+  /// The same for where the model is hidden, and which number is different.
+  late BufferView faint;
+  static const opaque = 17;
 }
 
 class _Pipelines {

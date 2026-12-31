@@ -104,13 +104,22 @@ class VmapModelLayer extends gpu.VmapCustomLayer {
     VmapModel model, {
     List<VmapModelPlace> places = const [],
     bool shadows = true,
+    double behindBuildings = 0,
     String? before,
-  }) : this._(model, places, shadows, before, ChangeNotifier());
+  }) : this._(
+         model,
+         places,
+         shadows,
+         behindBuildings,
+         before,
+         ChangeNotifier(),
+       );
 
   VmapModelLayer._(
     this.model,
     this._places,
     this._shadows,
+    this._behind,
     String? before,
     this._changes,
   ) : super(before: before, repaint: _changes);
@@ -135,6 +144,17 @@ class VmapModelLayer extends gpu.VmapCustomLayer {
   set shadows(bool value) {
     if (value == _shadows) return;
     _shadows = value;
+    _changed();
+  }
+
+  double _behind;
+
+  /// How opaque the model is where a building or a hill hides it, from 0 to 1.
+  /// More than 0 draws it a second time, faintly.
+  double get behindBuildings => _behind;
+  set behindBuildings(double value) {
+    if (value == _behind) return;
+    _behind = value;
     _changed();
   }
 
@@ -197,7 +217,13 @@ class VmapModelLayer extends gpu.VmapCustomLayer {
     } else if (poses.take(_places, _standing)) {
       _goOn();
     }
-    drawing.ready(frame, _standing, shadows: _shadows, poses: poses);
+    drawing.ready(
+      frame,
+      _standing,
+      shadows: _shadows,
+      behind: _behind > 0 && frame.hides ? frame.behindBuildings(_behind) : 0,
+      poses: poses,
+    );
   }
 
   /// The places last looked through for an animation the model lacks.
