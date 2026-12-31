@@ -367,6 +367,7 @@ Vmap(
 | `farBuildings` | `true` | In a view tilted past 60 degrees, buildings stand farther from the camera than MapLibre draws them, and sink into the ground before they end. Off, they end at the edge of a tile, where MapLibre's do. |
 | `tileFade` | `200 ms` | How long the map takes to fade from the tiles it shows to the ones that take their place. `Duration.zero` shows each tile the moment it is ready. The canvas and raised ground do not fade. |
 | `keepOverview` | `false` | Loads a few coarse vector tiles over the view once its own are here, and keeps them, so a fast zoom out or a long fling shows a coarse map until the tiles there come, not the background. It costs about five more tiles for each source, more where the view crosses their edges. |
+| `styleFade` | `Duration.zero` | How long the last picture of the map takes to dissolve into the map in another style, as from day to night. It waits for the new tiles, 600 ms at most. Without it, and in Safari and Firefox, the new style shows at once and its tiles as they come. |
 
 ## Taps and features
 

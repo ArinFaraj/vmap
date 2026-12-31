@@ -384,7 +384,7 @@ class FramePainter {
     final nowMs = _clock.elapsedMilliseconds;
     _fade.advance(
       nowMs,
-      fades: _settled && f.renderer.fadesTiles && f.terrain == null,
+      fades: _settled && !covered && f.renderer.fadesTiles && f.terrain == null,
       pressed: _sources.any((s) => s.shown.held),
     );
     final ahead = f.camera.ahead;
@@ -976,6 +976,9 @@ class FramePainter {
   /// and a frame prepares more, as there is no picture to keep smooth.
   bool get settled => _settled;
   bool _settled = false;
+
+  /// Whether a picture lies over the map until its tiles are there.
+  bool covered = false;
 
   /// Whether the map has shown any of its tiles.
   bool _shown = false;

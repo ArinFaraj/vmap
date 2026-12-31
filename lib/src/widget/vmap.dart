@@ -36,6 +36,7 @@ import 'markers.dart';
 import 'map_showing.dart';
 import 'page_plane.dart' show mapShowing;
 import 'planes_view.dart';
+import 'style_dissolve.dart';
 import 'vmap_controller.dart';
 import 'when_built.dart';
 
@@ -252,6 +253,9 @@ class Vmap extends StatefulWidget {
 class _VmapState extends State<Vmap>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   VmapController? _ownController;
+
+  /// Finds what shows the map.
+  final GlobalKey _picture = GlobalKey();
   late final MotionTicker _ticker = MotionTicker(
     this,
     (elapsed) => _c.tick(elapsed),
@@ -846,6 +850,7 @@ class _VmapState extends State<Vmap>
   Widget build(BuildContext context) {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final engine = _engine;
+    final fades = engine.config.rendering.styleFade > Duration.zero;
     final loading = widget.loadingBuilder;
     if (_failed != null || !_loading) _uncovered = true;
     final status = _loading
@@ -858,6 +863,10 @@ class _VmapState extends State<Vmap>
       builder: (context, constraints) {
         _globe = engine.drawsGlobe;
         _c.layout(constraints.biggest, flat: !_globe);
+        final painted = CustomPaint(
+          size: constraints.biggest,
+          painter: MapPainter(engine, _c, dpr, _painted),
+        );
         final map = MapGestureDetector(
           recognizer: _gestures,
           child: Stack(
@@ -868,12 +877,12 @@ class _VmapState extends State<Vmap>
               ExcludeSemantics(
                 child: !_paged
                     ? RepaintBoundary(
-                        child: CustomPaint(
-                          size: constraints.biggest,
-                          painter: MapPainter(engine, _c, dpr, _painted),
-                        ),
+                        child: fades
+                            ? MapBoundary(key: _picture, child: painted)
+                            : painted,
                       )
                     : PlanesView(
+                        key: _picture,
                         engine: engine,
                         controller: _c,
                         devicePixelRatio: dpr,
@@ -883,6 +892,13 @@ class _VmapState extends State<Vmap>
                         missed: _missed,
                       ),
               ),
+              if (fades)
+                StyleDissolve(
+                  engine: engine,
+                  controller: _c,
+                  map: _picture,
+                  devicePixelRatio: dpr,
+                ),
               if (widget.markers.isNotEmpty)
                 MarkerLayer(
                   controller: _c,

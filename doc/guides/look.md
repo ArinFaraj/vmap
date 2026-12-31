@@ -68,6 +68,18 @@ Vmap(
 )
 ```
 
+These two have the same layers, so only the colours change. For a style with
+other layers the tiles are made anew, and the map is empty until they are there.
+`styleFade` keeps the last picture over it meanwhile, and lets that dissolve:
+
+```dart
+Vmap(
+  config: const VmapConfig(
+    rendering: VmapRenderOptions(styleFade: Duration(milliseconds: 250)),
+  ),
+)
+```
+
 A few colours of your own start from one of the palettes:
 
 ```dart

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:typed_data';
 import 'dart:ui_web' as ui_web;
@@ -9,6 +10,7 @@ import 'package:web/web.dart' as web;
 import '../gpu/gpu_shim/shared/page_image.dart';
 import '../render/frame_planes.dart';
 import 'map_showing.dart';
+import 'page_still.dart';
 
 /// Whether Flutter draws a frame on the page at once, as the map's page
 /// elements are shown: in Safari and Firefox, where copying an image into
@@ -212,6 +214,69 @@ class _Plane implements PagePlane {
     ..width = '100%'
     ..height = '100%'
     ..pointerEvents = 'none';
+}
+
+class _Still implements PageStill {
+  _Still(this._canvas);
+
+  final web.HTMLCanvasElement _canvas;
+  Timer? _gone;
+
+  @override
+  void move(Float64List matrix) =>
+      _canvas.style.transform = 'matrix3d(${matrix.join(',')})';
+
+  @override
+  void dissolve(Duration time) {
+    _canvas.style
+      ..transition = 'opacity ${time.inMilliseconds}ms ease-in-out'
+      ..opacity = '0';
+    _gone ??= Timer(time, remove);
+  }
+
+  @override
+  void remove() {
+    _gone?.cancel();
+    _canvas.remove();
+  }
+}
+
+/// The picture that [pages] show with [under] behind it, over them, or null
+/// while they show none. Only Chromium is known to let it be copied: in Safari
+/// and Firefox the frame stands in the canvas WebGL drew it in.
+PageStill? stillOf(Map<int, PagePlane> pages, Color? under) {
+  if (ui_web.browser.browserEngine != ui_web.BrowserEngine.blink) return null;
+  final planes = [
+    for (final index in pages.keys.toList()..sort()) pages[index]! as _Plane,
+  ];
+  final shown = [
+    for (final plane in planes)
+      for (final canvas in plane._last.nonNulls)
+        if (canvas.style.display != 'none' && canvas.width > 0) canvas,
+  ];
+  if (shown.isEmpty) return null;
+  final still = web.HTMLCanvasElement()
+    ..width = shown.first.width
+    ..height = shown.first.height;
+  final context = still.getContext('2d') as web.CanvasRenderingContext2D?;
+  if (context == null) return null;
+  if (under != null) {
+    int part(double of) => (of * 255).round();
+    context
+      ..fillStyle =
+          'rgba(${part(under.r)},${part(under.g)},${part(under.b)},${under.a})'
+              .toJS
+      ..fillRect(0, 0, still.width, still.height);
+  }
+  for (final canvas in shown) {
+    context.drawImage(canvas, 0, 0, still.width, still.height);
+  }
+  _Plane._fill(still);
+  still.style
+    ..transformOrigin = '0 0'
+    ..zIndex = '1';
+  planes.last.element.append(still);
+  return _Still(still);
 }
 
 void _letGo(GpuPlane plane) {

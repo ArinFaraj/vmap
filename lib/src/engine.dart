@@ -751,12 +751,17 @@ class VmapEngine extends ChangeNotifier {
 
   final PaintTransitions _transitions = PaintTransitions();
 
+  /// Told just before the map is drawn with a style that has loaded, but for
+  /// the first.
+  void Function()? _onRestyle;
+
   void _apply(
     Map<String, Object?> base,
     VmapStyle from, {
     bool keepLabels = false,
     bool loaded = false,
   }) {
+    if (loaded && _sheet != null) _onRestyle?.call();
     base = derefLayers(base);
     final renamed =
         !_touched &&
@@ -1289,6 +1294,14 @@ class _Host implements FrameHost {
 extension VmapEngineLoads on VmapEngine {
   /// How many styles have loaded, each counted once it is applied.
   int get stylesLoaded => _stylesLoaded;
+
+  void Function()? get onRestyle => _onRestyle;
+  set onRestyle(void Function()? value) => _onRestyle = value;
+
+  /// Whether a picture lies over the map: its tiles show as they are ready,
+  /// with no fade that nobody would see.
+  bool get covered => _painter.covered;
+  set covered(bool value) => _painter.covered = value;
 }
 
 /// What drives the map's fades and placements, for benchmarks: one that waits
