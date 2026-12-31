@@ -3,9 +3,9 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vmap/custom_layer.dart' as gpu;
 import 'package:vmap_scene/src/model.dart';
@@ -481,6 +481,34 @@ void main() {
     expect([r, g, b], [closeTo(200, 16), closeTo(216, 16), closeTo(192, 16)]);
     final (dark, _, _) = await through([0.02, 0.02, 0.02, 1]);
     expect(dark, lessThan(90));
+  });
+
+  test('places can follow the camera of each frame', skip: _skip, () async {
+    final scene = Scene(zoom: 18, block: const [0, 0, 1, 0, 1, 1]);
+    addTearDown(scene.dispose);
+    final moved = ValueNotifier(0);
+    addTearDown(moved.dispose);
+    final asked = <double>[];
+    var isThere = true;
+    final layer = VmapModelLayer(
+      car,
+      repaint: moved,
+      placesIn: (frame) {
+        asked.add(frame.zoom);
+        return [if (isThere) VmapModelPlace(placeAt(2048, 2048))];
+      },
+    );
+    var frames = 0;
+    layer.repaint!.addListener(() => frames++);
+    expect(_red(await scene.paint([layer])), greaterThan(0));
+    expect(asked, isNotEmpty);
+    expect(asked, everyElement(18));
+    expect(frames, 0, reason: 'it asks for none itself');
+    moved.value++;
+    expect(frames, 1);
+    isThere = false;
+    expect(_red(await scene.paint([layer])), 0);
+    expect(scene.errors, isEmpty);
   });
 
   test('a hundred cars are all there', skip: _skip, () async {

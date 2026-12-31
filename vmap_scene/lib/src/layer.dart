@@ -99,24 +99,49 @@ class VmapModelPlace {
 /// `customLayers`. Set [places] to move them. All the places of a model are
 /// drawn at once, a draw for each of its materials, so a hundred cars cost as
 /// many draws as one.
+///
+/// Give [placesIn] instead for places that follow the camera, such as a size
+/// that stays the same on the screen.
 class VmapModelLayer extends gpu.VmapCustomLayer {
   VmapModelLayer(
     VmapModel model, {
     List<VmapModelPlace> places = const [],
     bool shadows = true,
     String? before,
-  }) : this._(model, places, shadows, before, ChangeNotifier());
+    List<VmapModelPlace> Function(gpu.VmapCustomFrame frame)? placesIn,
+    Listenable? repaint,
+  }) : this._(
+         model,
+         places,
+         shadows,
+         before,
+         placesIn,
+         repaint,
+         ChangeNotifier(),
+       );
 
   VmapModelLayer._(
     this.model,
     this._places,
     this._shadows,
     String? before,
+    this.placesIn,
+    Listenable? repaint,
     this._changes,
-  ) : super(before: before, repaint: _changes);
+  ) : super(
+        before: before,
+        repaint: repaint == null
+            ? _changes
+            : Listenable.merge([_changes, repaint]),
+      );
 
   final VmapModel model;
   final ChangeNotifier _changes;
+
+  /// Says where the models are in the frame that is drawn now, in place of
+  /// [places]. It is asked in every frame once the model is loaded, and asks
+  /// for no frames itself: [repaint] does.
+  final List<VmapModelPlace> Function(gpu.VmapCustomFrame frame)? placesIn;
 
   List<VmapModelPlace> _places;
   List<VmapModelPlace> get places => _places;
@@ -179,6 +204,7 @@ class VmapModelLayer extends gpu.VmapCustomLayer {
   @override
   void prepare(gpu.VmapCustomFrame frame) {
     final drawing = _drawing!;
+    if (placesIn case final placesIn?) _places = placesIn(frame);
     _standing.stand(
       _places,
       frame,
