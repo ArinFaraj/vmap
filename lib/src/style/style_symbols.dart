@@ -257,7 +257,7 @@ class SymbolLayer {
 
   /// Clear space kept around the text and the icon where labels are
   /// weighed against each other, in logical pixels. Null for the package's
-  /// own.
+  /// own, which is wider around a name along a line.
   final double? textPadding;
 
   /// `text-rotation-alignment: map`: a point's text turns with the map.
