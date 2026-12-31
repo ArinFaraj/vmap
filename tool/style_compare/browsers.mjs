@@ -168,13 +168,21 @@ async function webDriver(command, args, capabilities, make = {}) {
     ({type: 'pointerMove', duration, x: Math.round(x), y: Math.round(y)});
   return {
     version: `${got.browserName} ${got.browserVersion}`,
+    // The window gets its size before the page is opened: a page still being
+    // told of it can rest, and have its picture taken, at the size before.
     async open(url) {
+      for (let i = 0; ; i++) {
+        const [w, h] = await run('[innerWidth, innerHeight]');
+        if (w === width && h === height) break;
+        if (i === 50) throw new Error(`the window stays ${w} by ${h}`);
+        if (i % 10 === 0) {
+          const rect = await call('GET', `${session}/window/rect`);
+          await call('POST', `${session}/window/rect`,
+            {width: rect.width + width - w, height: rect.height + height - h});
+        }
+        await wait(100);
+      }
       await call('POST', `${session}/url`, {url});
-      const [w, h] = await run('[innerWidth, innerHeight]');
-      if (w === width && h === height) return;
-      const rect = await call('GET', `${session}/window/rect`);
-      await call('POST', `${session}/window/rect`,
-        {width: rect.width + width - w, height: rect.height + height - h});
     },
     run,
     picture: async () => Buffer.from(await call('GET', `${session}/screenshot`), 'base64'),
