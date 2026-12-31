@@ -1,9 +1,3 @@
-## Unreleased
-
-- Fixed: `text-padding` did not let names along lines come closer. A layer of
-  street names that sets it gets that room, and not the wide one that names only a
-  few of the streets.
-
 ## 0.32.2
 
 New colours for the built in styles, a clean edge for the globe, and far less
