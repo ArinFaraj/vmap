@@ -90,7 +90,8 @@ A building vertex is five floats (`BuiltExtrusion`): x and y, 17 bits each,
 with how much of the light a wall keeps and part of the way it faces above
 them; the height; the colour, or for a pattern its index and the place round
 the building; and the middle of the building with the rest of the way it
-faces.
+faces. A negative x is a wall without windows, or the line along a roof's edge
+(`vmap:roof-line`), which only tiles without windows have.
 
 Indices are 16 bits, and 32 in a tile whose stream or buildings have more
 than 65,535 vertices, so either is one draw however dense the tile is.

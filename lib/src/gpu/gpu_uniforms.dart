@@ -273,6 +273,32 @@ class FrameBlocks {
       ..[3] = ambient == null ? 1 : 0;
   }
 
+  /// The width of the line along a roof's edge, in logical pixels.
+  static const _roofLine = 1.4;
+
+  /// building.vert's LookInfo.
+  final Float32List _look = Float32List(20);
+  late final ByteData lookBytes = ByteData.sublistView(_look);
+
+  /// Writes [lookBytes] for a tile whose units are [metres] across.
+  void look(ExtrusionLight light, double metres) {
+    final out = _look..fillRange(0, 20, 0);
+    void color(int at, Rgba color, double a) => out
+      ..[at] = color.r
+      ..[at + 1] = color.g
+      ..[at + 2] = color.b
+      ..[at + 3] = a;
+    if (light.walls case final walls?) {
+      for (final (i, wall) in walls.indexed) {
+        color(i * 4, wall, 1);
+      }
+    }
+    if (light.edge case final edge?) color(12, edge, edge.a);
+    out
+      ..[16] = _roofLine
+      ..[17] = metres;
+  }
+
   /// [clip] times a tile's placement into the frame info block: tile units
   /// scaled by [scale] and moved to [left], [top], heights by [perMetre].
   void times(

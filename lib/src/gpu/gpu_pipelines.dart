@@ -27,6 +27,7 @@ class GpuPipelines {
     buildingDem = _buildingVertex.getUniformSlot('DemInfo');
     buildingHeights = _buildingVertex.getUniformSlot('heights');
     buildingPatterns = _buildingVertex.getUniformSlot('PatternInfo');
+    buildingLook = _buildingVertex.getUniformSlot('LookInfo');
     buildingSheet = _buildingFragment.getUniformSlot('SheetInfo');
     buildingSprites = _buildingFragment.getUniformSlot('sprite_sheet');
 
@@ -34,6 +35,7 @@ class GpuPipelines {
     standFrame = _standVertex.getUniformSlot('FrameInfo');
     standDem = _standVertex.getUniformSlot('DemInfo');
     standHeights = _standVertex.getUniformSlot('heights');
+    standLook = _standVertex.getUniformSlot('LookInfo');
 
     _cityVertex = shader('CityVertex');
     _cityFragment = shader('CityFragment');
@@ -399,11 +401,13 @@ class GpuPipelines {
       buildingDem,
       buildingHeights,
       buildingPatterns,
+      buildingLook,
       buildingSheet,
       buildingSprites,
       standFrame,
       standDem,
       standHeights,
+      standLook,
       groundFrame,
       groundDem,
       groundHeights,

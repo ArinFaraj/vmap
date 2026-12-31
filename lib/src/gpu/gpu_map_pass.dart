@@ -1495,6 +1495,13 @@ class MapPass {
             : _device.pipelines.cityFrame,
         host.emplace(blocks.buildingBytes),
       );
+      if (stand || city == null) {
+        blocks.look(_sheet.light, unit / perMetre);
+        renderPass.bindUniform(
+          stand ? _device.pipelines.standLook : _device.pipelines.buildingLook,
+          host.emplace(blocks.lookBytes),
+        );
+      }
       for (final b in data.buildings) {
         if (b.extrusion.bucket != layer.bucket) continue;
         final plain = b.extrusion.patterns.isEmpty;

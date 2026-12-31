@@ -20,7 +20,10 @@ import 'typed_buffer.dart';
 /// [floatsPerVertex] floats a vertex, every one exact, so OpenGL ES 2
 /// shaders, which have no integers, unpack them:
 /// - x, as [GpuGeometry.packPosition] codes it, and above it the wall's
-///   gradient in 127ths, all of it negative on a wall without windows;
+///   gradient in 127ths, all of it negative on a wall without windows, or on
+///   the line along a roof's edge, which only walls that never have any get:
+///   its gradient is 1 on the outer side and 0 on the inner, and the way the
+///   wall under it faces says which way the line goes in;
 /// - y the same way, and above it the low 7 bits of the way the wall faces,
 ///   all of it negative when that has its highest bit, the tenth;
 /// - the height in metres. On a building with an opacity of its own, minus
@@ -668,12 +671,16 @@ class ExtrusionBuilder {
       }
       partsFrom[n] = part;
     }
-    var triangles = parts.length ~/ 5 * 6;
+    // A line along the top of a wall is as many again. Walls with windows,
+    // which say where those are where a line says that it is one, have none.
+    final lines = light.edge != null && metre == null;
+    final wallVertices = parts.length ~/ 5 * (lines ? 8 : 4);
+    var triangles = wallVertices ~/ 4 * 6;
     for (var i = 0; i < _info.length; i += BuiltExtrusion.stride) {
       triangles += _info[i + 7].toInt();
     }
     final writer = _BuildingWriter(
-      parts.length ~/ 5 * 4 + _roof.length ~/ 2,
+      wallVertices + _roof.length ~/ 2,
       triangles,
       pieced: true,
     );
@@ -681,7 +688,7 @@ class ExtrusionBuilder {
       ..fillRange(0, _roof.length ~/ 2, -1);
     final (order, squares) = _inSquares(
       bounds,
-      parts.length ~/ 5 * 4 + _roof.length ~/ 2,
+      wallVertices + _roof.length ~/ 2,
     );
     void wallsOf(int n) {
       final p = n * _polygonStride;
@@ -751,6 +758,27 @@ class ExtrusionBuilder {
         writer
           ..triangle(a, b, c)
           ..triangle(a, c, d);
+        if (!lines || pattern > 0) continue;
+        if (writer.full) {
+          writer.startPiece();
+          roofVertex.fillRange(0, roofVertex.length, -1);
+        }
+        int line(double x, double y, double side, int n) => writer.vertex(
+          x,
+          y,
+          _tall(top, own, 0, 0),
+          side,
+          0,
+          rgb,
+          middle,
+          n,
+          true,
+        );
+        final p = line(x0, y0, 1, n0), q = line(x1, y1, 1, n1);
+        final r = line(x1, y1, 0, n1), s = line(x0, y0, 0, n0);
+        writer
+          ..triangle(p, q, r)
+          ..triangle(p, r, s);
       }
     }
 
@@ -1063,7 +1091,8 @@ class _BuildingWriter {
 
   /// Adds a vertex and returns its number. [fourth] is its colour, or how
   /// far round the building it is when [pattern], one more than the index
-  /// of its pattern, is not zero. A [bare] wall has no windows.
+  /// of its pattern, is not zero. A [bare] wall has no windows, or is a roof's
+  /// line.
   int vertex(
     double x,
     double y,

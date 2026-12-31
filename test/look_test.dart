@@ -29,6 +29,26 @@ void main() {
     expect(StyleSheet.compile(document).raises(0, 14, 0), isTrue);
   });
 
+  test("a style with walls or roof lines of its own has no built in look", () {
+    StyleSheet of(Map<String, Object?>? light) =>
+        StyleSheet.compile({...VmapStyle.dark.document!, 'light': ?light});
+    final built = of(null);
+    expect(built.look, isNotNull);
+    expect(of(const {'intensity': 0.2}).look, isNotNull);
+    final own = [
+      of(const {
+        'vmap:walls': ['#ff0000', '#00ff00', '#0000ff'],
+      }),
+      of(const {'vmap:roof-line': '#000000'}),
+    ];
+    for (final sheet in own) {
+      expect(sheet.look, isNull);
+      // Tiles have neither windows nor lines of the other look.
+      expect(sheet.shape, isNot(built.shape));
+    }
+    expect(own[0].shape, isNot(own[1].shape));
+  });
+
   group('the built in style', () {
     final layers = {
       for (final layer

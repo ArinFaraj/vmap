@@ -537,7 +537,8 @@ class DrawsAhead {
       case _Shader.buildings:
         pass
           ..bindUniform(p.buildingFrame, zeros)
-          ..bindUniform(p.buildingPatterns, zeros);
+          ..bindUniform(p.buildingPatterns, zeros)
+          ..bindUniform(p.buildingLook, zeros);
         sprites.bindBuildings(pass, p, host);
         heights.bind(pass, p, host, null, null);
       case _Shader.city:
@@ -545,7 +546,9 @@ class DrawsAhead {
         _city.bindBuildings(_device, pass);
         heights.bind(pass, p, host, null, null, city: true);
       case _Shader.stand:
-        pass.bindUniform(p.standFrame, zeros);
+        pass
+          ..bindUniform(p.standFrame, zeros)
+          ..bindUniform(p.standLook, zeros);
         heights.bind(pass, p, host, null, null, stand: true);
       case _Shader.composite:
         pass

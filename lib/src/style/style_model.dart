@@ -715,7 +715,8 @@ class StyleSheet {
   /// The heights the root `terrain` raises the ground by, when it has one.
   final TerrainLayer? terrain;
 
-  /// The light of the built in styles, null for any other.
+  /// The light of the built in styles, null for any other and where [light]
+  /// has a look of its own.
   final MapLook? look;
 
   /// The root `light` buildings are shaded by.

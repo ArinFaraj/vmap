@@ -47,6 +47,8 @@ class ExtrusionLight {
     this.position = const [1.15, 210, 30],
     this.viewport = true,
     this.ambient,
+    this.walls,
+    this.edge,
   });
 
   /// Reads [json], the style's `light`, with MapLibre's defaults.
@@ -80,6 +82,17 @@ class ExtrusionLight {
           ? [for (final v in position) (asNumber(v) ?? 0).toDouble()]
           : const [1.15, 210, 30],
       viewport: light['anchor'] != 'map',
+      walls: switch (light['vmap:walls']) {
+        [final a?, final b?, final c?] => [
+          for (final wall in [a, b, c])
+            Rgba.of(compileExpr(wall)(context)) ?? const Rgba(1, 1, 1, 1),
+        ],
+        _ => null,
+      },
+      edge: switch (light['vmap:roof-line']) {
+        null => null,
+        final edge => Rgba.of(compileExpr(edge)(context)),
+      },
     );
   }
 
@@ -96,6 +109,29 @@ class ExtrusionLight {
 
   /// The light turns with the map's bearing, staying put on the screen.
   final bool viewport;
+
+  /// `vmap:walls`, vmap's own: three colours for the walls that face east,
+  /// north or south, and west. Given, buildings are not lit: roofs keep
+  /// their layer's colour and walls take these.
+  final List<Rgba>? walls;
+
+  /// `vmap:roof-line`, vmap's own: a thin line along the edge of every roof.
+  /// The canvas renderer draws none.
+  final Rgba? edge;
+
+  /// Whether the style asks for a look of vmap's own for its buildings. They
+  /// then have none of the light, shadows and windows of a `MapLook`.
+  bool get flat => walls != null || edge != null;
+
+  /// What of this look a tile is built with: tiles of another are built anew.
+  String get shape => flat ? ' ${edge != null}' : '';
+
+  /// Which of [walls] a wall whose normal is [nx], in tile units, takes.
+  static int side(double nx) => nx > 0.6216
+      ? 0
+      : nx > -0.5048
+      ? 1
+      : 2;
 
   /// How much a wall's vertical gradient keeps of its light at [t], 1 at
   /// the top and 0 at the foot, of a building from [base] to [height]
@@ -151,8 +187,16 @@ class ExtrusionLight {
     bool gradient = true,
     double bearing = 0,
   }) {
-    final (lx, ly, lz) = direction(bearing);
     final length = math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (walls case final walls?) {
+      final flat = nz != 0 || length == 0
+          ? Rgba(r, g, b, 1)
+          : walls[side(nx / length)];
+      return (flat.r * 255).round() << 16 |
+          (flat.g * 255).round() << 8 |
+          (flat.b * 255).round();
+    }
+    final (lx, ly, lz) = direction(bearing);
     final value = r * 0.2126 + g * 0.7152 + b * 0.0722;
     var directional = length == 0
         ? 0.0

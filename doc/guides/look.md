@@ -79,6 +79,27 @@ VmapStyle.builtIn(
 )
 ```
 
+## Buildings
+
+A style can give its buildings a drawn look instead of a lit one, with two
+names of vmap's own in the root `light`, which other renderers read past:
+
+```json
+"light": {
+  "vmap:walls": ["#cfd3da", "#bcc1ca", "#a9afba"],
+  "vmap:roof-line": "#8d94a1"
+}
+```
+
+- `vmap:walls`: the colours of the walls that face east, north or south, and
+  west. Roofs keep the layer's `fill-extrusion-color`, and nothing lights
+  either.
+- `vmap:roof-line`: a thin line along the edge of every roof, however far the
+  map is zoomed in. It fades out where houses are small on the screen. The
+  canvas renderer and the globe have none.
+
+With either of them the built in styles leave out their shadows and windows.
+
 ## Single layers
 
 `edits` change one layer each, by its id: `VmapStyleEdit.paint`, `layout`,
