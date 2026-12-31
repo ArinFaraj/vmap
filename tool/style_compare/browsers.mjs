@@ -12,6 +12,7 @@
 // macOS's safaridriver. FIREFOX, GECKODRIVER, WEBKIT, WEBKITDRIVER and CHROME
 // name other files.
 import {spawn} from 'node:child_process';
+import {createServer} from 'node:net';
 import {existsSync, mkdirSync, writeFileSync} from 'node:fs';
 import puppeteer from 'puppeteer-core';
 
@@ -131,9 +132,17 @@ const madePinch = (b) => async (x, y, scale) => {
   await b.run(event('gestureend', scale));
 };
 
-let nextPort = 4600 + process.pid % 1000 * 4;
+// One the system has free. Those it hands out are far above the ports `fetch`
+// refuses, such as 5060 and 6000.
+const freePort = () => new Promise((done, failed) => {
+  const server = createServer().once('error', failed).listen(0, '127.0.0.1', () => {
+    const {port} = server.address();
+    server.close(() => done(port));
+  });
+});
+
 async function webDriver(command, args, capabilities, make = {}) {
-  const port = nextPort++;
+  const port = await freePort();
   const driver = spawn(command, args(port), {stdio: 'ignore'});
   const base = `http://127.0.0.1:${port}`;
   const call = async (method, path, body) => {
@@ -150,7 +159,7 @@ async function webDriver(command, args, capabilities, make = {}) {
       await call('GET', '/status');
       break;
     } catch (e) {
-      if (i > 50) throw new Error(`${command} does not answer`);
+      if (i > 50) throw new Error(`${command} does not answer: ${e.cause?.message ?? e.message}`);
       await wait(200);
     }
   }
