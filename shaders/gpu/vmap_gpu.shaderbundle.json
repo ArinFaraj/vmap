@@ -27,6 +27,14 @@
     "type": "fragment",
     "file": "shaders/gpu/building.frag"
   },
+  "BeamVertex": {
+    "type": "vertex",
+    "file": "shaders/gpu/beam.vert"
+  },
+  "BeamFragment": {
+    "type": "fragment",
+    "file": "shaders/gpu/beam.frag"
+  },
   "StandVertex": {
     "type": "vertex",
     "file": "shaders/gpu/stand.vert"

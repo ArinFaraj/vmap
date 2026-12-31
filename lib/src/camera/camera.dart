@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import '../style/spotlight.dart';
 import 'view.dart';
 
 /// One frame of the map as the engine draws it: the screen framed at the
@@ -14,7 +15,11 @@ class MapFrame {
     required this.view,
     this.ahead,
     this.soon,
+    this.spotlight,
   });
+
+  /// The beam over the buildings, or null for none.
+  final VmapSpotlight? spotlight;
 
   /// Slippy-map zoom: the world is `256 * 2^zoom` logical pixels wide.
   final double zoom;
@@ -53,5 +58,6 @@ class MapFrame {
       final soon? => remake(soon),
       null => null,
     },
+    spotlight: spotlight,
   );
 }

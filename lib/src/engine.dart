@@ -33,6 +33,7 @@ import 'tiles/query.dart';
 import 'widget/marker.dart';
 import 'raster/raster.dart';
 import 'style/raster_style.dart';
+import 'style/spotlight.dart';
 import 'style/style_loader.dart';
 import 'style/style_resources.dart';
 import 'terrain/raised_ground.dart';
@@ -1142,12 +1143,14 @@ class VmapEngine extends ChangeNotifier {
     VmapCamera camera, {
     double devicePixelRatio = 1,
     VmapCamera? ahead,
+    VmapSpotlight? spotlight,
   }) => _paint(
     canvas,
     size,
     camera,
     devicePixelRatio: devicePixelRatio,
     ahead: ahead,
+    spotlight: spotlight,
   );
 
   void _paint(
@@ -1156,6 +1159,7 @@ class VmapEngine extends ChangeNotifier {
     VmapCamera camera, {
     required double devicePixelRatio,
     VmapCamera? ahead,
+    VmapSpotlight? spotlight,
     FramePlanes? planes,
   }) {
     if (size.isEmpty) return;
@@ -1175,6 +1179,7 @@ class VmapEngine extends ChangeNotifier {
         view: view,
         ahead: ahead?.view(size.width, size.height),
         soon: soon?.view(size.width, size.height),
+        spotlight: spotlight,
       ),
       _sheet,
       labelsVisible: _labelOptions.visible,
@@ -1372,6 +1377,7 @@ extension VmapEnginePlanes on VmapEngine {
     VmapCamera camera, {
     double devicePixelRatio = 1,
     VmapCamera? ahead,
+    VmapSpotlight? spotlight,
   }) {
     _paint(
       planes.begin(),
@@ -1379,6 +1385,7 @@ extension VmapEnginePlanes on VmapEngine {
       camera,
       devicePixelRatio: devicePixelRatio,
       ahead: ahead,
+      spotlight: spotlight,
       planes: planes,
     );
     planes.end();

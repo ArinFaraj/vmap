@@ -100,6 +100,7 @@ vec3 unpack_rgb(float v) {
 }
 
 #include "heights.glsl"
+#include "spotlight.glsl"
 
 // The tile point p on the unit sphere, MapLibre's projectToSphere.
 vec3 to_sphere(vec2 p) {
@@ -139,6 +140,7 @@ void main() {
   vec3 s = frame_info.tile.z > 0.0
       ? to_sphere(position.xy + frame_info.shift.xy)
       : vec3(0.0);
+  vec2 spotlit = spotlit_at(middle, position.xy);
 #ifndef VMAP_STAND
   float gradient = px.y / 127.0;
   // The way the wall faces, of 1020 round from x towards y, from 1; zero is a
@@ -166,6 +168,11 @@ void main() {
   vec3 straight = directional * tint * gradient;
   vec3 lit = clamp(face * (frame_info.place.rgb * gradient + straight), least, vec3(1.0));
   v_direct = vec4(clamp(face * straight, least, vec3(1.0)), 1.0);
+  if (!patterned) {
+    vec4 shine = shine_of(roof, spotlit.x);
+    lit = mix(lit, shine.rgb, shine.a);
+    v_direct.rgb = mix(v_direct.rgb, shine.rgb, shine.a);
+  }
 #endif
   // Flat ground has no heights to read: scale.x is zero there.
   float ground = -dem_info.scale.z;
@@ -206,6 +213,7 @@ void main() {
     risen *= smoothstep(0.0, 1.0,
         (frame_info.eye.w - away) / (frame_info.eye.w * 0.3));
   }
+  risen *= stands_by(middle, spotlit.y);
   float h = position.z * risen + ground;
   vec4 flat_pos = frame_info.mvp * vec4(position.xy, h, 1.0);
   if (risen <= 0.0) {

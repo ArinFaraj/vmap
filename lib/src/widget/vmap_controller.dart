@@ -19,6 +19,7 @@ import '../gestures/gesture_target.dart';
 import '../camera/map_camera.dart';
 import '../camera/mercator.dart';
 import '../options.dart';
+import '../style/spotlight.dart';
 import '../tiles/query.dart';
 import '../camera/view.dart';
 
@@ -102,6 +103,16 @@ class VmapController extends ChangeNotifier {
     if (takesOver) _letGo();
     _set(to, VmapMoveReason.code);
     if (interrupts) notifyListeners();
+  }
+
+  /// A light over the buildings, or null for none. It can change with every
+  /// frame: that costs no more than moving the map.
+  VmapSpotlight? get spotlight => _spotlight;
+  VmapSpotlight? _spotlight;
+  set spotlight(VmapSpotlight? to) {
+    if (to == _spotlight) return;
+    _spotlight = to;
+    notifyListeners();
   }
 
   /// Ends the zoom of a mouse wheel, which has frames of its own. Returns

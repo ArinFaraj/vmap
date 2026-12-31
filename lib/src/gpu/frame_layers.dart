@@ -267,6 +267,13 @@ class FrameLayers {
     bool parts = false,
   }) {
     if (opacity <= 0) return;
+    // A spotlight's light is laid over the image behind the buildings, so it
+    // needs their depth there. The buildings of layers after it cover it.
+    final beam = _pass.beams && !_beamed;
+    if (beam) {
+      alone = false;
+      _beamed = true;
+    }
     final once = _pass.bytesOfBuildings(layer);
     var again = _pass.bytesAgain(layer, opacity, whole: false);
     if (_before?.open.pass case final before?) {
@@ -290,7 +297,7 @@ class FrameLayers {
         (opacity * shown < 1 ||
             beside > 0 ||
             once > most && _pass.buildingParts(layer, most).length > 1)) {
-      _inParts(layer, opacity * shown, alone: alone);
+      _inParts(layer, opacity * shown, alone: alone, beam: beam);
       return;
     }
     final more = heavy && opacity == 1 ? 0 : again;
@@ -299,11 +306,14 @@ class FrameLayers {
         _pass.bytes + _queued + once + more > most) {
       split();
     }
-    within(
-      opacity,
-      (into) => into.drawBuildings(layer, opacity: opacity, whole: heavy),
-    );
+    within(opacity, (into) {
+      into.drawBuildings(layer, opacity: opacity, whole: heavy);
+      if (beam) into.layBeam();
+    });
   }
+
+  /// Whether the spotlight's light is on the ground.
+  bool _beamed = false;
 
   /// Draws [layer]'s buildings once, apart, in as many passes as keep each
   /// under [most], and lays them over the image at [opacity]. The farthest
@@ -311,7 +321,12 @@ class FrameLayers {
   /// they are not [alone] their depth is laid in the image too, which costs a
   /// fifth of drawing them and hides what the ground does without laying it
   /// in each part.
-  void _inParts(ExtrusionLayer layer, double opacity, {required bool alone}) {
+  void _inParts(
+    ExtrusionLayer layer,
+    double opacity, {
+    required bool alone,
+    required bool beam,
+  }) {
     flush();
     if (opacity <= 0) return;
     void lay(MapPass onto, {required bool before}) {
@@ -341,6 +356,7 @@ class FrameLayers {
         onto.composite(last.texture, opacity);
       } else {
         onto.compositeBuildings(last.texture, layer, opacity);
+        if (beam) onto.layBeam();
       }
     }
 

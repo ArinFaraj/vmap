@@ -156,6 +156,7 @@ void compareInParts(
       bool two = false,
       bool samples = false,
       bool fog = false,
+      bool spot = false,
       int? passBytes,
     }) async {
       final controller = VmapController(
@@ -168,6 +169,18 @@ void compareInParts(
       );
       final gpu = GpuMap.withShaders(library, GpuHeap(), multisample: samples);
       if (passBytes != null) gpu.debugPassBytes = passBytes;
+      if (spot) {
+        controller.spotlight = VmapSpotlight(
+          point: LatLng(_middle.latitude - 0.004, _middle.longitude),
+          roof: const Color(0xFFFF00FF),
+          wall: const Color(0xFFFF80FF),
+          ground: const Color(0xC0FF0000),
+          reach: 1200,
+          groundReach: 1500,
+          ripple: 900,
+          lift: 1,
+        );
+      }
       final engine = VmapEngine(
         style: VmapStyle.json({
           'version': 8,
@@ -314,6 +327,7 @@ void compareInParts(
         two: beside.contains('two'),
         samples: beside.contains('samples'),
         fog: beside.contains('fog'),
+        spot: beside.contains('spot'),
         passBytes: 1 << 30,
       );
       // Enough for the ground, and a part of the buildings.
@@ -335,6 +349,7 @@ void compareInParts(
         two: beside.contains('two'),
         samples: beside.contains('samples'),
         fog: beside.contains('fog'),
+        spot: beside.contains('spot'),
         passBytes: limit,
       );
       expect(least, lessThanOrEqualTo(limit), reason: how);

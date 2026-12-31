@@ -547,6 +547,7 @@ class FramePainter {
           ]),
         },
         before: f.before,
+        spotlight: f.camera.spotlight,
         custom: _custom,
         air: _airOf(f),
         oneImage: _oneImage(f),

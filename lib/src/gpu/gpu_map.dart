@@ -561,6 +561,7 @@ class GpuMap extends MapRenderer {
     blocks
       ..fog(sheet, context, view)
       ..light(sheet.light, view)
+      ..spot(f.spotlight, view)
       ..clipPerPixel = (2 / view.width, 2 / view.height);
     blocks.frame
       ..[26] = devicePixelRatio

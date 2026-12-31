@@ -11,8 +11,10 @@ import '../render/map_renderer.dart' show RenderFrame;
 import '../render/pattern_growth.dart';
 import '../render/zoom_history.dart';
 import '../style/expr.dart';
+import '../style/spotlight.dart';
 import '../style/sprites.dart';
 import '../style/style_model.dart';
+import '../terrain/terrain.dart' show perMetreAt;
 import '../tiles/extrusion.dart';
 import '../tiles/gpu_stream.dart';
 import '../tiles/built_tile.dart' show tileExtent;
@@ -271,6 +273,80 @@ class FrameBlocks {
       ..[1] = ambient?.g ?? light.color.g * left
       ..[2] = ambient?.b ?? light.color.b * left
       ..[3] = ambient == null ? 1 : 0;
+  }
+
+  /// spotlight.glsl's SpotInfo.
+  final Float32List _spot = Float32List(20);
+  late final ByteData spotBytes = ByteData.sublistView(_spot);
+  double _spotX = 0, _spotY = 0;
+
+  /// Writes what of [spotBytes] is the same for every tile: zeros without
+  /// [spot].
+  void spot(VmapSpotlight? spot, MapView view) {
+    final out = _spot..fillRange(0, 20, 0);
+    if (spot == null) return;
+    // In the copy of the world nearest the middle.
+    final x = worldX(spot.point.longitude);
+    _spotX = (x + (view.centerX - x).roundToDouble()) * view.worldSize;
+    _spotY = worldY(spot.point.latitude) * view.worldSize;
+    final way = spot.bearing * math.pi / 180;
+    final looks = view.bearing * math.pi / 180;
+    void color(int at, ui.Color color, double a) => out
+      ..[at] = color.r
+      ..[at + 1] = color.g
+      ..[at + 2] = color.b
+      ..[at + 3] = a;
+    out
+      ..[2] = spot.strength
+      ..[4] = math.sin(way)
+      ..[5] = -math.cos(way)
+      ..[6] = math.sin(looks)
+      ..[7] = -math.cos(looks)
+      ..[16] = spot.clears
+      ..[17] = 1 - spot.rise.clamp(0.004, 1)
+      ..[18] = spot.lift.clamp(0, 1)
+      ..[19] = spot.ripple;
+    color(8, spot.roof, spot.reach);
+    color(12, spot.wall, spot.angle * math.pi / 180);
+  }
+
+  /// The rest of [spotBytes], for a tile whose corner is at [left], [top] in
+  /// world pixels and whose units are [unit] of them across, [perMetre] to a
+  /// metre.
+  void spotOn(double left, double top, double unit, double perMetre) => _spot
+    ..[0] = (_spotX - left) / unit
+    ..[1] = (_spotY - top) / unit
+    ..[3] = unit / perMetre;
+
+  final Float32List _beam = Float32List(24);
+  late final ByteData beamBytes = ByteData.sublistView(_beam);
+
+  /// beam.vert's BeamInfo: [clip] times metres around where [spot]
+  /// starts, which the frame's [spotBytes] were written for.
+  ByteData beam(
+    Float64List clip,
+    VmapSpotlight spot,
+    ui.Color color,
+    MapView view,
+    ui.Offset origin,
+  ) {
+    final out = _beam, scale = perMetreAt(view);
+    final left = _spotX - origin.dx, top = _spotY - origin.dy;
+    for (var r = 0; r < 4; r++) {
+      out[r] = clip[r] * scale;
+      out[4 + r] = clip[4 + r] * scale;
+      out[8 + r] = 0;
+      out[12 + r] = clip[r] * left + clip[4 + r] * top + clip[12 + r];
+    }
+    out
+      ..[16] = spot.bearing * math.pi / 180
+      ..[17] = spot.groundAngle * math.pi / 180
+      ..[18] = spot.groundReach
+      ..[20] = color.r
+      ..[21] = color.g
+      ..[22] = color.b
+      ..[23] = color.a;
+    return beamBytes;
   }
 
   /// [clip] times a tile's placement into the frame info block: tile units

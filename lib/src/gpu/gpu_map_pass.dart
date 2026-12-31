@@ -20,6 +20,7 @@ import '../tiles/tiles.dart';
 import 'city_light.dart';
 import 'gpu_buffers.dart';
 import 'gpu_device.dart';
+import 'gpu_pipelines.dart' show GpuPipelines;
 import 'gpu_shim/gpu.dart' as gpu;
 import 'ground_fog.dart';
 import 'gpu_uniforms.dart' show FillEdges, FrameBlocks;
@@ -235,6 +236,7 @@ class MapPass {
       perMetre: _perMetre,
       low: low,
       high: high,
+      taller: 1 + (_frame.spotlight?.lift ?? 0).clamp(0, 1),
     );
     if (_frame.farBuildings?.reach.distance case final reach? when reach > 0) {
       final eye = _view.eye, origin = _frame.origin;
@@ -1180,6 +1182,45 @@ class MapPass {
     renderPass.setCullMode(gpu.CullMode.none);
   }
 
+  /// Whether the frame's spotlight lights the ground. Raised ground and the
+  /// globe have none.
+  bool get beams =>
+      (_frame.spotlight?.ground?.a ?? 0) > 0 &&
+      _view.globe == null &&
+      _frame.terrain == null;
+
+  /// Lays the spotlight's light on the ground, once the buildings that stand in
+  /// front of it are drawn: their depth hides it.
+  void layBeam() {
+    if (!beams) return;
+    final spot = _frame.spotlight!, color = spot.ground!;
+    renderPass
+      ..clearBindings()
+      ..bindPipeline(_device.pipelines.beam)
+      ..setDepthWriteEnable(false)
+      ..setDepthCompareOperation(gpu.CompareFunction.lessEqual)
+      ..setStencilConfig(gpu.StencilConfig())
+      ..setColorBlendEnable(true)
+      ..setColorBlendEquation(overBlend)
+      ..bindVertexBuffer(
+        gpu.BufferView(
+          _device.pipelines.fan,
+          offsetInBytes: 0,
+          lengthInBytes: GpuPipelines.fanCorners * 8,
+        ),
+      )
+      ..bindUniform(
+        _device.pipelines.beamInfo,
+        _device.host.emplace(
+          _device.blocks.beam(_clip, spot, color, _view, _frame.origin),
+        ),
+      )
+      ..draw(GpuPipelines.fanCorners)
+      ..clearBindings();
+    // The next layer marks its tiles again.
+    _marked = -1;
+  }
+
   bool _whole = false;
 
   /// Whether [drawBuildings] draws all of [layer]'s twice if it does any.
@@ -1494,6 +1535,20 @@ class MapPass {
             ? _device.pipelines.buildingFrame
             : _device.pipelines.cityFrame,
         host.emplace(blocks.buildingBytes),
+      );
+      blocks.spotOn(
+        origin.dx + d.left + mx,
+        origin.dy + d.top + my,
+        unit,
+        perMetre,
+      );
+      renderPass.bindUniform(
+        stand
+            ? _device.pipelines.standSpot
+            : city == null
+            ? _device.pipelines.buildingSpot
+            : _device.pipelines.citySpot,
+        host.emplace(blocks.spotBytes),
       );
       for (final b in data.buildings) {
         if (b.extrusion.bucket != layer.bucket) continue;
