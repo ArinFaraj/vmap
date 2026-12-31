@@ -18,6 +18,7 @@ test/globe_hills_gpu_test.dart	11
 test/wheel_then_app_gpu_test.dart	11
 test/labels_test.dart	9
 test/look_budget_gpu_test.dart	9
+test/far_edge_gpu_test.dart	8
 test/moving_gpu_test.dart	8
 test/api_edges_test.dart	6
 test/drape_order_gpu_test.dart	6
