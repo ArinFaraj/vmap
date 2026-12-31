@@ -266,6 +266,29 @@ class GpuPipelines {
     ),
   );
 
+  late final gpu.Shader _photoVertex = shader('PhotoBuildingVertex'),
+      _photoFragment = shader('PhotoBuildingFragment');
+  late final photoFrame = _photoVertex.getUniformSlot('FrameInfo');
+  late final photoInfo = _photoVertex.getUniformSlot('PhotoInfo');
+  late final photoRoof = _photoFragment.getUniformSlot('photo');
+  late final photoWall = _photoFragment.getUniformSlot('soft_photo');
+  late final gpu.Shader _photoSoftFragment = shader('PhotoSoftFragment');
+  late final photoSoftFrom = _photoSoftFragment.getUniformSlot('photo');
+
+  /// The small soft photo that walls have their colours from.
+  late final gpu.RenderPipeline photoSoft = _onPositions(
+    _heatVertex,
+    _photoSoftFragment,
+  );
+
+  /// Buildings whose roofs show the photo of the ground.
+  late final gpu.RenderPipeline photoBuildings = _packed(
+    _photoVertex,
+    _photoFragment,
+    strideInBytes: BuildingGpu.stride,
+    more: _more,
+  );
+
   /// The depth of buildings alone, under either light.
   late final gpu.RenderPipeline stand = _packed(
     _standVertex,

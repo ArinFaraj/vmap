@@ -27,6 +27,7 @@ import 'gpu_device.dart';
 import 'gpu_frames.dart';
 import 'gpu_map_pass.dart';
 import 'gpu_pipelines.dart';
+import 'photo_ground.dart';
 import 'sdf_text_gpu.dart';
 import 'shader_bundle.dart';
 import 'slow_gpu.dart';
@@ -87,6 +88,17 @@ class GpuMap extends MapRenderer {
     final sdf = _ready()?.sdf;
     return sdf != null && sdf.ready ? sdf : null;
   }
+
+  /// The photo that roofs show, made for the first style that asks for it.
+  PhotoGround? _photo;
+
+  /// How often the photo was drawn.
+  @visibleForTesting
+  int get photoDraws => _photo?.draws ?? 0;
+
+  /// How many pipelines for photo roofs are made.
+  @visibleForTesting
+  int get photoPipelines => _photo?.warmed ?? 0;
 
   final CustomLayers _custom = CustomLayers();
 
@@ -448,6 +460,7 @@ class GpuMap extends MapRenderer {
   void _shed() {
     if (_off || _disposed) return;
     _made?.drape.forget();
+    _photo?.forget();
     _made?.city.rest();
     _frames.trim();
     _releaseUndrawn();
@@ -653,6 +666,7 @@ class GpuMap extends MapRenderer {
       ),
     );
     if (lit) layers.setUpPasses((pass) => pass.city = city);
+    final photo = _photoFor(device, drape, buffers, f, clip, layers);
     // The raised ground holds every vector layer, laid after the
     // backgrounds and rasters under the labels.
     if (raised) layers.splits.add((sheet.labelsRun - 1, 0));
@@ -798,9 +812,51 @@ class GpuMap extends MapRenderer {
         sprites.loading ||
         drape.sending ||
         _custom.loading ||
+        (photo?.busy ?? false) ||
         (custom?.moving ?? false) ||
         (f.labelsVisible && sdf.unbuilt) ||
         _frame < 2;
+  }
+
+  /// Draws the photo for the roofs of the buildings of [layers] and has them
+  /// stand, when the style has photo roofs and any building with height is on
+  /// the screen. Null when none is.
+  @apart
+  PhotoGround? _photoFor(
+    GpuDevice device,
+    Drape drape,
+    List<gpu.CommandBuffer> buffers,
+    RenderFrame f,
+    Float64List clip,
+    FrameLayers layers,
+  ) {
+    if (f.sheet.photo < 0) {
+      _photo?.rest();
+      return null;
+    }
+    final photo = _photo ??= PhotoGround(device, drape);
+    if (_frame >= 3) {
+      photo.warmUp(
+        buffers,
+        multisample: _frames.multisamples && !GpuDevice.gles,
+      );
+    }
+    // The buildings come up once all it takes is made.
+    if (!photo.isWarm) return photo;
+    if (f.photo != null) {
+      layers.setUpPasses((pass) => pass.photo = photo);
+      if (f.sheet.extrusions.any(
+        (e) => f.shows(e) && f.heightOf(e) > 0 && layers.seesBuildings(e),
+      )) {
+        photo.draw(buffers, f, clip);
+        if (photo.grown > 0) return photo;
+        layers.setUpPasses((pass) => pass.photo = null);
+        return photo;
+      }
+      layers.setUpPasses((pass) => pass.photo = null);
+    }
+    photo.rest();
+    return null;
   }
 
   /// Asks for the frame that draws ahead next. The map is not busy with it: an
@@ -1087,6 +1143,8 @@ class GpuMap extends MapRenderer {
     _made?.city.rest();
     _made?.drape.forget();
     _custom.clear();
+    _photo?.forget();
+    _photo = null;
     _made = null;
     _in = null;
     final frame = _frames.anyTarget;

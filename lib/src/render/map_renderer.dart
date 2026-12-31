@@ -32,6 +32,11 @@ typedef RasterPiece = ({
   PieceShade? shade,
 });
 
+/// The tallest building, in metres, whose roof shows the photo under it when
+/// it stands into the screen from below: a frame's [RenderFrame.photo] reaches
+/// that far. The roof of a taller one gets its building's own colour there.
+const photoTallest = 40.0;
+
 /// Raster images the GPU has a texture of.
 final Expando<bool> onGpu = Expando();
 
@@ -62,7 +67,13 @@ class RenderFrame {
     this.custom = const [],
     this.air,
     this.oneImage = false,
+    this.photo,
   });
+
+  /// The tiles of the raster layer that roofs show, some of them below the
+  /// screen, under what stands into it. Null without one, and where it leaves
+  /// the map flat.
+  final List<RasterPiece>? photo;
 
   /// Whether nothing the canvas draws lies between the renderer's layers, or
   /// under its text, so the whole frame is one image.
@@ -85,9 +96,18 @@ class RenderFrame {
   /// Whether [layer] is the one the style's look lights and raises.
   bool looksAfter(ExtrusionLayer layer) => sheet.look?.buildings == layer.id;
 
+  /// How much of their height [layer]'s buildings have in this frame.
+  double heightOf(ExtrusionLayer layer) => looksAfter(layer)
+      ? standing
+      : photo == null
+      ? 1
+      : ExtrusionLight.raisedBy(view.pitch);
+
   /// Whether [layer]'s buildings stand at all in this frame.
   bool shows(ExtrusionLayer layer) =>
-      layer.showsAt(styleZoom) && (shown > 0 || !looksAfter(layer));
+      layer.showsAt(styleZoom) &&
+      (shown > 0 || !looksAfter(layer)) &&
+      (photo != null || sheet.photo < 0);
 
   /// How much the outlines of flat fills still show where multisampling
   /// smooths them: they leave as a look's buildings come in over them.

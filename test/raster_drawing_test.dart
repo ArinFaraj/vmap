@@ -265,6 +265,56 @@ void main() {
     expect(await _paintUntilLoaded(drawing, loaded), 1);
   });
 
+  test('tiles found ahead of the turn of their layer are laid once', () async {
+    final server = await _serve(await _png(256, const ui.Color(0xFF3366CC)));
+    final loaded = Completer<void>();
+    final drawing = _drawing(
+      PictureTileLayer(
+        minZoom: 0,
+        maxZoom: 24,
+        opacity: (_) => 1,
+        tileJsonUrl: null,
+        tiles: 'http://127.0.0.1:${server.port}/{z}/{x}/{y}.png',
+        tileSize: 256,
+        sourceMaxZoom: 0,
+        fadeMs: 0,
+      ),
+      loaded,
+    );
+    await _paintUntilLoaded(drawing, loaded);
+    final view = MapView(
+      centerX: 0.5,
+      centerY: 0.5,
+      zoom: -1,
+      width: 256,
+      height: 256,
+    );
+    const size = ui.Size(256, 256);
+    final context = EvalContext()..zoom = 0;
+    Future<List<int>> paint() async {
+      final recorder = ui.PictureRecorder();
+      drawing.paint(
+        ui.Canvas(recorder),
+        context,
+        0,
+        ui.Offset.zero,
+        size,
+        view: view,
+      );
+      final image = await recorder.endRecording().toImage(256, 256);
+      return (await image.toByteData())!.buffer.asUint8List();
+    }
+
+    final plain = await paint();
+    expect(plain.any((v) => v != 0), isTrue);
+    drawing.gather(context, 0, ui.Offset.zero, size, view: view, standing: 40);
+    final found = [...drawing.drawn];
+    expect(found, isNotEmpty);
+    expect(await paint(), plain);
+    expect(drawing.drawn, found);
+    expect(await paint(), plain, reason: 'and finds its own again');
+  });
+
   test('a layer whose TileJSON failed reads it again', () async {
     var asked = 0;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

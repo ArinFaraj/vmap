@@ -185,6 +185,11 @@ class FrameLayers {
       _pass.showsBuildings(layer) ||
       (_before?.open.pass.showsBuildings(layer) ?? false);
 
+  /// Whether any of [layer]'s buildings are on the screen.
+  bool seesBuildings(ExtrusionLayer layer) =>
+      _pass.bytesOfBuildings(layer) > 0 ||
+      (_before?.open.pass.bytesOfBuildings(layer) ?? 0) > 0;
+
   OpenPass _open(PassTarget target, {bool before = false}) {
     final open = _passOn(target, before: before);
     _setUp?.call(open.pass);

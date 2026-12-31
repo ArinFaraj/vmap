@@ -116,6 +116,12 @@ write on and back faces culled; flat layers write no depth. Translucent
 buildings are drawn as MapLibre draws them: depth alone first, then colour
 where the depth is their own, each pixel once.
 
+Roofs with a photo (`vmap:photo-roofs`) read an image of the ground that
+`PhotoGround` draws before the frame's pass, through the frame's own camera: a
+building finds its piece where its foot is on the screen, so it needs no tiles of
+its own to look up. The image reaches below the screen, under what stands into
+it. A second one an eighth as large gives the walls their colour.
+
 Only frames that need it are multisampled: the globe, raised ground, and
 buildings on a tilted map, and a map with a custom layer. A flat map's edges are smoothed by its fills'
 outlines and its lines' faded edges, as MapLibre's are without its

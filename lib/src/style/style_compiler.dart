@@ -37,6 +37,9 @@ class StyleCompiler {
   /// come before it.
   final List<(int, StyleRun)> _alone = [];
 
+  /// The layers of tiled pictures, by their id: their place in [_rasters].
+  final Map<String, int> _photos = {};
+
   StyleSheet compile() {
     for (final raw in jsonList(json['layers'])) {
       if (raw is! Map) continue;
@@ -69,6 +72,9 @@ class StyleCompiler {
           layer.type == 'color-relief') {
         final before = _rasters.length;
         _addRaster(layer);
+        if (_rasters.length > before && _rasters.last is PictureTileLayer) {
+          _photos[layer.id] = before;
+        }
         final blend = LayerBlend.of(layer.paint['raster-layer-blend']);
         if (blend != null && _rasters.length > before) {
           _rasterBlend[before] = blend;
@@ -77,12 +83,13 @@ class StyleCompiler {
     }
     final runs = _runs();
     final sprite = json['sprite'];
+    final light = ExtrusionLight.of(json['light'], photos: _photos.keys);
     return StyleSheet(
       terrain: _terrain(),
       sky: json['sky'] == null ? null : SkyPaint.of(json['sky']),
       projection: StyleProjection.of(json['projection']),
-      light: ExtrusionLight.of(json['light']),
-      look: MapLook.of(json['metadata']),
+      light: light,
+      look: light.photo == null ? MapLook.of(json['metadata']) : null,
       layerOpacity: _layerOpacity,
       layerBlend: _layerBlend,
       rasterBlend: _rasterBlend,
@@ -95,7 +102,7 @@ class StyleCompiler {
       runs: runs,
       labelsRun: _labelsRun(runs),
       zoomOffset: zoomOffset,
-      shape: _vectors.shape.toString(),
+      shape: '${_vectors.shape}${light.photo == null ? '' : ' photo'}',
       sprite: switch (sprite) {
         final String url => url,
         [{'url': final String url}, ...] => url,
@@ -110,6 +117,7 @@ class StyleCompiler {
       ],
       glyphs: jsonString(json['glyphs']),
       rasters: _rasters,
+      photo: _photos[light.photo] ?? -1,
       extrusions: _vectors.extrusions,
       attributions: {
         for (final s in _sources.values)

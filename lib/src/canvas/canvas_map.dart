@@ -78,6 +78,7 @@ class CanvasMap extends MapRenderer {
     for (var index = _next; index < run; index++) {
       final r = sheet.runs[index];
       if (r.background >= 0 || r.raster >= 0) continue;
+      if (sheet.photo >= 0 && sheet.extrusionAt(r) != null) continue;
       final whole = sheet.runOpacity(r, f.context);
       if (whole == 0) continue;
       final faded = whole != null && whole < 1;

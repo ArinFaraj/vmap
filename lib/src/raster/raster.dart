@@ -221,12 +221,68 @@ sealed class RasterDrawing<L extends RasterLayer> {
     MapView? soon,
     bool drape = false,
   }) {
+    if (_gathered && !drape) return _layGathered(canvas);
+    _gathered = false;
     drawn.clear();
     final opacity = _opacity(context);
     if (opacity <= 0) return hidden();
     layerPaint.color = ui.Color.fromRGBO(255, 255, 255, opacity);
     draw(canvas, context, zoom, origin, size, view, drape: drape);
     if (soon != null) prepare(view, soon, drape: drape);
+  }
+
+  /// Has the next [paint] lay down what is found here, as [paint] would have
+  /// found it, so that [drawn] is known before the layer's turn comes. It has
+  /// the ground too under what is up to [standing] metres tall and stands into
+  /// view.
+  void gather(
+    EvalContext context,
+    double zoom,
+    ui.Offset origin,
+    ui.Size size, {
+    required MapView view,
+    MapView? soon,
+    double standing = 0,
+  }) {
+    _gathered = false;
+    _gathers = true;
+    _standing = standing;
+    final recorder = ui.PictureRecorder();
+    try {
+      paint(
+        ui.Canvas(recorder),
+        context,
+        zoom,
+        origin,
+        size,
+        view: view,
+        soon: soon,
+      );
+      _gathered = true;
+    } finally {
+      recorder.endRecording().dispose();
+      _gathers = false;
+      _standing = 0;
+    }
+  }
+
+  bool _gathers = false, _gathered = false;
+  double _standing = 0;
+
+  void _layGathered(ui.Canvas canvas) {
+    _gathered = false;
+    for (final piece in drawn) {
+      lay(canvas, piece);
+    }
+  }
+
+  /// Draws [piece] on [canvas].
+  @protected
+  void lay(ui.Canvas canvas, RasterPiece piece) {
+    final color = layerPaint.color;
+    layerPaint.color = color.withValues(alpha: piece.opacity);
+    canvas.drawImageRect(piece.image, piece.source, piece.target, layerPaint);
+    layerPaint.color = color;
   }
 
   /// Asks for what the layer needs on the way from [view] to [soon].
@@ -610,10 +666,7 @@ abstract class TileDrawing<L extends TiledRasterLayer>
     bool variable = false,
   }) sync* {
     final spread = variable || view.pitch > 60;
-    // The hold takes the cover to [z] whatever the view's own zoom; spread
-    // out, each tile's zoom is rounded from the source's own, as MapLibre's
-    // raster tiles, tiles nearer the camera going deeper.
-    for (final t in view.cover(
+    List<CoverTile> cover(double standing) => view.cover(
       maxZoom: spread ? deepestZoom : z,
       minZoom: spread ? math.min(tileStore!.cover.minZoom, z) : z,
       hold: spread
@@ -621,8 +674,23 @@ abstract class TileDrawing<L extends TiledRasterLayer>
           : z + 0.5 - view.zoom,
       variableZoom: spread,
       beyond: variable ? view.height : 0,
-    )) {
-      yield (t.z, t.x, t.y);
+      standing: standing,
+    );
+    // The hold takes the cover to [z] whatever the view's own zoom; spread
+    // out, each tile's zoom is rounded from the source's own, as MapLibre's
+    // raster tiles, tiles nearer the camera going deeper.
+    if (_standing <= 0) {
+      for (final t in cover(0)) {
+        yield (t.z, t.x, t.y);
+      }
+      return;
+    }
+    final seen = {for (final t in cover(0)) (t.z, t.x, t.y)};
+    yield* seen;
+    // Those off the screen last, as few are asked for at once.
+    for (final t in cover(_standing)) {
+      final tile = (t.z, t.x, t.y);
+      if (!seen.contains(tile)) yield tile;
     }
   }
 
@@ -838,7 +906,7 @@ abstract class TileDrawing<L extends TiledRasterLayer>
       shade: from == null ? null : shadeOver(from, image, source),
     );
     drawn.add(piece);
-    if (!drape) lay(canvas, piece);
+    if (!drape && !_gathers) lay(canvas, piece);
   }
 
   /// How [source] of [image], which [tile] shows, is lit as it is drawn; null
@@ -846,15 +914,6 @@ abstract class TileDrawing<L extends TiledRasterLayer>
   @protected
   PieceShade? shadeOver(RasterTile tile, ui.Image image, ui.Rect source) =>
       null;
-
-  /// Draws [piece] on [canvas].
-  @protected
-  void lay(ui.Canvas canvas, RasterPiece piece) {
-    final color = layerPaint.color;
-    layerPaint.color = color.withValues(alpha: piece.opacity);
-    canvas.drawImageRect(piece.image, piece.source, piece.target, layerPaint);
-    layerPaint.color = color;
-  }
 
   /// `raster-fade-duration`, in milliseconds; 0 for tiles that do not fade.
   double get _fadeMs => switch (layer) {

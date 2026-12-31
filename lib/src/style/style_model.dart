@@ -706,6 +706,7 @@ class StyleSheet {
     required this.rasters,
     required this.attributions,
     this.extrusions = const [],
+    this.photo = -1,
   }) : labelsRun = labelsRun ?? runs.length,
        spriteSheets = spriteSheets ?? [if (sprite != null) ('', sprite)];
 
@@ -715,11 +716,15 @@ class StyleSheet {
   /// The heights the root `terrain` raises the ground by, when it has one.
   final TerrainLayer? terrain;
 
-  /// The light of the built in styles, null for any other.
+  /// The light of the built in styles, null for any other and where roofs show
+  /// a photo.
   final MapLook? look;
 
   /// The root `light` buildings are shaded by.
   final ExtrusionLight light;
+
+  /// Which of [rasters] the roofs of the buildings show, or -1.
+  final int photo;
 
   /// The root `sky`, drawn above the horizon of a steeply pitched map.
   /// Without one, as in MapLibre, nothing is drawn there.
@@ -924,6 +929,7 @@ class StyleSheet {
       rasters: rasters,
       attributions: attributions,
       extrusions: extrusions,
+      photo: photo,
     );
   }
 

@@ -1114,6 +1114,7 @@ class Drape {
         source = meanwhile.$2;
       }
       final (_, texture, width, height) = picture;
+      final mips = piece.smooth && texture.mipLevelCount > 1;
       final shade = piece.shade;
       final pipeline = shade == null ? pipelines.ground : pipelines.hillshade;
       if (!identical(pipeline, bound)) {
@@ -1161,7 +1162,11 @@ class Drape {
         ..bindTexture(
           shade == null ? pipelines.groundDrape : pipelines.hillshadeSlopes,
           texture,
-          sampler: gpu.SamplerOptions(minFilter: filter, magFilter: filter),
+          sampler: gpu.SamplerOptions(
+            minFilter: filter,
+            magFilter: filter,
+            mipFilter: mips ? gpu.MipFilter.linear : gpu.MipFilter.nearest,
+          ),
         )
         ..bindUniform(
           _device.pipelines.groundFrame,
@@ -1174,6 +1179,38 @@ class Drape {
         ..drawIndexed(_grid(1).flatCount);
     }
     _device.blocks.frame[27] = 1;
+  }
+
+  /// Draws nothing with what [drawPieces] draws with, into a [pass] like its.
+  void warmInto(gpu.RenderPass pass) {
+    final p = _device.pipelines;
+    _bindFlatGround(pass);
+    pass
+      ..bindTexture(p.groundDrape, _device.sprites.blank)
+      ..bindUniform(
+        p.groundFrame,
+        _device.host.emplace(ByteData(_device.blocks.frameBytes.lengthInBytes)),
+      )
+      ..bindUniform(
+        p.groundDem,
+        _device.host.emplace(ByteData(_device.heights.bytes.lengthInBytes)),
+      )
+      ..drawIndexed(_grid(1).flatCount);
+  }
+
+  /// Whether the GPU has [piece]'s picture.
+  bool holds(RasterPiece piece) => _pictures[piece.image] != null;
+
+  /// Draws [pieces] over all of [pass], seen through [clip], without fog.
+  void drawPieces(
+    gpu.RenderPass pass,
+    List<RasterPiece> pieces,
+    Float64List clip,
+  ) {
+    final frame = _device.blocks.frame, fog = frame[31];
+    frame[31] = 0;
+    _drawPictures(pass, pieces, clip, -1e12, -1e12, 2e12);
+    frame[31] = fog;
   }
 
   /// What the hillshade pipeline lights a piece of slopes with.
@@ -1337,18 +1374,23 @@ class Drape {
   }
 
   /// Copies the pictures of [pieces] that are not on the GPU yet there, off
-  /// the frame, ahead of the ground they will lie on.
-  void takePictures(Iterable<RasterPiece> pieces) {
+  /// the frame, ahead of the ground they will lie on. With [mips] they get
+  /// smaller ones too, for ground that is seen from far.
+  void takePictures(Iterable<RasterPiece> pieces, {bool mips = false}) {
     for (final p in pieces) {
-      if (_pictures[p.image] == null && _inFlight[p.image] != true) _send(p);
+      if (_pictures[p.image] == null && _inFlight[p.image] != true) {
+        _send(p, mips: mips);
+      }
     }
   }
 
-  void _keep(RasterPiece piece, ByteData pixels) {
+  void _keep(RasterPiece piece, ByteData pixels, {bool mips = false}) {
     final image = piece.image;
     _pictures[image] = (
       piece.filter,
-      pixelTexture(image.width, image.height, pixels),
+      mips
+          ? mippedTexture(image.width, image.height, pixels)
+          : pixelTexture(image.width, image.height, pixels),
       image.width,
       image.height,
     );
@@ -1369,7 +1411,7 @@ class Drape {
 
   /// Copies [piece]'s picture, through its colour filter, into a texture.
   /// Read back on the raster thread off the frame, as the sprites are.
-  Future<void> _send(RasterPiece piece) async {
+  Future<void> _send(RasterPiece piece, {bool mips = false}) async {
     final image = piece.image;
     _inFlight[image] = true;
     ui.Image? filtered;
@@ -1386,7 +1428,7 @@ class Drape {
         picture.dispose();
       }
       final pixels = await (filtered?.toByteData() ?? imagePixels(image));
-      if (pixels != null) _keep(piece, pixels);
+      if (pixels != null) _keep(piece, pixels, mips: mips);
     } catch (e) {
       _device.fail(e);
       await Future<void>.delayed(const Duration(seconds: 1));

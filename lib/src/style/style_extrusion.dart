@@ -47,11 +47,17 @@ class ExtrusionLight {
     this.position = const [1.15, 210, 30],
     this.viewport = true,
     this.ambient,
+    this.photo,
   });
 
-  /// Reads [json], the style's `light`, with MapLibre's defaults.
-  factory ExtrusionLight.of(Object? json) {
+  /// Reads [json], the style's `light`, with MapLibre's defaults. [photos] are
+  /// the ids of the style's raster layers, which roofs may show.
+  factory ExtrusionLight.of(
+    Object? json, {
+    Iterable<String> photos = const [],
+  }) {
     final light = json is Map ? json : const {};
+    final photo = light['vmap:photo-roofs'];
     final context = EvalContext();
     final position = compileExpr(light['position'] ?? [1.15, 210, 30])(context);
     final ambientColor = light['ambient-color'];
@@ -80,6 +86,7 @@ class ExtrusionLight {
           ? [for (final v in position) (asNumber(v) ?? 0).toDouble()]
           : const [1.15, 210, 30],
       viewport: light['anchor'] != 'map',
+      photo: photos.contains(photo) ? photo as String : null,
     );
   }
 
@@ -96,6 +103,22 @@ class ExtrusionLight {
 
   /// The light turns with the map's bearing, staying put on the screen.
   final bool viewport;
+
+  /// `vmap:photo-roofs`, vmap's own: the raster layer whose picture of the
+  /// ground every roof shows of the ground under it, and whose colours the
+  /// walls take. The buildings stand on a tilted flat map that shows the
+  /// layer, and nowhere else: there the picture is all there is. Null without.
+  final String? photo;
+
+  /// The tilt, in degrees, from which buildings with photo roofs have all of
+  /// their height. Straight down they have none, so tilting raises them.
+  static const _photoTilt = 20.0;
+
+  /// How much of their height buildings with photo roofs have at [pitch].
+  static double raisedBy(double pitch) {
+    final part = (pitch / _photoTilt).clamp(0.0, 1.0);
+    return part * part * (3 - 2 * part);
+  }
 
   /// How much a wall's vertical gradient keeps of its light at [t], 1 at
   /// the top and 0 at the foot, of a building from [base] to [height]

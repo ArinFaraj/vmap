@@ -9,6 +9,7 @@ vmap_scene	25
 test/rising_shadow_gpu_test.dart	24
 test/tilt_low_gpu_test.dart	24
 test/hills_load_gpu_test.dart	22
+test/photo_roofs_gpu_test.dart	22
 test/city_in_parts_things_gpu_test.dart	20
 test/label_rest_test.dart	19
 test/marker_ground_gpu_test.dart	18
