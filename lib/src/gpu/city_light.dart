@@ -157,8 +157,28 @@ class CityLight {
   /// Whether the last frame read the light map.
   bool get mapped => _mapped;
 
-  /// Whether buildings cast shadows; without, the light map is let go.
+  /// Whether buildings cast shadows; without, those there are fade out and the
+  /// light map is let go.
   bool casts = true;
+
+  /// Since the shadows began to leave.
+  final Stopwatch _leaving = Stopwatch();
+  static const _leavesMs = 400;
+
+  /// How much of the shadows is left, from 1 to 0.
+  double _left = 1;
+
+  double _leave() {
+    if (casts) {
+      _leaving
+        ..stop()
+        ..reset();
+      return 1;
+    }
+    if (!_mapped) return 0;
+    _leaving.start();
+    return math.max(0, 1 - _leaving.elapsedMilliseconds / _leavesMs);
+  }
 
   /// Whether the last frame has shadows or haze for the ground.
   bool get lays => _mapped || _hazy > 0;
@@ -347,11 +367,12 @@ class CityLight {
       }
     }
     bytes = 0;
-    final maps = casts && width > 0 && tiles.isNotEmpty;
+    _left = _leave();
+    final maps = _left > 0 && width > 0 && tiles.isNotEmpty;
     _idle = maps ? 0 : _idle + 1;
-    if (!casts || _idle > 60) _letGo();
+    if (_left <= 0 || _idle > 60) _letGo();
     _find(f, clip, tiles, sheet);
-    if (maps) {
+    if (maps && casts) {
       final before = made;
       _remake(device, buffers, layers, tiles, sheet, sun, heavy: heavy);
       f.stats.shadowsDrawn += made - before;
@@ -363,7 +384,8 @@ class CityLight {
     if (sunk != null) _waits = 1 - (1 - sunk) * (1 - sunk);
     _write(look, sun, f, clip);
     return maps &&
-        (_making != null ||
+        (!casts ||
+            _making != null ||
             _squares.any((s) => _behind(device, s, tiles, sheet)));
   }
 
@@ -1114,9 +1136,9 @@ class CityLight {
     final hazy = _hazy = look.hazeAt(view.pitch);
     final risen = f.standing * f.standing * f.shown;
     _look.setAll(0, [
-      sun.$1, sun.$2, sun.$3, look.shadow * risen, //
+      sun.$1, sun.$2, sun.$3, look.shadow * risen * _left, //
       ...look.sun, metre,
-      ...look.sky, look.occlusion * risen,
+      ...look.sky, look.occlusion * risen * _left,
       ...look.bounce, _waits,
       haze.r, haze.g, haze.b, hazy,
       look.hazeFrom, look.hazeTo, 1 / 900,

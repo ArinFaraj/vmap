@@ -229,8 +229,9 @@ enum VmapGlyphs {
 /// at every building and about 40 MB of the GPU's memory. A style of the
 /// app's own is drawn without them either way.
 enum VmapEffects {
-  /// All of it, until the GPU falls behind while the map moves; from then
-  /// on as [reduced].
+  /// All of it, until the GPU falls behind while the map moves. The shadows
+  /// fade out then, and every map of the app is drawn as [reduced] until the
+  /// app is started again.
   auto,
 
   /// All of it, however long it takes.
