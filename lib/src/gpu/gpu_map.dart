@@ -48,9 +48,14 @@ final _bundle = 'packages/vmap/build/shaderbundles/$platformBundle';
 /// shader, buildings with a depth buffer. Set it as the engine's renderer;
 /// where Flutter GPU is missing, [create] gives null and the canvas draws.
 class GpuMap extends MapRenderer {
-  GpuMap._(bool multisample, this._heap, [this._effects = VmapEffects.auto])
-    : _multisample = multisample,
-      _frames = GpuFrames(multisample: multisample);
+  GpuMap._(
+    bool multisample,
+    this._heap, {
+    this._effects = VmapEffects.auto,
+    SlowGpu? slow,
+  }) : _slow = slow ?? SlowGpu(),
+       _multisample = multisample,
+       _frames = GpuFrames(multisample: multisample);
 
   /// A renderer drawing with [library], its frames counted in [heap].
   @visibleForTesting
@@ -58,7 +63,8 @@ class GpuMap extends MapRenderer {
     gpu.ShaderLibrary library,
     GpuHeap heap, {
     bool multisample = false,
-  }) => GpuMap._(multisample, heap)
+    SlowGpu? slow,
+  }) => GpuMap._(multisample, heap, slow: slow)
     .._context = gpu.gpuContext
     .._library = library;
 
@@ -71,7 +77,14 @@ class GpuMap extends MapRenderer {
   }) {
     try {
       gpu.gpuContext;
-      return GpuMap._(multisample, GpuHeap(), effects).._load();
+      return GpuMap._(
+          multisample,
+          GpuHeap(),
+          effects: effects,
+          slow: SlowGpu.shared,
+        )
+        .._weighs = true
+        .._load();
     } catch (_) {
       return null;
     }
@@ -91,8 +104,45 @@ class GpuMap extends MapRenderer {
   final CustomLayers _custom = CustomLayers();
 
   final VmapEffects _effects;
-  final SlowGpu _slow = SlowGpu();
+  final SlowGpu _slow;
   final Stopwatch _sinceFrame = Stopwatch();
+
+  /// The frames the map was drawn in whose times Flutter has yet to tell.
+  final Set<int> _untimed = {};
+  bool _times = false;
+
+  /// Whether the frames are an app's, which Flutter times.
+  bool _weighs = false;
+
+  /// Has this frame timed, which tells how long its rastering waited for the
+  /// GPU. Flutter tells the times of many frames at once, every second or so.
+  void _time() {
+    if (!_times) {
+      _times = true;
+      SchedulerBinding.instance.addTimingsCallback(_timed);
+    }
+    _untimed.add(ui.PlatformDispatcher.instance.frameData.frameNumber);
+    if (_untimed.length > 600) _untimed.remove(_untimed.first);
+  }
+
+  void _timed(List<ui.FrameTiming> frames) {
+    final display = ui.PlatformDispatcher.instance.implicitView?.display;
+    final found = _slow.found;
+    for (final frame in frames) {
+      if (_untimed.remove(frame.frameNumber) && display != null) {
+        _slow.time(frame, display.refreshRate);
+      }
+    }
+    if (!_slow.found) return;
+    _stopTiming();
+    if (!found) _askFrame();
+  }
+
+  void _stopTiming() {
+    if (_times) SchedulerBinding.instance.removeTimingsCallback(_timed);
+    _times = false;
+    _untimed.clear();
+  }
 
   /// Whether this frame came late after the one before it. A browser that saves
   /// power holds a page to 30 frames a second, 33 ms each, which is not late. A
@@ -545,6 +595,7 @@ class GpuMap extends MapRenderer {
     );
     if (_effects == VmapEffects.auto && city.mapped) {
       _slow.count(late: kIsWeb ? _paceIsSlow() : again && !left);
+      if (_weighs && !kIsWeb && !again && !_slow.found) _time();
     }
     if (again) {
       f.stats.gpuFramesReused++;
@@ -1069,6 +1120,7 @@ class GpuMap extends MapRenderer {
   @override
   void dispose() {
     _disposed = true;
+    _stopTiming();
     _renewal?.cancel();
     gpu.onGpuLost(_context, _takenBack, listen: false);
     _letGo();

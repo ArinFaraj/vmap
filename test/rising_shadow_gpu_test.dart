@@ -10,6 +10,7 @@ import 'package:vmap/src/camera/view.dart';
 import 'package:vmap/src/gpu/city_light.dart';
 import 'package:vmap/src/gpu/gpu_buffers.dart';
 import 'package:vmap/src/gpu/gpu_map.dart';
+import 'package:vmap/src/gpu/slow_gpu.dart';
 import 'package:vmap/src/render/map_renderer.dart';
 import 'package:vmap/src/stats.dart';
 import 'package:vmap/src/style/builtin_style.dart';
@@ -57,15 +58,18 @@ StyleSheet _sheet() {
 
 /// Draws a view of the line between two tiles.
 class _Scene {
-  _Scene._(this.map, this.heap);
+  _Scene._(this.map, this.heap, this.slow);
 
   static Future<_Scene> open() async {
     final (library, _) = await gpuDevice();
     final heap = GpuHeap();
-    final map = GpuMap.withShaders(library, heap);
+    final slow = SlowGpu();
+    final map = GpuMap.withShaders(library, heap, slow: slow);
     addTearDown(map.dispose);
-    return _Scene._(map, heap);
+    return _Scene._(map, heap, slow);
   }
+
+  final SlowGpu slow;
 
   final GpuMap map;
   final GpuHeap heap;
@@ -291,6 +295,36 @@ void main() {
       }
       expect(last.first, lessThan(24));
       expect(last.last, greaterThan(60));
+    },
+  );
+
+  test(
+    'a GPU found too slow has its shadows fade out',
+    skip: gpuSkip,
+    () async {
+      final bare = await _Scene.open();
+      bare.slow.find();
+      final without = await bare.picture([bare.draw(_west, 3820, 2010, 76, 0)]);
+      final scene = await _Scene.open();
+      final draws = [scene.draw(_west, 3820, 2010, 76, 0)];
+      final (shaded, darkest) = _apart(await scene.picture(draws), without);
+      expect(shaded, greaterThan(500));
+      scene.slow.find();
+      final left = [
+        for (var i = 0; i < 7; i++)
+          _apart(
+            await scene.picture(
+              draws,
+              frames: 1,
+              apart: Duration(milliseconds: i == 0 ? 0 : 100),
+            ),
+            without,
+          ).$2,
+      ];
+      expect(left.first, greaterThan(darkest * 0.7));
+      expect(left.any((l) => l > darkest * 0.1 && l < darkest * 0.9), isTrue);
+      expect(left, orderedEquals([...left]..sort((a, b) => b - a)));
+      expect(left.last, 0);
     },
   );
 
