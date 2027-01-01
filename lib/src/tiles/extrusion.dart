@@ -12,6 +12,7 @@ import 'built_tile.dart';
 import 'gpu_geometry.dart';
 import 'triangulate.dart';
 import 'typed_buffer.dart';
+import 'house_place.dart';
 
 /// One tile's buildings of one `fill-extrusion` bucket: their walls, roofs,
 /// heights and colours, in tile units.
@@ -180,9 +181,10 @@ class ExtrusionBuilder {
 
   /// Each polygon of the buildings, as one of them may hold those of a whole
   /// town: the building it is of, its first wall and the wall after its last,
-  /// and its first roof index and the one after its last.
+  /// its first roof index and the one after its last, and the colours of its
+  /// walls and its roof, packed.
   final _polygons = DoubleBuffer(4096);
-  static const _polygonStride = 5;
+  static const _polygonStride = 7;
   final _ring = DoubleBuffer();
   final _normals = DoubleBuffer(4096);
   final _edges = DoubleBuffer(4096);
@@ -207,6 +209,7 @@ class ExtrusionBuilder {
   int _polygonWalls = 0, _polygonRoof = 0, _corners = 0;
   bool _inPolygon = false;
   double _middleX = 0, _middleY = 0, _seedX = 0, _seedY = 0;
+  int _wallColor = 0, _roofColor = 0;
 
   /// What each building's heights are lowered by to hold its opacity.
   final _opacities = DoubleBuffer();
@@ -216,8 +219,9 @@ class ExtrusionBuilder {
   /// indices of [starts] and [ends], its corners rounded [rounding] tile
   /// units, its walls and roof covered in the sprite [pattern] when given.
   ///
-  /// In a tile cut from one [cut] times as wide, [middles] holds the mean
-  /// corner of each ring before that, as [CutFeature.middles].
+  /// In a tile cut from one [cut] times as wide, [middles] says where each ring
+  /// was before that, as [CutFeature.middles]. [own] is the colour its walls are
+  /// known to have, for [ExtrusionLight.materials].
   void add(
     Float64List coords,
     List<int> starts,
@@ -230,6 +234,7 @@ class ExtrusionBuilder {
     String? pattern,
     int cut = 1,
     List<double>? middles,
+    Rgba? own,
   }) {
     // As MapLibre, a building no taller than its base still has its roof.
     if (height < base) return;
@@ -243,6 +248,10 @@ class ExtrusionBuilder {
     _inPolygon = false;
     _corners = 0;
     _middleX = _middleY = _seedX = _seedY = 0;
+    final materials = windowed == null || pattern != null
+        ? null
+        : light.materials;
+    final plain = _packed(color);
     var sx = 0.0, sy = 0.0, area = 0.0;
 
     for (var r = 0; r < starts.length; r++) {
@@ -286,10 +295,30 @@ class ExtrusionBuilder {
             x /= given;
             y /= given;
           } else {
-            x = middles[r * 2];
-            y = middles[r * 2 + 1];
+            x = middles[r * 5];
+            y = middles[r * 5 + 1];
           }
           _seed(x, y, cut, height);
+          (int, int)? colors;
+          if (materials != null) {
+            final place = middles == null
+                ? housePlace(coords, start, start + given, tileExtent)
+                : (
+                    x: middles[r * 5 + 2].toInt(),
+                    y: middles[r * 5 + 3].toInt(),
+                    area: middles[r * 5 + 4],
+                  );
+            final metre = windowed! / cut;
+            colors = materials.colorsOf(
+              place.x,
+              place.y,
+              height,
+              place.area / (metre * metre),
+              own: own,
+            );
+          }
+          _wallColor = colors?.$1 ?? plain;
+          _roofColor = colors?.$2 ?? plain;
         }
         for (var i = 0; i < count; i++) {
           sx += pts[o + i * 2] * a / count;
@@ -419,12 +448,8 @@ class ExtrusionBuilder {
     if (walls > _polygonWalls || roof > _polygonRoof) {
       _polygons
         ..add(building)
-        ..add4(
-          real(_polygonWalls),
-          real(walls),
-          real(_polygonRoof),
-          real(roof),
-        );
+        ..add4(real(_polygonWalls), real(walls), real(_polygonRoof), real(roof))
+        ..add2(real(_wallColor), real(_roofColor));
     }
     _polygonWalls = walls;
     _polygonRoof = roof;
@@ -691,7 +716,11 @@ class ExtrusionBuilder {
       final own = _opacities[i ~/ BuiltExtrusion.stride];
       final top = _info[i], bottom = _info[i + 1];
       final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1;
-      final rgb = pattern > 0 ? 0.0 : _rgb(i);
+      final rgb = pattern > 0
+          ? 0.0
+          : metre == null
+          ? _rgb(i)
+          : _polygons[p + 5];
       final low = _shade(bottom, bottom, top), high = _lit(1, bottom, top);
       final wallsEnd = _polygons[p + 2];
       for (; part < parts.length && parts[part] < wallsEnd; part += 5) {
@@ -760,7 +789,11 @@ class ExtrusionBuilder {
       final top = _info[i];
       final own = _opacities[i ~/ BuiltExtrusion.stride];
       final pattern = _patternOf[i ~/ BuiltExtrusion.stride] + 1;
-      final rgb = pattern > 0 ? 0.0 : _rgb(i);
+      final rgb = pattern > 0
+          ? 0.0
+          : metre == null
+          ? _rgb(i)
+          : _polygons[p + 6];
       final firstRoof = _polygons[p + 3].toInt();
       final roofs = _polygons[p + 4].toInt() - firstRoof;
       int corner(int j) {
@@ -834,6 +867,11 @@ class ExtrusionBuilder {
   static double _behind(double x, double y) =>
       (x < 0 || x > tileExtent ? 0.7 : 0.0) +
       (y < 0 || y > tileExtent ? 1.4 : 0.0);
+
+  static int _packed(Rgba c) =>
+      (c.r * c.a * 255).round() +
+      (c.g * c.a * 255).round() * 256 +
+      (c.b * c.a * 255).round() * 65536;
 
   double _rgb(int info) => real(
     (_info[info + 8] * 255).round() +

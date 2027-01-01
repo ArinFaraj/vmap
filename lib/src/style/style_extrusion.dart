@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'building_materials.dart';
 import 'expr.dart';
 
 /// What a `fill-extrusion` layer reads per building.
@@ -47,6 +48,7 @@ class ExtrusionLight {
     this.position = const [1.15, 210, 30],
     this.viewport = true,
     this.ambient,
+    this.materials,
   });
 
   /// Reads [json], the style's `light`, with MapLibre's defaults.
@@ -80,6 +82,7 @@ class ExtrusionLight {
           ? [for (final v in position) (asNumber(v) ?? 0).toDouble()]
           : const [1.15, 210, 30],
       viewport: light['anchor'] != 'map',
+      materials: BuildingMaterials.of(light['vmap:materials']),
     );
   }
 
@@ -96,6 +99,13 @@ class ExtrusionLight {
 
   /// The light turns with the map's bearing, staying put on the screen.
   final bool viewport;
+
+  /// `vmap:materials`, vmap's own: colours for every house by itself, in a style
+  /// with a `MapLook`.
+  final BuildingMaterials? materials;
+
+  /// What of it a tile is built with: tiles of another are built anew.
+  String get shape => materials?.shape ?? '';
 
   /// How much a wall's vertical gradient keeps of its light at [t], 1 at
   /// the top and 0 at the foot, of a building from [base] to [height]

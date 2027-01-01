@@ -33,8 +33,9 @@ abstract interface class CutFeature {
   /// How many tiles as wide as this one the tile it was cut from is across.
   int get cut;
 
-  /// The mean corner of each ring before it was cut, x and y in the units of
-  /// this tile, or null for a feature that is no polygon.
+  /// Five numbers for each ring before it was cut: its mean corner, x and y in
+  /// the units of this tile, and its [housePlace] in those of the tile it was
+  /// cut from: x, y and area. Null for a feature that is no polygon.
   List<double>? get middles;
 }
 

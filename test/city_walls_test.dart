@@ -122,7 +122,7 @@ void main() {
         [(_box(400, 400, 320, 320), 90)],
         metre: 8,
         cut: 4,
-        middles: [560, 560],
+        middles: [560, 560, 280, 280, 256],
       ),
     ).first;
     final next = _read(
@@ -130,7 +130,7 @@ void main() {
         [(_box(400 - 4096, 400, 320, 320), 90)],
         metre: 8,
         cut: 4,
-        middles: [560 - 4096, 560],
+        middles: [560 - 4096, 560, 280, 280, 256],
       ),
     ).first;
     expect(cut.number, whole.number);

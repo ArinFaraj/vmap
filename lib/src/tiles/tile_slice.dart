@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'built_tile.dart' show tileExtent;
+import 'house_place.dart';
 import 'mvt.dart';
 import 'tile_id.dart';
 import 'typed_buffer.dart';
@@ -372,11 +374,15 @@ class _SlicedLayer implements TileLayer {
       sumX += coords[i];
       sumY += coords[i + 1];
     }
+    final place = housePlace(coords, from ~/ 2, to ~/ 2, tileExtent);
     final corners = (to - from) ~/ 2;
-    middles.add2(
-      sumX / corners * _scale - _offsetX,
-      sumY / corners * _scale - _offsetY,
-    );
+    middles
+      ..add2(
+        sumX / corners * _scale - _offsetX,
+        sumY / corners * _scale - _offsetY,
+      )
+      ..add2(place.x.toDouble(), place.y.toDouble())
+      ..add(place.area);
   }
 }
 
