@@ -290,6 +290,13 @@ class TileBuilder {
         ),
         cut: cutFrom?.cut ?? 1,
         middles: cutFrom?.middles,
+        own: switch (sheet.light.materials?.own) {
+          null => null,
+          final name => switch (context.props[name]) {
+            final String color => Rgba.of(compileExpr(color)(context)),
+            _ => null,
+          },
+        },
         pattern: switch (extrude.pattern?.call(context)) {
           final String name when name.isNotEmpty => name,
           _ => null,
